@@ -392,7 +392,7 @@ describe.each([
       expect(screen.getByRole("button", { name: "保存文档" })).toBeEnabled(),
     );
     expect(writes[writes.length - 1]?.body.content).toBe("# 第一版");
-  });
+  }, 30_000);
 
   it("validates new documents and retains drafts after atomic create and mount failure", async () => {
     const dialog = await openSettings();

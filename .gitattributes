@@ -25,6 +25,11 @@ website/public/logo.svg text eol=lf
 website/public/qwenpaw-symbol.svg text eol=lf
 plugins/bundle/ugsci/ui/ugsci-icon.svg text eol=lf
 src/qwenpaw/plugins_bundle/ugsci/ui/ugsci-icon.svg text eol=lf
+# Generated UGSci bundles are compared byte for byte with the Console copy.
+plugins/bundle/ugsci/static/index.js text eol=lf
+plugins/bundle/ugsci/ui/dist/*.js text eol=lf
+src/qwenpaw/plugins_bundle/ugsci/static/index.js text eol=lf
+src/qwenpaw/plugins_bundle/ugsci/ui/dist/*.js text eol=lf
 
 # Keep console formatter inputs stable under Windows core.autocrlf=true.
 console/**/*.ts text eol=lf
