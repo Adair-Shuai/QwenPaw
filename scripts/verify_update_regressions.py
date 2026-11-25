@@ -188,6 +188,7 @@ REQUIRED_CASES = {
     },
     "tests/unit/tauri/test_windows_setup_ui.py": {
         "test_chinese_setup_renders_all_steps_and_measured_progress",
+        "test_single_file_setup_extracts_the_checked_standard_payload",
     },
     "tests/unit/tauri/test_windows_webview_install.py": {
         "test_webview_existing_runtime_skips_copy_launch_download_and_clears_marker",

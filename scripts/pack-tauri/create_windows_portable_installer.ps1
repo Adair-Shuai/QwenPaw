@@ -79,6 +79,8 @@ param(
   [switch]$Elevated,
   [string]$ElevationLogPath,
   [string]$TransactionFile,
+  [switch]$ConsumePrivatePayload,
+  [string]$PackageRoot,
   [string]$InstallDir
 )
 $ErrorActionPreference = "Stop"
@@ -90,7 +92,7 @@ $installerScriptPath = $MyInvocation.MyCommand.Path
 if ($ElevationLogPath) {
   Start-Transcript -LiteralPath $ElevationLogPath -Force | Out-Null
 }
-$sourceRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$sourceRoot = if ($PackageRoot) { [IO.Path]::GetFullPath($PackageRoot) } else { Split-Path -Parent $installerScriptPath }
 $payloadRoot = Join-Path $sourceRoot "payload"
 $checksumManifest = Join-Path $sourceRoot "checksums.sha256"
 $versionManifest = Join-Path $sourceRoot "version.json"
@@ -188,6 +190,7 @@ function Invoke-ElevatedInstaller([string]$ResolvedInstallDir) {
     "-ElevationLogPath", (Quote-ProcessArgument $logPath),
     "-InstallDir", (Quote-ProcessArgument $ResolvedInstallDir)
   )
+  if ($PackageRoot) { $arguments += "-PackageRoot"; $arguments += Quote-ProcessArgument $sourceRoot.TrimEnd([char]92) }
   if ($Silent) { $arguments += "-Silent" }
   if ($NoCliPath) { $arguments += "-NoCliPath" }
   if ($NoDesktopShortcut) { $arguments += "-NoDesktopShortcut" }
@@ -249,12 +252,14 @@ function Get-DirectoryPrefix([string]$Path) {
 }
 
 function Test-PackageIntegrity {
-  [UGSciInstallerIO]::VerifyPackage($sourceRoot, [string[]]@(
+  $required = @(
     "Setup.exe", "install.ps1", "version.json", "payload\Setup.exe", "payload\Uninstall.exe",
     "payload\UGSci.exe", "payload\binaries\state\active.json",
     "payload\binaries\cli\qwenpaw.exe",
     "payload\binaries\update-assistant\UGSciUpdateAssistant.exe"
-  ))
+  )
+  if (-not $ConsumePrivatePayload) { $required += "payload\MicrosoftEdgeWebView2RuntimeInstallerX64.exe" }
+  [UGSciInstallerIO]::VerifyPackage($sourceRoot, [string[]]$required)
 }
 
 
@@ -439,8 +444,7 @@ Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString(
   [Convert]::FromBase64String("__UGSCI_INSTALLER_IO_BASE64__")
 ))
 Complete-InstallerPhase "Preparing file operations"
-# The bootstrap verification is not reused: recheck every digest in this
-# process before touching the existing installation, including direct PS runs.
+# Verify every installed file in this process before touching the existing installation.
 Start-InstallerPhase "Verifying package"
 $verifiedPackage = Test-PackageIntegrity
 Complete-InstallerPhase "Verifying package"
@@ -587,6 +591,7 @@ function Stop-ScopedApplication {
   $waitIds = @($processes | ForEach-Object { [int]$_.ProcessId })
   if ($waitIds.Count -gt 0) {
     Wait-Process -Id $waitIds -Timeout 8 -ErrorAction SilentlyContinue
+    if (Get-Process -Id $waitIds -ErrorAction SilentlyContinue) { throw "UGSci is still running. Close it and retry." }
   }
 }
 
@@ -1035,7 +1040,16 @@ $backupPlan = if ($existingInstallDir -or $hasExistingUserData) {
 # Counted from the same file streams used for full integrity verification.
 $payloadBytes = [int64]$verifiedPackage.PayloadBytes
 $versionBytes = [int64](Get-Item -LiteralPath $versionManifest).Length
-$installBytes = $payloadBytes + $versionBytes
+# Only the single-file bootstrap creates this protected, disposable directory.
+# A manually extracted portable tree is always copied, even on the same disk.
+$programFilesRoot = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+$canMovePayload = $ConsumePrivatePayload -and $PackageRoot -and
+  (Split-Path -Parent $sourceFull) -eq $programFilesRoot -and
+  (Split-Path -Leaf $sourceFull) -cmatch '^\.ugsci-bundle-[0-9a-f]{32}$' -and
+  -not ((Get-Item -LiteralPath $sourceFull -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+  [UGSciInstallerIO]::SameLocalVolume($sourceFull, $transactionParent)
+$installBytes = $versionBytes
+if (-not $canMovePayload) { $installBytes += $payloadBytes }
 if ($backupPlan) {
   # Preserved install-local directories are copied from the renamed old tree
   # into the new tree before the old tree can be deleted, so they require
@@ -1078,9 +1092,13 @@ Start-Sleep -Milliseconds 500
 if ((Test-Path -LiteralPath $stagingDir) -or (Test-Path -LiteralPath $backupDir)) {
   throw "A unique installer transaction path already exists; setup will not overwrite recovery data"
 }
-New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
 Start-InstallerPhase "Copying application files"
-[UGSciInstallerIO]::CopyDirectory($payloadRoot, $stagingDir, $false, $payloadBytes) | Out-Null
+if ($canMovePayload) {
+  [IO.Directory]::Move($payloadRoot, $stagingDir)
+} else {
+  New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
+  [UGSciInstallerIO]::CopyDirectory($payloadRoot, $stagingDir, $false, $payloadBytes) | Out-Null
+}
 Copy-Item -LiteralPath $versionManifest -Destination (Join-Path $stagingDir "version.json") -Force
 Complete-InstallerPhase "Copying application files"
 
@@ -1465,7 +1483,7 @@ if (-not (Test-Path -LiteralPath $setupManifest -PathType Leaf)) {
 }
 & $csc /nologo /target:winexe /optimize+ "/out:$setupExe" `
   "/win32icon:$iconPath" `
-  "/win32manifest:$setupManifest" `
+  "/win32manifest:$setupManifest" "/resource:$installPs1,UGSci.Install.ps1" `
   /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
   $bootstrapSource
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setupExe -PathType Leaf)) {

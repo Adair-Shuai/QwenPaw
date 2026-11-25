@@ -18,6 +18,7 @@ DESKTOP_PREFIX = "files/apps/desktop/"
 ARTIFACTS = (
     ("win-tauri", "Windows-updater.exe"),
     ("win-tauri", "Windows-portable.zip"),
+    ("win-tauri", "Windows-setup.exe"),
     ("mac-tauri", "macOS.dmg"),
     ("mac-tauri", "macOS.zip"),
     ("mac-tauri", "macOS.app.tar.gz"),
@@ -134,8 +135,24 @@ def verify_public_link(public_url: str, etag: str, size: int) -> None:
             )
 
 
-def promote(bucket, version: str, public_base: str) -> None:
-    for key, target in zip(artifact_keys("latest"), artifact_keys(version)):
+def alias_pairs(bucket, version: str, historical: bool = False):
+    for alias, target in zip(artifact_keys("latest"), artifact_keys(version)):
+        # Existing releases only have their offline ZIP and migration bridge.
+        # A partially present standard download must still fail verification.
+        if historical and target.endswith("-Windows-setup.exe"):
+            for key in (alias, target, metadata_key(alias), metadata_key(target)):
+                try:
+                    bucket.head_object(key)
+                    break
+                except MISSING:
+                    continue
+            else:
+                continue
+        yield alias, target
+
+
+def promote(bucket, version: str, public_base: str, historical: bool = False) -> None:
+    for key, target in alias_pairs(bucket, version, historical):
         metadata = bucket.get_object(metadata_key(target)).read()
         doc = json.loads(metadata)
         head = bucket.head_object(target)
@@ -222,7 +239,7 @@ def current_alias_version(bucket, public_base: str) -> tuple[str, int]:
             )
 
     duplicate_bytes = 0
-    for alias, target in zip(artifact_keys("latest"), targets):
+    for alias, target in alias_pairs(bucket, version, historical=True):
         legacy = bucket.head_object(alias)
         versioned = bucket.head_object(target)
         if (
@@ -242,7 +259,7 @@ def migrate_current(bucket, public_base: str, backup: Path) -> None:
     version, duplicate_bytes = current_alias_version(bucket, public_base)
     snapshot(bucket, backup)
     try:
-        promote(bucket, version, public_base)
+        promote(bucket, version, public_base, historical=True)
     except Exception:
         restore(bucket, backup)
         raise

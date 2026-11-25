@@ -18,6 +18,7 @@ ARTIFACT_PATTERNS_BY_BRAND = {
         "macos": "QwenPaw-Desktop-Tauri-macOS-*/QwenPaw-Tauri-*-macOS.zip",
     },
     "ugsci": {
+        "windows-setup": "UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-setup.exe",
         "windows": "UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip",
         "macos": "UGSci-Desktop-Tauri-macOS-*/UGSci-Tauri-*-macOS.zip",
         "macos-dmg": "UGSci-Desktop-Tauri-macOS-*/UGSci-Tauri-*-macOS.dmg",
@@ -222,7 +223,7 @@ def main() -> int:
         "--require",
         action="append",
         choices=(
-            "windows", "macos", "macos-dmg", "windows-updater", "macos-updater",
+            "windows", "windows-setup", "macos", "macos-dmg", "windows-updater", "macos-updater",
         ),
         default=[],
         help="Fail unless exactly one artifact for this platform is present",

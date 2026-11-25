@@ -32,6 +32,18 @@ public static class UGSciInstallerIO
         }
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool GetVolumePathNameW(string path, StringBuilder root, int length);
+
+    public static bool SameLocalVolume(string source, string destination)
+    {
+        var first = new StringBuilder(32768);
+        var second = new StringBuilder(32768);
+        return GetVolumePathNameW(source, first, first.Capacity)
+            && GetVolumePathNameW(destination, second, second.Capacity)
+            && string.Equals(first.ToString(), second.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
     public sealed class PackageInventory
     {
         public long PayloadBytes;

@@ -909,7 +909,14 @@ def test_windows_b5_migration_uses_signed_visible_bridge() -> None:
     assert "Windows-portable.zip" in publish
     assert "Windows-updater.exe" in publish
     assert "Windows-updater.exe" in promote
-    assert "Windows-setup.exe" not in promote
+    updater_steps = promote.split("Link artifacts into updater-meta dirs", 1)[
+        1
+    ].split("- name: Update desktop index", 1)[0]
+    assert "Windows-updater.exe" in updater_steps
+    assert "Windows-setup.exe" not in updater_steps
+    assert "Windows-setup.exe" in publish
+    assert "build_windows_single_file.py --verify" in publish
+    assert "build_windows_single_file.py --verify" in promote
 
 
 def test_desktop_verification_has_production_startup_budget() -> None:
@@ -1080,9 +1087,7 @@ def test_macos_updater_metadata_latest_and_prerelease_hardening() -> None:
     assert "component artifacts are checked below" not in release
 
 
-def test_desktop_latest_aliases_reuse_versioned_objects_and_restore(
-    monkeypatch, tmp_path
-):
+def _desktop_alias_fixture(monkeypatch):
     class Missing(OSError):
         pass
 
@@ -1132,16 +1137,20 @@ def test_desktop_latest_aliases_reuse_versioned_objects_and_restore(
         delete_object=delete,
         get_object=get_object,
         get_object_to_file=lambda key, path: Path(path).write_bytes(
-            objects[key]
+            objects[key],
         ),
         put_object=put,
     )
     fake_sdk = SimpleNamespace(
         exceptions=SimpleNamespace(
-            NoSuchKey=Missing, NotFound=Missing, OssError=OSError
+            NoSuchKey=Missing,
+            NotFound=Missing,
+            OssError=OSError,
         ),
         resumable_upload=lambda _, key, path, headers: put(
-            key, Path(path).read_bytes(), headers
+            key,
+            Path(path).read_bytes(),
+            headers,
         ),
     )
     monkeypatch.setitem(sys.modules, "oss2", fake_sdk)
@@ -1153,14 +1162,31 @@ def test_desktop_latest_aliases_reuse_versioned_objects_and_restore(
     aliases = module_from_spec(spec)
     spec.loader.exec_module(aliases)
 
+    return aliases, bucket, objects, links
+
+
+def test_desktop_latest_aliases_reuse_versioned_objects_and_restore(
+    monkeypatch,
+    tmp_path,
+):
+    aliases, bucket, objects, links = _desktop_alias_fixture(monkeypatch)
     version = "2.3.1b2"
     latest = aliases.artifact_keys("latest")
     versioned = aliases.artifact_keys(version)
     assert latest[-1].endswith("/UGSci-Tauri-latest-macOS.app.tar.gz")
     assert aliases.metadata_key(latest[-1]).endswith(
-        "/UGSci-Tauri-latest-macOS.app.tar.gz.json"
+        "/UGSci-Tauri-latest-macOS.app.tar.gz.json",
     )
     assert any(key.endswith("/UGSci-Tauri-latest-macOS.dmg") for key in latest)
+    historical_pairs = list(
+        aliases.alias_pairs(bucket, version, historical=True),
+    )
+    assert len(historical_pairs) == len(versioned) - 1
+    assert all(
+        not target.endswith("-Windows-setup.exe")
+        for _, target in historical_pairs
+    )
+    assert len(list(aliases.alias_pairs(bucket, version))) == len(versioned)
     for key in versioned:
         objects[key] = b"versioned artifact"
         objects[aliases.metadata_key(key)] = json.dumps(
@@ -1184,7 +1210,9 @@ def test_desktop_latest_aliases_reuse_versioned_objects_and_restore(
     aliases.snapshot(bucket, tmp_path)
     public = []
     monkeypatch.setattr(
-        aliases, "verify_public_link", lambda *args: public.append(args)
+        aliases,
+        "verify_public_link",
+        lambda *args: public.append(args),
     )
     aliases.promote(bucket, version, "https://oss.example/files/apps/desktop")
 
@@ -1223,7 +1251,8 @@ def test_desktop_latest_aliases_reuse_versioned_objects_and_restore(
     assert aliases.current_alias_version(bucket, public_base) == (version, 0)
     links[latest[-1]] = previous
     with pytest.raises(
-        ValueError, match="does not match the immutable package"
+        ValueError,
+        match="does not match the immutable package",
     ):
         aliases.current_alias_version(bucket, public_base)
     aliases.restore(bucket, tmp_path)
@@ -1954,7 +1983,6 @@ def test_core_release_allocates_monotonic_independent_versions(
     assert version == expected
     assert module.release_tag(version) == tag
     # GitHub JSON is UTF-8 even on a Windows host using a GBK locale.
-    import sys
 
     assert (
         module.command(
@@ -1971,8 +1999,6 @@ def test_application_version_preparation_commits_and_repacks_real_artifact(
     tmp_path,
     monkeypatch,
 ):
-    import sys
-
     repo = tmp_path / "repo"
     source = repo / "plugins/apps/release-app"
     source.mkdir(parents=True)

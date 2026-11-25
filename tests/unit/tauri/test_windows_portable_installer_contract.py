@@ -491,12 +491,17 @@ def test_bootstrap_prompts_to_close_running_ugsci() -> None:
     assert "ConfirmCloseRunningApplications()" in source
     assert "FindBlockingSetupProcesses(BlockingProcessRoots())" in source
     assert "QueryFullProcessImageNameW" in source
-    assert "KillBlockingSetupProcesses(running)" in source
-    assert "/PID " in source and " /T /F" in source
-    assert "现在关闭这些进程并继续安装？" in source
+    assert "KillBlockingSetupProcesses" not in source
+    assert "安装包校验通过后，关闭这些进程并继续安装？" in source
     assert "包括从解压目录启动的副本" in source
     assert "请先保存正在进行的工作" in source
-    assert "以下进程暂时无法关闭" in source
+    script = _script()
+    assert script.index(
+        "$verifiedPackage = Test-PackageIntegrity",
+    ) < script.index(
+        "Stop-ScopedApplication -Root @($installDir, $sourceRoot)",
+    )
+    assert "UGSci is still running" in script
     assert "MessageBoxDefaultButton.Button2" in source
 
 

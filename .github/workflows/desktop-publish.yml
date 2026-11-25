@@ -206,6 +206,7 @@ jobs:
           python "$RELEASE_INFRA/scripts/pack/verify_desktop_artifacts.py" \
             --brand ugsci \
             --require windows \
+            --require windows-setup \
             --require macos \
             --require macos-dmg \
             --require windows-updater \
@@ -228,6 +229,9 @@ jobs:
             echo "::error::Expected exactly one macOS ZIP and updater archive; found ${#mac_zips[@]} ZIP(s), ${#mac_updaters[@]} updater archive(s)"
             exit 1
           fi
+          python scripts/pack-tauri/build_windows_single_file.py --verify \
+            --portable UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip \
+            --exe UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-setup.exe
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_zips[0]}"
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_updaters[0]}"
 
@@ -238,12 +242,13 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+          mv UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-setup.exe .
           mv UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip . 2>/dev/null || true
           mv UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-updater.exe . 2>/dev/null || true
           mv UGSci-Desktop-Tauri-macOS-*/UGSci-Tauri-*-macOS.zip . 2>/dev/null || true
           mv UGSci-Desktop-Tauri-macOS-*/UGSci-Tauri-*-macOS.dmg . 2>/dev/null || true
           mv tauri-updater-meta-macos/UGSci-Tauri-*-macOS.app.tar.gz . 2>/dev/null || true
-          files=(UGSci-Tauri-*-Windows-portable.zip UGSci-Tauri-*-Windows-updater.exe UGSci-Tauri-*-macOS.dmg UGSci-Tauri-*-macOS.zip UGSci-Tauri-*-macOS.app.tar.gz)
+          files=(UGSci-Tauri-*-Windows-setup.exe UGSci-Tauri-*-Windows-portable.zip UGSci-Tauri-*-Windows-updater.exe UGSci-Tauri-*-macOS.dmg UGSci-Tauri-*-macOS.zip UGSci-Tauri-*-macOS.app.tar.gz)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No desktop installers found to attach to the release"
             exit 1
@@ -384,6 +389,7 @@ jobs:
           python "$RELEASE_INFRA/scripts/pack/verify_desktop_artifacts.py" \
             --brand ugsci \
             --require windows \
+            --require windows-setup \
             --require macos \
             --require macos-dmg \
             --require windows-updater \
@@ -406,6 +412,9 @@ jobs:
             echo "::error::Expected exactly one macOS ZIP and updater archive; found ${#mac_zips[@]} ZIP(s), ${#mac_updaters[@]} updater archive(s)"
             exit 1
           fi
+          python scripts/pack-tauri/build_windows_single_file.py --verify \
+            --portable UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip \
+            --exe UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-setup.exe
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_zips[0]}"
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_updaters[0]}"
 
@@ -533,6 +542,13 @@ jobs:
             "win-tauri" \
             "UGSci-Tauri-${VERSION}-Windows-portable.zip" \
             "win-tauri-portable-metadata.json"
+
+          upload_versioned \
+            "UGSci-Desktop-Tauri-Windows-*" \
+            "UGSci-Tauri-*-Windows-setup.exe" \
+            "win-tauri" \
+            "UGSci-Tauri-${VERSION}-Windows-setup.exe" \
+            "win-tauri-setup-metadata.json"
 
           upload_versioned \
             "UGSci-Desktop-Tauri-Windows-*" \

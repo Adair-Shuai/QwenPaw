@@ -15,7 +15,7 @@ using System.Windows.Forms;
 // Small native WinForms front-end for the portable package.  The actual
 // installation remains in install.ps1 so upgrades and rollback use one code
 // path.  PowerShell is always hidden and is invoked non-interactively.
-internal static class PortableSetup
+internal static partial class PortableSetup
 {
     private const int InvalidPackageExitCode = 2;
     private const int LaunchFailureExitCode = 3;
@@ -47,9 +47,17 @@ internal static class PortableSetup
                 {
                     if (HasArgument(args, "--uninstall"))
                         return RunUninstaller(packageRoot, silent);
+                    if (HasArgument(args, "--verify-only"))
+                    {
+#if SINGLE_FILE
+                        WithExtractedBundle(null, delegate(string root) { VerifyPackage(root); return 0; });
+#else
+                        VerifyPackage(packageRoot);
+#endif
+                        return 0;
+                    }
                     if (silent)
                     {
-                        VerifyPackage(packageRoot);
                         string silentLog;
                         return RunInstaller(packageRoot, null, HasNoCliPath(args), false,
                             HasArgument(args, "--deferred-commit"),
@@ -171,7 +179,28 @@ internal static class PortableSetup
         bool noDesktopShortcut, bool deferredCommit, string transactionFile, out string logPath,
         Action<string> reportStage = null)
     {
+#if SINGLE_FILE
+        string bundleLog = null;
+        int code = WithExtractedBundle(reportStage, delegate(string extracted) {
+            return RunTransaction(extracted, installDir, noCliPath, noDesktopShortcut, deferredCommit,
+                transactionFile, out bundleLog, reportStage);
+        });
+        logPath = bundleLog;
+        return code;
+#else
+        return RunTransaction(packageRoot, installDir, noCliPath, noDesktopShortcut, deferredCommit,
+            transactionFile, out logPath, reportStage);
+#endif
+    }
+
+    private static int RunTransaction(string packageRoot, string installDir, bool noCliPath,
+        bool noDesktopShortcut, bool deferredCommit, string transactionFile, out string logPath,
+        Action<string> reportStage)
+    {
         var arguments = new List<string> { "-Silent" };
+#if SINGLE_FILE
+        arguments.Add("-ConsumePrivatePayload");
+#endif
         if (noCliPath) arguments.Add("-NoCliPath");
         if (noDesktopShortcut) arguments.Add("-NoDesktopShortcut");
         if (deferredCommit)
@@ -184,9 +213,40 @@ internal static class PortableSetup
         }
         if (!string.IsNullOrWhiteSpace(installDir)) arguments.Add("-InstallDir");
         if (!string.IsNullOrWhiteSpace(installDir)) arguments.Add(installDir);
-        ProcessResult result = RunPowerShell(packageRoot, Path.Combine(packageRoot, "install.ps1"), arguments, false, reportStage);
-        logPath = result.LogPath;
-        return result.ExitCode;
+        // Run the build-time installer resource even when the download directory is writable.
+        // Program Files inherits a protected ACL. CreateNew also refuses a pre-existing file.
+        string protectedRoot = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string script = Path.Combine(protectedRoot, ".ugsci-setup-" + Guid.NewGuid().ToString("N") + ".ps1");
+        using (Stream resource = typeof(PortableSetup).Assembly.GetManifestResourceStream("UGSci.Install.ps1"))
+        {
+            if (resource == null) throw new InvalidDataException("Embedded installation script is missing.");
+            using (var hash = SHA256.Create())
+            {
+                string expected = BitConverter.ToString(hash.ComputeHash(resource)).Replace("-", "");
+                if (!expected.Equals(Sha256(Path.Combine(packageRoot, "install.ps1")), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Installation script belongs to a different or damaged package.");
+                resource.Position = 0;
+            }
+            using (var output = new FileStream(script, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                try { resource.CopyTo(output); }
+                catch { output.Close(); File.Delete(script); throw; }
+            }
+        }
+        try
+        {
+            arguments.Add("-PackageRoot");
+            arguments.Add(packageRoot);
+            ProcessResult result = RunPowerShell(protectedRoot, script, arguments, false, reportStage);
+            logPath = result.LogPath;
+            return result.ExitCode;
+        }
+        finally
+        {
+            try { File.Delete(script); }
+            catch (IOException e) { WriteFailureLog("cleanup", e); }
+            catch (UnauthorizedAccessException e) { WriteFailureLog("cleanup", e); }
+        }
     }
 
     private static ProcessResult RunPowerShell(string workingDirectory, string script, IEnumerable<string> scriptArguments,
@@ -350,7 +410,10 @@ internal static class PortableSetup
                      Path.Combine("payload", "binaries", "state", "active.json"),
                      Path.Combine("payload", "binaries", "cli", "qwenpaw.exe"),
                      Path.Combine("payload", "binaries", "update-assistant", "UGSciUpdateAssistant.exe"),
-                     Path.Combine("payload", "MicrosoftEdgeWebView2RuntimeInstallerX64.exe") })
+#if !SINGLE_FILE
+                     Path.Combine("payload", "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"),
+#endif
+                 })
             if (!expected.Contains(required)) throw new InvalidDataException("Required checksum entry is missing: " + required);
     }
 
@@ -504,16 +567,6 @@ internal static class PortableSetup
             using (var stream = new FileStream(handle, FileAccess.Read))
             using (var sha = SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
-        }
-    }
-
-    private static long FileLengthLongPath(string path)
-    {
-        using (var handle = CreateFileW(ToExtendedPath(path), GenericRead, FileShareRead,
-            IntPtr.Zero, OpenExisting, FileAttributeNormal, IntPtr.Zero))
-        {
-            if (handle.IsInvalid) throw new IOException("Cannot read package file: " + path);
-            using (var stream = new FileStream(handle, FileAccess.Read)) return stream.Length;
         }
     }
 
@@ -742,59 +795,6 @@ internal static class PortableSetup
         return builder.ToString();
     }
 
-    private static void KillBlockingSetupProcesses(IList<BlockingProcess> processes)
-    {
-        string taskkill = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
-            "taskkill.exe");
-        foreach (BlockingProcess process in processes)
-        {
-            try
-            {
-                var start = new ProcessStartInfo {
-                    FileName = taskkill,
-                    Arguments = "/PID " + process.Id.ToString(CultureInfo.InvariantCulture) + " /T /F",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                using (Process killer = Process.Start(start))
-                {
-                    if (killer != null) killer.WaitForExit(15000);
-                }
-            }
-            catch
-            {
-                try
-                {
-                    using (Process target = Process.GetProcessById(process.Id))
-                        target.Kill();
-                }
-                catch { }
-            }
-        }
-        var waitIds = new List<int>();
-        foreach (BlockingProcess process in processes) waitIds.Add(process.Id);
-        if (waitIds.Count == 0) return;
-        DateTime deadline = DateTime.UtcNow.AddSeconds(8);
-        while (DateTime.UtcNow < deadline)
-        {
-            bool anyAlive = false;
-            foreach (int id in waitIds)
-            {
-                try
-                {
-                    using (Process remaining = Process.GetProcessById(id))
-                        if (!remaining.HasExited) anyAlive = true;
-                }
-                catch (ArgumentException) { }
-            }
-            if (!anyAlive) return;
-            Thread.Sleep(250);
-        }
-    }
-
-    // The overall value describes completed installation stages. Measured file
-    // work advances within its stage; only a successful child exit completes it.
     private sealed class InstallProgressState
     {
         internal static readonly string[] PhaseNames = {
@@ -893,21 +893,23 @@ internal static class PortableSetup
             using (var brand = new Font("Microsoft YaHei UI", 15, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var regular = new Font("Microsoft YaHei UI", 12, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var active = new Font("Microsoft YaHei UI", 12, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var line = new Pen(Color.FromArgb(210, 210, 210)))
+            using (var text = new SolidBrush(ForeColor))
+            using (var muted = new SolidBrush(BackColor.GetBrightness() < 0.5f ? Color.Silver : Color.DimGray))
+            using (var line = new Pen(Color.Gray))
             {
-                e.Graphics.DrawString("UGSci", brand, Brushes.Black, 54, 32);
+                e.Graphics.DrawString("UGSci", brand, text, 54, 32);
                 string[] labels = { "安装设置", "正在安装", "完成" };
                 for (int i = 0; i < labels.Length; i++)
                 {
                     int y = 112 + i * 48;
                     if (i < 2) e.Graphics.DrawLine(line, 32, y + 10, 32, y + 38);
-                    Brush dot = i == Step ? Brushes.Black : (i < Step ? Brushes.Gray : Brushes.LightGray);
+                    Brush dot = i == Step ? text : (i < Step ? muted : Brushes.Gray);
                     e.Graphics.FillEllipse(dot, 26, y - 6, 12, 12);
                     if (i < Step)
                         using (var check = new Pen(Color.White, 1.4f))
                             e.Graphics.DrawLines(check, new[] { new Point(29, y), new Point(31, y + 2), new Point(35, y - 2) });
                     e.Graphics.DrawString(labels[i], i == Step ? active : regular,
-                        i == Step ? Brushes.Black : Brushes.DimGray, 49, y - 9);
+                        i == Step ? text : muted, 49, y - 9);
                 }
             }
         }
@@ -928,7 +930,6 @@ internal static class PortableSetup
         private readonly CheckBox addPath;
         private readonly CheckBox desktopShortcut;
         private readonly Label verifyStatus;
-        private readonly ProgressStrip verifyProgress;
         private readonly Label installStatus;
         private readonly Label installMetrics;
         private readonly Label installPercent;
@@ -936,9 +937,11 @@ internal static class PortableSetup
         private readonly Label installTime;
         private readonly ProgressStrip installProgress;
         private readonly Label completeStatus;
+        private readonly CheckBox launchOnFinish;
         private readonly TextBox details;
         private readonly System.Windows.Forms.Timer clock;
         private readonly Stopwatch elapsed = new Stopwatch();
+        private int extractionWeight;
         private InstallProgressState progress = new InstallProgressState();
         private readonly Queue<string> recentStages = new Queue<string>();
         private string installLog;
@@ -948,7 +951,6 @@ internal static class PortableSetup
         private int resultCode = 1;
         private bool busy;
         private bool allowClose;
-        private bool verificationComplete;
         public int ResultCode { get { return resultCode; } }
 
         public SetupForm(string root, bool noCliPath)
@@ -973,8 +975,8 @@ internal static class PortableSetup
                 pages[i] = new Panel { Name = "page-" + i, Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
                 host.Controls.Add(pages[i]);
             }
-            pages[0].Controls.Add(PageTitle("安装选项"));
-            pages[0].Controls.Add(TextLabel("选择安装位置和快捷方式。", 30, 72, 510, 23, false));
+            pages[0].Controls.Add(PageTitle("安装 UGSci"));
+            pages[0].Controls.Add(TextLabel("使用推荐设置即可开始，也可以更改安装位置。", 30, 72, 510, 23, false));
             pages[0].Controls.Add(TextLabel("安装位置", 30, 117, 500, 22, false));
             location = new TextBox { Location = new Point(30, 147), Width = 405, Text = FindInstallLocation() };
             var browse = ActionButton("浏览…", 447, 144, 103);
@@ -985,9 +987,8 @@ internal static class PortableSetup
             pages[0].Controls.AddRange(new Control[] { location, browse, spaceStatus, desktopShortcut, addPath });
             pages[0].Controls.Add(TextLabel("安装时需要管理员权限。", 30, 314, 520, 22, true));
             locationStatus = TextLabel("", 30, 339, 520, 30, true); locationStatus.ForeColor = Color.Firebrick;
-            verifyStatus = TextLabel("正在校验安装包…", 30, 376, 520, 22, true);
-            verifyProgress = new ProgressStrip { Location = new Point(30, 406), Width = 520, Height = 4 };
-            pages[0].Controls.AddRange(new Control[] { locationStatus, verifyStatus, verifyProgress });
+            verifyStatus = TextLabel("", 30, 376, 520, 22, true);
+            pages[0].Controls.AddRange(new Control[] { locationStatus, verifyStatus });
             location.TextChanged += delegate { UpdateAvailableSpace(); };
 
             pages[1].Controls.Add(PageTitle("正在安装"));
@@ -1004,8 +1005,10 @@ internal static class PortableSetup
             pages[1].Controls.Add(details);
 
             pages[2].Controls.Add(PageTitle("UGSci 安装完成"));
-            completeStatus = TextLabel("", 30, 95, 520, 300, false);
-            pages[2].Controls.Add(completeStatus);
+            completeStatus = TextLabel("", 30, 95, 520, 215, false);
+            launchOnFinish = new CheckBox { Text = "完成后打开 UGSci", Location = new Point(30, 330),
+                AutoSize = true, Checked = true };
+            pages[2].Controls.AddRange(new Control[] { completeStatus, launchOnFinish });
             detailsButton = new LinkLabel { Text = "安装说明", Location = new Point(30, 21), AutoSize = true,
                 LinkColor = ForeColor, ActiveLinkColor = ForeColor, VisitedLinkColor = ForeColor };
             detailsButton.LinkClicked += DetailsClicked;
@@ -1020,15 +1023,52 @@ internal static class PortableSetup
             cancelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             AcceptButton = nextButton; CancelButton = cancelButton;
             clock = new System.Windows.Forms.Timer { Interval = 1000 };
-            clock.Tick += delegate { if (pageIndex == 1) RenderProgress(); };
+            clock.Tick += delegate { if (pageIndex == 1 && progress.Phase >= 0) RenderProgress(); };
             FormClosed += delegate { clock.Dispose(); };
             foreach (Panel page in pages) page.Layout += UpdatePageScrollBounds;
+            ApplyWindowsTheme();
             ShowPage(0);
             Shown += delegate {
                 FitToWorkingArea(Screen.FromControl(this).WorkingArea);
-                VerifyPackageInBackground();
+                UpdateAvailableSpace();
             };
             FormClosing += SetupFormClosing;
+        }
+
+        private void ApplyWindowsTheme()
+        {
+            object light = null;
+            try { light = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1); }
+            catch (System.Security.SecurityException) { }
+            if (SystemInformation.HighContrast || object.Equals(light, 0)) ApplyDarkOrContrastPalette(SystemInformation.HighContrast);
+        }
+
+        private void ApplyDarkOrContrastPalette(bool contrast)
+        {
+            Color background = contrast ? SystemColors.Window : Color.FromArgb(32, 33, 35);
+            Color surface = contrast ? SystemColors.Control : Color.FromArgb(43, 44, 47);
+            Color ink = contrast ? SystemColors.WindowText : Color.FromArgb(241, 241, 243);
+            var pending = new Stack<Control>();
+            pending.Push(this);
+            while (pending.Count > 0)
+            {
+                Control item = pending.Pop();
+                item.ForeColor = ink;
+                item.BackColor = item == sidebar || item is TextBox || item is Button ? surface : background;
+                var link = item as LinkLabel;
+                if (link != null) link.LinkColor = link.ActiveLinkColor = link.VisitedLinkColor = ink;
+                var button = item as Button;
+                if (button != null)
+                {
+                    button.FlatAppearance.MouseOverBackColor = SystemColors.Highlight;
+                    button.FlatAppearance.MouseDownBackColor = SystemColors.Highlight;
+                }
+                foreach (Control child in item.Controls) pending.Push(child);
+            }
+            nextButton.BackColor = contrast ? SystemColors.Highlight : Color.FromArgb(212, 226, 255);
+            nextButton.ForeColor = contrast ? SystemColors.HighlightText : Color.FromArgb(22, 39, 65);
+            locationStatus.ForeColor = contrast ? ink : Color.LightSalmon;
         }
 
         private static Label TextLabel(string text, int x, int y, int width, int height, bool muted)
@@ -1079,15 +1119,13 @@ internal static class PortableSetup
             using (var dialog = new FolderBrowserDialog { Description = "选择 UGSci 的安装位置", SelectedPath = location.Text })
                 if (dialog.ShowDialog(this) == DialogResult.OK) location.Text = dialog.SelectedPath;
         }
-        private long packageBytes;
         private void UpdateAvailableSpace()
         {
             try
             {
                 string root = Path.GetPathRoot(Path.GetFullPath(location.Text.Trim()));
                 long free = new DriveInfo(root).AvailableFreeSpace;
-                spaceStatus.Text = (packageBytes > 0 ? "应用文件 " + FormatBytes(packageBytes) + "　" : "") +
-                    "可用空间 " + FormatBytes(free);
+                spaceStatus.Text = "可用空间 " + FormatBytes(free);
             }
             catch { spaceStatus.Text = "安装前将检查应用文件和用户数据备份所需空间。"; }
         }
@@ -1107,7 +1145,7 @@ internal static class PortableSetup
             for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
             pages[index].BringToFront();
             cancelButton.Enabled = !busy; cancelButton.Visible = index < 2;
-            nextButton.Visible = index != 1; nextButton.Enabled = !busy && (verificationComplete || index == 2);
+            nextButton.Visible = index != 1; nextButton.Enabled = !busy;
             nextButton.Text = index == 2 ? "完成" : "安装";
             cancelButton.Left = index == 1 ? nextButton.Left : nextButton.Left - cancelButton.Width - (int)(12 * sidebar.Width / 160d);
             detailsButton.Text = index == 0 ? (installLog == null ? "安装说明" : "查看安装日志") :
@@ -1117,8 +1155,23 @@ internal static class PortableSetup
         private void NextClicked(object sender, EventArgs e)
         {
             if (busy) return;
-            if (pageIndex == 0 && verificationComplete) StartInstall();
-            else if (pageIndex == 2) { allowClose = true; Close(); }
+            if (pageIndex == 0) StartInstall();
+            else if (pageIndex == 2)
+            {
+                if (launchOnFinish.Checked && launchOnFinish.Enabled)
+                {
+                    string shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "UGSci.lnk");
+                    try
+                    {
+                        if (!File.Exists(shortcut)) throw new FileNotFoundException();
+                        // Let the interactive Explorer shell open the registered shortcut.
+                        string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                        Process.Start(new ProcessStartInfo(explorer, Quote(shortcut)) { UseShellExecute = false });
+                    }
+                    catch { MessageBox.Show(this, "请从开始菜单打开 UGSci。", Text); }
+                }
+                allowClose = true; Close();
+            }
         }
         private void DetailsClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
@@ -1126,7 +1179,7 @@ internal static class PortableSetup
             {
                 if (installLog != null) { OpenLog(); return; }
                 MessageBox.Show(this, "UGSci 包含应用程序、内置组件与第三方运行环境。\n\n" +
-                    "安装包附带离线 WebView2 安装程序，此步骤无需联网。如果系统组件安装失败，应用仍会完成安装，并提示后续处理方式。\n\n" +
+                    "系统已安装 WebView2 时直接使用。离线包附带运行库，此步骤无需联网。精简包在缺少运行库时从微软下载。如果系统组件安装失败，应用仍会完成安装并显示修复说明。\n\n" +
                     "升级前会备份用户数据，并保留工作区、模型和配置。请选择空文件夹或现有 UGSci 安装目录。",
                     "安装说明", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
@@ -1144,49 +1197,12 @@ internal static class PortableSetup
             try { if (!string.IsNullOrWhiteSpace(installLog)) Process.Start(new ProcessStartInfo(installLog) { UseShellExecute = true }); }
             catch { MessageBox.Show(this, "日志位置：\n" + installLog, Text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
         }
-        private void VerifyPackageInBackground()
-        {
-            busy = true; ShowPage(0);
-            var thread = new Thread(new ThreadStart(delegate {
-                string error = null;
-                long bytes = 0;
-                try
-                {
-                    VerifyPackageWithProgress(packageRoot, delegate(long done, long total) {
-                        PostUi(delegate {
-                            verifyProgress.Value = total > 0 ? (int)Math.Min(99, done * 100d / total) : 0;
-                            verifyStatus.Text = "正在校验安装包　" + done + " / " + total + " 个文件";
-                        });
-                    });
-                    // Use the checked manifest paths rather than a second unrestricted tree walk.
-                    foreach (string line in File.ReadAllLines(Path.Combine(packageRoot, "checksums.sha256")))
-                        if (line.Length > 66 && line.Substring(66).Replace('/', '\\').StartsWith("payload\\", StringComparison.OrdinalIgnoreCase))
-                            bytes += FileLengthLongPath(Path.Combine(packageRoot, SafeRelativePath(line.Substring(66))));
-                }
-                catch (Exception ex) { error = ex.Message; installLog = WriteFailureLog("setup", ex); }
-                PostUi(delegate {
-                    busy = false; verifyProgress.Visible = false;
-                    if (error == null)
-                    {
-                        verificationComplete = true; packageBytes = bytes; UpdateAvailableSpace();
-                        verifyStatus.Text = "安装包校验通过";
-                    }
-                    else
-                    {
-                        resultCode = InvalidPackageExitCode; verifyStatus.ForeColor = Color.Firebrick;
-                        verifyStatus.Text = "安装包校验失败，请重新下载完整安装包。";
-                        MessageBox.Show(this, "安装包未通过完整性校验。请重新下载并解压后重试。\n\n日志位置：\n" + installLog,
-                            Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                    ShowPage(0);
-                });
-            }));
-            thread.IsBackground = true; thread.Start();
-        }
         private string[] BlockingProcessRoots()
         {
             var roots = new List<string>();
+#if !SINGLE_FILE
             if (!string.IsNullOrWhiteSpace(packageRoot)) roots.Add(packageRoot);
+#endif
             string registered = FindRegisteredInstallLocation();
             if (!string.IsNullOrWhiteSpace(registered)) roots.Add(registered);
             if (!string.IsNullOrWhiteSpace(location.Text)) roots.Add(location.Text.Trim());
@@ -1197,15 +1213,9 @@ internal static class PortableSetup
             List<BlockingProcess> running = FindBlockingSetupProcesses(BlockingProcessRoots());
             if (running.Count == 0) return true;
             string message = "UGSci 正在运行。安装前需要关闭以下应用进程，包括从解压目录启动的副本。\n请先保存正在进行的工作。\n\n" +
-                FormatBlockingProcesses(running) + "\n\n现在关闭这些进程并继续安装？";
-            if (MessageBox.Show(this, message, Text, MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
-            KillBlockingSetupProcesses(running);
-            List<BlockingProcess> remaining = FindBlockingSetupProcesses(BlockingProcessRoots());
-            if (remaining.Count == 0) return true;
-            MessageBox.Show(this, "以下进程暂时无法关闭，请手动关闭后重试：\n\n" + FormatBlockingProcesses(remaining),
-                Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return false;
+                FormatBlockingProcesses(running) + "\n\n安装包校验通过后，关闭这些进程并继续安装？";
+            return MessageBox.Show(this, message, Text, MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
         private bool TryAcceptInstallLocation()
         {
@@ -1228,7 +1238,7 @@ internal static class PortableSetup
         {
             if (!TryAcceptInstallLocation() || !ConfirmCloseRunningApplications()) return;
             string dir = location.Text.Trim();
-            busy = true; progress = new InstallProgressState(); installProgress.Value = 0;
+            busy = true; extractionWeight = 0; progress = new InstallProgressState(); installProgress.Value = 0;
             elapsed.Restart(); clock.Start(); ShowPage(1); RenderProgress();
             bool noCli = forceNoCliPath || !addPath.Checked;
             bool noDesktop = !desktopShortcut.Checked;
@@ -1238,6 +1248,20 @@ internal static class PortableSetup
                     noDesktop, false, null, out logPath, delegate(string stage) {
                         PostUi(delegate {
                             if (!busy) return;
+                            if (stage.StartsWith("[UGSCI-EXTRACT] ", StringComparison.Ordinal))
+                            {
+                                string[] sizes = stage.Substring("[UGSCI-EXTRACT] ".Length).Split('|');
+                                long done, total;
+                                if (sizes.Length != 2 || !long.TryParse(sizes[0], out done) ||
+                                    !long.TryParse(sizes[1], out total) || total <= 0 || done < 0 || done > total) return;
+                                extractionWeight = 55;
+                                installProgress.Value = (int)(extractionWeight * (double)done / total);
+                                installPercent.Text = "总进度 " + installProgress.Value + "%";
+                                installStatus.Text = "正在解压应用文件…";
+                                installMetrics.Text = "已解压 " + FormatBytes(done) + " / " + FormatBytes(total);
+                                installNext.Text = "下一步：校验安装包";
+                                return;
+                            }
                             if (progress.Apply(stage)) RenderProgress();
                             if (!stage.StartsWith("[UGSCI-PROGRESS]", StringComparison.Ordinal))
                             {
@@ -1261,6 +1285,8 @@ internal static class PortableSetup
                     else
                     {
                         installProgress.Value = 100; installPercent.Text = "100%";
+                        launchOnFinish.Enabled = !File.Exists(Path.Combine(dir, "webview2-missing.txt"));
+                        launchOnFinish.Checked = launchOnFinish.Enabled;
                         completeStatus.Text = GetInstallCompleteMessage(dir, desktopShortcut.Checked);
                         allowClose = true; ShowPage(2);
                     }
@@ -1272,7 +1298,8 @@ internal static class PortableSetup
         {
             int phase = progress.Phase;
             installStatus.Text = phase >= 0 ? "正在" + InstallProgressState.PhaseLabels[phase] + "…" : "正在启动安装程序…";
-            installProgress.Value = progress.Percent; installPercent.Text = "总进度 " + progress.Percent + "%";
+            int percent = extractionWeight + (100 - extractionWeight) * progress.Percent / 100;
+            installProgress.Value = percent; installPercent.Text = "总进度 " + percent + "%";
             installMetrics.Text = progress.Total > 0 ? (phase == 3 ? "已复制 " + FormatBytes(progress.Done) + " / " + FormatBytes(progress.Total) :
                 "已校验 " + progress.Done + " / " + progress.Total + " 个文件") : "安装进度（按阶段）";
             installNext.Text = phase < 0 ? "下一步：校验安装包" :
@@ -1304,9 +1331,9 @@ internal static class PortableSetup
         private static string GetInstallCompleteMessage(string installDir, bool desktopShortcut)
         {
             string success = "UGSci 已安装完成。\n\n可以从开始菜单" + (desktopShortcut ? "或桌面快捷方式" : "") +
-                "启动应用。\n\n安装位置：\n" + installDir + "\n\n下载的 ZIP 和解压后的安装目录现在可以删除。";
+                "启动应用。\n\n安装位置：\n" + installDir + "\n\n现在可以删除下载的安装包。";
             if (string.IsNullOrWhiteSpace(installDir) || !File.Exists(Path.Combine(installDir, "webview2-missing.txt"))) return success;
-            return success + "\n\nWebView2 尚未安装成功。请运行安装目录中的 WebView2 安装程序后再启动桌面窗口。命令行与后台服务可正常使用。";
+            return success + "\n\nWebView2 尚未安装成功。请运行安装目录中的 WebView2 安装程序，或使用 Windows 离线安装包补齐运行库，再启动桌面窗口。命令行与后台服务可正常使用。";
         }
 
         private string FindInstallLocation()
@@ -1400,6 +1427,7 @@ internal static class PortableSetup
                         StringComparison.OrdinalIgnoreCase))
                     throw new ArgumentException("请选择磁盘中的文件夹，不能直接安装到磁盘根目录。");
 
+#if !SINGLE_FILE
                 string source = Path.GetFullPath(packageRoot).TrimEnd(
                     Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 string sourcePrefix = source + Path.DirectorySeparatorChar;
@@ -1408,6 +1436,7 @@ internal static class PortableSetup
                     installPrefix.StartsWith(sourcePrefix, StringComparison.OrdinalIgnoreCase) ||
                     sourcePrefix.StartsWith(installPrefix, StringComparison.OrdinalIgnoreCase))
                     throw new ArgumentException("安装文件夹与解压后的安装包目录必须相互独立，不能重叠或互相包含。");
+#endif
                 if (File.Exists(normalized) && !Directory.Exists(normalized))
                     throw new ArgumentException("所选位置是一个文件，请选择文件夹。");
 

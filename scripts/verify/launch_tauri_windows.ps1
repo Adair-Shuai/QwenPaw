@@ -1,9 +1,9 @@
-# Install Tauri via NSIS, launch the shell, and wait for the backend.
+# Install the Windows desktop, launch the shell, and wait for the backend.
 # Outputs BASE_URL to $env:GITHUB_ENV for subsequent steps.
 $ErrorActionPreference = "Stop"
 
-# 1. Install the preferred NSIS installer. If NSIS cannot package the large
-# bundled runtime, use the verified-build portable fallback, whose installer
+# 1. Install the single-file installer. For historical builds without the EXE,
+# use the verified offline ZIP, whose installer
 # script performs the same per-user registration and shortcut setup.
 $installer = Get-ChildItem dist/UGSci-Tauri-*-Windows-setup.exe -ErrorAction SilentlyContinue |
   Select-Object -First 1
@@ -12,7 +12,7 @@ if ($installer) {
   $proc = Start-Process -FilePath $installer.FullName -ArgumentList "/S" `
     -Wait -PassThru -NoNewWindow
   Write-Host "Installer exited with code $($proc.ExitCode)"
-  if ($proc.ExitCode -ne 0) { throw "NSIS installer failed (exit $($proc.ExitCode))" }
+  if ($proc.ExitCode -ne 0) { throw "Windows setup failed (exit $($proc.ExitCode))" }
 } else {
   $portable = Get-ChildItem dist/UGSci-Tauri-*-Windows-portable.zip -ErrorAction SilentlyContinue |
     Select-Object -First 1

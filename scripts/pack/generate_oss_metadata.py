@@ -93,6 +93,13 @@ def generate_metadata(
         product, {"zh-CN": product, "en-US": product}
     )
 
+    if platform == "win-tauri" and filename.lower().endswith("-windows-setup.exe"):
+        platform_suffix = {"zh-CN": "Windows 标准安装包", "en-US": "for Windows (standard installer)"}
+    elif platform == "win-tauri" and filename.lower().endswith("-windows-portable.zip"):
+        platform_suffix = {"zh-CN": "Windows 离线安装包", "en-US": "for Windows (offline installer)"}
+    elif platform == "win-tauri" and filename.lower().endswith("-windows-updater.exe"):
+        file_id = f"{product}-{platform}-updater-{version}"
+
     oss_path = f"/files/apps/{product}/{platform}/{filename}"
 
     metadata = {

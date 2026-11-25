@@ -6,6 +6,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import importlib.util
+import zipfile
 from pathlib import Path
 import subprocess
 import sys
@@ -76,6 +78,14 @@ internal static class InstallerUiProbe
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var assembly = Assembly.LoadFrom(args[0]);
+        assembly.GetType("PortableSetup").GetMethod("VerifyPackage",
+            BindingFlags.Static | BindingFlags.NonPublic)
+            .Invoke(null, new object[] { args[1] });
+        // The welcome page must work with the application file locked.
+        using (var held = new FileStream(
+            Path.Combine(args[1], "payload/UGSci.exe"),
+            FileMode.Open, FileAccess.Read, FileShare.None))
+        {
         Type stateType =
             assembly.GetType("PortableSetup+InstallProgressState");
         object state = Activator.CreateInstance(stateType, true);
@@ -91,7 +101,8 @@ internal static class InstallerUiProbe
         {
             Check((bool)apply.Invoke(state, new object[] { line }),
                 "Valid progress rejected");
-            percentages.Add((int)stateType.GetField("Percent").GetValue(state));
+            percentages.Add((int)stateType.GetField("Percent")
+                .GetValue(state));
         }
         foreach (string invalid in new[] {
             "[UGSCI-PROGRESS] copy|-1|100", "[UGSCI-PROGRESS] copy|101|100",
@@ -124,14 +135,9 @@ internal static class InstallerUiProbe
             form.ShowInTaskbar = false;
             form.Opacity = 0;
             form.Show();
-            DateTime limit = DateTime.UtcNow.AddSeconds(20);
-            while (!(bool)Get(form, "verificationComplete") && DateTime.UtcNow
-                < limit)
-            {
-                Application.DoEvents(); Thread.Sleep(10);
-            }
-            Check((bool)Get(form, "verificationComplete"),
-                "Real package verification did not complete");
+            Application.DoEvents();
+            Check(((Button)Get(form, "nextButton")).Enabled,
+                "Welcome waits for a full scan");
             var showPage = formType.GetMethod("ShowPage", Methods);
             showPage.Invoke(form, new object[] { 0 });
             Check(form.Text == "UGSci 安装", "Window is not Chinese");
@@ -146,6 +152,15 @@ internal static class InstallerUiProbe
             CheckBounds(form);
             if (scaleIndex == 0) Save(form, Path.Combine(args[2],
                 "settings.png"));
+            if (scaleIndex == 0)
+            {
+                formType.GetMethod("ApplyDarkOrContrastPalette", Methods)
+                    .Invoke(form, new object[] { false });
+                Check(form.BackColor.GetBrightness() < 0.3f &&
+                      form.ForeColor.GetBrightness() > 0.8f,
+                    "Dark installer has unreadable text");
+                Save(form, Path.Combine(args[2], "settings-dark.png"));
+            }
             object current = Get(form, "progress");
             apply.Invoke(current, new object[] {
                 "[UGSCI-PHASE] Copying application files|start" });
@@ -204,6 +219,7 @@ internal static class InstallerUiProbe
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             percentages = percentages, scales = 3 }));
         return 0;
+        }
     }
     private static void Save(Form form, string path)
     {
@@ -293,5 +309,110 @@ def test_chinese_setup_renders_all_steps_and_measured_progress(
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
     assert report == {"percentages": [2, 11, 23, 68, 98, 99], "scales": 3}
-    for name in ("settings", "installing", "details", "complete"):
+    for name in (
+        "settings",
+        "settings-dark",
+        "installing",
+        "details",
+        "complete",
+    ):
         assert (tmp_path / f"{name}.png").stat().st_size > 2000
+
+
+def test_single_file_setup_extracts_the_checked_standard_payload(
+    tmp_path: Path,
+) -> None:
+    builder = ROOT / "scripts/pack-tauri/build_windows_single_file.py"
+    spec = importlib.util.spec_from_file_location("single_file_setup", builder)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    files = {
+        "install.ps1": b"exit 0",
+        "payload/app.exe": b"native application",
+        "payload/" + "nested/" * 40 + "sample.txt": b"long path",
+        module.OFFLINE_RUNTIME: b"offline redistributable",
+    }
+    offline = tmp_path / "offline.zip"
+    manifest = "".join(
+        f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+        for name, data in files.items()
+    )
+    with zipfile.ZipFile(offline, "w") as archive:
+        archive.writestr(module.MANIFEST, manifest)
+        for name, data in files.items():
+            archive.writestr(name, data)
+    exe = tmp_path / "standard.exe"
+    with zipfile.ZipFile(offline) as archive:
+        module.build(exe, archive)
+
+    # Run the shipping extractor in a private, non-elevated test tree.
+    probe = tmp_path / "extract.ps1"
+    probe.write_text(
+        r"""
+param($Exe, $Dest)
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$a = [Reflection.Assembly]::LoadFrom($Exe)
+$flags = [Reflection.BindingFlags]"Static,NonPublic"
+$method = $a.GetType("PortableSetup").GetMethod("ExtractBundle", $flags)
+$archive = [IO.Compression.ZipFile]::OpenRead($Exe)
+$pin = $a.GetManifestResourceStream("UGSci.ManifestDigest")
+try { $method.Invoke($null, @($archive, $Dest, $pin, $null)) }
+finally { $pin.Dispose(); $archive.Dispose() }
+""",
+        encoding="utf-8-sig",
+    )
+
+    def extract(root: Path) -> subprocess.CompletedProcess:
+        root.mkdir()
+        return subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(probe),
+                str(exe),
+                str(root),
+            ],
+            capture_output=True,
+            check=False,
+            timeout=30,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+
+    root = tmp_path / "clean"
+    result = extract(root)
+    assert result.returncode == 0, result.stderr
+    for name, data in files.items():
+        if name == module.OFFLINE_RUNTIME:
+            assert not (root / name).exists()
+        else:
+            assert Path("\\\\?\\" + str(root / name)).read_bytes() == data
+    clean_exe = exe.read_bytes()
+    # Change the manifest while preserving the pin in the executable.
+    # Rejection must precede all payload writes.
+    with zipfile.ZipFile(exe) as archive:
+        entries = [
+            (info.filename, archive.read(info)) for info in archive.infolist()
+        ]
+        stub_length = min(info.header_offset for info in archive.infolist())
+    exe.write_bytes(clean_exe[:stub_length])
+    with zipfile.ZipFile(exe, "a") as archive:
+        for name, data in entries:
+            archive.writestr(
+                name,
+                data + b"x" if name == module.MANIFEST else data,
+            )
+    invalid_manifest = tmp_path / "manifest-mismatch"
+    assert extract(invalid_manifest).returncode != 0
+    assert not list(invalid_manifest.iterdir())
+    exe.write_bytes(clean_exe)
+    with zipfile.ZipFile(exe, "a") as archive:
+        archive.writestr("../escape", b"unexpected")
+    assert extract(tmp_path / "invalid").returncode != 0
+    assert not (tmp_path / "escape").exists()
+    with zipfile.ZipFile(offline) as archive, pytest.raises(ValueError):
+        module.verify_standard(exe, archive)

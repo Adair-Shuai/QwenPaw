@@ -233,6 +233,12 @@ jobs:
               $manifest.platform -ne 'windows-x86_64' -or $manifest.payload -ne 'payload') {
             throw 'Portable Windows version.json does not match the build target'
           }
+          $offlineCheck = Start-Process -FilePath (Join-Path $inspectRoot 'Setup.exe') `
+            -ArgumentList '--silent','--verify-only' -WindowStyle Hidden -Wait -PassThru
+          if ($offlineCheck.ExitCode -ne 0) { throw "Offline installer verification failed ($($offlineCheck.ExitCode))" }
+          $singleFile = "dist/UGSci-Tauri-${{ steps.version.outputs.version }}-Windows-setup.exe"
+          python scripts/pack-tauri/build_windows_single_file.py --portable $portable.FullName --exe $singleFile
+          if ($LASTEXITCODE -ne 0) { throw 'Single-file installer build or content verification failed' }
           Copy-Item -LiteralPath $portable.FullName -Destination "dist/UGSci-Tauri-${{ steps.version.outputs.version }}-Windows-portable.zip" -Force
           if (Test-Path -LiteralPath $bridgeSig -PathType Leaf) {
             python scripts/pack-tauri/generate_update_manifest.py stage `
@@ -247,7 +253,7 @@ jobs:
           if ('${{ inputs.require_updater_assets }}' -eq 'true' -and -not (Test-Path 'dist/tauri-windows-x86_64-updater.json')) {
             throw 'Production Windows migration bridge updater metadata is missing'
           }
-          Write-Host 'Staged ZIP + Setup.exe for first install and visible migration bridge for b5 update'
+          Write-Host 'Staged standard Setup, offline ZIP and signed migration bridge for b5 updates'
 
       - name: Verify desktop (Tauri Windows)
         timeout-minutes: 25
@@ -276,6 +282,7 @@ jobs:
         shell: pwsh
         run: |
           $patterns = @(
+            'dist/UGSci-Tauri-*-Windows-setup.exe',
             'dist/UGSci-Tauri-*-Windows-portable.zip',
             'dist/UGSci-Tauri-*-Windows-updater.exe',
             'dist/UGSci-Tauri-*-Windows-updater.exe.sig',
@@ -375,6 +382,8 @@ jobs:
         with:
           name: UGSci-Desktop-Tauri-Windows-${{ steps.version.outputs.version }}
           path: |
+            dist/UGSci-Tauri-*-Windows-setup.exe
+            dist/UGSci-Tauri-*-Windows-setup.exe.sha256
             dist/UGSci-Tauri-*-Windows-portable.zip
             dist/UGSci-Tauri-*-Windows-portable.zip.sha256
             dist/UGSci-Tauri-*-Windows-updater.exe
