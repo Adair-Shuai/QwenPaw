@@ -36,7 +36,6 @@ from ..constant import (
     WORKING_DIR,
 )
 from ..envs import load_envs_into_environ
-from ..local_models.manager import LocalModelManager
 from ..providers.provider_manager import ProviderManager
 from ..utils.daily_telemetry import start_daily_telemetry
 from ..utils.io_utils import run_sync_io
@@ -75,6 +74,7 @@ from .routers.tool_calls import router as tool_calls_router
 from .routers.voice import voice_router
 from .startup_state import startup_state
 from .startup_receipt import publish_startup_outcome
+from .routers.channel_callbacks import channel_callbacks_router
 
 # Apply log level on load so reload child process gets same level as CLI.
 logger = setup_logger(os.environ.get(LOG_LEVEL_ENV, "info"))
@@ -343,9 +343,6 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
         )
     # Provider initialization scans and may migrate persisted configuration.
     provider_manager = await asyncio.to_thread(ProviderManager.get_instance)
-    local_model_manager = await asyncio.to_thread(
-        LocalModelManager.get_instance,
-    )
 
     # --- AppServiceManager + WorkspaceRegistry ---
     app_services = None
@@ -470,7 +467,6 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
     # routers / agent_context that read app.state.multi_agent_manager.
     app.state.multi_agent_manager = workspace_registry
     app.state.provider_manager = provider_manager
-    app.state.local_model_manager = local_model_manager
     app.state.backup_manager = backup_manager
     app.state.plugin_loader = None
     app.state.automatic_plugin_updates = None
@@ -724,6 +720,10 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
             app.state.plugin_loader = plugin_loader
             app.state.plugin_registry = plugin_loader.registry
 
+            from ..plugins.local_model_legacy import (
+                load_upgraded_local_model,
+                prepare_startup_local_model,
+            )
             from .mcp_plugin_upgrade import prepare_startup_plugins
 
             await prepare_startup_plugins(
@@ -742,7 +742,20 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
                     )
             except (OSError, ValueError, KeyError, TypeError, RuntimeError):
                 logger.exception("Official channel migration pending")
-            logger.debug("Phase 1: startup-critical plugins registered")
+            deferred_providers = await prepare_startup_local_model(
+                plugin_loader,
+                provider_manager,
+            )
+            plugin_configs = load_config(get_config_path()).plugins
+            await plugin_loader.load_all_plugins(
+                configs=plugin_configs,
+                types=["provider"],
+                activate=True,
+                exclude=deferred_providers,
+            )
+            logger.debug(
+                "Phase 1: workspace plugins registered and providers activated",
+            )
             app.state.market_ready.set()
 
             plugin_configs = load_config(get_config_path()).plugins
@@ -750,6 +763,7 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
             # bundles before agents or the UI depend on them.
             await plugin_loader.load_all_plugins(
                 configs=plugin_configs,
+                exclude=deferred_providers,
             )
             plugin_loader.registry.set_runtime_helpers(
                 RuntimeHelpers(provider_manager=provider_manager),
@@ -762,6 +776,9 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
             }
             startup_state.update("resources", "正在准备扩展资源…", 50)
             await plugin_loader.activate_all_loaded()
+            from ..plugins._providers import restore_selected_providers
+
+            restore_selected_providers(plugin_loader.registry)
             from ..plugins.local_whisper import (
                 LocalWhisperInstallService,
                 dependency_status,
@@ -917,7 +934,7 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
                 )
             elif app.state.startup_ready.is_set():
                 startup_display.mark_finalizing()
-            provider_manager.start_local_model_resume(local_model_manager)
+
             startup_provider_ids = provider_manager.startup_sync_provider_ids()
             asyncio.create_task(
                 provider_manager.sync_startup_provider_models(
@@ -1001,6 +1018,10 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
             if app.state.startup_ready.is_set():
                 startup_display.complete(startup_elapsed)
                 startup_state.mark_ready()
+
+            if deferred_providers:
+                await load_upgraded_local_model(plugin_loader)
+
         except Exception as exc:
             if not app.state.startup_ready.is_set():
                 app.state.startup_failed = True
@@ -1056,18 +1077,6 @@ async def lifespan(  # pylint: disable=too-many-statements,too-many-branches
 
         await shutdown_browser_runtime()
 
-        local_model_mgr = getattr(app.state, "local_model_manager", None)
-        if local_model_mgr is not None:
-            logger.info("Stopping local model server...")
-            try:
-                await local_model_mgr.shutdown_server()
-            except Exception as exc:
-                logger.error(
-                    "Error shutting down local model server gracefully: %s",
-                    exc,
-                )
-                with suppress(OSError, RuntimeError, ValueError):
-                    local_model_mgr.shutdown_server_sync()
         # Stop AppServiceManager (ToolCoordinator shutdown, etc.)
         _app_svc = getattr(app.state, "app_services", None)
         if _app_svc is not None:
@@ -1381,6 +1390,7 @@ app.include_router(agent_scoped_router, prefix="/api")
 # Voice channel: Twilio-facing endpoints at root level (not under /api/).
 # POST /voice/incoming, WS /voice/ws, POST /voice/status-callback
 app.include_router(voice_router, tags=["voice"])
+app.include_router(channel_callbacks_router)
 
 
 # Console static files and SPA fallback

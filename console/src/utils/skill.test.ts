@@ -1,10 +1,10 @@
-import type { TFunction } from "i18next";
 /**
  * Skill source / automation / install-origin helpers used across the
  * skill pool UI. Pure presentation logic; defects here mislabel skill
  * state (e.g. show "synced" for a stale builtin).
  */
 import { describe, it, expect } from "vitest";
+import type { TFunction } from "i18next";
 import {
   getSkillDisplaySource,
   isSkillBuiltin,
@@ -122,6 +122,9 @@ describe("getPoolBuiltinStatusLabel", () => {
     expect(getPoolBuiltinStatusLabel("outdated", t)).toBe(
       "skillPool.statusOutdated",
     );
+    expect(getPoolBuiltinStatusLabel("removed", t)).toBe(
+      "skillPool.statusRemoved",
+    );
     expect(getPoolBuiltinStatusLabel("not_synced", t)).toBe(
       "skillPool.statusNotSynced",
     );
@@ -138,6 +141,10 @@ describe("getPoolBuiltinStatusLabel", () => {
 });
 
 describe("getPoolBuiltinStatusTone", () => {
+  it("treats a removed builtin source as neutral", () => {
+    expect(getPoolBuiltinStatusTone("removed")).toBe("neutral");
+  });
+
   it("maps outdated to the outdated tone", () => {
     expect(getPoolBuiltinStatusTone("outdated")).toBe("outdated");
   });

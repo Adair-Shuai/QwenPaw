@@ -300,6 +300,15 @@ def _stage_optional_plugins(project):
             "qwenpaw/plugins/bundled/optional/mcp",
             ("plugin.json", "plugin.py", "frontend/dist/index.js"),
         ),
+        "plugins/provider/local-llamacpp": (
+            "qwenpaw/plugins/bundled/provider/local-llamacpp",
+            (
+                "plugin.json",
+                "plugin.py",
+                "requirements.txt",
+                "runtime-release.json",
+            ),
+        ),
         "plugins/transcription/local-whisper": (
             "qwenpaw/plugins/bundled/transcription/local-whisper",
             ("plugin.json", "plugin.py"),

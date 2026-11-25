@@ -300,7 +300,8 @@ def write_text_atomic(
     mode is applied only after the complete content has been flushed and
     synced, immediately before atomic publication. Atomic replacement changes
     the destination directory entry, so hard links keep referring to the
-    previous inode.
+    previous inode. Transient Windows sharing violations are retried before
+    atomic publication.
 
     This guarantees complete-file visibility during normal operation. It
     does not promise power-loss durability because the parent directory is
@@ -394,7 +395,8 @@ def write_json_atomic(
     ``new_file_mode=0o644`` only for user workspace artifacts.
 
     Synchronous worker functions may use this directly. Async application
-    code should use :func:`write_json_atomic_async`.
+    code should use :func:`write_json_atomic_async`. See
+    :func:`write_text_atomic` for Windows replacement retry behavior.
     """
     write_text_atomic(
         path,

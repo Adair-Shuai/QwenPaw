@@ -747,6 +747,7 @@ cryptography==48.0.1 \
     #   dashscope
     #   google-auth
     #   joserfc
+    #   modelscope-hub
     #   pyjwt
     #   qwenpaw
     #   secretstorage
@@ -1707,7 +1708,9 @@ jsonschema-path==0.5.0 \
 jsonschema-specifications==2025.9.1 \
     --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe \
     --hash=sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d
-    # via jsonschema
+    # via
+    #   jsonschema
+    #   qwenpaw
 keyring==25.7.0 \
     --hash=sha256:be4a0b195f149690c166e850609a477c532ddbfbaed96a404d4e43f8d5e2689f \
     --hash=sha256:fe01bd85eb3f8fb3dd0405defdeac9a5b4f6f0439edbb3149577f244a2e8245b
@@ -2174,10 +2177,12 @@ modelscope==1.39.1 \
     --hash=sha256:40cc02051e4cd67931c70f1956b2a22efc1b35f2a432b5110204406d4a28e17f \
     --hash=sha256:c1567b9d319b11d815832d13c11f71a6413b19cf6374cef6937c54d830552a97
     # via qwenpaw
-modelscope-hub==0.2.0 \
-    --hash=sha256:00288d3e08ad7fadfdd7539f4dffa9d75f9006c43c73abd33ea51767317f001c \
-    --hash=sha256:84668c80c1d36d1fb1ea1ce17b707d77e044b92255288618c3b7de5b13834418
-    # via modelscope
+modelscope-hub==0.7.1 \
+    --hash=sha256:1e41a686a57831c3d8176cc041f2825944fe16ea579a0dbc1cc90df4d42a42f5 \
+    --hash=sha256:9210e99f775424dbc253b61d6acc1351a7de03e6b9cca9b75fa2f73b03fae8c2
+    # via
+    #   modelscope
+    #   qwenpaw
 more-itertools==11.1.0 \
     --hash=sha256:48e8f4d9e7e5878571ecf6f2b4e57634f93cd474cc8cfbd2376f2d11b396e30d \
     --hash=sha256:4b65538ae22f6fed0ce4874efd317463a7489796a0939fa66824dd542125a192
@@ -3491,6 +3496,7 @@ referencing==0.37.0 \
     #   jsonschema
     #   jsonschema-path
     #   jsonschema-specifications
+    #   qwenpaw
 reme-ai==0.4.2.0 \
     --hash=sha256:46ca0b1107ecdf9db7d82151f712e3bedc47f1dc2f1ad17b4673704c8bff7489 \
     --hash=sha256:8abc1476b569b95c6b5f466a16713c3c0c63ea76c157d5ce5ce23d4d83c15109

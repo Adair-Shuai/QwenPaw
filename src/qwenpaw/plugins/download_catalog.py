@@ -321,6 +321,7 @@ def _build_remote_plugin_catalog() -> dict[str, Any]:
 def _bundled_catalog_manifests() -> list[Path]:
     """Enumerate only the package-owned templates exposed by the catalog."""
     from ..market.builtin import get_builtin_hub_plugins_dir
+    from .local_model_legacy import bundled_local_source
 
     bundled_dir = Path(__file__).resolve().parent / "bundled"
     manifests = list(
@@ -328,6 +329,9 @@ def _bundled_catalog_manifests() -> list[Path]:
         if bundled_dir.is_dir()
         else get_builtin_hub_plugins_dir().glob("*/plugin.json"),
     )
+    local_manifest = bundled_local_source() / "plugin.json"
+    if local_manifest.is_file() and local_manifest not in manifests:
+        manifests.append(local_manifest)
     return sorted(manifests)
 
 

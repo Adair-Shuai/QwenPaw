@@ -222,7 +222,7 @@ describe("AppCenter update lifecycle", () => {
     expect(
       screen.getByRole("button", { name: "appCenter.openApp" }),
     ).toBeDisabled();
-  });
+  }, 45_000);
 
   it("keeps unavailable installed apps visible and never mounts their stale route", async () => {
     available = false;

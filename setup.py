@@ -148,4 +148,12 @@ packages += [
     "qwenpaw.plugins.bundled.transcription.local-whisper",
 ]
 packages += ["qwenpaw.plugins.bundled.optional.mcp"]
+packages += ["qwenpaw.plugins.bundled.provider"]
+packages += [
+    f"qwenpaw.plugins.bundled.provider.{name}"
+    for name in find_namespace_packages(
+        "plugins/provider",
+        exclude=("*.__pycache__", "*.node_modules"),
+    )
+]
 setup(packages=packages, cmdclass={"build_py": BuildPy, "sdist": SDist})

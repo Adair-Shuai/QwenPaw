@@ -15,7 +15,7 @@ plugins/apps/qwenpaw-data/ui/public/data-console/assets/*.css text eol=lf
 src/qwenpaw/providers/data/providers/*.json text eol=lf
 docs/patches/*.patch text eol=lf
 # Unified-diff context lines are checksummed runtime build inputs.
-docs/patches/piccolo-llama.cpp.patch -whitespace
+scripts/patches/piccolo-llama.cpp.patch -whitespace
 # Brand asset digests must survive Windows and Unix checkouts unchanged.
 scripts/pack/assets/*.svg text eol=lf
 console/public/*.svg text eol=lf
@@ -42,3 +42,4 @@ console/**/*.mdx text eol=lf
 console/**/*.yaml text eol=lf
 console/**/*.yml text eol=lf
 console/**/*.svg text eol=lf
+scripts/patches/*.patch text eol=lf

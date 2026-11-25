@@ -93,20 +93,23 @@ datas.append((str(REPO_ROOT / "plugins/hub"), "qwenpaw/plugins/bundled/hub"))
 # copy the whole author tree (which may contain node_modules or build caches).
 with (REPO_ROOT / "pyproject.toml").open("rb") as _pyproject:
     _packaging = tomllib.load(_pyproject)["tool"]["setuptools"]
-_optional_package = "qwenpaw.plugins.bundled.optional.mcp"
-_optional_source = REPO_ROOT / _packaging["package-dir"][_optional_package]
-for _pattern in _packaging["package-data"][_optional_package]:
-    for _path in sorted(_optional_source.glob(_pattern)):
-        if _path.is_file():
-            datas.append(
-                (
-                    str(_path),
-                    str(
-                        Path(*_optional_package.split("."))
-                        / _path.relative_to(_optional_source).parent
+for _optional_package in (
+    "qwenpaw.plugins.bundled.optional.mcp",
+    "qwenpaw.plugins.bundled.provider",
+):
+    _optional_source = REPO_ROOT / _packaging["package-dir"][_optional_package]
+    for _pattern in _packaging["package-data"][_optional_package]:
+        for _path in sorted(_optional_source.glob(_pattern)):
+            if _path.is_file():
+                datas.append(
+                    (
+                        str(_path),
+                        str(
+                            Path(*_optional_package.split("."))
+                            / _path.relative_to(_optional_source).parent
+                        ),
                     ),
-                ),
-            )
+                )
 datas += collect_tree(CONSOLE_DIST, "qwenpaw/console")
 # Ship the SDK adapter as source data, without analysing its optional imports.
 datas += collect_tree(
@@ -117,12 +120,6 @@ datas.append(
     (
         str(SRC / "browser/control_link/injected/engine.js"),
         "qwenpaw/browser/control_link/injected",
-    ),
-)
-datas.append(
-    (
-        str(SRC / "local_models/runtime-release.json"),
-        "qwenpaw/local_models",
     ),
 )
 
@@ -187,7 +184,6 @@ _metadata_pkgs = [
     "reme-auto-fin",
     "reme-daily-paper",
     "huggingface_hub",
-    "modelscope",
 ]
 for _pkg in _metadata_pkgs:
     try:
@@ -265,9 +261,6 @@ a = Analysis(
         "psutil",
         "multipart",
         "websockets",
-        "modelscope",
-        "modelscope.hub.api",
-        "modelscope.hub.snapshot_download",
         *collect_submodules("agentscope.tool._builtin._scripts"),
         *collect_submodules("agentscope.workspace._mcp_gateway"),
         *collect_submodules("chromadb"),
@@ -286,6 +279,7 @@ a = Analysis(
         "openai_codex",
         "codex_cli_bin",
         "qoder_agent_sdk",
+        "modelscope",
         "lark_oapi",
         "dingtalk_stream",
         "alibabacloud_dingtalk",
