@@ -585,6 +585,9 @@ class PluginProcess:
     def _make_peer(self, transport: FramedTransport) -> RpcPeer:
         return RpcPeer(transport)
 
+    async def _prepare_launch_resources(self, spec):
+        """Prepare runtime-specific resources before the handshake."""
+
     async def _launch(self, spec: PluginLaunchSpec) -> None:
         self._state, self._platform = "starting", self.initial_state
         self._last_error = None
@@ -635,6 +638,7 @@ class PluginProcess:
             budget=spec.startup_timeout,
         )
         try:
+            await self._prepare_launch_resources(spec)
 
             async def prepare_and_open():
                 self.log_startup("prepare_paths")

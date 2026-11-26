@@ -432,3 +432,144 @@ def test_desktop_build_wires_independent_layered_channel_pool(suffix):
         assert (
             "$env:PYTHONDONTWRITEBYTECODE = $previousDontWriteBytecode"
         ) in source
+
+
+def test_desktop_channel_sdk_offline_online_cache_and_upgrade(
+    tmp_path,
+    monkeypatch,
+):
+    """Check the installed provider, pinned cache and offline upgrade."""
+    from urllib import request
+    from qwenpaw.plugins import channel_sdk_packs as packs
+
+    runtime = _load("stage_channel_runtime")
+    site = tmp_path / "new/site"
+    site.mkdir(parents=True)
+    wheel = _wheel(
+        tmp_path,
+        "slack-sdk",
+        payload={"slack_sdk/sub.py": "VALUE = 42"},
+    )
+    runtime._extract_wheel(wheel, site)
+    url = "https://files.pythonhosted.org/packages/ab/12/cd/slack_sdk.whl"
+    monkeypatch.setattr(runtime, "_public_wheel", lambda _: url)
+    assert runtime._compact_sdk(site, wheel, "slack-sdk", True) == "slack_sdk"
+    module = site / "slack_sdk"
+    assert not (module / "sub.py").exists()
+    catalog = {
+        "environment": {"sys_platform": "win32"},
+        "requirements": {"slack-sdk": ["slack_sdk"]},
+        "plugins": {"slack": ["slack_sdk"]},
+        "owners": {"slack": "slack"},
+    }
+    (site.parent / "channel-sdks.json").write_text(json.dumps(catalog))
+    original = packs._pack(module)
+    assert original.read_bytes() == wheel.read_bytes()
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            "import sys; sys.path[:0]=sys.argv[1:]; "
+            "from slack_sdk.sub import VALUE; assert VALUE==42",
+            str(site),
+            str(REPO_ROOT / "src"),
+        ],
+        check=True,
+    )
+    previous = tmp_path / "old"
+    previous.mkdir()
+    original.parent.rename(previous / "optional-sdks")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    calls = []
+
+    def fetch(address, *, timeout):
+        assert timeout > 0
+        calls.append(address)
+        return io.BytesIO(wheel.read_bytes())
+
+    monkeypatch.setattr(request, "urlopen", fetch)
+    packs.prepare_channel_sdks(
+        site,
+        ["httpx", 'slack-sdk; sys_platform == "linux"'],
+    )
+    config = tmp_path / "config.json"
+    config.write_text('{"channels":{"slack":{"enabled":true}}}')
+    packs.prepare_upgrade(site, config, previous)
+    assert original.read_bytes() == wheel.read_bytes()
+    assert not calls
+    original.unlink()
+    packs.prepare_channel_sdks(site, ["slack-sdk"])
+    packs.prepare_channel_sdks(site, ["slack-sdk"])
+    assert calls == [url]
+    cached = packs._pack(module)
+    cached.write_bytes(b"corrupt")
+    monkeypatch.setattr(
+        request,
+        "urlopen",
+        lambda *a, **kw: io.BytesIO(b"broken"),
+    )
+    with pytest.raises(ValueError, match="checksum"):
+        packs.prepare_upgrade(site, config)
+    assert not original.exists()
+    config.write_text(
+        '{"channels":{"slack":{"enabled":true}},'
+        '"channel_plugin_state":{"uninstalled":["slack"]}}',
+    )
+    packs.prepare_upgrade(site, config)
+    assert not original.exists()
+
+
+def test_desktop_channel_sdk_native_resources_stay_on_disk(tmp_path):
+    runtime = _load("stage_channel_runtime")
+    wheel = _wheel(
+        tmp_path,
+        "slack-sdk",
+        payload={"slack_sdk/native.pyd": b"native"},
+    )
+    site = tmp_path / "site"
+    site.mkdir()
+    runtime._extract_wheel(wheel, site)
+    assert runtime._compact_sdk(site, wheel, "slack-sdk", False) is None
+    assert (site / "slack_sdk/native.pyd").read_bytes() == b"native"
+
+
+def test_windows_standard_setup_requires_verified_offline_sdk(tmp_path):
+    setup = _load("build_windows_single_file")
+    prefix = "payload/binaries/channel-runtime/"
+    data = b"immutable SDK"
+    digest = hashlib.sha256(data).hexdigest()
+    pack = prefix + "optional-sdks/" + digest + ".whl"
+    pin = prefix + "site/slack_sdk/desktop-sdk.json"
+    pins = {"delivery": "optional-sdks", "sha256": digest, "size": len(data)}
+    for scenario in ("valid", "corrupt", "missing"):
+        files = {
+            pin: json.dumps(pins).encode(),
+            setup.OFFLINE_RUNTIME: b"offline",
+        }
+        if scenario != "missing":
+            files[pack] = data
+        manifest = "".join(
+            hashlib.sha256(payload).hexdigest() + "  " + name + "\n"
+            for name, payload in files.items()
+        )
+        path = tmp_path / (scenario + ".zip")
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(setup.MANIFEST, manifest)
+            for name, payload in files.items():
+                archive.writestr(
+                    name,
+                    (
+                        b"bad"
+                        if scenario == "corrupt" and name == pack
+                        else payload
+                    ),
+                )
+        with zipfile.ZipFile(path) as archive:
+            if scenario == "valid":
+                _, retained = setup.standard_manifest(archive)
+                assert set(retained) == {pin}
+            else:
+                with pytest.raises(ValueError, match="optional channel SDK"):
+                    setup.standard_manifest(archive)

@@ -31,6 +31,8 @@ HOST_INPUTS = (
     "scripts/pack-tauri/windows_portable_bootstrap.cs",
     "scripts/pack-tauri/windows_single_file_setup.cs",
     "scripts/pack-tauri/build_windows_single_file.py",
+    "scripts/pack-tauri/stage_channel_runtime.py",
+    "src/qwenpaw/plugins/channel_sdk_packs.py",
     "scripts/pack-tauri/windows_portable_setup.manifest",
     "scripts/pack-tauri/windows_installer_io.cs",
     "scripts/pack-tauri/create_windows_portable_installer.ps1",

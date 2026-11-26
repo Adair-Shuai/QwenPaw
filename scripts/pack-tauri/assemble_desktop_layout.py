@@ -316,6 +316,26 @@ def verify_channel_runtime(root: Path, active: dict) -> None:
             check=True,
             timeout=60,
         )
+        if (support.parent / "channel-sdks.json").is_file():
+            subprocess.run(
+                [
+                    str(executable),
+                    "-I",
+                    "-B",
+                    str(
+                        Path(__file__)
+                        .with_name("verify_channel_sdks.py")
+                        .resolve(),
+                    ),
+                    str(support),
+                    str(backend),
+                    str(dependencies),
+                ],
+                env={**environment, "QWENPAW_DEPENDENCY_STATE_DIR": working},
+                cwd=working,
+                check=True,
+                timeout=600,
+            )
 
 
 def main() -> int:

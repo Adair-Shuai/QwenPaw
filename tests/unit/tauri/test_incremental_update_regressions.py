@@ -50,6 +50,8 @@ def test_windows_update_assistant_changes_require_a_host_upgrade(tmp_path):
         "scripts/pack-tauri/windows_portable_bootstrap.cs",
         "scripts/pack-tauri/windows_installer_io.cs",
         "scripts/pack-tauri/create_windows_portable_installer.ps1",
+        "scripts/pack-tauri/stage_channel_runtime.py",
+        "src/qwenpaw/plugins/channel_sdk_packs.py",
     )
     rust_build = (ROOT / "console/src-tauri/build.rs").read_text(
         encoding="utf-8",

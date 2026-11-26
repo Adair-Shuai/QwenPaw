@@ -18,6 +18,7 @@ import tempfile
 from types import SimpleNamespace
 import zipfile
 
+from .channel_sdk_packs import persisted_channel_enabled
 from .official_channel_catalog import (
     bundled_channel_owners,
     official_channel_for_plugin,
@@ -261,58 +262,22 @@ def bundled_channel_description(plugin_id: str):
         return deepcopy(cached["metadata"])
 
 
-def _persisted_channel_enabled(data, key):
-    channels = data.get("channels", {})
-    legacy_key = "weixin" if key == "wechat" else key
-    return (
-        channels.get(key, channels.get(legacy_key, {})).get("enabled") is True
-    )
-
-
 async def prepare_channel_upgrade():
-    # Keep source verification, preflight and replacement in one lifecycle
-    # transaction.
-    # pylint: disable=R0912,R0915
     """Prepare only persisted enabled channels during an explicit upgrade."""
     from ..utils.io_utils import run_sync_io
-
-    from ..constant import EnvVarLoader
     from ..config.utils import get_config_path, get_plugins_dir
+    from ..constant import EnvVarLoader
+    from .channel_sdk_packs import enabled_upgrade_channels
     from .lifecycle import UnloadMode
     from .loader import PluginLoader
-    from .settings import is_plugin_enabled
 
-    path = get_config_path()
-    raw = (
-        json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    settings, selected = await run_sync_io(
+        enabled_upgrade_channels,
+        get_config_path(),
+        bundled_channel_owners(),
+        EnvVarLoader.get_str("QWENPAW_ENABLED_CHANNELS", "").strip(),
+        EnvVarLoader.get_str("QWENPAW_DISABLED_CHANNELS", ""),
     )
-    saved = [raw]
-    for profile in raw.get("agents", {}).get("profiles", {}).values():
-        workspace = profile.get("workspace_dir")
-        if workspace:
-            agent_path = Path(workspace).expanduser() / "agent.json"
-            if agent_path.is_file():
-                saved.append(
-                    json.loads(agent_path.read_text(encoding="utf-8")),
-                )
-    settings = raw.get("plugins", {})
-    removed = raw.get("channel_plugin_state", {}).get("uninstalled", [])
-    owners = bundled_channel_owners()
-    allowed = set(owners)
-    enabled = EnvVarLoader.get_str("QWENPAW_ENABLED_CHANNELS", "").strip()
-    disabled = EnvVarLoader.get_str("QWENPAW_DISABLED_CHANNELS", "")
-    if enabled:
-        allowed.intersection_update(key.strip() for key in enabled.split(","))
-    else:
-        allowed.difference_update(key.strip() for key in disabled.split(","))
-    selected = {
-        plugin_id: key
-        for key, plugin_id in owners.items()
-        if key in allowed
-        and plugin_id not in removed
-        and is_plugin_enabled(settings.get(plugin_id))
-        and any(_persisted_channel_enabled(data, key) for data in saved)
-    }
     if not selected:
         return {}
 
@@ -361,9 +326,9 @@ async def prepare_channel_upgrade():
                         or binding.description.payload.descriptor.channel_key
                         != key
                     ):
-                        errors[plugin_id] = (
-                            "OFFICIAL_CHANNEL_IDENTITY_MISMATCH"
-                        )
+                        errors[
+                            plugin_id
+                        ] = "OFFICIAL_CHANNEL_IDENTITY_MISMATCH"
                         continue
                     await loader.lifecycle.preflight_backend(
                         binding,
@@ -447,7 +412,7 @@ def initialize_channel_policy():
                 continue
             plugin_id = owners[key]
             if plugin_id not in state.uninstalled and any(
-                _persisted_channel_enabled(data, key) for data in saved
+                persisted_channel_enabled(data, key) for data in saved
             ):
                 pending.add(plugin_id)
         state.legacy_pending = sorted(pending - set(state.uninstalled))

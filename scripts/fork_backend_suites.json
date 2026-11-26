@@ -1244,6 +1244,7 @@
       "test_desktop_keeps_task_packages_available_only_to_task_children"
     ],
     "tests/unit/plugins/test_plugin_process.py": [
+      "test_offline_upgrade_preflight_observes_site_under_maintenance",
       "test_dependency_resolution_reuses_consumer_bundled_provider",
       "test_dependency_preparation_rejects_protected_environment"
     ],
@@ -1374,6 +1375,9 @@
       "test_desktop_spec_reaches_analysis_without_vendor_sdks"
     ],
     "tests/unit/tauri/test_layered_channel_build.py": [
+      "test_desktop_channel_sdk_offline_online_cache_and_upgrade",
+      "test_desktop_channel_sdk_native_resources_stay_on_disk",
+      "test_windows_standard_setup_requires_verified_offline_sdk",
       "test_layered_channel_wheels_resolve_real_offline_dependency_closure",
       "test_layered_channel_missing_dependency_stops_build",
       "test_desktop_build_wires_independent_layered_channel_pool"

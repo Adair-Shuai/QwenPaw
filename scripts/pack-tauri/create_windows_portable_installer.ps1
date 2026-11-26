@@ -1144,6 +1144,15 @@ if ($DeferredCommit) { Write-InstallTransaction -Stage "prepared" }
 $previousTreeMoved = $false
 $newTreeActivated = $false
 try {
+  $sdkRoot = Join-Path $stagingDir "binaries\channel-runtime"
+  if (($existingInstallDir -or $hasExistingUserData) -and (Test-Path -LiteralPath (Join-Path $sdkRoot "channel-sdks.json"))) {
+    Start-InstallerPhase "Preparing installed channels"
+    $stagedPython = Resolve-InstalledComponent -Root $stagingDir -Id "python-runtime"
+    $site = Join-Path $sdkRoot "site"
+    & (Join-Path $stagedPython "python\python.exe") -I -S -B (Join-Path $site "qwenpaw\plugins\channel_sdk_packs.py") $site (Join-Path $backupPlan.WorkingDir "config.json") (Join-Path $installDir "binaries\channel-runtime")
+    if ($LASTEXITCODE -ne 0) { throw "Could not prepare enabled channels. Retry or use the offline installer." }
+    Complete-InstallerPhase "Preparing installed channels"
+  }
   Start-InstallerPhase "Activating installation"
   # Moving the previous tree is the first destructive mutation and therefore
   # must be covered by the rollback handler below.

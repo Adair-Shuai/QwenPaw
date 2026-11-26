@@ -544,7 +544,7 @@ class ChannelBackend:
                 warning.partition(":")[0]
                 for warning in snapshot.warnings
                 if warning.endswith(
-                    ": DEPENDENCY_ENVIRONMENT_AMBIGUOUS; attempting load"
+                    ": DEPENDENCY_ENVIRONMENT_AMBIGUOUS; attempting load",
                 )
             }
             if ambiguous:
@@ -574,7 +574,7 @@ class ChannelBackend:
                     before != await run_sync_io(witness, snapshot)
                 ):
                     raise RuntimeError(
-                        "DEPENDENCY_ENVIRONMENT_IDENTITY_CHANGED"
+                        "DEPENDENCY_ENVIRONMENT_IDENTITY_CHANGED",
                     )
                 return observed
             metadata_before = await run_sync_io(witness, snapshot)
@@ -770,6 +770,20 @@ class ChannelBackend:
         if not allow_install and not probe:
             return
         self.require_selection(description)
+        settings = self.runtime_for(description)
+        if (
+            allow_install
+            and settings is not None
+            and settings.runtime_identity is not None
+        ):
+            from ..utils.io_utils import run_sync_io
+            from .channel_sdk_packs import prepare_channel_sdks
+
+            await run_sync_io(
+                prepare_channel_sdks,
+                settings.support_root,
+                description.requirements,
+            )
 
         async def inspect():
             return await self.services.prepare_candidate(

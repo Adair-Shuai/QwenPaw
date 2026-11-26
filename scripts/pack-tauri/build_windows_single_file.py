@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -21,19 +23,50 @@ def standard_manifest(
 ) -> tuple[bytes, dict[str, str]]:
     hashes = {}
     lines = []
+    excluded = {OFFLINE_RUNTIME}
+    pack_sizes = {}
+    optional_pins = {}
     for line in offline.read(MANIFEST).decode("utf-8-sig").splitlines():
         digest, name = line.split("  ", 1)
         if name in hashes or len(bytes.fromhex(digest)) != 32:
             raise ValueError(f"invalid digest or duplicate entry: {name}")
         hashes[name] = digest.lower()
-        if name != OFFLINE_RUNTIME:
+        pack = re.fullmatch(
+            r"payload/binaries/channel-runtime/optional-sdks/([0-9a-f]{64})\.whl",
+            name,
+        )
+        if pack:
+            if pack[1] != hashes[name]:
+                raise ValueError("optional channel SDK digest mismatch")
+            with offline.open(name) as stream:
+                checksum = hashlib.sha256()
+                while block := stream.read(256 * 1024):
+                    checksum.update(block)
+                actual = checksum.hexdigest()
+            if actual != pack[1]:
+                raise ValueError("optional channel SDK content mismatch")
+            pack_sizes[actual] = offline.getinfo(name).file_size
+            excluded.add(name)
+        elif re.fullmatch(
+            r"payload/binaries/channel-runtime/site/[a-zA-Z_][\w]*/desktop-sdk\.json",
+            name,
+        ):
+            pin = json.loads(offline.read(name))
+            if pin["delivery"] == "optional-sdks":
+                optional_pins[pin["sha256"]] = pin["size"]
+        if name not in excluded:
             lines.append(line)
     if (
         set(offline.namelist()) != set(hashes) | {MANIFEST}
         or len(offline.infolist()) != len(hashes) + 1
     ):
         raise ValueError("offline archive differs from its manifest")
-    del hashes[OFFLINE_RUNTIME]
+    if optional_pins != pack_sizes:
+        raise ValueError(
+            "optional channel SDK pins differ from offline payload",
+        )
+    for name in excluded:
+        del hashes[name]
     return ("\n".join(lines) + "\n").encode(), hashes
 
 

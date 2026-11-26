@@ -93,6 +93,20 @@ class ChannelProcess(PluginProcess):
     component_states = {"connecting", "connected", "disconnected", "failed"}
     failed_reason = "PLATFORM_START_FAILED"
 
+    async def _prepare_launch_resources(self, spec):
+        if (
+            self._mode in {"run", "manage"}
+            and spec.runtime_identity is not None
+        ):
+            from ...plugins.channel_sdk_packs import prepare_channel_sdks
+            from ...utils.io_utils import run_sync_io
+
+            await run_sync_io(
+                prepare_channel_sdks,
+                spec.support_root,
+                spec.requirements,
+            )
+
     def _launch_environment(self) -> dict[str, str]:
         """Project this runtime's resolved paths into channel workers only."""
         from ...constant import WORKING_DIR

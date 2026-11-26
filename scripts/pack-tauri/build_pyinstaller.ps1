@@ -329,7 +329,7 @@ $RUNTIME_RELEASE = (Get-Content (Join-Path $PYTHON_RUNTIME_DIR ".python-runtime-
 & $PYTHON_BIN (Join-Path $PSScriptRoot "stage_channel_runtime.py") `
     --python $NATIVE_HOST_PYTHON --wheel $HOST_WHEEL `
     --resource-dir (Join-Path $REPO_ROOT "console\src-tauri") `
-    --wheelhouse $CHANNEL_WHEELS --python-runtime-release $RUNTIME_RELEASE
+    --wheelhouse $CHANNEL_WHEELS --python-runtime-release $RUNTIME_RELEASE --check-public-sdks
 Assert-LastExit "Readable channel runtime staging failed"
 
 Write-Host "== Staging bundled Node runtime ==" -ForegroundColor Yellow

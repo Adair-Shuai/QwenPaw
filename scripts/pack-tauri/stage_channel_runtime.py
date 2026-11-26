@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 import csv
 from email.parser import BytesParser
 import hashlib
@@ -21,6 +22,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+from urllib.request import Request, urlopen
 import zipfile
 
 import packaging
@@ -188,7 +190,114 @@ def _extract_wheel(path: Path, site: Path) -> None:
                 csv.writer(stream).writerows(rows)
 
 
-def _validate_closure(snapshot: dict, host_version: str) -> None:
+# These SDKs expose ordinary importable packages. A changed upstream layout
+# with native modules, resources or namespaces stays on the normal wheel path.
+_ARCHIVABLE_SDKS = {
+    "lark-oapi": "lark_oapi",
+    "alibabacloud-dingtalk": "alibabacloud_dingtalk",
+    "slack-bolt": "slack_bolt",
+    "slack-sdk": "slack_sdk",
+    "twilio": "twilio",
+    "python-telegram-bot": "telegram",
+}
+
+
+def _public_wheel(wheel):
+    """Only advertise the immutable PyPI object when this build can read it."""
+    blob = wheel.read_bytes()
+    key = hashlib.blake2b(blob, digest_size=32).hexdigest()
+    url = (
+        f"https://files.pythonhosted.org/packages/{key[:2]}/{key[2:4]}/"
+        f"{key[4:]}/{wheel.name}"
+    )
+    try:
+        with urlopen(Request(url, method="HEAD"), timeout=5) as response:
+            if response.status == 200 and response.headers.get(
+                "Content-Length",
+            ) == str(len(blob)):
+                return url
+    except OSError:
+        pass
+    return ""
+
+
+def _compact_sdk(site, wheel, dependency, check_public):
+    module = _ARCHIVABLE_SDKS.get(dependency)
+    if module is None:
+        return None
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+        sources = sorted(
+            name
+            for name in names
+            if name.startswith(module + "/") and not name.endswith("/")
+        )
+        if not sources or any(
+            not (name.endswith(".py") or name.endswith("/py.typed"))
+            or any(
+                str(parent / "__init__.py") not in names
+                for parent in PurePosixPath(name).parents
+                if parent.parts
+            )
+            for name in sources
+        ):
+            return None
+        record_name = next(
+            name for name in names if name.endswith(".dist-info/RECORD")
+        )
+    record = site / record_name
+    with record.open(encoding="utf-8", newline="") as stream:
+        rows = {row[0]: row for row in csv.reader(stream)}
+    if not set(sources).issubset(rows):
+        raise ValueError("Unowned channel SDK module")
+    digest = _digest(wheel)
+    url = _public_wheel(wheel) if check_public else ""
+    delivery = "optional-sdks" if url else "offline-sdks"
+    directory = site.parent / delivery
+    directory.mkdir(exist_ok=True)
+    shutil.copyfile(wheel, directory / (digest + ".whl"))
+    pin = {
+        "sha256": digest,
+        "size": wheel.stat().st_size,
+        "delivery": delivery,
+        "url": url,
+    }
+    # Only remove this wheel's individual members. Shared/unowned files are
+    # never removed recursively. The private staging tree is discarded on error.
+    for name in sources:
+        if name.endswith(".py"):
+            (site / name).unlink()
+            del rows[name]
+    for folder in sorted((site / module).rglob("*"), reverse=True):
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+    for name, content in {
+        module
+        + "/__init__.py": (
+            "from qwenpaw.plugins.channel_sdk_packs import load_sdk as _load_sdk\n"
+            "_load_sdk(globals())\n"
+        ).encode(),
+        module + "/desktop-sdk.json": json.dumps(pin, sort_keys=True).encode(),
+    }.items():
+        if name in rows or (site / name).exists():
+            raise ValueError("Channel SDK bootstrap path collision")
+        (site / name).write_bytes(content)
+        hashed = (
+            base64.urlsafe_b64encode(hashlib.sha256(content).digest())
+            .decode()
+            .rstrip("=")
+        )
+        rows[name] = (name, "sha256=" + hashed, str(len(content)))
+    with record.open("w", encoding="utf-8", newline="") as stream:
+        csv.writer(stream).writerows(rows[key] for key in sorted(rows))
+    return module
+
+
+def _validate_closure(
+    snapshot: dict,
+    host_version: str,
+    roots=None,
+) -> set[str]:
     """Validate installed metadata, using pip's already-resolved wheel set."""
     rows = {}
     for row in snapshot["distributions"]:
@@ -197,7 +306,11 @@ def _validate_closure(snapshot: dict, host_version: str) -> None:
     tags = set(snapshot["python"]["supported_tags"])
     if not tags:
         raise ValueError("Target Python requires packaging metadata/tags")
-    pending = [Requirement(f"qwenpaw[channels]=={host_version}")]
+    pending = (
+        [Requirement(f"qwenpaw[channels]=={host_version}")]
+        if roots is None
+        else list(roots)
+    )
     visited = set()
     while pending:
         requirement = pending.pop()
@@ -238,6 +351,53 @@ def _validate_closure(snapshot: dict, host_version: str) -> None:
                 for extra in ({""} | set(requirement.extras))
             ):
                 pending.append(child)
+    return {name for name, _extras in visited}
+
+
+def _write_sdk_catalog(index, modules, snapshot, version, staged):
+    requirements = {name: [module] for name, module in modules.items()}
+    plugins = {}
+    owners = {}
+    for row in json.loads(index.read_bytes())["plugins"]:
+        plugin = row["plugin_id"]
+        with zipfile.ZipFile(index.parent / row["filename"]) as archive:
+            descriptor = json.loads(archive.read(plugin + "/plugin.json"))[
+                "entry"
+            ]["descriptor"]
+            key = json.loads(archive.read(plugin + "/" + descriptor))[
+                "channel_key"
+            ]
+            owners[key] = plugin
+            raw = archive.read(plugin + "/requirements.txt").decode(
+                "utf-8-sig",
+            )
+        chosen = set()
+        for line in raw.splitlines():
+            declaration = line.partition("#")[0].strip()
+            if not declaration:
+                continue
+            req = Requirement(declaration)
+            if req.marker and not req.marker.evaluate(snapshot["environment"]):
+                continue
+            closure = _validate_closure(snapshot, version, [req])
+            needed = {modules[name] for name in closure & modules.keys()}
+            if needed:
+                chosen.update(needed)
+                name = canonicalize_name(req.name)
+                requirements[name] = sorted(
+                    needed | set(requirements.get(name, [])),
+                )
+        plugins[plugin] = sorted(chosen)
+    catalog = {
+        "environment": snapshot["environment"],
+        "requirements": requirements,
+        "owners": owners,
+        "plugins": plugins,
+    }
+    (staged / "channel-sdks.json").write_text(
+        json.dumps(catalog, sort_keys=True),
+        encoding="utf-8",
+    )
 
 
 # Closed identity guards are kept together for auditability.
@@ -392,6 +552,7 @@ def stage_channel_runtime(
     resource_dir: Path,
     wheelhouse: Path | None = None,
     python_runtime_release: str = "local-verification",
+    check_public_sdks: bool = False,
 ) -> Path:
     """Return a validated runtime manifest; publish nothing on failure."""
     root = resource_dir.resolve(strict=True)
@@ -421,19 +582,36 @@ def stage_channel_runtime(
         site = staged / "site"
         site.mkdir()
         _extract_wheel(wheel, site)
-        selected = {"qwenpaw"}
+        artifacts = {}
         for artifact in _dependency_wheels(wheelhouse):
             dependency, _version = _wheel_metadata(artifact)
             if dependency in native_names or dependency == "qwenpaw":
                 continue
-            if dependency in selected:
+            if dependency in artifacts:
                 raise ValueError(f"Duplicate wheel provider: {dependency}")
-            selected.add(dependency)
             _extract_wheel(artifact, site)
+            artifacts[dependency] = artifact
         snapshot = _snapshot(python, site)
-        _validate_closure(snapshot, version)
+        channels = _validate_closure(snapshot, version)
         index = site / "qwenpaw/official_channels/index.json"
         _validate_official_resources(site, version)
+        core = _validate_closure(snapshot, version, [Requirement("qwenpaw")])
+        modules = {}
+        optional = (artifacts.keys() & channels) - core
+        if not (site / "qwenpaw/plugins/channel_sdk_packs.py").is_file():
+            # An older host wheel still expects ordinary installed providers.
+            optional.clear()
+        for dependency in sorted(optional):
+            module = _compact_sdk(
+                site,
+                artifacts[dependency],
+                dependency,
+                check_public_sdks,
+            )
+            if module:
+                modules[dependency] = module
+        if modules:
+            _write_sdk_catalog(index, modules, snapshot, version, staged)
         support = "binaries/channel-runtime/site"
         manifest = {
             "schema_version": 1,
@@ -464,6 +642,7 @@ def main() -> None:
     parser.add_argument("--wheel", required=True, type=Path)
     parser.add_argument("--resource-dir", required=True, type=Path)
     parser.add_argument("--wheelhouse", type=Path)
+    parser.add_argument("--check-public-sdks", action="store_true")
     parser.add_argument(
         "--python-runtime-release",
         default="local-verification",

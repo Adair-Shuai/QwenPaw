@@ -269,6 +269,9 @@ REQUIRED_CASES = {
         "test_desktop_spec_reaches_analysis_without_vendor_sdks",
     },
     "tests/unit/tauri/test_layered_channel_build.py": {
+        "test_desktop_channel_sdk_offline_online_cache_and_upgrade",
+        "test_desktop_channel_sdk_native_resources_stay_on_disk",
+        "test_windows_standard_setup_requires_verified_offline_sdk",
         "test_channel_runtime_excludes_bundled_plugins_with_record_integrity",
         "test_channel_runtime_checks_unsafe_bundled_member_before_filtering",
         "test_layered_channel_wheels_resolve_real_offline_dependency_closure",
@@ -331,6 +334,7 @@ REQUIRED_CASES = {
         "test_bundled_guard_uses_the_consumers_observed_version",
     },
     "tests/unit/plugins/test_plugin_process.py": {
+        "test_offline_upgrade_preflight_observes_site_under_maintenance",
         "test_dependency_resolution_reuses_consumer_bundled_provider",
         "test_dependency_preparation_rejects_protected_environment",
     },
