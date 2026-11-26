@@ -99,6 +99,22 @@ def test_directory_measurement_counts_actual_bytes_and_never_starts(
     assert (installation / "runtime" / "settings.json").read_bytes() == b"abc"
 
 
+def test_windows_platform_label_without_probing(monkeypatch, tmp_path, capsys):
+    monkeypatch.delattr(os, "uname", raising=False)
+    monkeypatch.setattr(
+        sys,
+        "getwindowsversion",
+        lambda: SimpleNamespace(platform_version=(10, 0, 26100)),
+        raising=False,
+    )
+    monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "x86")
+    monkeypatch.setenv("PROCESSOR_ARCHITEW6432", "AMD64")
+    assert FOOTPRINT.main(["--root", str(tmp_path)]) == 0
+    assert json.loads(capsys.readouterr().out)["platform"] == (
+        "Windows-10.0.26100-AMD64"
+    )
+
+
 def test_directory_links_are_reported_and_not_followed(tmp_path: Path) -> None:
     root = tmp_path / "installation"
     root.mkdir()

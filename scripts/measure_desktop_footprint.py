@@ -690,12 +690,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def _platform_label() -> str:
-    """Describe the OS without subprocess-based macOS platform probes."""
+    """Describe the host without starting a process during a directory scan."""
     native_uname = getattr(os, "uname", None)
     if native_uname is not None:
         system = native_uname()
         return f"{system.sysname}-{system.release}-{system.machine}"
-    return platform.platform()
+    windows_version = getattr(sys, "getwindowsversion", None)
+    if windows_version is not None:
+        major, minor, build = windows_version().platform_version
+        machine = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get(
+            "PROCESSOR_ARCHITECTURE",
+            "unknown",
+        )
+        return f"Windows-{major}.{minor}.{build}-{machine}"
+    return sys.platform
 
 
 def main(argv: list[str] | None = None) -> int:
