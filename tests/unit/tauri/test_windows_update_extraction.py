@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import zipfile
@@ -38,11 +40,70 @@ using System.Web.Script.Serialization;
 
 internal static class ExtractorProbe
 {
+    [STAThread]
     private static int Main(string[] args)
     {
         var assembly = Assembly.LoadFrom(args[0]);
         var owner = assembly.GetType("UGSciUpdateAssistant").GetNestedType(
             "UpdateForm", BindingFlags.NonPublic);
+        if (args[1] == "--failed-update")
+        {
+            var optionsType = owner.DeclaringType.GetNestedType(
+                "Options", BindingFlags.NonPublic);
+            var options = Activator.CreateInstance(optionsType, true);
+            optionsType.GetField("PackagePath").SetValue(options, args[2]);
+            optionsType.GetField("ExpectedSha256").SetValue(options, args[3]);
+            optionsType.GetField("TargetVersion").SetValue(options, "1.0");
+            using (var form = (System.Windows.Forms.Form)
+                Activator.CreateInstance(owner, new object[] { options }))
+            {
+                var handle = form.Handle;
+                owner.GetMethod("RunUpdate",
+                    BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Invoke(form, null);
+                System.Windows.Forms.Application.DoEvents();
+                foreach (System.Windows.Forms.Control c in form.Controls)
+                    if (c.Text == "Open log" && c.Enabled) return 0;
+                return 1;
+            }
+        }
+        if (args[1] == "--recover")
+        {
+            try {
+                owner.GetMethod("RecoverInterruptedTransactions",
+                    BindingFlags.NonPublic | BindingFlags.Static).Invoke(
+                        null, new object[] { args[2], null });
+                return 0;
+            } catch (TargetInvocationException e) {
+                Console.Error.WriteLine(e.InnerException.Message);
+                return 1;
+            }
+        }
+        if (args[1] == "--setup-diagnostics")
+        {
+            var flags = BindingFlags.NonPublic | BindingFlags.Static;
+            var bootstrap = Assembly.LoadFrom(args[2])
+                .GetType("PortableSetup");
+            var started = DateTime.UtcNow;
+            var setup = bootstrap.GetMethod("RunPowerShell", flags).Invoke(
+                null, new object[] {
+                    args[3], args[4], new string[0], false, null });
+            var log = new List<string>();
+            var read = owner.GetMethod("ReadSetupFailure", flags);
+            int pid = Process.GetCurrentProcess().Id;
+            object[] call = {
+                args[3], pid, started, new Action<string>(log.Add) };
+            string reason = (string)read.Invoke(null, call);
+            call[2] = started.AddDays(1);
+            string missing = (string)read.Invoke(null, call);
+            var resultType = setup.GetType();
+            Console.WriteLine(new JavaScriptSerializer().Serialize(new {
+                reason, missing, log,
+                code = resultType.GetField("ExitCode").GetValue(setup),
+                detail = resultType.GetField("ErrorDetail").GetValue(setup)
+            }));
+            return 0;
+        }
         if (args[1] == "--shortcuts")
         {
             var flags = BindingFlags.NonPublic | BindingFlags.Static;
@@ -113,12 +174,17 @@ def compile_extractor(
     )
     assert compiler is not None, "Windows desktop build requires csc.exe"
     directory.mkdir(parents=True, exist_ok=True)
-    assembly, probe = directory / "assistant.dll", directory / "probe.exe"
+    assembly, probe = (
+        directory / (source.stem + ".dll"),
+        directory / "probe.exe",
+    )
     harness = directory / "probe.cs"
     harness.write_text(HARNESS, encoding="utf-8")
+    # Use the shipping source's framework targeting on the probe executable.
+    # Framework path compatibility switches come from the entry assembly.
     for output, target, inputs in (
-        (assembly, "library", source),
-        (probe, "exe", harness),
+        (assembly, "library", [str(source)]),
+        (probe, "exe", ["/main:ExtractorProbe", str(source), str(harness)]),
     ):
         result = subprocess.run(
             [
@@ -128,7 +194,7 @@ def compile_extractor(
                 f"/target:{target}",
                 f"/out:{output}",
                 *(f"/reference:{name}" for name in REFERENCES),
-                str(inputs),
+                *inputs,
             ],
             capture_output=True,
             text=True,
@@ -158,9 +224,136 @@ def run_extractor(
     return result.returncode, json.loads(result.stdout)
 
 
+def test_setup_failure_reaches_assistant_with_matching_process_log(
+    tmp_path,
+    compiled_extractor,
+):
+    probe, assistant = compiled_extractor
+    _, setup = compile_extractor(
+        tmp_path / "setup",
+        SOURCE.with_name("windows_portable_bootstrap.cs"),
+    )
+    script = tmp_path / "test setup.ps1"
+    script.write_text(
+        "Write-Output 'backup phase reached'\n"
+        "[Console]::Error.WriteLine('Cannot copy workspace data')\nexit 1\n",
+        encoding="utf-8-sig",
+    )
+    result = subprocess.run(
+        [
+            str(probe),
+            str(assistant),
+            "--setup-diagnostics",
+            str(setup),
+            str(tmp_path),
+            str(script),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        env={**os.environ, "TEMP": str(tmp_path), "TMP": str(tmp_path)},
+    )
+    report = json.loads(result.stdout)
+    assert report["code"] == 1
+    assert report["reason"] == report["detail"] == "Cannot copy workspace data"
+    assert "backup phase reached" in report["log"][0]
+    assert "installing account" in report["missing"]
+    assert len(report["log"]) == 1
+
+
+@pytest.mark.parametrize("stage", ["prepared", "old-moved"])
+def test_unavailable_recovery_material_blocks_setup_and_retains_transaction(
+    tmp_path,
+    compiled_extractor,
+    stage,
+):
+    probe, assistant = compiled_extractor
+    install = str(tmp_path / "old")
+    journal = tmp_path / "install-transaction-test.json"
+    journal.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "stage": stage,
+                "install_dir": install,
+                "backup_dir": str(tmp_path / (".ug-b-" + "a" * 32)),
+                "previous_uninstall_values": [
+                    {"name": "InstallLocation", "value": install},
+                ],
+            },
+        ),
+        encoding="utf-8",
+    )
+    original = journal.read_bytes()
+    result = subprocess.run(
+        [str(probe), str(assistant), "--recover", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    assert result.returncode == 1
+    assert "backup" in result.stderr
+    assert journal.read_bytes() == original
+    assert not list(tmp_path.glob("*.invalid-*"))
+
+
 @pytest.fixture(scope="module", name="compiled_extractor")
 def _compiled_extractor(tmp_path_factory):
     return compile_extractor(tmp_path_factory.mktemp("update-extractor"))
+
+
+def test_failed_update_preserves_history_and_cleans_only_its_extraction(
+    tmp_path,
+):
+    # Redirect LocalAppData only; run the normal update and failure handlers.
+    source = SOURCE.read_text(encoding="utf-8")
+    redirected = 'Environment.GetEnvironmentVariable("UGSCI_TEST_ROOT")'
+    source, count = re.subn(
+        r"Environment\.GetFolderPath\(\s*"
+        r"Environment\.SpecialFolder\.LocalApplicationData\)",
+        redirected,
+        source,
+    )
+    assert count >= 2
+    assistant_source = tmp_path / SOURCE.name
+    assistant_source.write_text(source, encoding="utf-8")
+    probe, assistant = compile_extractor(
+        tmp_path / "compiled",
+        assistant_source,
+    )
+    archive = tmp_path / "incomplete.zip"
+    with zipfile.ZipFile(archive, "w") as output:
+        name = "payload/" + "nested-channel/" * 22 + "example.txt"
+        output.writestr(name, "fixture")
+    sibling = tmp_path / "UGSci/u/keep"
+    sibling.mkdir(parents=True)
+    (sibling / "marker").write_text("keep", encoding="utf-8")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    subprocess.run(
+        [str(probe), str(assistant), "--failed-update", str(archive), digest],
+        env={**os.environ, "UGSCI_TEST_ROOT": str(tmp_path)},
+        check=True,
+        capture_output=True,
+        timeout=30,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    updates = tmp_path / "UGSci/updates"
+    (log,) = updates.glob("update-*.log")
+    history = log.read_text(encoding="utf-8")
+    assert "Verifying update package" in history
+    assert "Extracting update" in history
+    assert "does not contain Setup.exe" in history
+    assert (
+        json.loads((updates / "update-journal.json").read_bytes())["stage"]
+        == "failed"
+    )
+    assert list(sibling.parent.iterdir()) == [sibling]
+    assert (sibling / "marker").read_text(encoding="utf-8") == "keep"
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest
 
 
 @pytest.mark.parametrize(

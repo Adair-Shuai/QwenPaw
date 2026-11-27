@@ -235,6 +235,9 @@ REQUIRED_CASES = {
         "test_startup_metadata_probe_keeps_event_loop_responsive",
     },
     "tests/unit/tauri/test_windows_update_extraction.py": {
+        "test_setup_failure_reaches_assistant_with_matching_process_log",
+        "test_failed_update_preserves_history_and_cleans_only_its_extraction",
+        "test_unavailable_recovery_material_blocks_setup_and_retains_transaction",
         "test_extractor_reuses_buffer_and_limits_progress_for_many_files",
         "test_updater_shortcut_repair_preserves_desktop_preference",
         "test_extractor_keeps_unsafe_path_rejection",
