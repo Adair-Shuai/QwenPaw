@@ -80,6 +80,20 @@ def verify_inventory(root=ROOT, inventory=None):
                 if isinstance(item, (ast.Assign, ast.AnnAssign))
                 and "pytestmark" in ast.unparse(item).split("=", 1)[0]
             ]
+            # The .NET Framework harness runs on Windows. Its existing
+            # platform guard must not hide a disabled case on Windows.
+            if name == "tests/unit/tauri/test_windows_update_extraction.py":
+                expressions = [
+                    item
+                    for item in expressions
+                    if not (
+                        isinstance(item, ast.Assign)
+                        and ast.unparse(item)
+                        == "pytestmark = pytest.mark.skipif("
+                        "sys.platform != 'win32', reason="
+                        "'Requires the desktop Windows .NET Framework runtime')"
+                    )
+                ]
             if any(
                 isinstance(part, ast.Attribute)
                 and part.attr in {"skip", "skipif", "xfail"}

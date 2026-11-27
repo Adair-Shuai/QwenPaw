@@ -49,6 +49,35 @@ def test_missing_disabled_or_empty_critical_cases_block_merge(
         guard.verify_inventory(tmp_path, inventory)
 
 
+def test_windows_native_guard_allows_only_the_existing_platform_condition(
+    tmp_path,
+):
+    suite = "tests/unit/tauri/test_windows_update_extraction.py"
+    path = tmp_path / suite
+    path.parent.mkdir(parents=True)
+    inventory = {
+        "groups": {"desktop": [suite]},
+        "required_cases": {suite: ["test_required"]},
+    }
+    source = (
+        "pytestmark = pytest.mark.skipif(sys.platform != 'win32', reason="
+        "'Requires the desktop Windows .NET Framework runtime')\n"
+        "def test_required(): assert True\n"
+    )
+    path.write_text(source, encoding="utf-8")
+    assert guard.verify_inventory(tmp_path, inventory) == [suite]
+    for changed in (
+        source.replace("sys.platform != 'win32'", "True"),
+        source.replace(
+            "def test_required",
+            "@pytest.mark.skip\ndef test_required",
+        ),
+    ):
+        path.write_text(changed, encoding="utf-8")
+        with pytest.raises(ValueError, match="cannot be skipped"):
+            guard.verify_inventory(tmp_path, inventory)
+
+
 def test_missing_suite_blocks_merge(tmp_path):
     with pytest.raises(ValueError, match="suite missing"):
         guard.verify_inventory(
