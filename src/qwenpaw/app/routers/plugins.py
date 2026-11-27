@@ -24,7 +24,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile, File
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    File,
+)
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -34,8 +42,9 @@ from ...distribution import (
     EXTERNAL_PLUGIN_UPGRADE_HOSTS,
     upgrade_source_requires_digest,
 )
-from ...utils.windows_paths import copy_tree, extract_zip, io_path
+from ...utils.windows_paths import copy_tree
 
+from ...plugins.archive import find_plugin_root, safe_extract_zip
 from ...plugins.dependency_upgrade import (
     DependencyUpgradeRequired,
     dependency_upgrades,
@@ -132,9 +141,27 @@ async def dependency_upgrade_status(operation_id: str, request: Request):
 
 
 @router.post("/dependency-upgrades/{operation_id}/apply")
-async def apply_dependency_upgrade(operation_id: str, request: Request):
+async def apply_dependency_upgrade(
+    operation_id: str,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    background: bool = False,
+):
     try:
-        return await _upgrade_manager(request).apply(operation_id)
+        manager = _upgrade_manager(request)
+        if background:
+            operation = await run_sync_io(manager.status, operation_id)
+            if operation["status"] in {"needs_confirmation", "preparing"}:
+                # Return before the CLI releases its shared environment lease.
+                background_tasks.add_task(
+                    manager.apply,
+                    operation_id,
+                    wait_for_readers=True,
+                )
+                response.status_code = 202
+            return operation
+        return await manager.apply(operation_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (SharedDependencyError, DependencyUpgradeRequired) as exc:
@@ -414,66 +441,6 @@ def _plugin_config_row(plugin_id: str) -> dict:
     return dict((load_config().plugins or {}).get(plugin_id) or {})
 
 
-def _safe_extract_zip(
-    zip_ref: zipfile.ZipFile,
-    extract_path: Path,
-) -> None:
-    """Extract zip safely, rejecting any Zip Slip path traversal.
-
-    Args:
-        zip_ref: Open ZipFile object
-        extract_path: Destination directory (must be resolved)
-
-    Raises:
-        ValueError: If any member would escape extract_path
-    """
-    resolved_root = extract_path.resolve()
-    for info in zip_ref.infolist():
-        normalized = info.filename.replace("\\", "/")
-        candidate = Path(normalized)
-        if (
-            not normalized
-            or "\x00" in normalized
-            or candidate.is_absolute()
-            or ".." in candidate.parts
-            or any(":" in part for part in candidate.parts)
-        ):
-            raise ValueError(f"Zip Slip detected: {info.filename}")
-        output_path = extract_path.joinpath(*candidate.parts)
-        if not output_path.resolve().is_relative_to(resolved_root):
-            raise ValueError(f"Zip Slip detected: {info.filename}")
-        output = io_path(output_path)
-        if info.is_dir():
-            os.makedirs(output, exist_ok=True)
-            continue
-        os.makedirs(os.path.dirname(output), exist_ok=True)
-        with zip_ref.open(info) as source, open(output, "xb") as target:
-            shutil.copyfileobj(source, target, length=1024 * 1024)
-
-
-def _find_plugin_dir(base: Path) -> Path:
-    """Return the directory that contains plugin.json.
-
-    Args:
-        base: Root of the extracted archive
-
-    Returns:
-        Directory containing plugin.json
-
-    Raises:
-        ValueError: If no plugin.json found
-    """
-    if (base / "plugin.json").exists():
-        return base
-    sub_dirs = [d for d in base.iterdir() if d.is_dir()]
-    for sub in sub_dirs:
-        if (sub / "plugin.json").exists():
-            return sub
-    raise ValueError(
-        "No plugin.json found in archive root or top-level subdirectory",
-    )
-
-
 async def _load_plugin_with_optional_force_reinstall(
     loader,
     request: Request,
@@ -540,16 +507,18 @@ def _extract_plugin_zip_bytes(content: bytes, temp_dir: Path) -> Path:
     """Write ZIP bytes, safely extract, return plugin dir (sync I/O)."""
     zip_path = temp_dir / "plugin.zip"
     zip_path.write_bytes(content)
-    extract_zip(zip_path, temp_dir)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        safe_extract_zip(zf, temp_dir)
     zip_path.unlink(missing_ok=True)
-    return _find_plugin_dir(temp_dir)
+    return find_plugin_root(temp_dir)
 
 
 def _extract_downloaded_plugin_zip(zip_path: Path, temp_dir: Path) -> Path:
     """Safely extract an on-disk ZIP and return the plugin dir (sync I/O)."""
-    extract_zip(zip_path, temp_dir)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        safe_extract_zip(zf, temp_dir)
     zip_path.unlink(missing_ok=True)
-    return _find_plugin_dir(temp_dir)
+    return find_plugin_root(temp_dir)
 
 
 def _validate_external_upgrade_source(source: str) -> str:
@@ -2028,7 +1997,8 @@ async def get_dependency_diagnostics(plugin_id: str, request: Request):
         or record.backend_binding is not binding
     ):
         raise HTTPException(
-            status_code=409, detail="Plugin generation changed"
+            status_code=409,
+            detail="Plugin generation changed",
         )
     return report
 

@@ -50,7 +50,7 @@ class ParsedRequirements:
 
 @dataclass
 class GateDecision:
-    """Result of evaluating a plugin's requirements.txt."""
+    """Result of dependency admission in a plugin execution environment."""
 
     allow_install: bool
     already_satisfied: bool
@@ -190,7 +190,7 @@ def manifest_requirements(manifest: dict) -> list[str]:
 
 
 @contextmanager
-def combined_requirements(source: Path) -> Iterator[Path]:
+def combined_requirements(source: Path, additional=()) -> Iterator[Path]:
     """Merge declarations without modifying a potentially read-only source."""
     requirements = source / "requirements.txt"
     manifest = source / "plugin.json"
@@ -201,6 +201,7 @@ def combined_requirements(source: Path) -> Iterator[Path]:
         if manifest.is_file()
         else []
     )
+    dependencies.extend(additional)
     if not dependencies:
         yield requirements
         return
@@ -326,7 +327,8 @@ class DependencyGate:
             def get(self, name, default=None):
                 if name not in self:
                     choice = duplicate_choice(
-                        name, Distribution.discover(name=name)
+                        name,
+                        Distribution.discover(name=name),
                     )
                     if choice is not None:
                         duplicates[name] = choice

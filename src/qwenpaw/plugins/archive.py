@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Shared bounded plugin archive extraction for HTTP and bundled sources."""
+"""Shared bounded plugin archive extraction and source-root selection."""
 
 from pathlib import Path, PurePosixPath
+import os
+import shutil
 import stat
+
+from ..utils.windows_paths import io_path
 
 
 def safe_extract_zip(archive, destination):
@@ -33,4 +37,24 @@ def safe_extract_zip(archive, destination):
         ):
             raise ValueError("Zip Slip detected: unsafe plugin archive path")
         names.add(name.casefold())
-    archive.extractall(root)
+    for entry in entries:
+        target = io_path(root / entry.filename)
+        if entry.is_dir():
+            os.makedirs(target, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with archive.open(entry) as source, open(target, "xb") as output:
+            shutil.copyfileobj(source, output, length=1024 * 1024)
+
+
+def find_plugin_root(base: Path) -> Path:
+    """Locate a root manifest or a manifest in an archive wrapper directory."""
+    if (base / "plugin.json").is_file():
+        return base
+    for child in base.iterdir():
+        if child.is_dir() and (child / "plugin.json").is_file():
+            return child
+    raise ValueError(
+        "Invalid plugin archive structure: no plugin.json found in archive "
+        "root or top-level subdirectory",
+    )
