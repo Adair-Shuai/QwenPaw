@@ -104,7 +104,9 @@ sys.stdin.readline()
             assert announced, peer.stderr.read()
             worker_pid = int(announced)
             assert len(str(directory / f"{worker_pid}-{'a' * 32}.lease")) > 260
-            assert stale.exists(), "Child admission must leave stale lease cleanup to the host"
+            assert (
+                stale.exists()
+            ), "Child admission must leave stale lease cleanup to the host"
             assert maintenance.live_readers([site]) == [
                 {"pid": worker_pid, "site": str(site)},
             ]
@@ -880,18 +882,19 @@ async def test_reader_admission_waits_for_publication(tmp_path, outcome):
     import sys
 
     from qwenpaw.plugins import dependency_maintenance as maintenance
+    from .timing import WAIT_TIMEOUT
 
     site = tmp_path / "site"
     site.mkdir()
-    source = str(Path(lock_mod.__file__).resolve().parents[2])
-    script = (
-        f"import sys\nsys.path.insert(0, {source!r})\n"
-        + """
+    script = """import importlib.util
 import os
+import sys
 from pathlib import Path
-from qwenpaw.plugins import dependency_maintenance as m
+spec = importlib.util.spec_from_file_location('maintenance', sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+site = Path(sys.argv[2])
 print(os.getpid(), flush=True)
-site = Path(sys.argv[1])
 original = m._try_lock
 attempts = 0
 def observed(fd):
@@ -912,7 +915,6 @@ except RuntimeError as exc:
 finally:
     m._close_readers()
 """
-    )
     peer = None
     repair = maintenance.repair_marker(site)
     barrier = maintenance.marker(site)
@@ -922,7 +924,7 @@ finally:
             (
                 await asyncio.wait_for(
                     peer.stdout.readline(),
-                    30 if os.name == "nt" else 5,
+                    WAIT_TIMEOUT,
                 )
             )
             .decode()
@@ -947,6 +949,7 @@ finally:
                 "-I",
                 "-c",
                 script,
+                maintenance.__file__,
                 str(site),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
@@ -986,7 +989,10 @@ finally:
             )
             if outcome == "success":
                 await resume()
-        _stdout, stderr = await asyncio.wait_for(peer.communicate(), 5)
+        _stdout, stderr = await asyncio.wait_for(
+            peer.communicate(),
+            WAIT_TIMEOUT,
+        )
         assert peer.returncode == 0, stderr.decode()
         assert not maintenance.live_readers([site])
     finally:
