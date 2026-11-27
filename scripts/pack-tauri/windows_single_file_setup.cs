@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 internal static partial class PortableSetup
 {
-    private static int WithExtractedBundle(Action<string> report, Func<string, int> consume)
+    private static T WithExtractedBundle<T>(Action<string> report, Func<string, T> consume)
     {
         string parent = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         string root = Path.Combine(parent, ".ugsci-bundle-" + Guid.NewGuid().ToString("N"));

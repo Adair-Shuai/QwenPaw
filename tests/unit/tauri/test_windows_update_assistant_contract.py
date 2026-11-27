@@ -100,10 +100,12 @@ def test_assistant_covers_visible_handoff_and_safe_install_stages() -> None:
         "Mark the\n            // transaction committed before "
         "best-effort cleanup" in source
     )
-    assert 'WriteJournal("rolled-back"' in source
+    assert 'outcome = "rolled-back"' in source
+    assert 'outcome = "rollback-failed"' in source
+    assert "TryWriteFinalJournal(outcome, error.Message + rollback)" in source
     assert 'WriteJournal("installed"' in source
     assert 'WriteJournal("health-checked"' in source
-    assert 'WriteJournal("restarted"' in source
+    assert 'TryWriteFinalJournal("restarted"' in source
     assert "Process.Start(new ProcessStartInfo" in source
 
 
@@ -194,13 +196,13 @@ def test_assistant_extracts_with_long_path_safe_io() -> None:
 def test_assistant_checks_expanded_package_space_before_extraction() -> None:
     source = SOURCE.read_text(encoding="utf-8")
 
-    assert "GetArchiveExpandedLength(options.PackagePath)" in source
-    assert "EnsureFreeSpace(stagingRoot, expandedBytes" in source
+    extract_body = source.split("private static void ExtractSafely(", 1)[1]
     assert "new DriveInfo(root).AvailableFreeSpace" in source
     assert "Math.Max(512L * 1024L * 1024L" in source
     assert "contentBytes * 0.05d" in source
     assert "Insufficient disk space on" in source
-    check = source.index("EnsureFreeSpace(stagingRoot, expandedBytes")
-    create = source.index("Directory.CreateDirectory(stagingRoot)")
-    extract = source.index("ExtractSafely(options.PackagePath")
-    assert check < create < extract
+    size = extract_body.index("checked(total + Math.Max(0, entry.Length))")
+    check = extract_body.index("EnsureFreeSpace(destination, total")
+    create = extract_body.index("Directory.CreateDirectory(destination)")
+    extract = extract_body.index("entry.Open()")
+    assert size < check < create < extract
