@@ -20,9 +20,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
-  forwardRef,
   useEffect,
-  useImperativeHandle,
   useSyncExternalStore,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -1530,8 +1528,10 @@ describe("ChatPage coverage", () => {
     const sdkUi = renderWithProviders(
       <AgentScopeRuntimeWebUI
         options={{
-          ...capturedOptions,
-          sender: { ...capturedOptions.sender, allowSpeech: false },
+          ...(capturedOptions as unknown as React.ComponentProps<
+            typeof AgentScopeRuntimeWebUI
+          >["options"]),
+          sender: { ...capturedOptions!.sender, allowSpeech: false },
           theme: { narrowMode: true },
         }}
       />,
@@ -1685,7 +1685,7 @@ describe("ChatPage coverage", () => {
     });
     mockExecutionCancel.mockImplementationOnce(async () => {
       try {
-        await capturedOptions.api.cancel({ session_id: "test-session" });
+        await capturedOptions!.api.cancel({ session_id: "test-session" });
       } catch (error) {
         // The SDK cancels its local run even when backend cancellation throws.
         mockExecutionGetActiveRun.mockResolvedValue(undefined);
@@ -2285,7 +2285,7 @@ describe("ChatPage coverage", () => {
         ),
       );
       expect(
-        await capturedOptions.sender.beforeSubmit({
+        await capturedOptions!.sender.beforeSubmit({
           query: "send despite failed legacy migration",
           fileList: [],
         }),

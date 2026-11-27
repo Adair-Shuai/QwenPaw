@@ -14,13 +14,6 @@ import AppBrand from "./AppBrand";
 import { SearchTrigger } from "../features/global-search/SearchTrigger";
 import { PlatformMobileButton } from "../features/platform-access/PlatformAccess";
 import { useLocation } from "react-router-dom";
-import {
-  GITHUB_URL,
-  getDocsUrl,
-  getFaqUrl,
-  getFeatureDemosUrl,
-  getReleaseNotesUrl,
-} from "./constants";
 import styles from "./index.module.less";
 
 const { Header: AntHeader } = Layout;

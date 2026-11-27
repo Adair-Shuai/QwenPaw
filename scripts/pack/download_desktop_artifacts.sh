@@ -21,6 +21,7 @@ exclude_windows=false
 exclude_macos=false
 brand=qwenpaw
 run_id=${GITHUB_RUN_ID:-}
+require_linux=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -52,6 +53,10 @@ while [ $# -gt 0 ]; do
       run_id="$2"
       shift 2
       ;;
+    --require-linux)
+      require_linux=true
+      shift
+      ;;
     *)
       echo "Unknown argument: $1" >&2
       exit 2
@@ -77,6 +82,7 @@ fi
 required_platforms=()
 $exclude_windows || required_platforms+=(--require windows)
 $exclude_macos || required_platforms+=(--require macos)
+$require_linux && required_platforms+=(--require linux)
 if [ ${#required_platforms[@]} -eq 0 ]; then
   echo "Both desktop platforms are supplied by replacement runs"
   exit 0
@@ -104,7 +110,7 @@ cleanup_downloads() {
 # breaks exact ties), and reports what it dropped so a surprise duplicate is
 # visible in the job log instead of failing two steps later.
 resolve_selection() {
-  DESKTOP_ARTIFACT_BRAND="$brand" INCLUDE_UPDATER_METADATA="$include_updater_metadata" EXCLUDE_WINDOWS="$exclude_windows" EXCLUDE_MACOS="$exclude_macos" python3 -c '
+  DESKTOP_ARTIFACT_BRAND="$brand" INCLUDE_UPDATER_METADATA="$include_updater_metadata" EXCLUDE_WINDOWS="$exclude_windows" EXCLUDE_MACOS="$exclude_macos" REQUIRE_LINUX="$require_linux" python3 -c '
 import os
 import re
 import sys
@@ -125,6 +131,11 @@ if include_meta:
         re.compile(r"^tauri-updater-meta-" + platform + "$")
         for platform, _ in platforms
     )
+
+if os.environ.get("REQUIRE_LINUX") == "true":
+    patterns.append(re.compile(r"^QwenPaw-Desktop-Tauri-Linux-"))
+    if include_meta:
+        patterns.append(re.compile(r"^tauri-updater-meta-linux$"))
 
 copies = {}
 for raw in sys.stdin:

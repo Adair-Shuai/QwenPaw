@@ -174,36 +174,6 @@
         flex: 0 0 auto;
       }
     }
-  :global([class$="-sender-actions-list-length"]) {
-    display: none;
-  }
-
-  .composerToolsToggle {
-    display: inline-flex;
-    grid-row: 1;
-    grid-column: 1;
-    justify-self: start;
-  }
-
-  .detachedRunStop {
-    grid-row: 1;
-    grid-column: 2;
-    justify-self: end;
-  }
-
-  // Ant Design appends Flex classes after the SDK's presets class.
-  :global([class~="qwenpaw-sender-actions-list-presets"]) {
-    grid-row: 1;
-    grid-column: 2;
-    justify-self: end;
-  }
-
-  &:has(.detachedRunStop) {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-
-    :global([class~="qwenpaw-sender-actions-list-presets"]) {
-      grid-column: 3;
-    }
   }
 }
 
@@ -404,6 +374,15 @@
   /* Firefox scrollbar */
   scrollbar-width: thin;
   scrollbar-color: var(--app-scrollbar-thumb) transparent;
+}
+
+.headerSpacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.detachedRunStop {
+  flex: 0 0 auto;
 }
 
 @media (max-width: 768px) {

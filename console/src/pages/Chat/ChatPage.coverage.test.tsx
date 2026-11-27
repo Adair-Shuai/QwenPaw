@@ -355,7 +355,6 @@ vi.mock("@/api/modules/chat", () => ({
     getSteeringState: mockGetSteeringState,
     getSteeringReceipt: mockGetSteeringReceipt,
     steer: mockSteer,
-    stopChat: vi.fn(() => Promise.resolve()),
     stopChat: vi.fn(async () => ({ stopped: true })),
   },
 }));
@@ -3272,7 +3271,7 @@ describe("ChatPage coverage", () => {
           }),
       );
       const { chatApi } = await import("../../api/modules/chat");
-      let finishStop!: () => void;
+      let finishStop!: (result: { stopped: boolean }) => void;
       if (cancelPath === "backend-fallback")
         vi.mocked(chatApi.stopChat).mockImplementationOnce(
           () =>
@@ -3344,7 +3343,7 @@ describe("ChatPage coverage", () => {
         );
         expect(mockRuntimeSubmit).not.toHaveBeenCalled();
         expect(idleReads).toBe(0);
-        await act(async () => finishStop());
+        await act(async () => finishStop({ stopped: true }));
       } else expect(chatApi.stopChat).not.toHaveBeenCalled();
       await waitFor(() => expect(idleReads).toBeGreaterThan(0));
       expect(mockRuntimeSubmit).not.toHaveBeenCalled();

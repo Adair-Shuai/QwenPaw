@@ -1703,7 +1703,8 @@ async def test_local_install_enable_uses_installed_code_and_offline_dependency(
     local_certifi_wheel(wheels)
     calls = []
 
-    def offline(command, *, timeout, plugin_id):
+    def offline(command, *, timeout, plugin_id, cancel):
+        assert cancel is not None
         calls.append(command)
         assert (
             command[1:6] == ["-I", "-B", "-m", "pip", "wheel"]

@@ -34,7 +34,6 @@ import {
   type IAgentScopeRuntimeRequest,
   type IAgentScopeRuntimeWebUIInputData,
   type IAgentScopeRuntimeWebUIMessage,
-  type IAgentScopeRuntimeWebUISenderActionInfo,
   type IAgentScopeRuntimeWebUISenderBeforeSubmitResult,
   type IAgentScopeRuntimeWebUIRef,
   type IAgentScopeRuntimeWebUISubmissionContext,
@@ -49,7 +48,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Alert, Button, Modal, Result } from "antd";
+import { Alert, Button, Modal, Result, Tooltip } from "antd";
 import { useAppMessage } from "../../hooks/useAppMessage";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import {
@@ -2520,7 +2519,7 @@ export default function ChatPage() {
         queueSessionId,
         controller.signal,
       );
-      if (!session || controller.signal.aborted) return false;
+      if (!session || !isCurrent(revision)) return false;
 
       // A run can start while the history request is in flight. Recheck the
       // SDK before replacing its messages, even before React sees loading.
@@ -4412,170 +4411,6 @@ export default function ChatPage() {
 
   useLayoutEffect(() => {
     const root = chatMessagesAreaRef.current;
-    if (!root) return;
-
-    let active = true;
-    const measure = () => {
-      if (!active) return;
-      const bottom = root.querySelector<HTMLElement>(
-        '[class$="-sender-content-bottom"]',
-      );
-      const prefix = bottom?.querySelector<HTMLElement>(
-        '[class$="-sender-prefix"]',
-      );
-      const actions = bottom?.querySelector<HTMLElement>(
-        '[class$="-sender-actions-list"]',
-      );
-      if (!bottom || !prefix || !actions) return;
-
-      // Measure a non-interactive DOM copy, never the visible toolbar.
-      const measurement = document.createElement("div");
-      measurement.className = styles.composerMeasurement;
-      measurement.setAttribute("aria-hidden", "true");
-      measurement.inert = true;
-      const measuredBottom = bottom.cloneNode(true) as HTMLElement;
-      measuredBottom.removeAttribute("data-composer-overflow");
-      measurement.append(measuredBottom);
-      measuredBottom
-        .querySelectorAll("[id]")
-        .forEach((node) => node.removeAttribute("id"));
-      measuredBottom
-        .querySelectorAll<HTMLElement>(COMPOSER_ITEM_SELECTOR)
-        .forEach((element) => {
-          element.style.removeProperty("width");
-          element.dataset.composerResizing = "false";
-        });
-      root.append(measurement);
-      try {
-        const items = Array.from(
-          measuredBottom.querySelectorAll<HTMLElement>(COMPOSER_ITEM_SELECTOR),
-        ).map((element, index) => {
-          const id = element.dataset
-            .composerResponsiveItem as ComposerControlId;
-          const width = element.getBoundingClientRect().width;
-          return {
-            element,
-            id,
-            index,
-            left: element.getBoundingClientRect().left,
-            width,
-          };
-        });
-
-        const measuredPrefix = measuredBottom.querySelector<HTMLElement>(
-          '[class$="-sender-prefix"]',
-        );
-        const measuredActions = measuredBottom.querySelector<HTMLElement>(
-          '[class$="-sender-actions-list"]',
-        );
-        const prefixRow = measuredPrefix?.firstElementChild;
-        const prefixWidth = flexChildrenWidth(
-          prefixRow instanceof HTMLElement ? prefixRow : measuredPrefix,
-        );
-        const actionsWidth = flexChildrenWidth(measuredActions);
-        const bottomGap =
-          Number.parseFloat(getComputedStyle(bottom).columnGap) || 0;
-        const requiredWidth = prefixWidth + actionsWidth + bottomGap;
-
-        const nextWidths: Partial<Record<ComposerControlId, string>> = {};
-        const orderedItems = [...items].sort((left, right) => {
-          const horizontal = right.left - left.left;
-          return horizontal || right.index - left.index;
-        });
-
-        let reservedWidth = requiredWidth;
-        // Each control reserves full widths to its left and minimum widths
-        // to its right. CSS resolves the active control in the same layout
-        // pass as a container resize, without a frame of stale pixel widths.
-        for (const item of orderedItems) {
-          const compactWidth = Number.parseFloat(
-            getComputedStyle(item.element).getPropertyValue(
-              "--composer-compact-width",
-            ),
-          );
-          const resolvedCompactWidth = Number.isFinite(compactWidth)
-            ? compactWidth
-            : 32;
-          const minimum = Math.min(resolvedCompactWidth, item.width);
-          nextWidths[item.id] = `clamp(${minimum}px, calc(100cqw - ${
-            reservedWidth - item.width
-          }px), ${item.width}px)`;
-          reservedWidth -= item.width - minimum;
-        }
-
-        // Keep the threshold independent of whether the tool tray is open.
-        const availableWidth = bottom.clientWidth;
-        const overflow = String(availableWidth < Math.ceil(reservedWidth));
-        if (bottom.dataset.composerOverflow !== overflow) {
-          const focused = document.activeElement;
-          const toggle = bottom.querySelector<HTMLButtonElement>(
-            `.${styles.composerToolsToggle}`,
-          );
-          bottom.dataset.composerOverflow = overflow;
-          if (
-            overflow === "true" &&
-            focused instanceof HTMLElement &&
-            (prefix.contains(focused) ||
-              focused.closest(`.${styles.senderActionAffix}`))
-          ) {
-            toggle?.focus();
-          } else if (overflow === "false" && focused === toggle) {
-            prefix
-              .querySelector<HTMLButtonElement>("button:not(:disabled)")
-              ?.focus();
-          }
-        }
-
-        for (const element of bottom.querySelectorAll<HTMLElement>(
-          COMPOSER_ITEM_SELECTOR,
-        )) {
-          const id = element.dataset
-            .composerResponsiveItem as ComposerControlId;
-          const width = nextWidths[id];
-          element.style.width = width ?? "";
-          element.dataset.composerResizing = String(width !== undefined);
-        }
-      } finally {
-        measurement.remove();
-      }
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    const mutationObserver = new MutationObserver(measure);
-    let observedBottom: HTMLElement | null = null;
-    const bindBottom = () => {
-      if (!active) return;
-      const bottom = root.querySelector<HTMLElement>(
-        '[class$="-sender-content-bottom"]',
-      );
-      // Measurement copies and unrelated mutations do not change the target.
-      if (bottom === observedBottom) return;
-      if (observedBottom) observer.unobserve(observedBottom);
-      mutationObserver.disconnect();
-      observedBottom = bottom;
-      if (!bottom) return;
-      observer.observe(bottom);
-      mutationObserver.observe(bottom, {
-        characterData: true,
-        childList: true,
-        subtree: true,
-      });
-      measure();
-    };
-    const mountObserver = new MutationObserver(bindBottom);
-    mountObserver.observe(root, { childList: true, subtree: true });
-    bindBottom();
-
-    return () => {
-      active = false;
-      mountObserver.disconnect();
-      observer.disconnect();
-      mutationObserver.disconnect();
-    };
-  }, [i18n.language, isMobile]);
-
-  useLayoutEffect(() => {
-    const root = chatMessagesAreaRef.current;
     if (root) return preserveReverseMessageViewport(root);
   }, [queueKey]);
 
@@ -5782,6 +5617,7 @@ export default function ChatPage() {
     hasQueueItems,
     isQueueOnlyTab,
     showSenderBeforeUI,
+    chatLoading,
     showDetachedRunStop,
     stoppingDetachedRun,
     stopBackendRun,

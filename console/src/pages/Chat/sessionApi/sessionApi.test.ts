@@ -400,7 +400,7 @@ describe("steered history turn grouping", () => {
         "user",
         "assistant",
       ]);
-      expect(cards[0].id).toBe("root");
+      expect(cards[0].id).toBe("native-root");
       const request = cards[0].cards![0].data;
       expect(request.input).toHaveLength(1);
       expect(request.input[0].metadata).toEqual(rootMetadata);
@@ -506,7 +506,7 @@ describe("steered history turn grouping", () => {
     expect(cards[0].cards![0].data.qwenpaw_steering_supplements).toHaveLength(
       1,
     );
-    expect(cards[2].id).toBe("two");
+    expect(cards[2].id).toBe("native-two");
   });
 });
 
