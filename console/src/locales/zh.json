@@ -4708,6 +4708,7 @@
         "provider_payload_not_recorded": "未保存供应商最终格式的完整请求。"
       }
     },
+    "mediaOmittedNotice": "有 {{count}} 个媒体未发送给模型{{reason}}，原文件仍在。",
     "turnUsagePopover": {
       "ariaLabel": "上下文占用 {{contextRate}}，缓存命中 {{cacheRate}}，查看用量详情",
       "turn": "本轮",

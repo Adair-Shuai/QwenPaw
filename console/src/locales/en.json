@@ -4876,6 +4876,7 @@
         "provider_payload_not_recorded": "The full provider-formatted request was not recorded."
       }
     },
+    "mediaOmittedNotice": "{{count}} media item(s) did not reach the model{{reason}}. The original files are still available.",
     "turnUsagePopover": {
       "ariaLabel": "Context usage {{contextRate}}, cache hit rate {{cacheRate}}. View usage details",
       "turn": "This turn",
