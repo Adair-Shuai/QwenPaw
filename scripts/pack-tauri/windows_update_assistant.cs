@@ -13,6 +13,8 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")]
+
 internal static class UGSciUpdateAssistant
 {
     private const int InvalidArguments = 2;
@@ -157,7 +159,7 @@ internal static class UGSciUpdateAssistant
             };
             detailLabel = new Label {
                 Text = "UGSci will close after this update window is ready.",
-                AutoSize = false, Size = new Size(535, 42), Location = new Point(35, 118)
+                AutoSize = false, AutoEllipsis = true, Size = new Size(535, 42), Location = new Point(35, 118)
             };
             progress = new ProgressBar {
                 Location = new Point(35, 166), Size = new Size(535, 22),
@@ -206,12 +208,12 @@ internal static class UGSciUpdateAssistant
                 VerifySha256(options.PackagePath, options.ExpectedSha256);
                 WriteJournal("verified", null);
 
-                stagingRoot = Path.Combine(Environment.GetFolderPath(
+                string extraction = Path.Combine(Environment.GetFolderPath(
                     Environment.SpecialFolder.LocalApplicationData), "UGSci", "u",
                     Guid.NewGuid().ToString("N"));
-                long expandedBytes = GetArchiveExpandedLength(options.PackagePath);
-                EnsureFreeSpace(stagingRoot, expandedBytes, "update package extraction");
-                Directory.CreateDirectory(stagingRoot);
+                if (Directory.Exists(extraction) || File.Exists(extraction))
+                    throw new IOException("Update extraction directory already exists.");
+                stagingRoot = extraction;
                 SetStage("Extracting update", "Preparing application files. UGSci has not crashed.", 5);
                 ExtractSafely(options.PackagePath, stagingRoot, delegate(int percent, string entry) {
                     SetStage("Extracting update", "Extracting " + entry, 5 + (percent * 65 / 100));
@@ -230,9 +232,7 @@ internal static class UGSciUpdateAssistant
                 SetStage("Installing update", "Backing up data and replacing application components...", 76);
                 string transactionFile = Path.Combine(stateRoot, "install-transaction-" +
                     Guid.NewGuid().ToString("N") + ".json");
-                int exitCode = RunSetup(setup, stagingRoot, transactionFile);
-                if (exitCode != 0) throw new InvalidOperationException(
-                    "UGSci Setup failed with exit code " + exitCode.ToString(CultureInfo.InvariantCulture) + ".");
+                RunSetup(setup, stagingRoot, transactionFile);
                 transaction = ReadTransaction(transactionFile);
                 WriteJournal("installed", null);
 
@@ -253,7 +253,8 @@ internal static class UGSciUpdateAssistant
                 transaction = null;
                 try { RepairApplicationShortcuts(installed, Path.GetDirectoryName(installed)); }
                 catch (Exception error) { AppendLog("Shortcut refresh failed: " + error.Message); }
-                WriteJournal("restarted", null);
+                TryWriteFinalJournal("restarted", null);
+                CleanupStaging();
                 SetStage("Update complete", "UGSci " + options.TargetVersion + " has been installed and restarted.", 100);
                 BeginInvoke((MethodInvoker)delegate {
                     ResultCode = 0;
@@ -264,7 +265,6 @@ internal static class UGSciUpdateAssistant
                     timer.Tick += delegate { timer.Stop(); Close(); };
                     timer.Start();
                 });
-                CleanupStaging();
             }
             catch (Exception error) { FinishFailure(error); }
         }
@@ -272,6 +272,7 @@ internal static class UGSciUpdateAssistant
         private void FinishFailure(Exception error)
         {
             string rollback = null;
+            string outcome = "failed";
             if (transaction != null)
             {
                 try
@@ -279,23 +280,23 @@ internal static class UGSciUpdateAssistant
                     SetStage("Restoring previous version", "The new version did not pass its health check.", 0);
                     RollbackTransaction(transaction, launchedApplication);
                     rollback = " The previous UGSci version was restored and restarted.";
-                    WriteJournal("rolled-back", error.Message);
+                    outcome = "rolled-back";
                     transaction = null;
                 }
                 catch (Exception rollbackError)
                 {
                     rollback = " Automatic rollback also failed: " + rollbackError.Message;
-                    WriteJournal("rollback-failed", rollbackError.Message);
+                    outcome = "rollback-failed";
                 }
             }
-            WriteFailure(options, error, logPath);
-            WriteJournal("failed", error.Message);
+            AppendLog(error.ToString() + rollback);
+            TryWriteFinalJournal(outcome, error.Message + rollback);
+            CleanupStaging();
             BeginInvoke((MethodInvoker)delegate {
                 ResultCode = UpdateFailed;
                 progress.Value = 0;
                 stageLabel.Text = "Update failed";
-                detailLabel.Text = error.Message + (rollback ?? string.Empty) +
-                    "\nYour data backup and installation logs have been preserved.";
+                detailLabel.Text = error.Message + rollback;
                 logButton.Enabled = true;
                 closeButton.Enabled = true;
                 allowClose = true;
@@ -311,6 +312,12 @@ internal static class UGSciUpdateAssistant
                 progress.Value = Math.Max(progress.Minimum, Math.Min(progress.Maximum, percent));
             });
             AppendLog(stage + ": " + detail);
+        }
+
+        private void TryWriteFinalJournal(string stage, string error)
+        {
+            try { WriteJournal(stage, error); }
+            catch (Exception journalError) { AppendLog("Could not save update journal: " + journalError.Message); }
         }
 
         private void WriteJournal(string stage, string error)
@@ -340,15 +347,6 @@ internal static class UGSciUpdateAssistant
                 if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("The cached update package failed SHA-256 verification.");
             }
-        }
-
-        private static long GetArchiveExpandedLength(string zipPath)
-        {
-            long total = 0;
-            using (var archive = ZipFile.OpenRead(zipPath))
-                foreach (ZipArchiveEntry entry in archive.Entries)
-                    total = checked(total + Math.Max(0, entry.Length));
-            return total;
         }
 
         private static void EnsureFreeSpace(string destination, long contentBytes, string purpose)
@@ -402,7 +400,11 @@ internal static class UGSciUpdateAssistant
             string root = Path.GetFullPath(destination).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             using (var archive = ZipFile.OpenRead(zipPath))
             {
-                long total = 0; foreach (ZipArchiveEntry entry in archive.Entries) total += Math.Max(0, entry.Length);
+                long total = 0;
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                    total = checked(total + Math.Max(0, entry.Length));
+                EnsureFreeSpace(destination, total, "update package extraction");
+                Directory.CreateDirectory(destination);
                 long completed = 0;
                 // A desktop runtime contains tens of thousands of small files.
                 // Keep one buffer for the operation rather than allocating a
@@ -476,7 +478,7 @@ internal static class UGSciUpdateAssistant
             catch (ArgumentException) { }
         }
 
-        private static int RunSetup(string setup, string workingDirectory, string transactionFile)
+        private void RunSetup(string setup, string workingDirectory, string transactionFile)
         {
             var start = new ProcessStartInfo {
                 FileName = setup,
@@ -486,6 +488,7 @@ internal static class UGSciUpdateAssistant
                 Verb = "runas",
                 WindowStyle = ProcessWindowStyle.Hidden
             };
+            DateTime started = DateTime.UtcNow;
             Process process;
             try
             {
@@ -500,8 +503,55 @@ internal static class UGSciUpdateAssistant
             {
                 if (process == null) throw new InvalidOperationException("UGSci Setup did not start.");
                 process.WaitForExit();
-                return process.ExitCode;
+                if (process.ExitCode == 0) return;
+                string detail = ReadSetupFailure(Path.GetTempPath(), process.Id, started, AppendLog);
+                throw new InvalidOperationException("UGSci Setup failed with exit code " +
+                    process.ExitCode.ToString(CultureInfo.InvariantCulture) + ". " + detail);
             }
+        }
+
+        private static string ReadSetupFailure(string temp, int pid, DateTime started, Action<string> log)
+        {
+            // Previous Setup releases already write timestamped logs with their own PID.
+            // Never attach the shared "latest" file, which may describe another install.
+            try
+            {
+                string pattern = "ugsci-desktop-setup-*-" + pid.ToString(CultureInfo.InvariantCulture) + ".log";
+                string earliest = "ugsci-desktop-setup-" + started.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+                string[] candidates = Directory.GetFiles(temp, pattern);
+                Array.Sort(candidates, StringComparer.Ordinal);
+                for (int index = candidates.Length - 1; index >= 0; index--)
+                {
+                    string path = candidates[index];
+                    if (String.CompareOrdinal(Path.GetFileName(path), earliest) < 0) break;
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+                    using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        stream.Position = Math.Max(0, stream.Length - 16384);
+                        using (var reader = new StreamReader(stream, Encoding.UTF8))
+                        {
+                            if (stream.Position > 0) reader.ReadLine();
+                            string tail = reader.ReadToEnd();
+                            log("Setup log: " + path + Environment.NewLine + tail);
+                            string reason = null;
+                            foreach (string line in tail.Split('\n'))
+                            {
+                                int marker = line.IndexOf(" [setup-error] ", StringComparison.Ordinal);
+                                if (marker >= 0) return line.Substring(marker + " [setup-error] ".Length).Trim();
+                                marker = line.IndexOf(" [stderr] ", StringComparison.Ordinal);
+                                if (marker >= 0 && string.IsNullOrEmpty(reason))
+                                    reason = line.Substring(marker + " [stderr] ".Length).Trim();
+                            }
+                            if (string.IsNullOrEmpty(reason) && tail.StartsWith("System.", StringComparison.Ordinal))
+                                reason = tail.Split('\n')[0].Trim();
+                            return string.IsNullOrEmpty(reason) ? "Open the update log for Setup details." : reason;
+                        }
+                    }
+                }
+            }
+            catch (IOException error) { log("Could not read Setup log: " + error.Message); }
+            catch (UnauthorizedAccessException error) { log("Could not read Setup log: " + error.Message); }
+            return "Check the installing account's %TEMP% for the Setup log.";
         }
 
         private sealed class InstallTransaction
@@ -533,8 +583,6 @@ internal static class UGSciUpdateAssistant
 
         private static InstallTransaction ReadTransaction(string path)
         {
-            if (!File.Exists(path))
-                throw new InvalidDataException("Setup did not create the deferred update transaction.");
             var serializer = new JavaScriptSerializer();
             InstallTransaction value = serializer.Deserialize<InstallTransaction>(File.ReadAllText(path, Encoding.UTF8));
             if (value == null || (value.schema_version != 1 && value.schema_version != 2) ||
@@ -588,7 +636,7 @@ internal static class UGSciUpdateAssistant
             ValidateShortcutPath(value.desktop_shortcut_path, false);
             ValidateRegistrySnapshot(value);
             if (value.stage != "prepared" && !Directory.Exists(value.backup_dir))
-                throw new InvalidDataException("The deferred update backup directory is missing.");
+                throw new DirectoryNotFoundException("The deferred update backup directory is unavailable: " + value.backup_dir);
             return value;
         }
 
@@ -719,18 +767,24 @@ internal static class UGSciUpdateAssistant
             if (!Directory.Exists(stateDirectory)) return;
             foreach (string path in Directory.GetFiles(stateDirectory, "install-transaction-*.json"))
             {
+                InstallTransaction interrupted;
                 try
                 {
-                    InstallTransaction interrupted = ReadTransaction(path);
-                    RollbackTransaction(interrupted, null, false);
+                    interrupted = ReadTransaction(path);
                 }
                 catch (Exception error)
                 {
+                    if (!(error is InvalidDataException || error is ArgumentException ||
+                          error is InvalidOperationException || error is FormatException)) throw;
                     string isolated = path + ".invalid-" + Guid.NewGuid().ToString("N");
-                    try { File.Move(path, isolated); } catch { }
+                    File.Move(path, isolated);
                     WriteFailure(options, new InvalidDataException(
                         "An unsafe or corrupt interrupted update transaction was isolated: " + path, error));
+                    continue;
                 }
+                // A busy installation or unavailable backup is still recoverable.
+                // Leave its journal intact and stop before starting another Setup.
+                RollbackTransaction(interrupted, null, false);
             }
         }
 
@@ -1111,7 +1165,13 @@ internal static class UGSciUpdateAssistant
         private void CleanupStaging()
         {
             if (string.IsNullOrWhiteSpace(stagingRoot)) return;
-            try { Directory.Delete(stagingRoot, true); } catch { }
+            try
+            {
+                if (Directory.Exists(stagingRoot) &&
+                    (File.GetAttributes(stagingRoot) & FileAttributes.ReparsePoint) == 0)
+                    Directory.Delete(ToExtendedPath(stagingRoot), true);
+            }
+            catch (Exception error) { AppendLog("Could not clean update extraction directory: " + error.Message); }
         }
 
         private void AppendLog(string message)

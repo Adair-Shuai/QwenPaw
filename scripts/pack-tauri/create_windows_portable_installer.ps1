@@ -592,6 +592,7 @@ function Stop-ScopedApplication {
   if ($waitIds.Count -gt 0) {
     Wait-Process -Id $waitIds -Timeout 8 -ErrorAction SilentlyContinue
     if (Get-Process -Id $waitIds -ErrorAction SilentlyContinue) { throw "UGSci is still running. Close it and retry." }
+    Start-Sleep -Milliseconds 500
   }
 }
 
@@ -1084,7 +1085,6 @@ if ($installerProcess -and $installerProcess.ParentProcessId) {
 Stop-ScopedApplication -Root @($installDir, $sourceRoot) -ExcludePids @(
   $PID, $installerParentPid
 )
-Start-Sleep -Milliseconds 500
 
 # GUID-scoped transaction directories are never pre-deleted.  An existing path
 # indicates corruption or an impossible collision; it may be recovery material

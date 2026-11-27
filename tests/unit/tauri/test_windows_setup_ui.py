@@ -96,6 +96,7 @@ internal static class InstallerUiProbe
             "[UGSCI-PROGRESS] verify|50|100",
             "[UGSCI-PHASE] Copying application files|start",
             "[UGSCI-PROGRESS] copy|90|100",
+            "[UGSCI-PHASE] Preparing installed channels|start",
             "[UGSCI-PHASE] Committing installation|end",
             "[UGSCI-PHASE] Cleaning staging files|end" })
         {
@@ -308,7 +309,7 @@ def test_chinese_setup_renders_all_steps_and_measured_progress(
     )
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
-    assert report == {"percentages": [2, 11, 23, 68, 98, 99], "scales": 3}
+    assert report == {"percentages": [2, 11, 23, 68, 87, 98, 99], "scales": 3}
     for name in (
         "settings",
         "settings-dark",

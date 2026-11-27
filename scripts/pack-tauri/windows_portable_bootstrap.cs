@@ -12,6 +12,8 @@ using System.Threading;
 using Microsoft.Win32.SafeHandles;
 using System.Windows.Forms;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")]
+
 // Small native WinForms front-end for the portable package.  The actual
 // installation remains in install.ps1 so upgrades and rollback use one code
 // path.  PowerShell is always hidden and is invoked non-interactively.
@@ -58,10 +60,9 @@ internal static partial class PortableSetup
                     }
                     if (silent)
                     {
-                        string silentLog;
                         return RunInstaller(packageRoot, null, HasNoCliPath(args), false,
                             HasArgument(args, "--deferred-commit"),
-                            ArgumentValue(args, "--transaction-file"), out silentLog);
+                            ArgumentValue(args, "--transaction-file")).ExitCode;
                     }
 
                     Application.EnableVisualStyles();
@@ -175,26 +176,23 @@ internal static partial class PortableSetup
         return null;
     }
 
-    private static int RunInstaller(string packageRoot, string installDir, bool noCliPath,
-        bool noDesktopShortcut, bool deferredCommit, string transactionFile, out string logPath,
+    private static ProcessResult RunInstaller(string packageRoot, string installDir, bool noCliPath,
+        bool noDesktopShortcut, bool deferredCommit, string transactionFile,
         Action<string> reportStage = null)
     {
 #if SINGLE_FILE
-        string bundleLog = null;
-        int code = WithExtractedBundle(reportStage, delegate(string extracted) {
+        return WithExtractedBundle(reportStage, delegate(string extracted) {
             return RunTransaction(extracted, installDir, noCliPath, noDesktopShortcut, deferredCommit,
-                transactionFile, out bundleLog, reportStage);
+                transactionFile, reportStage);
         });
-        logPath = bundleLog;
-        return code;
 #else
         return RunTransaction(packageRoot, installDir, noCliPath, noDesktopShortcut, deferredCommit,
-            transactionFile, out logPath, reportStage);
+            transactionFile, reportStage);
 #endif
     }
 
-    private static int RunTransaction(string packageRoot, string installDir, bool noCliPath,
-        bool noDesktopShortcut, bool deferredCommit, string transactionFile, out string logPath,
+    private static ProcessResult RunTransaction(string packageRoot, string installDir, bool noCliPath,
+        bool noDesktopShortcut, bool deferredCommit, string transactionFile,
         Action<string> reportStage)
     {
         var arguments = new List<string> { "-Silent" };
@@ -237,9 +235,7 @@ internal static partial class PortableSetup
         {
             arguments.Add("-PackageRoot");
             arguments.Add(packageRoot);
-            ProcessResult result = RunPowerShell(protectedRoot, script, arguments, false, reportStage);
-            logPath = result.LogPath;
-            return result.ExitCode;
+            return RunPowerShell(protectedRoot, script, arguments, false, reportStage);
         }
         finally
         {
@@ -281,6 +277,7 @@ internal static partial class PortableSetup
         {
             log.AutoFlush = true;
             var elapsed = Stopwatch.StartNew();
+            string firstError = null;
             Action<string, string> writeLine = delegate(string channel, string line) {
                 lock (log) log.WriteLine("{0:o} +{1:F3}s [{2}] {3}", DateTime.UtcNow,
                     elapsed.Elapsed.TotalSeconds, channel, line);
@@ -294,20 +291,25 @@ internal static partial class PortableSetup
                 if (stage != null && reportStage != null) reportStage(stage);
             };
             process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) {
-                if (e.Data != null) writeLine("stderr", e.Data);
+                if (e.Data == null) return;
+                writeLine("stderr", e.Data);
+                if (firstError == null && !string.IsNullOrWhiteSpace(e.Data))
+                    firstError = e.Data.Trim();
             };
             writeLine("setup", "Starting installation process.");
             if (!process.Start()) throw new InvalidOperationException("Installer process did not start.");
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             process.WaitForExit();
+            if (process.ExitCode != 0 && firstError != null)
+                writeLine("setup-error", firstError);
             writeLine("setup", "Process exited with code " + process.ExitCode.ToString(CultureInfo.InvariantCulture) + ".");
             if (!uninstall)
             {
                 try { File.Copy(logPath, Path.Combine(Path.GetTempPath(), "ugsci-desktop-setup.log"), true); }
                 catch { }
             }
-            return new ProcessResult(process.ExitCode, logPath);
+            return new ProcessResult(process.ExitCode, logPath, firstError);
         }
     }
 
@@ -331,7 +333,9 @@ internal static partial class PortableSetup
     {
         public readonly int ExitCode;
         public readonly string LogPath;
-        public ProcessResult(int exitCode, string logPath) { ExitCode = exitCode; LogPath = logPath; }
+        public readonly string ErrorDetail;
+        public ProcessResult(int exitCode, string logPath, string errorDetail)
+        { ExitCode = exitCode; LogPath = logPath; ErrorDetail = errorDetail; }
     }
 
     private static string Quote(string value)
@@ -800,16 +804,16 @@ internal static partial class PortableSetup
         internal static readonly string[] PhaseNames = {
             "Preparing file operations", "Verifying package", "Checking backup and disk space",
             "Copying application files", "Backing up user data", "Checking WebView2 runtime",
-            "Activating installation", "Preserving installed user data", "Registering application",
+            "Preparing installed channels", "Activating installation", "Preserving installed user data", "Registering application",
             "Committing installation", "Cleaning staging files"
         };
         internal static readonly string[] PhaseLabels = {
             "准备安装", "校验安装包", "检查磁盘与备份空间", "复制应用文件", "备份用户数据",
-            "配置运行环境", "切换应用版本", "保留用户数据", "创建快捷方式与注册应用",
+            "配置运行环境", "准备已启用的频道", "切换应用版本", "保留用户数据", "创建快捷方式与注册应用",
             "提交安装", "清理临时文件"
         };
-        private static readonly int[] Starts = { 0, 2, 20, 23, 73, 82, 89, 91, 94, 96, 98 };
-        private static readonly int[] Ends = { 2, 20, 23, 73, 82, 89, 91, 94, 96, 98, 99 };
+        private static readonly int[] Starts = { 0, 2, 20, 23, 73, 82, 87, 89, 91, 94, 96, 98 };
+        private static readonly int[] Ends = { 2, 20, 23, 73, 82, 87, 89, 91, 94, 96, 98, 99 };
         public int Phase = -1;
         public int Percent;
         public long Done;
@@ -829,10 +833,10 @@ internal static partial class PortableSetup
                 {
                     Phase = index; Done = 0; Total = 0; PhaseClock.Restart();
                 }
-                if (index == 9 && parts[1] == "end") committed = true;
+                if (parts[0] == "Committing installation" && parts[1] == "end") committed = true;
                 // The finally block also cleans up failed installs. It must
                 // not make a failed copy appear to have almost completed.
-                if (index != 10 || committed)
+                if (parts[0] != "Cleaning staging files" || committed)
                     Percent = Math.Max(Percent, parts[1] == "end" ? Ends[index] : Starts[index]);
                 return true;
             }
@@ -1244,8 +1248,8 @@ internal static partial class PortableSetup
             bool noDesktop = !desktopShortcut.Checked;
             var thread = new Thread(new ThreadStart(delegate {
                 int code = 1; string error = null; string logPath = null;
-                try { code = RunInstaller(packageRoot, dir, noCli,
-                    noDesktop, false, null, out logPath, delegate(string stage) {
+                try { ProcessResult result = RunInstaller(packageRoot, dir, noCli,
+                    noDesktop, false, null, delegate(string stage) {
                         PostUi(delegate {
                             if (!busy) return;
                             if (stage.StartsWith("[UGSCI-EXTRACT] ", StringComparison.Ordinal))
@@ -1271,14 +1275,18 @@ internal static partial class PortableSetup
                                 details.SelectionStart = details.TextLength; details.ScrollToCaret();
                             }
                         });
-                    }); }
+                    });
+                    code = result.ExitCode;
+                    logPath = result.LogPath;
+                    if (code != 0) error = result.ErrorDetail;
+                }
                 catch (Exception ex) { error = ex.Message; logPath = WriteFailureLog("setup", ex); }
                 PostUi(delegate {
                     busy = false; clock.Stop(); elapsed.Stop(); resultCode = code; installLog = logPath;
                     if (error != null || code != 0)
                     {
                         installProgress.Value = 0; installPercent.Text = "0%"; installStatus.Text = "安装未完成";
-                        MessageBox.Show(this, "安装未完成，已保留安装日志。请检查可用空间和运行中的应用后重试。\n\n日志位置：\n" + installLog,
+                        MessageBox.Show(this, "安装未完成（退出码 " + code + "）。\n" + error + "\n\n安装日志：\n" + installLog,
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                         ShowPage(0); verifyStatus.Text = "上次安装未完成。日志：" + installLog;
                     }
