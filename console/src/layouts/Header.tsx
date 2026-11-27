@@ -12,11 +12,21 @@ import { Slot } from "../plugins/registry/Slot";
 import { applyLanguagePreference } from "../utils/languagePreference";
 import AppBrand from "./AppBrand";
 import { SearchTrigger } from "../features/global-search/SearchTrigger";
+import { PlatformMobileButton } from "../features/platform-access/PlatformAccess";
+import { useLocation } from "react-router-dom";
+import {
+  GITHUB_URL,
+  getDocsUrl,
+  getFaqUrl,
+  getFeatureDemosUrl,
+  getReleaseNotesUrl,
+} from "./constants";
 import styles from "./index.module.less";
 
 const { Header: AntHeader } = Layout;
 
 export default function Header({ showBrand = false }: { showBrand?: boolean }) {
+  const { pathname } = useLocation();
   const { t, i18n } = useTranslation();
   const { setThemeMode } = useTheme();
 
@@ -70,6 +80,7 @@ export default function Header({ showBrand = false }: { showBrand?: boolean }) {
       </div>
       <div className={styles.headerActions}>
         <Slot name="header.right" kind="fill" />
+        {!pathname.startsWith("/chat") && <PlatformMobileButton />}
         {showBrand && (
           <>
             <div className={styles.utilityGroup}>

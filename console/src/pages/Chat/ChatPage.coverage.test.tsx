@@ -201,6 +201,7 @@ vi.mock("@agentscope-ai/chat", () => ({
         cancel: mockCancelExecution,
         resume: mockRuntimeResume,
         getActiveRun: mockRuntimeGetActiveRun,
+        subscribe: vi.fn(() => vi.fn()),
       },
     }));
     return (
@@ -355,6 +356,7 @@ vi.mock("@/api/modules/chat", () => ({
     getSteeringReceipt: mockGetSteeringReceipt,
     steer: mockSteer,
     stopChat: vi.fn(() => Promise.resolve()),
+    stopChat: vi.fn(async () => ({ stopped: true })),
   },
 }));
 
@@ -489,7 +491,9 @@ vi.mock("./components/ChatActionGroup", () => ({
 }));
 
 vi.mock("./components/ChatHeaderTitle", () => ({
-  default: () => <div data-testid="header-title" />,
+  default: ({ actions }: { actions: React.ReactNode }) => (
+    <div data-testid="header-title">{actions}</div>
+  ),
 }));
 
 vi.mock("@/api/modules/skill", () => ({

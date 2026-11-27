@@ -247,6 +247,13 @@ const toOutputMessage = (msg: Message): OutputMessage => ({
   metadata: msg.metadata ?? null,
 });
 
+function historyMessageId(msg: Message): string | undefined {
+  // The API generates a new transport ID each time it serializes history.
+  const originalId = (msg.metadata as Record<string, unknown>)?.original_id;
+  if (typeof originalId === "string" && originalId) return originalId;
+  return typeof msg.id === "string" && msg.id ? msg.id : undefined;
+}
+
 function historyMessageMetadata(msg: Message): Record<string, unknown> {
   const raw = msg.metadata as Record<string, unknown> | undefined;
   const metadata = raw?.metadata ?? raw;
@@ -274,6 +281,7 @@ function steeringMarker(msg: Message): Record<string, unknown> | undefined {
 function buildUserCard(
   msg: Message,
   supplements: Message[] = [],
+  id = historyMessageId(msg) ?? generateId(),
 ): IAgentScopeRuntimeWebUIMessage {
   const contentParts = contentToRequestParts(msg.content);
   for (const supplement of supplements) {
@@ -287,7 +295,7 @@ function buildUserCard(
     );
   }
   return {
-    id: (msg.id as string) || generateId(),
+    id,
     role: "user",
     cards: [
       {
@@ -325,6 +333,7 @@ const buildResponseCard = (
   outputMessages: OutputMessage[],
   terminal?: { status?: string; error?: unknown; response_id?: string },
   clientMessageId?: string,
+  id = generateId(),
 ): IAgentScopeRuntimeWebUIMessage => {
   const fallbackNow = Math.floor(Date.now() / 1000);
   const maxSeq = outputMessages.reduce(
@@ -352,13 +361,13 @@ const buildResponseCard = (
   const turnUsage = extractTurnUsageFromOutputMessages(outputMessages);
 
   return {
-    id: generateId(),
+    id,
     role: ROLE_ASSISTANT,
     cards: [
       {
         code: CARD_RESPONSE,
         data: {
-          id: terminal?.response_id || `response_${generateId()}`,
+          id: terminal?.response_id || `response_${id}`,
           client_message_id: clientMessageId,
           output: normalizedMessages,
           object: "response",
@@ -389,10 +398,13 @@ const convertMessages = (
   messages: Message[],
 ): IAgentScopeRuntimeWebUIMessage[] => {
   const result: IAgentScopeRuntimeWebUIMessage[] = [];
+  const userParts = new Map<string, number>();
   const len = messages.length;
   let i = 0;
 
   while (i < len) {
+    const startIdx = i;
+    let userId: string | undefined;
     let terminal:
       | { status?: string; error?: unknown; response_id?: string }
       | undefined;
@@ -404,6 +416,13 @@ const convertMessages = (
       terminal = metadata.qwenpaw_turn_state as typeof terminal;
       const identity = metadata.qwenpaw_client_message_id;
       clientMessageId = typeof identity === "string" ? identity : undefined;
+      userId = historyMessageId(user);
+      if (userId) {
+        // One stored message can be serialized into multiple media bubbles.
+        const part = (userParts.get(userId) ?? 0) + 1;
+        userParts.set(userId, part);
+        if (part > 1) userId = `${userId}-part-${part}`;
+      }
     }
     const supplements: Message[] = [];
     const outputMsgs: OutputMessage[] = [];
@@ -426,13 +445,21 @@ const convertMessages = (
       supplements.push(message);
       i++;
     }
-    if (user) result.push(buildUserCard(user, supplements));
+    if (user) result.push(buildUserCard(user, supplements, userId));
     if (
       outputMsgs.length ||
       terminal?.status === "failed" ||
       terminal?.status === "canceled"
     ) {
-      result.push(buildResponseCard(outputMsgs, terminal, clientMessageId));
+      const firstOutputId = outputMsgs.length
+        ? historyMessageId(messages[startIdx])
+        : undefined;
+      const replyId = userId
+        ? `reply-to-${userId}`
+        : firstOutputId
+        ? `reply-from-${firstOutputId}`
+        : undefined;
+      result.push(buildResponseCard(outputMsgs, terminal, clientMessageId, replyId));
     }
   }
 

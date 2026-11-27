@@ -45,6 +45,7 @@ from .community import router as community_router
 from .community_connection import router as community_connection_router
 from .community_report import router as community_report_router
 from .terminal import router as terminal_router
+from .remote_access import router as remote_access_router
 
 router = APIRouter()
 router.include_router(community_router)
@@ -90,6 +91,7 @@ router.include_router(components_router)
 router.include_router(publisher_router)
 router.include_router(expert_packages_router)
 router.include_router(terminal_router)
+router.include_router(remote_access_router)
 
 
 def create_agent_scoped_router() -> APIRouter:

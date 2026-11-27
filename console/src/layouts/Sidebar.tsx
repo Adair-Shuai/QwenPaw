@@ -21,6 +21,11 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { usePlatformIdentity } from "../features/platform-access/usePlatformIdentity";
+import {
+  isPlatformWebApp,
+  useWebWorkspace,
+} from "../features/platform-web/client";
 import {
   Check,
   Grid2X2,
@@ -156,6 +161,9 @@ export default function Sidebar({
   const navigate = useNavigate();
   const location = useLocation();
   const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const { account: cloudAccount, target: webTarget } = useWebWorkspace();
+  const workspaceLabel = webTarget?.name || t("sidebar.localWorkspace");
   const localAvatar = useLocalAvatar(
     (state) =>
       builtinAvatarSource(state.selected) ??
@@ -177,13 +185,13 @@ export default function Sidebar({
     window.addEventListener("qwenpaw:auth-changed", reload);
     return () => window.removeEventListener("qwenpaw:auth-changed", reload);
   }, []);
-  const language = i18n.resolvedLanguage ?? i18n.language;
   const { message } = useAppMessage();
   const { isDark, pageStyle = "classic" } = useTheme();
   const [authEnabled, setAuthEnabled] = useState(false);
   const [hubAdmin, setHubAdmin] = useState(false);
   const [hubUsername, setHubUsername] = useState("");
   const [authUsername, setAuthUsername] = useState("");
+  usePlatformIdentity({ hubMode, localAccount: hubUsername || authUsername });
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [accountLoading, setAccountLoading] = useState(false);
   const [runtimeRestarting, setRuntimeRestarting] = useState(false);
@@ -394,6 +402,7 @@ export default function Sidebar({
   }, []);
 
   useEffect(() => {
+    if (isPlatformWebApp) return;
     authApi
       .getStatus()
       .then(async (res) => {
@@ -917,17 +926,17 @@ export default function Sidebar({
                 <img src={localAvatar ?? DEFAULT_AVATAR} alt="UGSci" />
               </span>
               <span className={skin.identityText}>
-                <strong title={authUsername || t("sidebar.localWorkspace")}>
-                  {authUsername || t("sidebar.localWorkspace")}
+                <strong title={authUsername || workspaceLabel}>
+                  {authUsername || workspaceLabel}
                 </strong>
                 <small>
-                  {hubUsername
+                  {cloudAccount?.display_name || (hubUsername
                     ? "QwenPaw Hub"
                     : authEnabled
                     ? t("sidebar.consoleAccount")
                     : dualSidebar
                     ? ""
-                    : t("sidebar.localMode")}
+                    : t("sidebar.localMode"))}
                 </small>
               </span>
               <SlidersHorizontal size={17} />
