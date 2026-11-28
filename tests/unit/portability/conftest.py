@@ -3,10 +3,6 @@
 
 import pytest
 
-# Reuse the real loader and its isolated registry; no availability bypass.
-# pylint: disable-next=unused-import
-from tests.unit.plugins.conftest import fresh_registry
-
 # pylint: disable-next=unused-import
 from tests.unit.plugins.test_sdk_entry_contract import (
     plugin_loader,

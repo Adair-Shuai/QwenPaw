@@ -4,8 +4,6 @@
 
 import pytest
 
-from qwenpaw.plugins.registry import PluginRegistry
-
 
 @pytest.fixture
 def bounded_dependency_environment(tmp_path, monkeypatch):
@@ -51,17 +49,6 @@ def whisper_dependency_inventory(request):
             encoding="utf-8",
         )
     return target
-
-
-@pytest.fixture()
-def fresh_registry():
-    """Reset the singleton and restore it even if a test fails."""
-    old = PluginRegistry._instance
-    PluginRegistry._instance = None
-    try:
-        yield PluginRegistry()
-    finally:
-        PluginRegistry._instance = old
 
 
 @pytest.fixture()

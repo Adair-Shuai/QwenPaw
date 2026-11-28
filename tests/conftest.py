@@ -26,6 +26,15 @@ from qwenpaw.providers import provider_manager as _provider_manager_module
 collect_ignore = ["fixtures"]
 
 
+@pytest.fixture
+def fresh_registry(monkeypatch):
+    """Isolate the plugin registry across loader, router and import tests."""
+    from qwenpaw.plugins.registry import PluginRegistry
+
+    monkeypatch.setattr(PluginRegistry, "_instance", None)
+    return PluginRegistry()
+
+
 @pytest.fixture(autouse=True)
 def capture_qwenpaw_logs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Let caplog see qwenpaw records despite the app logger handler."""
