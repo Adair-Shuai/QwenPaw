@@ -35,7 +35,7 @@ def safe_extract_zip(archive, destination):
             or name.casefold() in names
             or not (root / name).resolve().is_relative_to(root)
         ):
-            raise ValueError("Zip Slip detected: unsafe plugin archive path")
+            raise ValueError("Zip Slip detected: unsafe archive member")
         names.add(name.casefold())
     for entry in entries:
         target = io_path(root / entry.filename)
