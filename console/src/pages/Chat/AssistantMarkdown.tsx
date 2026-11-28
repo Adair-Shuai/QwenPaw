@@ -1,3 +1,7 @@
+import {
+  WindowedMarkdownTable,
+  WindowedMarkdownTableBody,
+} from "./WindowedMarkdownTable";
 import React, {
   createContext,
   useContext,
@@ -7,7 +11,6 @@ import React, {
 } from "react";
 import { Markdown } from "@agentscope-ai/chat";
 import { useEffectiveFontSize } from "../../contexts/FontSizeContext";
-import { renderableCodeComponents } from "../../components/RenderableCodeBlock";
 import { RenderableCodeBlock } from "../../components/RenderableCodeBlock/RenderableCodeBlock";
 import { useChatListSnapshot } from "../../plugins/registry/useChatExtensions";
 import { PluginSlotBoundary } from "../../plugins/registry/PluginSlotBoundary";
@@ -26,6 +29,12 @@ import { useTurnFilesScope } from "../../features/files-workspace/TurnFilesScope
 import { prepareFileReferenceMarkdown } from "./fileReferenceMarkdown";
 import { preserveLiteralTildes } from "./literalTildeMarkdown";
 import { AssistantImage } from "./AssistantImage";
+
+import {
+  segmentMarkdown,
+  type MarkdownSegments,
+} from "./historyMarkdownChunks";
+import { MeasuredMessageWindow } from "./MeasuredMessageWindow";
 
 import type { ComponentProps } from "@ant-design/x-markdown";
 
@@ -98,7 +107,7 @@ function AssistantCodeBlock(
           .reverse()
           .find((e) => e.item.language === language)
       : undefined;
-  const fallback = () => <RenderableCodeBlock {...props} />;
+  const fallback = () => <RenderableCodeBlock {...props} virtualize />;
   if (!entry || !ctx || typeof props.children !== "string" || !props.domNode)
     return fallback();
   const blockKey = getCodeBlockKey(props.domNode);
@@ -133,14 +142,20 @@ const assistantCodeComponents = {
   code: AssistantCodeBlock,
   a: AssistantFileLink,
   img: AssistantImage,
+  table: WindowedMarkdownTable,
+  tbody: WindowedMarkdownTableBody,
 };
-const assistantMarkdownComponents = {
-  ...renderableCodeComponents,
+const chatCodeComponents = {
   a: AssistantFileLink,
   img: AssistantImage,
+  table: WindowedMarkdownTable,
+  tbody: WindowedMarkdownTableBody,
+  code: (props: React.ComponentProps<typeof RenderableCodeBlock>) => (
+    <RenderableCodeBlock {...props} virtualize />
+  ),
 };
 
-const MemoizedAssistantMarkdown = React.memo(function AssistantMarkdown({
+function AssistantMarkdownDocument({
   content,
   cursor,
   isStreaming = cursor,
@@ -212,7 +227,7 @@ const MemoizedAssistantMarkdown = React.memo(function AssistantMarkdown({
       <AssistantFileReferenceScope.Provider value={referenceScope}>
         <Markdown
           baseFontSize={baseFontSize}
-          components={assistantMarkdownComponents}
+          components={chatCodeComponents}
           content={markdownContent}
           cursor={cursor}
         />
@@ -234,12 +249,50 @@ const MemoizedAssistantMarkdown = React.memo(function AssistantMarkdown({
       </CodeBlockContext.Provider>
     </AssistantFileReferenceScope.Provider>
   );
-});
+}
 
-// Keep the host's callable export while isolating the expensive Markdown tree
-// from unrelated parent updates.
-export function AssistantMarkdown(
-  props: React.ComponentProps<typeof MemoizedAssistantMarkdown>,
-) {
-  return <MemoizedAssistantMarkdown {...props} />;
+const MemoizedMarkdownDocument = React.memo(AssistantMarkdownDocument);
+
+/** Share one semantic rendering path between persisted and streaming text. */
+export function AssistantMarkdown(props: {
+  content: string;
+  cursor: boolean;
+  isStreaming?: boolean;
+  messageId: string;
+}) {
+  const entries = useChatListSnapshot()["response.codeBlocks"];
+  const previous = useRef<MarkdownSegments>();
+  const segments = useMemo(() => {
+    const next = entries.length
+      ? { source: props.content, chunks: [props.content], stableLength: 0 }
+      : segmentMarkdown(props.content, 32 * 1024, previous.current);
+    previous.current = next;
+    return next;
+  }, [props.content, entries]);
+  const ids = useMemo(() => {
+    let offset = 0;
+    return segments.chunks.map((chunk) => {
+      const id = `${props.messageId}:markdown:${offset}`;
+      offset += chunk.length;
+      return id;
+    });
+  }, [segments, props.messageId]);
+  const renderChunk = (index: number) => (
+    <MemoizedMarkdownDocument
+      content={segments.chunks[index]}
+      messageId={ids[index]}
+      cursor={index === ids.length - 1 && props.cursor}
+      isStreaming={
+        index === ids.length - 1 && (props.isStreaming ?? props.cursor)
+      }
+    />
+  );
+  // Preserve plugin block identities and small-message layout exactly.
+  if (segments.chunks.length === 1)
+    return <MemoizedMarkdownDocument {...props} />;
+  return (
+    <MeasuredMessageWindow ids={ids} cacheKey={`${props.messageId}:markdown`}>
+      {renderChunk}
+    </MeasuredMessageWindow>
+  );
 }

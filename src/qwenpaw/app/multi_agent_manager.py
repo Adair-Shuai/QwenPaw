@@ -105,7 +105,9 @@ class MultiAgentManager:
             future.set_exception(
                 ConfigurationException(
                     config_key="agent",
-                    message=f"Agent '{workspace.agent_id}' workspace is not ready",
+                    message=(
+                        f"Agent '{workspace.agent_id}' workspace is not ready"
+                    ),
                 ),
             )
             # Failure also has an owner when there are no waiting requests.
@@ -127,7 +129,9 @@ class MultiAgentManager:
         ):
             raise ConfigurationException(
                 config_key="agent",
-                message=f"Agent '{workspace.agent_id}' workspace is unavailable",
+                message=(
+                    f"Agent '{workspace.agent_id}' workspace is unavailable"
+                ),
             )
         if self.agents.get(workspace.agent_id) is workspace:
             self._check_startup_status(workspace.agent_id)

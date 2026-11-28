@@ -59,15 +59,14 @@ def _extract_app_id_from_request(request: Request) -> str:
 
 
 def _get_session(request: Request) -> Any:
-    """Get or create a SafeJSONSession for PawApp storage."""
-    # pylint: disable=unused-argument
-    try:
-        from ..app.chats.session import SafeJSONSession
-        from ..constant import WORKING_DIR
+    """Keep app KV shared across agents in its original storage root."""
+    session = getattr(request.app.state, "session", None)
+    if session is not None:
+        return session
+    from ..app.chats.session import SafeJSONSession
+    from ..constant import WORKING_DIR
 
-        return SafeJSONSession(save_dir=str(WORKING_DIR))
-    except Exception:
-        return None
+    return SafeJSONSession(save_dir=str(WORKING_DIR))
 
 
 def _build_ctx(

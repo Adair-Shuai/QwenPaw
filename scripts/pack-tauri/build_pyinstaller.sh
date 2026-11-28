@@ -105,11 +105,58 @@ if ! "$PYTHON_BIN" -c "import PyInstaller" 2> /dev/null; then
 fi
 echo "PyInstaller installed"
 
+# Older Linux packages bundle Whisper via the full extra. Use CPU-only torch
+# for that case and let the optional Whisper plugin install its own runtime.
+CPU_TORCH=0
+if [ "$(uname -s)" = "Linux" ]; then
+    # Exit 0: the full extra bundles Whisper. Exit 3: it does not. Any other
+    # status is a probe failure and must stop the build: skipping CPU-only
+    # torch would ship CUDA torch without the CUDA libraries the spec strips.
+    whisper_probe=0
+    "$PYTHON_BIN" - "$REPO_ROOT/pyproject.toml" <<'PYTHON' || whisper_probe=$?
+import sys
+import tomllib
+
+from packaging.requirements import Requirement
+
+with open(sys.argv[1], "rb") as project_file:
+    full = tomllib.load(project_file)["project"]["optional-dependencies"]["full"]
+bundles_whisper = any("whisper" in Requirement(item).extras for item in full)
+sys.exit(0 if bundles_whisper else 3)
+PYTHON
+    case "$whisper_probe" in
+        0)
+            echo "== Installing CPU-only torch =="
+            install_python_packages torch \
+                --index-url https://download.pytorch.org/whl/cpu
+            CPU_TORCH=1
+            ;;
+        3) ;;
+        *)
+            echo "ERROR: could not read the full extra from pyproject.toml"
+            exit 1
+            ;;
+    esac
+fi
+
 # Install project dependencies (ensures ALL runtime deps are importable)
 echo "== Preparing desktop dependency wheels =="
 DESKTOP_WHEELS="${DIST}/desktop-wheels"
 rm -rf "$DESKTOP_WHEELS"
 mkdir -p "$DESKTOP_WHEELS"
+WHEEL_CONSTRAINTS=()
+if [ "$CPU_TORCH" = 1 ]; then
+    # Resolve Whisper against the CPU-only torch. PyPI's Linux torch would
+    # also download several GB of nvidia-* wheels that are never bundled.
+    TORCH_VERSION=$("$PYTHON_BIN" -c \
+        'from importlib.metadata import version; print(version("torch"))')
+    "$PYTHON_BIN" -m pip download --no-deps --only-binary=:all: \
+        --index-url https://download.pytorch.org/whl/cpu \
+        --dest "$DESKTOP_WHEELS" "torch==${TORCH_VERSION}"
+    echo "torch==${TORCH_VERSION}" > "${DIST}/cpu-torch-constraint.txt"
+    WHEEL_CONSTRAINTS=(--find-links "$DESKTOP_WHEELS"
+        --constraint "${DIST}/cpu-torch-constraint.txt")
+fi
 # Pin setuptools <82: lark-oapi still calls pkg_resources.declare_namespace
 # at import time. A *fresh* install of setuptools >= 82 removes pkg_resources
 # wholesale, so lark-oapi's except-ImportError fallback (pkgutil.extend_path)
@@ -122,6 +169,7 @@ mkdir -p "$DESKTOP_WHEELS"
 # Reuse published wheels; build source-only dependencies once for both the
 # frozen host and readable runtime, using the canonical Python ABI.
 "$PYTHON_BIN" -m pip wheel --prefer-binary --wheel-dir "$DESKTOP_WHEELS" \
+    ${WHEEL_CONSTRAINTS[@]+"${WHEEL_CONSTRAINTS[@]}"} \
     ".[full]" "setuptools<82" wheel \
     -r "${REPO_ROOT}/scripts/pack-tauri/native-host-requirements.txt"
 HOST_WHEELS=("$DESKTOP_WHEELS"/qwenpaw-*.whl)
@@ -309,46 +357,48 @@ echo "== Verifying bundled NeqSim MCP Server =="
     --resource-dir "${BINARIES_DIR}"
 echo ""
 
-echo "== Building Computer Use helper =="
-if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
-    echo "ERROR: Rust toolchain is required to build qwenpaw-computer-use-helper" >&2
-    exit 1
+if [ "$(uname -s)" != "Linux" ]; then
+    echo "== Building Computer Use helper =="
+    if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
+        echo "ERROR: Rust toolchain is required to build qwenpaw-computer-use-helper" >&2
+        exit 1
+    fi
+    cargo build --manifest-path "${REPO_ROOT}/console/src-tauri/Cargo.toml" \
+        --release --bin qwenpaw-computer-use-helper
+    CARGO_TARGET_ROOT="${CARGO_TARGET_DIR:-${REPO_ROOT}/console/src-tauri/target}"
+    if [[ "${CARGO_TARGET_ROOT}" != /* ]]; then
+        CARGO_TARGET_ROOT="${REPO_ROOT}/${CARGO_TARGET_ROOT}"
+    fi
+    COMPUTER_USE_HELPER="${CARGO_TARGET_ROOT}/release/qwenpaw-computer-use-helper"
+    if [ ! -x "${COMPUTER_USE_HELPER}" ]; then
+        echo "ERROR: Computer Use helper executable not found at ${COMPUTER_USE_HELPER}" >&2
+        exit 1
+    fi
+    if [ "$LAYERED_DESKTOP" = true ]; then
+        COMPUTER_USE_DEST="${BINARIES_DIR}/tools/computer-use/${VERSION}/qwenpaw-computer-use-helper"
+    else
+        RUST_TARGET_TRIPLE=$(rustc --print host-tuple)
+        case "${RUST_TARGET_TRIPLE}" in
+            *-apple-darwin)
+                COMPUTER_USE_DEST="${BINARIES_DIR}/qwenpaw-computer-use-helper-${RUST_TARGET_TRIPLE}"
+                ;;
+            *-windows-*)
+                COMPUTER_USE_DEST="${BINARIES_DIR}/qwenpaw-computer-use-helper-${RUST_TARGET_TRIPLE}.exe"
+                ;;
+            *)
+                echo "ERROR: unsupported desktop helper target ${RUST_TARGET_TRIPLE}" >&2
+                exit 1
+                ;;
+        esac
+        # Tauri's externalBin convention consumes the target-suffixed source and
+        # installs it next to the desktop executable without the suffix.
+    fi
+    mkdir -p "$(dirname "${COMPUTER_USE_DEST}")"
+    cp "${COMPUTER_USE_HELPER}" "${COMPUTER_USE_DEST}"
+    chmod +x "${COMPUTER_USE_DEST}"
+    echo "Computer Use helper staged: ${COMPUTER_USE_DEST}"
+    echo ""
 fi
-cargo build --manifest-path "${REPO_ROOT}/console/src-tauri/Cargo.toml" \
-    --release --bin qwenpaw-computer-use-helper
-CARGO_TARGET_ROOT="${CARGO_TARGET_DIR:-${REPO_ROOT}/console/src-tauri/target}"
-if [[ "${CARGO_TARGET_ROOT}" != /* ]]; then
-    CARGO_TARGET_ROOT="${REPO_ROOT}/${CARGO_TARGET_ROOT}"
-fi
-COMPUTER_USE_HELPER="${CARGO_TARGET_ROOT}/release/qwenpaw-computer-use-helper"
-if [ ! -x "${COMPUTER_USE_HELPER}" ]; then
-    echo "ERROR: Computer Use helper executable not found at ${COMPUTER_USE_HELPER}" >&2
-    exit 1
-fi
-if [ "$LAYERED_DESKTOP" = true ]; then
-    COMPUTER_USE_DEST="${BINARIES_DIR}/tools/computer-use/${VERSION}/qwenpaw-computer-use-helper"
-else
-    RUST_TARGET_TRIPLE=$(rustc --print host-tuple)
-    case "${RUST_TARGET_TRIPLE}" in
-        *-apple-darwin)
-            COMPUTER_USE_DEST="${BINARIES_DIR}/qwenpaw-computer-use-helper-${RUST_TARGET_TRIPLE}"
-            ;;
-        *-windows-*)
-            COMPUTER_USE_DEST="${BINARIES_DIR}/qwenpaw-computer-use-helper-${RUST_TARGET_TRIPLE}.exe"
-            ;;
-        *)
-            echo "ERROR: unsupported desktop helper target ${RUST_TARGET_TRIPLE}" >&2
-            exit 1
-            ;;
-    esac
-    # Tauri's externalBin convention consumes the target-suffixed source and
-    # installs it next to the desktop executable without the suffix.
-fi
-mkdir -p "$(dirname "${COMPUTER_USE_DEST}")"
-cp "${COMPUTER_USE_HELPER}" "${COMPUTER_USE_DEST}"
-chmod +x "${COMPUTER_USE_DEST}"
-echo "Computer Use helper staged: ${COMPUTER_USE_DEST}"
-echo ""
 
 if [ "$LAYERED_DESKTOP" = true ]; then
     echo "== Assembling independently versioned desktop layers =="

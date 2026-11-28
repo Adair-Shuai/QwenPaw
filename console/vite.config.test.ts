@@ -20,8 +20,10 @@ function loadDeploymentConfig(basename: string | undefined) {
        const { config } = await loadConfigFromFile({
          command: "build", mode: "production",
        });
+       const document = config.plugins.find(p => p.name === "console-host-document");
        process.stdout.write(JSON.stringify({
          base: config.base ?? "/",
+         html: document.transformIndexHtml("<head></head>"),
          apiBase: config.define.VITE_API_BASE_URL,
        }));`,
     ],
@@ -30,7 +32,7 @@ function loadDeploymentConfig(basename: string | undefined) {
       encoding: "utf8",
     },
   );
-  return JSON.parse(output) as { base: string; apiBase: string };
+  return JSON.parse(output) as { base: string; html: string; apiBase: string };
 }
 
 describe("console deployment configuration", () => {
@@ -113,12 +115,21 @@ describe("console deployment configuration", () => {
           );
         }
       }
-      const javascript = files
-        .filter((file) => file.type === "chunk")
-        .map((file) => file.content)
-        .join("\n");
-      expect(javascript).toContain(license!.fileName);
-      expect(javascript).toContain(font!.fileName);
+      const entry = files.find((file) => file.type === "chunk")!;
+      const root = "https://console.example/";
+      const scriptURL = new URL(entry.fileName, root).href;
+      // Execute the emitted fixture so both module-relative and root-relative
+      // references must resolve to the exact assets produced by this build.
+      const run = new Function(
+        "moduleURL",
+        "globalThis",
+        entry.content.replaceAll("import.meta.url", "moduleURL"),
+      );
+      const fixture: { assetURLs?: string[] } = {};
+      run(scriptURL, fixture);
+      expect(fixture.assetURLs).toEqual(
+        [license!, font!].map((file) => new URL(file.fileName, root).href),
+      );
     },
   );
 
@@ -126,7 +137,8 @@ describe("console deployment configuration", () => {
     "keeps assets at the root when the basename is %j",
     (basename) => {
       const config = loadDeploymentConfig(basename);
-      expect(config.base).toBe("/");
+      expect(config.base).toBe("./");
+      expect(config.html).toContain('<base href="/">');
     },
   );
 
@@ -139,6 +151,7 @@ describe("console deployment configuration", () => {
   ])("uses %j as the asset prefix %j", (basename, base) => {
     const config = loadDeploymentConfig(basename);
     expect(config.base).toBe(base);
+    expect(config.html).toContain(`<base href="${base}">`);
     expect(config.apiBase).toBe('"/backend"');
   });
 });

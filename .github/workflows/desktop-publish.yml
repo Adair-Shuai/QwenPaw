@@ -88,6 +88,7 @@ jobs:
             --brand ugsci \
             --run-id "${{ inputs.artifacts_run_id || github.run_id }}" \
             --include-updater-metadata \
+            --include-linux \
             ${{ inputs.windows_artifacts_run_id != '' && '--exclude-windows' || '' }} \
             ${{ inputs.macos_artifacts_run_id != '' && '--exclude-macos' || '' }}
 
@@ -248,7 +249,7 @@ jobs:
           mv UGSci-Desktop-Tauri-macOS-*/UGSci-Tauri-*-macOS.zip . 2>/dev/null || true
           mv UGSci-Desktop-Tauri-macOS-*/UGSci-Tauri-*-macOS.dmg . 2>/dev/null || true
           mv tauri-updater-meta-macos/UGSci-Tauri-*-macOS.app.tar.gz . 2>/dev/null || true
-          files=(UGSci-Tauri-*-Windows-setup.exe UGSci-Tauri-*-Windows-portable.zip UGSci-Tauri-*-Windows-updater.exe UGSci-Tauri-*-macOS.dmg UGSci-Tauri-*-macOS.zip UGSci-Tauri-*-macOS.app.tar.gz)
+          files=(UGSci-Tauri-*-Windows-setup.exe UGSci-Tauri-*-Windows-portable.zip UGSci-Tauri-*-Windows-updater.exe UGSci-Tauri-*-macOS.dmg UGSci-Tauri-*-macOS.zip UGSci-Tauri-*-macOS.app.tar.gz QwenPaw-Desktop-Tauri-Linux-*/QwenPaw-Tauri-*-linux-x86_64.deb)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No desktop installers found to attach to the release"
             exit 1
@@ -339,6 +340,7 @@ jobs:
             --brand ugsci \
             --run-id "${{ inputs.artifacts_run_id || github.run_id }}" \
             --include-updater-metadata \
+            --include-linux \
             ${{ inputs.windows_artifacts_run_id != '' && '--exclude-windows' || '' }} \
             ${{ inputs.macos_artifacts_run_id != '' && '--exclude-macos' || '' }}
 
@@ -570,6 +572,13 @@ jobs:
             "mac-tauri" \
             "UGSci-Tauri-${VERSION}-macOS.dmg" \
             "mac-tauri-metadata.json"
+
+          upload_versioned \
+            "QwenPaw-Desktop-Tauri-Linux-*" \
+            "QwenPaw-Tauri-*-linux-x86_64.deb" \
+            "linux-tauri" \
+            "QwenPaw-Tauri-${VERSION}-linux-x86_64.deb" \
+            "linux-tauri-metadata.json"
 
       - name: Upload Tauri macOS updater archive to OSS
         # First-install uses the DMG; the auto-updater consumes .app.tar.gz.

@@ -21,6 +21,8 @@ exclude_windows=false
 exclude_macos=false
 brand=qwenpaw
 run_id=${GITHUB_RUN_ID:-}
+include_linux=false
+require_linux=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -52,6 +54,15 @@ while [ $# -gt 0 ]; do
       run_id="$2"
       shift 2
       ;;
+    --include-linux)
+      include_linux=true
+      shift
+      ;;
+    --require-linux)
+      include_linux=true
+      require_linux=true
+      shift
+      ;;
     *)
       echo "Unknown argument: $1" >&2
       exit 2
@@ -77,7 +88,8 @@ fi
 required_platforms=()
 $exclude_windows || required_platforms+=(--require windows)
 $exclude_macos || required_platforms+=(--require macos)
-if [ ${#required_platforms[@]} -eq 0 ]; then
+$require_linux && required_platforms+=(--require linux)
+if [ ${#required_platforms[@]} -eq 0 ] && ! $include_linux; then
   echo "Both desktop platforms are supplied by replacement runs"
   exit 0
 fi
@@ -104,7 +116,7 @@ cleanup_downloads() {
 # breaks exact ties), and reports what it dropped so a surprise duplicate is
 # visible in the job log instead of failing two steps later.
 resolve_selection() {
-  DESKTOP_ARTIFACT_BRAND="$brand" INCLUDE_UPDATER_METADATA="$include_updater_metadata" EXCLUDE_WINDOWS="$exclude_windows" EXCLUDE_MACOS="$exclude_macos" python3 -c '
+  DESKTOP_ARTIFACT_BRAND="$brand" INCLUDE_UPDATER_METADATA="$include_updater_metadata" EXCLUDE_WINDOWS="$exclude_windows" EXCLUDE_MACOS="$exclude_macos" INCLUDE_LINUX="$include_linux" python3 -c '
 import os
 import re
 import sys
@@ -125,6 +137,11 @@ if include_meta:
         re.compile(r"^tauri-updater-meta-" + platform + "$")
         for platform, _ in platforms
     )
+
+if os.environ.get("INCLUDE_LINUX") == "true":
+    patterns.append(re.compile(r"^QwenPaw-Desktop-Tauri-Linux-"))
+    if include_meta:
+        patterns.append(re.compile(r"^tauri-updater-meta-linux$"))
 
 copies = {}
 for raw in sys.stdin:
@@ -200,10 +217,12 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
   selected_ids=()
 
   artifact_table=""
+  inventory_ok=false
   if artifact_table=$(gh api --paginate --method GET \
     "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts" \
     -f per_page=100 \
     --jq '.artifacts[] | select(.expired == false) | [.id, .created_at, .name] | @tsv'); then
+    inventory_ok=true
     while IFS=$'\t' read -r name id; do
       [ -n "${name:-}" ] && [ -n "${id:-}" ] || continue
       selected_names+=("$name")
@@ -217,6 +236,10 @@ for ((attempt = 1; attempt <= attempts; attempt++)); do
 
   download_ok=true
   if [ ${#selected_names[@]} -eq 0 ]; then
+    if $inventory_ok && [ ${#required_platforms[@]} -eq 0 ]; then
+      echo "No optional Linux artifacts were published by the base run"
+      exit 0
+    fi
     echo "::warning::No matching desktop artifacts found"
     download_ok=false
   else

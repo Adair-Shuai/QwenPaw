@@ -124,6 +124,7 @@ jobs:
             --brand ugsci \
             --run-id "${{ inputs.artifacts_run_id || github.event.inputs.artifacts_run_id || github.run_id }}" \
             --include-updater-metadata \
+            --include-linux \
             ${{ inputs.windows_artifacts_run_id != '' && '--exclude-windows' || '' }} \
             ${{ inputs.macos_artifacts_run_id != '' && '--exclude-macos' || '' }}
 
@@ -288,6 +289,11 @@ jobs:
           for f in UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip; do
             [ -f "$f" ] && ln -sf "../$f" tauri-updater-meta-windows/ 2>/dev/null || true
           done
+          if [ -d tauri-updater-meta-linux ]; then
+            for f in QwenPaw-Desktop-Tauri-Linux-*/QwenPaw-Tauri-*-linux-x86_64.deb; do
+              ln -sf "../$f" tauri-updater-meta-linux/
+            done
+          fi
 
       - name: Generate and upload OSS updater manifest
         # The Tauri auto-updater uses OSS only; GitHub Releases only carry
@@ -321,13 +327,15 @@ jobs:
           OSS_BASE="${OSS_PUBLIC_BASE_URL%/}"
           metadata_args=()
           for f in tauri-updater-meta-windows/tauri-windows-*-updater.json \
-                   tauri-updater-meta-macos/tauri-darwin-*-updater.json; do
+                   tauri-updater-meta-macos/tauri-darwin-*-updater.json \
+                   tauri-updater-meta-linux/tauri-linux-x86_64-deb-updater.json; do
             [ -f "$f" ] || continue
             target=$(jq -r '.target // empty' "$f")
             artifact=$(jq -r '.artifact // empty' "$f")
             case "$target" in
               windows-x86_64) platform="win-tauri" ;;
               darwin-aarch64|darwin-x86_64) platform="mac-tauri" ;;
+              linux-x86_64-deb) platform="linux-tauri" ;;
               *)
                 echo "::error::Unsupported updater target in $f: $target"
                 exit 1
@@ -351,6 +359,7 @@ jobs:
             --base-url "$OSS_BASE" \
             --target-base "windows-x86_64=${OSS_BASE}/win-tauri" \
             --target-base "darwin-aarch64=${OSS_BASE}/mac-tauri" \
+            --target-base "linux-x86_64-deb=${OSS_BASE}/linux-tauri" \
             "${metadata_args[@]}" \
             --notes "$NOTES" \
             --output qwenpaw-tauri-latest-oss.json
@@ -423,6 +432,11 @@ jobs:
             "UGSci-Desktop-Tauri-macOS-*" \
             "UGSci-Tauri-*-macOS.dmg" \
             "mac-tauri"
+          merge_tauri_metadata \
+            "linux-tauri-metadata.json" \
+            "QwenPaw-Desktop-Tauri-Linux-*" \
+            "QwenPaw-Tauri-*-linux-x86_64.deb" \
+            "linux-tauri"
 
           # Upload updated desktop/index.json
           index_uri="oss://${OSS_BUCKET}/metadata/apps/desktop/index.json"

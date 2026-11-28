@@ -18,8 +18,8 @@ import {
   FolderOpenOutlined,
 } from "@ant-design/icons";
 import { Tooltip } from "antd";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
+import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-async";
+import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
 import { copyText } from "@/utils/clipboard";
 import { openFilePreview } from "@/features/files-workspace/openFilePreview";
 import { useAgentStore } from "@/stores/agentStore";

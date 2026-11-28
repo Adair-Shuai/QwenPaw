@@ -1120,7 +1120,7 @@ spec = importlib.util.spec_from_file_location('maintenance', sys.argv[1])
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 m.lease_environment([Path(sys.argv[2])], parent_pid=int(sys.argv[3]) or None)
-sys.stdout.buffer.write(f'READY {os.getpid()}\\n'.encode())
+sys.stdout.buffer.write(("READY %d" % os.getpid()).encode() + b"\\n")
 sys.stdout.buffer.flush()
 sys.stdin.readline()
 m._close_readers()
@@ -1163,12 +1163,16 @@ m._close_readers()
                         ),
                     },
                 )
-                ready_line = await asyncio.wait_for(
-                    peer.stdout.readline(),
-                    WAIT_TIMEOUT,
-                )
-                assert ready_line.startswith(b"READY "), ready_line
-                # Windows venv launchers spawn the interpreter as a child.
+                ready_line = (
+                    await asyncio.wait_for(
+                        peer.stdout.readline(),
+                        WAIT_TIMEOUT,
+                    )
+                ).decode()
+                assert ready_line.startswith("READY "), ready_line
+                # The lease records the interpreter's os.getpid(), which is
+                # not peer.pid on a Windows venv (launcher process), so the
+                # child reports the pid that owns its lease.
                 child_pid = int(ready_line.split()[1])
                 assert sorted(
                     row["pid"] for row in maintenance.live_readers([site])

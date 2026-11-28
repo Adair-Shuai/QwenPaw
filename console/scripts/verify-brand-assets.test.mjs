@@ -136,6 +136,14 @@ test("checks built public assets and catches the desktop favicon regression", (t
   const page = path.join(root, dist, "index.html");
   copyFileSync(path.join(root, "console/tauri.html"), page);
   assert.ok(verifyBrandAssets({ root, scope: "console", dist }) > 0);
+  const portable = readFileSync(page, "utf8").replaceAll('href="/', 'href="./');
+  writeFileSync(page, portable.replace("<head>", '<head><base href="/relay/">'));
+  assert.ok(verifyBrandAssets({ root, scope: "console", dist }) > 0);
+  writeFileSync(page, portable.replace("./favicon.ico", "https://other.invalid/favicon.ico"));
+  assert.throws(
+    () => verifyBrandAssets({ root, scope: "console", dist }),
+    /Stale favicon reference/,
+  );
   writeFileSync(page, '<link rel="icon" href="/online.svg" />');
   assert.throws(
     () => verifyBrandAssets({ root, scope: "console", dist }),

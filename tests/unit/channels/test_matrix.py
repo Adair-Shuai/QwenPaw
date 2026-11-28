@@ -17,6 +17,7 @@ from aiohttp import web
 from nio import AsyncClient
 from nio.crypto import ENCRYPTION_ENABLED, OlmDevice
 import pytest
+from packaging.version import Version
 import pytest_asyncio
 
 from qwenpaw._version_compat import check_plugin_version_compat
@@ -39,15 +40,10 @@ def test_matrix_requirements_match_channels_extra():
     with (project_root / "pyproject.toml").open("rb") as stream:
         project = tomllib.load(stream)
     declared = set(project["project"]["optional-dependencies"]["channels"])
-    requirements = {
-        line.strip()
-        for line in (
-            (project_root / "plugins/channel/matrix/requirements.txt")
-            .read_text()
-            .splitlines()
-        )
-        if line.strip() and not line.lstrip().startswith("#")
-    }
+    manifest = json.loads(
+        (project_root / "plugins/channel/matrix/plugin.json").read_text(),
+    )
+    requirements = set(manifest["optional_dependencies"]["transport"])
     assert requirements <= declared
 
 
@@ -778,7 +774,7 @@ async def test_unknown_typing_stop_retires_only_its_local_owner(
 
 @pytest.mark.parametrize(
     "host,expected",
-    [("2.3.0b2", False), ("2.3.0b3", True), ("2.3.0b4", True)],
+    [("2.3.0b3", False), ("2.3.0b4", False), ("2.3.1b3", True), ("2.3.1", True)],
 )
 def test_matrix_market_manifest_requires_native_channel_host(
     monkeypatch,
@@ -790,8 +786,10 @@ def test_matrix_market_manifest_requires_native_channel_host(
         (root / "plugins/channel/matrix/plugin.json").read_text("utf-8"),
     )
     assert raw["id"] == "matrix" and raw["publish"] is True
-    assert raw["version"] == "0.1.2"
-    assert raw["qwenpaw_version"]["min"] == "2.3.0b3"
+    assert Version(raw["version"]) > Version("0.1.2")
+    assert raw["qwenpaw_version"]["min"] == "2.3.1"
+    assert "dependencies" in raw["sdk"]["capabilities"]
+    assert raw["optional_dependencies"]["transport"]
     monkeypatch.setattr("qwenpaw.__version__.__version__", host)
     assert (
         check_plugin_version_compat(PluginManifest.from_dict(raw))[0]

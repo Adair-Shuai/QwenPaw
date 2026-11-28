@@ -95,6 +95,7 @@ def _runtime_host_wheel_fixture(tmp_path):
     payload = {
         "qwenpaw/" + path.relative_to(source).as_posix(): path.read_bytes()
         for directory in (
+            source,
             source / "channel_protocol",
             source / "plugins",
             source / "plugins/execution",

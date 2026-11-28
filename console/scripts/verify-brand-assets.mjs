@@ -75,8 +75,14 @@ export function verifyBrandAssets({
           : ["/qwenpaw-symbol.svg"];
       for (const page of pages) {
         const html = readFileSync(page, "utf8");
+        const origin = new URL("https://console.invalid/");
+        const baseHref = html.match(/<base\b[^>]*\bhref="([^"]+)"/i)?.[1];
+        const base = new URL(baseHref ?? "/", origin);
+        const links = [...html.matchAll(/<link\b[^>]*\bhref="([^"]+)"/gi)]
+          .map(([, href]) => new URL(href, base).href);
         for (const favicon of favicons) {
-          if (!html.includes(`href="${favicon}"`)) {
+          const expected = new URL(favicon.slice(1), base).href;
+          if (base.origin !== origin.origin || !links.includes(expected)) {
             errors.push(`Stale favicon reference ${page}: ${favicon}`);
           }
         }

@@ -64,6 +64,7 @@ import {
   type PageStyle,
 } from "../utils/pageStyle";
 import { useIsMobile } from "../hooks/useIsMobile";
+import { PlatformAccount } from "../features/platform-access/PlatformAccess";
 
 type ContentWidth = "standard" | "wide";
 
@@ -501,6 +502,11 @@ export default function SidebarSettingsPanel({
 
   const rootContent = (
     <div ref={panelRef} className={styles.panel}>
+      <PlatformAccount
+        className={styles.menuItem}
+        onSelect={() => onClose?.()}
+      />
+      <div className={styles.divider} />
       <LocalAvatarPicker />
       <div className={styles.divider} />
       <FlyoutItem

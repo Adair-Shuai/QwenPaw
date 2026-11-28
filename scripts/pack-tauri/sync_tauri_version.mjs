@@ -104,9 +104,9 @@ function writeTauriVersionConfig(file, version) {
           compression: "zlib",
         },
       },
-      // Tauri merges arrays from the base config. Keep its externalBin empty;
-      // only legacy packages place the helper beside the executable.
-      ...(!layeredDesktop
+      // The helper is available on Windows and macOS. Only legacy packages
+      // on those platforms place it beside the executable.
+      ...(!layeredDesktop && ["win32", "darwin"].includes(process.platform)
         ? { externalBin: ["binaries/qwenpaw-computer-use-helper"] }
         : {}),
       ...(createUpdaterArtifacts ? { createUpdaterArtifacts: true } : {}),

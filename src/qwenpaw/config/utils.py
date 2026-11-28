@@ -977,7 +977,8 @@ def read_last_api() -> Optional[Tuple[str, int]]:
 
     Priority:
     1. In-process runtime cache (set by ``write_last_api`` in this process)
-    2. Persisted value from config.json on disk
+    2. Server address inherited by a reload child
+    3. Persisted value from config.json on disk
     """
     if _runtime_last_api is not None:
         logger.debug(
@@ -986,6 +987,16 @@ def read_last_api() -> Optional[Tuple[str, int]]:
             _runtime_last_api[1],
         )
         return _runtime_last_api
+
+    # Reload serving processes do not inherit the parent's Python cache.
+    # A second server may have overwritten the shared last_api on disk.
+    host = os.environ.get("QWENPAW_INTERNAL_HOST_API_HOST")
+    try:
+        port = int(os.environ.get("QWENPAW_INTERNAL_HOST_API_PORT", ""))
+    except ValueError:
+        port = 0
+    if host and 1 <= port <= 65535:
+        return host, port
 
     config = load_config()
     host = config.last_api.host
@@ -1063,18 +1074,18 @@ def is_qwenpaw_running() -> bool:
             return False
 
         host, port = api_info
+        host = host.strip("[]")
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
 
         # Try to connect to the API
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock = socket.socket(family, socket.SOCK_STREAM)
         sock.settimeout(1)  # 1 second timeout
 
         try:
             result = sock.connect_ex((host, port))
-            sock.close()
             return result == 0  # 0 means connection successful
-        except Exception:
+        finally:
             sock.close()
-            return False
 
     except Exception:
         return False

@@ -493,9 +493,14 @@ export function wrapChatResponseUsageStream(
           }
         : snapshot;
     const store = useTurnUsageStore.getState();
+    // A context-only event refreshes the display without charging this turn.
+    const displayed =
+      !projected.usage && projected.context_usage
+        ? { ...projected, usage: store.snapshot?.usage ?? null }
+        : projected;
     const accepted = turn
-      ? store.setSnapshotForTurn(projected, turn)
-      : (store.setSnapshot(projected), true);
+      ? store.setSnapshotForTurn(displayed, turn)
+      : (store.setSnapshot(displayed), true);
     if (accepted) schedulePatchLastResponseCardUsage(chatRef, projected, turn);
   };
 
@@ -623,8 +628,12 @@ function parseTurnUsageSsePayload(
     readNumber(usage, "total_tokens") ||
     readNumber(usage, "prompt_tokens") + readNumber(usage, "completion_tokens");
   const hasUsage = usage && typeof usage === "object" && usageTotal > 0;
+  const estimatedTokens =
+    ctx && typeof ctx === "object"
+      ? (ctx as Record<string, unknown>).estimated_tokens
+      : undefined;
   const hasCtx =
-    ctx && typeof ctx === "object" && readNumber(ctx, "estimated_tokens") > 0;
+    typeof estimatedTokens === "number" && Number.isFinite(estimatedTokens);
   if (!hasUsage && !hasCtx) return null;
 
   return {

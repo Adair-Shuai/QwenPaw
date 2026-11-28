@@ -15,13 +15,18 @@ export type CopyableContent = {
 };
 
 export type CopyableMessage = {
+  id?: string;
   role?: string;
   /** AgentScope message type: "message" (reply) | "reasoning" (thinking) | tool types */
   type?: string;
   content?: string | CopyableContent[];
+  metadata?: Record<string, unknown> | null;
 };
 
 export type CopyableResponse = {
+  id?: string;
+  status?: string;
+  metadata?: Record<string, unknown>;
   output?: CopyableMessage[];
 };
 
@@ -242,6 +247,25 @@ export function summarizeReplyFilename(
     return truncateFilenameStem(line, REPLY_FILENAME_MAX_STEM) || fallback;
   }
   return fallback;
+}
+
+/** Return the durable turn represented by one historical response card. */
+export function extractTranscriptTurnId(
+  response: CopyableResponse,
+): string | undefined {
+  const turnId = response.metadata?.turn_id;
+  if (typeof turnId === "string" && turnId) return turnId;
+  const responsePrefix = "history-response:";
+  if (response.id?.startsWith(responsePrefix)) {
+    return response.id.slice(responsePrefix.length) || undefined;
+  }
+  for (const output of [...(response.output || [])].reverse()) {
+    const position = output.metadata?.qwenpaw_transcript_position;
+    if (!position || typeof position !== "object") continue;
+    const turnId = (position as Record<string, unknown>).turn_id;
+    if (typeof turnId === "string" && turnId) return turnId;
+  }
+  return undefined;
 }
 
 /** Extract plain text from user message content. */

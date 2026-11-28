@@ -71,12 +71,20 @@ def test_official_bundle_retains_current_runtime_source(
         assert extracted.resolve().is_relative_to(tmp_path.resolve())
     source = ROOT / "plugins/channel" / official["source_dir"]
     manifest = json.loads((source / "plugin.json").read_text(encoding="utf8"))
+    descriptor = json.loads(
+        (source / manifest["entry"]["descriptor"]).read_bytes(),
+    )
     required = {
         "plugin.json",
         manifest["entry"]["descriptor"],
-        "requirements.txt",
         "README.md",
     }
+    if descriptor["schema_version"] == 2:
+        required.add(descriptor["requirements_file"])
+    else:
+        assert descriptor["schema_version"] == 3
+        for name in descriptor["requires"]:
+            assert manifest["optional_dependencies"][name]
     # Source/runtime coherence is independent of the packer's file iterator.
     required.update(
         path.relative_to(source).as_posix()

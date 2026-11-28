@@ -16,29 +16,37 @@ ARTIFACT_PATTERNS_BY_BRAND = {
     "qwenpaw": {
         "windows": "QwenPaw-Desktop-Tauri-Windows-*/QwenPaw-Tauri-*-Windows-setup.exe",
         "macos": "QwenPaw-Desktop-Tauri-macOS-*/QwenPaw-Tauri-*-macOS.zip",
+        "linux": "QwenPaw-Desktop-Tauri-Linux-*/QwenPaw-Tauri-*-linux-x86_64.deb",
     },
     "ugsci": {
         "windows-setup": "UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-setup.exe",
         "windows": "UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip",
         "macos": "UGSci-Desktop-Tauri-macOS-*/UGSci-Tauri-*-macOS.zip",
         "macos-dmg": "UGSci-Desktop-Tauri-macOS-*/UGSci-Tauri-*-macOS.dmg",
+        "linux": "QwenPaw-Desktop-Tauri-Linux-*/QwenPaw-Tauri-*-linux-x86_64.deb",
     },
 }
 
 UPDATER_SPECS_BY_BRAND = {
     "qwenpaw": {
-    "windows-updater": {
-        "directory": "tauri-updater-meta-windows",
-        "artifact_pattern": "QwenPaw-Tauri-*-Windows-setup.exe.sig",
-        "metadata_pattern": "tauri-windows-*-updater.json",
-        "target": "windows-x86_64",
-    },
-    "macos-updater": {
-        "directory": "tauri-updater-meta-macos",
-        "artifact_pattern": "QwenPaw-Tauri-*-macOS.app.tar.gz",
-        "metadata_pattern": "tauri-darwin-*-updater.json",
-        "target": "darwin-aarch64",
-    },
+        "windows-updater": {
+            "directory": "tauri-updater-meta-windows",
+            "artifact_pattern": "QwenPaw-Tauri-*-Windows-setup.exe.sig",
+            "metadata_pattern": "tauri-windows-*-updater.json",
+            "target": "windows-x86_64",
+        },
+        "macos-updater": {
+            "directory": "tauri-updater-meta-macos",
+            "artifact_pattern": "QwenPaw-Tauri-*-macOS.app.tar.gz",
+            "metadata_pattern": "tauri-darwin-*-updater.json",
+            "target": "darwin-aarch64",
+        },
+        "linux-updater": {
+            "directory": "tauri-updater-meta-linux",
+            "artifact_pattern": "QwenPaw-Tauri-*-linux-x86_64.deb.sig",
+            "metadata_pattern": "tauri-linux-x86_64-deb-updater.json",
+            "target": "linux-x86_64-deb",
+        },
     },
     "ugsci": {
         "windows-updater": {
@@ -52,6 +60,12 @@ UPDATER_SPECS_BY_BRAND = {
             "artifact_pattern": "UGSci-Tauri-*-macOS.app.tar.gz",
             "metadata_pattern": "tauri-darwin-*-updater.json",
             "target": "darwin-aarch64",
+        },
+        "linux-updater": {
+            "directory": "tauri-updater-meta-linux",
+            "artifact_pattern": "QwenPaw-Tauri-*-linux-x86_64.deb.sig",
+            "metadata_pattern": "tauri-linux-x86_64-deb-updater.json",
+            "target": "linux-x86_64-deb",
         },
     },
 }
@@ -179,13 +193,14 @@ def verify_updater_artifact(
         f"{platform} metadata file",
     )
 
-    if platform == "windows-updater":
+    if platform in ("windows-updater", "linux-updater"):
         signature = updater_artifact
         artifact_name = signature.name.removesuffix(".sig")
-        if brand == "qwenpaw" and artifact_name != installer_names.get("windows"):
+        installer_platform = platform.removesuffix("-updater")
+        if (brand == "qwenpaw" or installer_platform == "linux") and artifact_name != installer_names.get(installer_platform):
             raise ValueError(
-                f"Windows updater signature names {artifact_name!r}, "
-                f"expected {installer_names.get('windows')!r}",
+                f"{installer_platform} updater signature names {artifact_name!r}, "
+                f"expected {installer_names.get(installer_platform)!r}",
             )
     else:
         artifact_name = updater_artifact.name
@@ -224,6 +239,7 @@ def main() -> int:
         action="append",
         choices=(
             "windows", "windows-setup", "macos", "macos-dmg", "windows-updater", "macos-updater",
+            "linux", "linux-updater",
         ),
         default=[],
         help="Fail unless exactly one artifact for this platform is present",
