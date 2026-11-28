@@ -5,8 +5,11 @@ from qwenpaw.plugins.harnesses import (
     HarnessApprovalPreset,
     HarnessCapabilities,
     HarnessCommand,
+    HarnessEventKind,
     HarnessSpec,
 )
+
+SUPPORTS_TURN_FORK = hasattr(HarnessEventKind, "TURN_BOUNDARY")
 
 
 async def create_backend(context, settings):
@@ -32,7 +35,7 @@ class Plugin:
                     reasoning_stream=True,
                     tool_stream=True,
                     session_resume=True,
-                    fork_mode="turn",
+                    **({"fork_mode": "turn"} if SUPPORTS_TURN_FORK else {}),
                     attachments=True,
                     qwenpaw_skills_projection=True,
                     qwenpaw_mcp_projection=True,

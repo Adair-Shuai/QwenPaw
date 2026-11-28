@@ -39,6 +39,7 @@ from qwenpaw.plugins.harnesses import (
     HarnessRuntimeCapabilities,
     HarnessSkillDefinition,
 )
+from qwenpaw.plugins.registry import PluginRegistry
 from qwenpaw.plugins.resources import ResourceOwner, ResourceScope
 from qwenpaw.plugins.storage import PluginStorage
 from qwenpaw.plugins.testing import PluginTestHost
@@ -239,12 +240,13 @@ class QoderTransport(Transport):
 
 
 @pytest.fixture(name="runtime")
-async def make_runtime(tmp_path, monkeypatch):
+async def make_runtime(tmp_path, tmp_path_factory, monkeypatch):
     binary = tmp_path / "qodercli"
     binary.touch()
     binary.chmod(0o755)
     monkeypatch.setenv("QODERCLI_PATH", str(binary))
-    monkeypatch.setenv("QODER_CONFIG_DIR", str(tmp_path / "vendor"))
+    # Qoder embeds the full workspace path in its transcript filename.
+    monkeypatch.setenv("QODER_CONFIG_DIR", str(tmp_path_factory.mktemp("q")))
     monkeypatch.delenv("QODER_PERSONAL_ACCESS_TOKEN", raising=False)
     state = tmp_path / "workspace" / "plugin-data" / "qwenpaw-harness-qoder"
     state.mkdir(parents=True)
@@ -605,9 +607,10 @@ async def test_actual_zip_manifest_registration_and_host_call(
         and manifest["version"] == version
         and manifest["entry"]["backend"] == "main.py"
     )
-    assert (source / "projection.py").read_bytes() == (
-        plugin_source / "projection.py"
-    ).read_bytes()
+    for filename in ("main.py", "adapter.py", "projection.py"):
+        assert (source / filename).read_bytes() == (
+            plugin_source / filename
+        ).read_bytes(), filename
     assert (source / manifest["entry"]["frontend"]).is_file()
     async with PluginTestHost(tmp_path / "host") as host:
         assert (await host.install(source)).ok
@@ -632,7 +635,7 @@ async def test_actual_zip_manifest_registration_and_host_call(
             runtime.transports[-1].inputs[0]["message"]["content"] == "Review"
         )
 
-        workspace = await host._workspace("test")
+        workspace = PluginRegistry().get_workspace_manager().agents["test"]
         parent = await workspace.chat_manager.create_chat(
             ChatSpec(
                 name="Native fork",

@@ -49,6 +49,7 @@ from qwenpaw.plugins.harnesses import (
 from .discovery import resolve_qoder_binary_info
 from .event_mapper import QoderEventMapper, history_items
 from .io_helpers import finish, run_io, stop_process
+from .main import SUPPORTS_TURN_FORK
 from .projection import materialize_skill_plugin, mcp_servers
 
 _AUTH_ENV = "QODER_PERSONAL_ACCESS_TOKEN"
@@ -573,6 +574,40 @@ class QoderBackend:
             skills="all",
         )
 
+    @staticmethod
+    async def _wait_for_boundary(
+        external_id,
+        cwd,
+        previous_uuid,
+        last_message_id,
+    ):
+        for attempt in range(40):
+            messages = await run_io(
+                get_session_messages,
+                external_id,
+                str(cwd),
+            )
+            persisted_uuid = messages[-1].uuid if messages else None
+            persisted_message_id = (
+                messages[-1].message.get("id") if messages else None
+            )
+            # Wire UUIDs differ from transcript UUIDs in Qoder.
+            if (
+                persisted_uuid
+                and persisted_uuid != previous_uuid
+                and (
+                    not last_message_id
+                    or persisted_message_id == last_message_id
+                )
+            ):
+                return persisted_uuid
+            if attempt < 39:
+                await asyncio.sleep(0.05)
+        raise RuntimeError(
+            "Qoder has not persisted this turn's boundary "
+            f"(expected={last_message_id}, persisted={persisted_message_id})",
+        )
+
     async def run_turn(
         self,
         context: HarnessCallContext,
@@ -586,16 +621,18 @@ class QoderBackend:
             try:
                 client = await self._client_for_session(context)
                 external_id = self._sessions[identity]
-                yield HarnessEvent(
-                    kind=HarnessEventKind.SESSION_BOUND,
-                    data={"external_session_id": external_id},
-                )
-                previous = await run_io(
-                    get_session_messages,
-                    external_id,
-                    str(context.cwd),
-                )
-                previous_uuid = previous[-1].uuid if previous else None
+                previous_uuid = None
+                if SUPPORTS_TURN_FORK:
+                    yield HarnessEvent(
+                        kind=HarnessEventKind.SESSION_BOUND,
+                        data={"external_session_id": external_id},
+                    )
+                    previous = await run_io(
+                        get_session_messages,
+                        external_id,
+                        str(context.cwd),
+                    )
+                    previous_uuid = previous[-1].uuid if previous else None
                 completed, last_message_id = False, None
                 query_input = (
                     self._attachment_input(
@@ -612,48 +649,26 @@ class QoderBackend:
                     if isinstance(message, AssistantMessage):
                         last_message_id = message.message_id
                     for event in mapper.convert(message):
-                        if event.kind == HarnessEventKind.COMPLETED:
+                        if (
+                            SUPPORTS_TURN_FORK
+                            and event.kind == HarnessEventKind.COMPLETED
+                        ):
                             completed = True
                             continue
                         yield event
                 if completed:
-                    for attempt in range(40):
-                        messages = await run_io(
-                            get_session_messages,
-                            external_id,
-                            str(context.cwd),
-                        )
-                        persisted_uuid = (
-                            messages[-1].uuid if messages else None
-                        )
-                        persisted_message_id = (
-                            messages[-1].message.get("id")
-                            if messages
-                            else None
-                        )
-                        # Wire UUIDs differ from transcript UUIDs in Qoder.
-                        if (
-                            persisted_uuid
-                            and persisted_uuid != previous_uuid
-                            and (
-                                not last_message_id
-                                or persisted_message_id == last_message_id
-                            )
-                        ):
-                            break
-                        if attempt == 39:
-                            raise RuntimeError(
-                                "Qoder has not persisted this turn's boundary "
-                                f"(expected={last_message_id}, "
-                                f"persisted={persisted_message_id})",
-                            )
-                        await asyncio.sleep(0.05)
+                    boundary_id = await self._wait_for_boundary(
+                        external_id,
+                        context.cwd,
+                        previous_uuid,
+                        last_message_id,
+                    )
                     yield HarnessEvent(
                         kind=HarnessEventKind.TURN_BOUNDARY,
                         data={
                             "external_session_id": external_id,
                             "boundary_kind": "message",
-                            "boundary_id": messages[-1].uuid,
+                            "boundary_id": boundary_id,
                         },
                     )
                     yield HarnessEvent(kind=HarnessEventKind.COMPLETED)

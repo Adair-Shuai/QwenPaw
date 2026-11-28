@@ -31,6 +31,7 @@ from qwenpaw.plugins.harnesses import (
 )
 from .io_helpers import finish, run_io, stop_process
 from .app_server import CodexAppServerClient, CodexAppServerError
+from .main import SUPPORTS_TURN_FORK
 from .projection import project_runtime
 from .discovery import CODEX_RUNTIME_NOT_FOUND
 
@@ -531,7 +532,8 @@ class CodexBackend:
             settings,
         )
         self._thread_contexts[thread_id] = context
-        yield self._binding_event(thread_id)
+        for event in self._binding_events(thread_id):
+            yield event
         queue = client.subscribe()
         turn_id = ""
         try:
@@ -552,7 +554,8 @@ class CodexBackend:
                 params["sandboxPolicy"] = sandbox_policy
             result = await client.request("turn/start", params)
             turn_id = str((result or {}).get("turn", {}).get("id", ""))
-            yield self._boundary_event(thread_id, turn_id)
+            for event in self._boundary_events(thread_id, turn_id):
+                yield event
             while True:
                 message = await queue.get()
                 params = message.get("params") or {}
@@ -638,8 +641,8 @@ class CodexBackend:
                             f"Codex compaction failed: {turn.get('error')}",
                         )
                     return (
-                        self._binding_event(thread_id),
-                        self._boundary_event(thread_id, str(turn["id"])),
+                        *self._binding_events(thread_id),
+                        *self._boundary_events(thread_id, str(turn["id"])),
                         HarnessEvent(
                             kind=HarnessEventKind.TEXT_DELTA,
                             text="Codex context compacted.",
@@ -670,7 +673,7 @@ class CodexBackend:
                 f"Unsupported Codex command: " f"/{command}",
             )
         return (
-            self._binding_event(thread_id),
+            *self._binding_events(thread_id),
             HarnessEvent(kind=HarnessEventKind.TEXT_DELTA, text=text),
             HarnessEvent(kind=HarnessEventKind.COMPLETED),
         )
@@ -929,8 +932,8 @@ class CodexBackend:
             self._thread_contexts[review_thread_id] = context
             turn_id = str((result or {}).get("turn", {}).get("id") or "")
             events = [
-                self._binding_event(review_thread_id),
-                self._boundary_event(review_thread_id, turn_id),
+                *self._binding_events(review_thread_id),
+                *self._boundary_events(review_thread_id, turn_id),
             ]
             while True:
                 message = await queue.get()
@@ -1043,23 +1046,34 @@ class CodexBackend:
         return thread_id
 
     @staticmethod
-    def _binding_event(thread_id: str) -> HarnessEvent:
-        return HarnessEvent(
-            kind=HarnessEventKind.SESSION_BOUND,
-            data={"external_session_id": thread_id},
+    def _binding_events(thread_id: str) -> tuple[HarnessEvent, ...]:
+        if not SUPPORTS_TURN_FORK:
+            return ()
+        return (
+            HarnessEvent(
+                kind=HarnessEventKind.SESSION_BOUND,
+                data={"external_session_id": thread_id},
+            ),
         )
 
     @staticmethod
-    def _boundary_event(thread_id: str, turn_id: str) -> HarnessEvent:
+    def _boundary_events(
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[HarnessEvent, ...]:
+        if not SUPPORTS_TURN_FORK:
+            return ()
         if not turn_id:
             raise CodexAppServerError("Codex returned no turn id")
-        return HarnessEvent(
-            kind=HarnessEventKind.TURN_BOUNDARY,
-            data={
-                "external_session_id": thread_id,
-                "boundary_kind": "turn",
-                "boundary_id": turn_id,
-            },
+        return (
+            HarnessEvent(
+                kind=HarnessEventKind.TURN_BOUNDARY,
+                data={
+                    "external_session_id": thread_id,
+                    "boundary_kind": "turn",
+                    "boundary_id": turn_id,
+                },
+            ),
         )
 
     async def _interrupt_turn(

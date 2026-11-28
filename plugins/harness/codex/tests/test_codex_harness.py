@@ -29,6 +29,7 @@ from qwenpaw.plugins.harnesses import (
     HarnessRuntimeCapabilities,
     HarnessSkillDefinition,
 )
+from qwenpaw.plugins.registry import PluginRegistry
 from qwenpaw.plugins.resources import ResourceOwner, ResourceScope
 from qwenpaw.plugins.storage import PluginStorage
 from qwenpaw.plugins.testing import PluginTestHost
@@ -614,9 +615,10 @@ async def test_actual_zip_manifest_registration_and_host_call(
         and manifest["version"] == version
         and manifest["entry"]["backend"] == "main.py"
     )
-    assert (source / "projection.py").read_bytes() == (
-        plugin_source / "projection.py"
-    ).read_bytes()
+    for filename in ("main.py", "adapter.py", "projection.py"):
+        assert (source / filename).read_bytes() == (
+            plugin_source / filename
+        ).read_bytes(), filename
     assert (source / manifest["entry"]["frontend"]).is_file()
     async with PluginTestHost(tmp_path / "host") as host:
         assert (await host.install(source)).ok
@@ -641,7 +643,7 @@ async def test_actual_zip_manifest_registration_and_host_call(
             m == "turn/start" for p in runtime.processes for m, _ in p.requests
         )
 
-        workspace = await host._workspace("test")
+        workspace = PluginRegistry().get_workspace_manager().agents["test"]
         parent = await workspace.chat_manager.create_chat(
             ChatSpec(
                 name="Native fork",
