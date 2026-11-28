@@ -4,6 +4,11 @@
 
 import pytest
 
+from tests import conftest as shared_fixtures
+
+# Existing plugin suites also import the fixture through this module.
+fresh_registry = shared_fixtures.fresh_registry
+
 
 @pytest.fixture
 def bounded_dependency_environment(tmp_path, monkeypatch):
