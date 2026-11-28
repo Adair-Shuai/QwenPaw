@@ -533,31 +533,33 @@ async def test_final_persistence_is_running_but_no_longer_accepts_guidance(
         monkeypatch,
     )
     model.release.set()
-    await asyncio.wait_for(save_started.wait(), 3)
-    assert await ws.task_tracker.get_status(chat.id) == "running"
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
-        base_url="http://test",
-    ) as client:
-        state = (await client.get("/chats/chat1/steering")).json()
-        assert (
-            state["active_run_id"] == controller.run_id
-            and not state["supported"]
-        )
-        response = await client.post(
-            "/chats/chat1/steer",
-            json={
-                "expected_run_id": controller.run_id,
-                "request_id": "late",
-                "text": "Too late",
-            },
-        )
-        assert response.status_code == 409
-        assert (
-            await client.get("/chats/chat1/steering/late")
-        ).status_code == 404
-    save_release.set()
-    await _drain(ws, chat, queue)
+    try:
+        await asyncio.wait_for(save_started.wait(), 3)
+        assert await ws.task_tracker.get_status(chat.id) == "running"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            state = (await client.get("/chats/chat1/steering")).json()
+            assert (
+                state["active_run_id"] == controller.run_id
+                and not state["supported"]
+            )
+            response = await client.post(
+                "/chats/chat1/steer",
+                json={
+                    "expected_run_id": controller.run_id,
+                    "request_id": "late",
+                    "text": "Too late",
+                },
+            )
+            assert response.status_code == 409
+            assert (
+                await client.get("/chats/chat1/steering/late")
+            ).status_code == 404
+    finally:
+        save_release.set()
+        await _drain(ws, chat, queue)
 
 
 async def test_unsupported_harness_does_not_claim_or_simulate_steering(

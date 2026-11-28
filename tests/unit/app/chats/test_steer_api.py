@@ -3,8 +3,9 @@
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 
 from qwenpaw.app.chats import api
 from qwenpaw.app.chats.transcript import TranscriptStore
@@ -62,4 +63,23 @@ async def test_retry_after_run_end_returns_receipt_not_new_delivery(tmp_path):
             workspace,
         )
     assert exc.value.status_code == 409
+
+    app = FastAPI()
+    app.include_router(api.router)
+    workspace.chat_manager = mgr
+    app.dependency_overrides[api.get_workspace] = lambda: workspace
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        retry = await client.post(
+            "/chats/chat/steer",
+            json={
+                "turn_id": "t",
+                "client_message_id": "c",
+                "content": [{"type": "text", "text": "fix"}],
+            },
+        )
+    assert retry.status_code == 200
+    assert retry.json()["user_message_id"] == receipt["user_message_id"]
     store.close()

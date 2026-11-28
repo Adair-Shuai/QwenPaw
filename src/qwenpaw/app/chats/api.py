@@ -1189,7 +1189,6 @@ async def get_chat_steer(
     }
 
 
-@router.post("/{chat_id}/steer")
 async def post_chat_steer(
     chat_id: str,
     payload: ChatSteerRequest,
@@ -2166,11 +2165,19 @@ async def get_chat_steering_receipt(
 @router.post("/{chat_id}/steer")
 async def steer_chat(
     chat_id: str,
-    body: SteeringRequest,
+    body: SteeringRequest | ChatSteerRequest,
     workspace=Depends(get_workspace),
 ):
     """Accept input for exactly one active run without invoking stop."""
     from ..steering import SteeringConflict
+
+    if isinstance(body, ChatSteerRequest):
+        return await post_chat_steer(
+            chat_id,
+            body,
+            workspace.chat_manager,
+            workspace,
+        )
 
     _run_id, controller, store = await _steering_context(chat_id, workspace)
     existing = await run_sync_io(store.get, chat_id, body.request_id)
