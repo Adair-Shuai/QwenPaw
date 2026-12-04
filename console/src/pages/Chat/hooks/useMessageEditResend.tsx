@@ -26,6 +26,7 @@ import {
 } from "../requestEditSnapshot";
 import type { AgentMentionModesSnapshot } from "../components/agentMentionModes";
 import { extractAgentMentions } from "../components/agentMentionUtils";
+import { withExpertGroupDispatch } from "../agentMentionSubmission";
 import styles from "../components/MessageEditResend.module.less";
 import { ANSWER_QUOTES_KEY } from "../answerQuotes";
 import { AnswerQuoteSummary } from "../components/AnswerQuoteRequest";
@@ -37,6 +38,7 @@ interface Options {
   enabled: boolean;
   supportsAttachments: boolean;
   agents: AgentSummary[];
+  groupMembers?: readonly string[];
   displayName: (agent: AgentSummary) => string;
   isReady: () => boolean;
   getIdentity: () => SessionIdentity;
@@ -45,6 +47,7 @@ interface Options {
     context: Record<string, unknown> | undefined,
     text: string,
     modes: AgentMentionModesSnapshot,
+    originalText?: string,
   ) => Record<string, unknown>;
 }
 
@@ -154,6 +157,8 @@ export function useMessageEditResend(options: Options) {
       const now = current.current;
       if (now.visit !== visit || !now.enabled || !now.isReady()) return;
       const snapshot = getRequestEditSnapshot(data);
+      if (snapshot?.legacyGroupTarget && now.groupMembers?.length)
+        snapshot.retryAgentId = snapshot.legacyGroupTarget;
       if (
         !snapshot ||
         snapshot.unsupported ||
@@ -228,6 +233,14 @@ export function useMessageEditResend(options: Options) {
       return;
     }
     const query = now.prepareQuery(text);
+    const retryAgent = draft.snapshot.retryAgentId;
+    if (retryAgent && (
+      (now.groupMembers && !now.groupMembers.includes(retryAgent)) ||
+      !now.agents.some(agent => agent.id === retryAgent && agent.enabled && agent.available_in_chat !== false)
+    )) {
+      setError(t("expertChat.missingMembers", { names: retryAgent }));
+      return;
+    }
     admitted.current = true;
     try {
       store.enqueue(draft.queueKey, {
@@ -240,7 +253,13 @@ export function useMessageEditResend(options: Options) {
         userId: draft.identity.userId,
         channel: draft.identity.channel,
         requestContext: {
-          ...now.captureContext(undefined, query, { ...draft.modes }),
+          ...(retryAgent
+            ? withExpertGroupDispatch(
+                now.captureContext(undefined, query, {}, text), text, [retryAgent],
+                query.endsWith(text) ? query.slice(0, query.length - text.length) : "",
+                text === draft.snapshot.text.trim() ? draft.snapshot.retryTask ?? text : text,
+              )
+            : now.captureContext(undefined, query, { ...draft.modes }, text)),
           ...(draft.snapshot.answerQuotes?.length
             ? { [ANSWER_QUOTES_KEY]: draft.snapshot.answerQuotes }
             : {}),
@@ -261,7 +280,7 @@ export function useMessageEditResend(options: Options) {
   };
 
   const activeDraft = options.enabled && draft?.visit === visit ? draft : null;
-  const mentioned = activeDraft
+  const mentioned = activeDraft && !activeDraft.snapshot.retryAgentId
     ? extractAgentMentions(
         activeDraft.text,
         options.agents,
@@ -308,6 +327,14 @@ export function useMessageEditResend(options: Options) {
       className={styles.editor}
     >
       <AnswerQuoteSummary quotes={activeDraft?.snapshot.answerQuotes ?? []} />
+      {activeDraft?.snapshot.retryAgentId && (
+        <Tag>
+          @
+          {options.agents.find(
+            (agent) => agent.id === activeDraft.snapshot.retryAgentId,
+          )?.name || activeDraft.snapshot.retryAgentId}
+        </Tag>
+      )}
       <Input.TextArea
         aria-label={t("chat.editResend.message")}
         variant="borderless"

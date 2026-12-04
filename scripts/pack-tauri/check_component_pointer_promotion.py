@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -140,10 +141,43 @@ def check_promotion(
         raise ValueError("component pointer release order collision")
 
 
+def check_standalone_host(
+    local_manifest,
+    remote_manifest,
+    local_pointer,
+    remote_pointer,
+    published_host,
+):
+    """Bind both manifests to the pointers already verified by check_promotion."""
+    fingerprints = [published_host]
+    for manifest, pointer in (
+        (local_manifest, local_pointer),
+        (remote_manifest, remote_pointer),
+    ):
+        raw = manifest.read_bytes()
+        signed = json.loads(pointer.read_bytes())
+        if hashlib.sha256(raw).hexdigest() != signed.get("manifest_sha256"):
+            raise ValueError(
+                "component manifest does not match the signed pointer",
+            )
+        fingerprint = json.loads(raw).get("host_fingerprint")
+        if not fingerprint:
+            raise ValueError(
+                "published desktop host fingerprint is unavailable",
+            )
+        fingerprints.append(fingerprint)
+    if len(set(fingerprints)) != 1:
+        raise ValueError(
+            "Desktop host changed; publish a full desktop release first",
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--local", type=Path, required=True)
     parser.add_argument("--remote", type=Path)
+    parser.add_argument("--standalone-manifests", nargs=2, type=Path)
+    parser.add_argument("--desktop-source", type=Path)
     parser.add_argument("--target", required=True)
     parser.add_argument(
         "--private-key",
@@ -160,6 +194,24 @@ def main() -> int:
         private_key_b64=args.private_key,
         expected_target=args.target,
     )
+    if args.standalone_manifests:
+        if args.remote is None:
+            parser.error(
+                "standalone promotion requires a published desktop pointer",
+            )
+        if args.desktop_source is None:
+            parser.error(
+                "standalone promotion requires the advertised desktop sources",
+            )
+        from component_host import published_host_fingerprint
+
+        check_standalone_host(
+            args.standalone_manifests[0],
+            args.standalone_manifests[1],
+            args.local,
+            args.remote,
+            published_host_fingerprint(args.desktop_source.resolve()),
+        )
     print("component pointer promotion is monotonic")
     return 0
 

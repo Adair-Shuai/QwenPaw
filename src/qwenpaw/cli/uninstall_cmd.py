@@ -2,6 +2,7 @@
 """qwenpaw uninstall — remove the QwenPaw environment and CLI wrapper."""
 from __future__ import annotations
 
+import os
 import shutil
 import re
 from pathlib import Path
@@ -41,6 +42,32 @@ def _remove_path_entry(profile: Path) -> bool:
     return True
 
 
+def _remove_windows_bin(directory: Path) -> None:
+    import ntpath
+    import winreg
+
+    target = ntpath.normcase(ntpath.normpath(str(directory)))
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            "Environment",
+            0,
+            winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE,
+        ) as key:
+            raw, kind = winreg.QueryValueEx(key, "Path")
+            entries = raw.split(";")
+            remaining = [
+                entry
+                for entry in entries
+                if ntpath.normcase(ntpath.normpath(entry.strip().strip('"')))
+                != target
+            ]
+            if len(remaining) != len(entries):
+                winreg.SetValueEx(key, "Path", 0, kind, ";".join(remaining))
+    except FileNotFoundError:
+        pass
+
+
 @click.command("uninstall")
 @click.option(
     "--purge",
@@ -51,6 +78,11 @@ def _remove_path_entry(profile: Path) -> bool:
 def uninstall_cmd(purge: bool, yes: bool) -> None:
     """Remove QwenPaw environment, CLI wrapper, and shell PATH entries."""
     wd = WORKING_DIR
+    install_root = (
+        Path(os.environ.get("QWENPAW_HOME") or Path.home() / ".qwenpaw")
+        .expanduser()
+        .resolve()
+    )
 
     if purge:
         click.echo(f"This will remove ALL QwenPaw data in {wd}")
@@ -64,9 +96,12 @@ def uninstall_cmd(purge: bool, yes: bool) -> None:
         if not ok:
             click.echo("Cancelled.")
             return
+    # Clean the registry even if Windows still has an installed binary open.
+    if os.name == "nt":
+        _remove_windows_bin(install_root / "bin")
     # Remove installer-managed directories
     for dirname in _INSTALLER_DIRS:
-        d = wd / dirname
+        d = install_root / dirname
         if d.exists():
             shutil.rmtree(d)
             click.echo(f"  Removed {d}")

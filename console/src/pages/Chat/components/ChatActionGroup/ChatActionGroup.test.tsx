@@ -3,8 +3,36 @@ import { fireEvent, screen } from "@testing-library/react";
 import { renderWithProviders } from "@/test/common_setup";
 
 import ChatActionGroup from "./index";
+import * as filesWorkspace from "../../../../features/files-workspace/loadFilesWorkspace";
 
 describe("ChatActionGroup", () => {
+  it.each([undefined, "Files"])(
+    "warms the files module on hover and focus without opening the drawer (%s)",
+    (workspaceLabel) => {
+      const warm = vi
+        .spyOn(filesWorkspace, "preloadFilesWorkspace")
+        .mockImplementation(() => {});
+      const open = vi.fn();
+      try {
+        renderWithProviders(
+          <ChatActionGroup
+            workspaceLabel={workspaceLabel}
+            onToggleWorkspace={open}
+          />,
+        );
+        const button = screen.getByRole("button", {
+          name: /打开文件工作区|open.*workspace/i,
+        });
+        fireEvent.pointerEnter(button);
+        fireEvent.focus(button);
+        expect(warm).toHaveBeenCalledTimes(2);
+        expect(open).not.toHaveBeenCalled();
+      } finally {
+        warm.mockRestore();
+      }
+    },
+  );
+
   it("renders without crash", () => {
     expect(() => renderWithProviders(<ChatActionGroup />)).not.toThrow();
   });

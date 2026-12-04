@@ -274,6 +274,7 @@ export default function SessionProjectDirectory({
         selectedAgent,
         sessionId,
         chatId,
+        { confirm: preserveEdits },
       );
       if (seq !== refreshSeq.current) return;
       applyList(

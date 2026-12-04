@@ -10,6 +10,24 @@ import {
   ReadyChatWelcome,
 } from "./components/ChatSessionTransition";
 import ChatHome from "./components/ChatHome";
+import {
+  ExpertComposerMention,
+  ExpertHeading,
+  ExpertMembers,
+} from "./components/ExpertIdentity";
+import ExpertChatNavigation from "./components/ExpertChatNavigation";
+import { displayExpertRequest, readOrchestrationPrompt } from "./readOrchestrationPrompt";
+import { createPortal } from "react-dom";
+import {
+  ExpertGroupPresentation,
+  ExpertSpeaker,
+  ExpertChatSidebarTarget,
+  useExpertChatMode,
+} from "../../utils/expertChatModePreference";
+import {
+  captureExpertGroupMentionContext,
+  useExpertChatWorkspace,
+} from "./hooks/useExpertChatWorkspace";
 import { useChatRouteResolution } from "./hooks/useChatRouteResolution";
 import { useAdvisorDecisionAvailability } from "./hooks/useAdvisorDecisionAvailability";
 import { useQueueSteering } from "./hooks/useQueueSteering";
@@ -34,6 +52,7 @@ import {
 } from "@/features/session-settings/pendingSessionSettings";
 import { setPendingThinking } from "@/features/thinking/sessionThinkingApi";
 import { SessionThinking } from "@/features/thinking/SessionThinking";
+import { SessionModelControlContext, type SessionModelControl } from "@/features/thinking/sessionModelControl";
 import {
   AgentScopeRuntimeWebUI,
   useChatAnywhereSessionsState,
@@ -49,6 +68,7 @@ import {
 } from "@agentscope-ai/chat";
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -72,9 +92,9 @@ import { bindChatSubmit } from "../../plugins/hostSdk/chatSubmit";
 import { bindChatComposer } from "../../plugins/hostSdk/composer";
 import { enqueuePluginSubmission } from "./pluginSubmission";
 import { useTranslation } from "react-i18next";
-import { AnimatePresence } from "motion/react";
 import i18n from "../../i18n";
 import { useLocation, useNavigate } from "react-router-dom";
+import { findSearchMessage } from "../../features/global-search/messageTarget";
 import sessionApi, { mergeHistoryMessages } from "./sessionApi";
 import { useWorkbenchRequests } from "../../features/files-workspace/useWorkbenchRequests";
 import { preserveLiveBubbleIds } from "./chatHistoryRefresh";
@@ -99,7 +119,8 @@ import { chatApi } from "../../api/modules/chat";
 import { ApiError } from "../../api/request";
 import { agentApi } from "../../api/modules/agent";
 import { skillApi } from "../../api/modules/skill";
-import { getApiUrl } from "../../api/config";
+import { getApiToken, getApiUrl } from "../../api/config";
+import { ExpertRetryContext, getExpertRetryQuestion } from "./expertRetry";
 import { buildAuthHeaders } from "../../api/authHeaders";
 import { providerApi } from "../../api/modules/provider";
 import type { SkillSpec } from "../../api/types";
@@ -202,9 +223,10 @@ import {
 } from "./components/agentMentionModes";
 import { getAgentDisplayName } from "../../utils/agentDisplayName";
 import {
-  captureAgentMentionContext,
   getQueuedAgentMentionContext,
+  attachExpertRetryTarget,
   getSubmittedAgentMention,
+  withExpertGroupDispatch,
 } from "./agentMentionSubmission";
 import { createSdkSessionAdapter } from "./sdkSessionAdapter";
 import { migrateChatSessionPreferences } from "./chatSessionPreferences";
@@ -221,7 +243,7 @@ import {
   type HeadlineStreamFilterState,
   stripScrollHeadlineTextBlocks,
 } from "./headlineFilter";
-import FilesDrawer from "../../features/files-workspace/FilesDrawer";
+import ChatFilesLayout from "./components/ChatFilesLayout";
 import {
   fileRequestMatchesScope,
   type OpenFilePreviewDetail,
@@ -252,10 +274,7 @@ import {
   setPendingProjectDirectory,
 } from "../../features/project-directory/pendingProjectDirectory";
 import { notifyProjectDirectoryChanged } from "../../features/project-directory/projectDirectoryChangeEvent";
-import {
-  useFilesSurfaceStore,
-  useSessionFilesDrawer,
-} from "../../stores/filesSurfaceStore";
+import { useFilesSurfaceStore } from "../../stores/filesSurfaceStore";
 import {
   useSessionTerminalOpen,
   useTerminalSurfaceStore,
@@ -272,6 +291,7 @@ import {
   isOldestLoadedMessageVisible,
   needsHistoryFill,
   preserveReverseMessageViewport,
+  CHAT_WIDTH_HANDLE_SELECTOR,
   scrollReverseMessageList,
 } from "./messageScroll";
 import { LONG_CHAT_USER_MESSAGE_ANCHORS } from "./longChatPerformance";
@@ -351,6 +371,7 @@ import {
 } from "../../utils/sessionRoute";
 import { useUploadLimitStore } from "../../stores/uploadLimitStore";
 import ChatSenderTabsPanel from "./components/ChatSenderTabsPanel";
+import ChatWidthControls from "./components/ChatWidthControls";
 import { useSubmissionAdmission } from "./hooks/useSubmissionAdmission";
 import ComposerAccessibilityLabels from "./components/ComposerAccessibilityLabels";
 import ApprovalQueueOverlay from "./components/ApprovalQueueOverlay";
@@ -612,7 +633,7 @@ async function startBackgroundQueue(
             queueAgentId;
           // Use the agent ID captured at enqueue time to prevent cross-agent
           // delivery when the user switches agents after queueing.
-          authHeaders["X-Agent-Id"] = requestAgentId;
+          authHeaders["X-Agent-Id"] = queueAgentId;
           const pendingRequest = withPendingSessionSettings(
             applyChatPayloadTransforms(
               {
@@ -1241,6 +1262,7 @@ export default function ChatPage() {
   );
   const prevSelectedAgentRef = useRef(selectedAgent);
   const [agentTransitionTarget, setAgentTransitionTarget] = useState<{
+    originKey: string;
     agentId: string;
     chatId?: string;
   } | null>(null);
@@ -1279,6 +1301,15 @@ export default function ChatPage() {
   // older active Chat. Storage identity must follow the same route as the SDK.
   const [approvalContainer, setApprovalContainer] =
     useState<HTMLDivElement | null>(null);
+  const expertMode = useExpertChatMode(location.search);
+  const expertSidebarTarget = useContext(ExpertChatSidebarTarget);
+  const expertWorkspace = useExpertChatWorkspace(expertMode, routeChatId);
+  const expertMembers = expertWorkspace.activeGroupMemberIds;
+  const expertHistoryKind = expertWorkspace.activeHistoryKind;
+  const expertInputPending = !expertWorkspace.ready;
+  const expertHeading = expertMode
+    ? expertWorkspace.activeConversationTitle
+    : undefined;
   const queueSessionId = chatId ?? "new";
   const queueKey = getQueueKey(selectedAgent, queueSessionId);
   const transformHistorySessionRef =
@@ -1375,7 +1406,6 @@ export default function ChatPage() {
       setTerminalOpen(false);
     }
   }, [terminalCapabilityConfirmed, terminalEnabled, setTerminalOpen]);
-  const filesDrawerState = useSessionFilesDrawer(currentSessionFilesScopeKey);
   const dispatchFilesDrawer = useCallback(
     (event: FilesDrawerEvent) => {
       useFilesSurfaceStore
@@ -1384,7 +1414,6 @@ export default function ChatPage() {
     },
     [currentSessionFilesScopeKey],
   );
-  const filesWorkspaceOpen = filesDrawerState.kind === "workspace";
   const toggleFilesWorkspace = useCallback(
     (trigger: HTMLElement) => {
       const current = useFilesSurfaceStore.getState().sessionDrawers[
@@ -1547,6 +1576,7 @@ export default function ChatPage() {
     setRefreshKey((version) => version + 1);
   }, [retryRouteResolution]);
   const chatRef = useRef<IAgentScopeRuntimeWebUIRef>(null);
+  const sessionModelControl = useRef<SessionModelControl>(null);
   const applyRefreshedHistory = useCallback(
     (sessionId: string, session: IAgentScopeRuntimeWebUISession) => {
       const sdk = chatRef.current?.messages;
@@ -1608,15 +1638,18 @@ export default function ChatPage() {
       context?: Record<string, unknown>,
       text?: string,
       modes?: AgentMentionModesSnapshot,
+      originalText = text,
     ) => ({
       ...context,
       ...(text !== undefined
-        ? captureAgentMentionContext(
+        ? captureExpertGroupMentionContext(
             text,
             agents,
             (agent) => getAgentDisplayName(agent, t),
             context,
             modes,
+            expertMembers,
+            originalText,
           )
         : {}),
       ...(usesQwenPawBackend
@@ -1628,7 +1661,7 @@ export default function ChatPage() {
         ? { backend_controls: { ...backendControlsRef.current } }
         : {}),
     }),
-    [usesQwenPawBackend, runningConfigApprovalLevel, agents, t],
+    [usesQwenPawBackend, runningConfigApprovalLevel, agents, t, expertMembers],
   );
 
   // Track pending attachments for queue support
@@ -2335,9 +2368,9 @@ export default function ChatPage() {
   }, [selectedAgent, usesQwenPawBackend]);
 
   const isChatActiveRef = useRef(false);
-  const isChatActivePage =
-    !isSessionTransition &&
-    (location.pathname === "/" || location.pathname.startsWith("/chat"));
+  const isChatRoute =
+    location.pathname === "/" || location.pathname.startsWith("/chat");
+  const isChatActivePage = isChatRoute && !isSessionTransition;
   isChatActiveRef.current = isChatActivePage;
 
   const isChatActive = useCallback(() => isChatActiveRef.current, []);
@@ -3066,10 +3099,114 @@ export default function ChatPage() {
     }
   }, [isOwner, queueSessionId, scheduleNextSend, queueKey]);
 
+  // A retry is a new foreground turn addressed to just the failed member.
+  // It must never consume the composer draft or become a steer on another run.
+  const retryVisit = useRef<object | null>(null);
+  const retryMembers = useRef(expertMembers);
+  retryMembers.current = expertMembers;
+  const retryExpert = useCallback(
+    async (agentId: string, task: string, messageId: string) => {
+      const owner = sessionApi.getActiveOwner();
+      const token = getApiToken();
+      const chatUrl = getApiUrl("/console/chat");
+      const signal = queueExecutionScopeRef.current.signal;
+      const canSend = () =>
+        !signal.aborted &&
+        sessionApi.isActiveOwner(owner) &&
+        token === getApiToken() &&
+        chatUrl === getApiUrl("/console/chat") &&
+        isChatActiveRef.current &&
+        !isSessionTransitionRef.current &&
+        queueVisitRef.current === queueVisit &&
+        chatId === chatIdRef.current &&
+        retryMembers.current.includes(agentId) &&
+        sdkSessionAdapter.isReady(chatId) &&
+        useAgentStore
+          .getState()
+          .agents.some(
+            (agent) =>
+              agent.id === agentId &&
+              agent.enabled &&
+              agent.available_in_chat !== false,
+          );
+      const busy = () =>
+        Boolean(
+          chatLoadingRef.current ||
+            hasPendingSteer() ||
+            contextAdmissions.current.has(queueVisit) ||
+            messageQueueRef.current.length,
+        );
+      const execution = chatRef.current?.execution;
+      if (!execution || !backendChatId || !chatId || !canSend())
+        throw new Error(t("chat.pluginSubmission.staleConversation"));
+      if (busy() || retryVisit.current === queueVisit)
+        throw new Error(t("chat.steer.pluginBusy"));
+      const question =
+        getExpertRetryQuestion(
+          historyTurnRowsRef.current?.flat() ??
+            chatRef.current?.messages.getSessionMessages(chatId) ??
+            [],
+          messageId,
+        ) || task;
+      if (!question.trim())
+        throw new Error(t("chat.pluginSubmission.notReady"));
+      retryVisit.current = queueVisit;
+      try {
+        const status = await chatApi.getChatStatus(backendChatId, {
+          agentId: selectedAgent,
+          signal,
+        });
+        if (!canSend())
+          throw new Error(t("chat.pluginSubmission.staleConversation"));
+        if (status.status !== "idle" || busy())
+          throw new Error(t("chat.steer.pluginBusy"));
+        const identity = sessionApi.getSessionIdentity(chatId);
+        const context = withExpertGroupDispatch(
+          captureRequestContext(),
+          question,
+          [agentId],
+          "",
+          task,
+        );
+        restoreLatestHistory();
+        await execution.execute(
+          {
+            query: question,
+            session_id: identity.sessionId,
+            user_id: identity.userId,
+            channel: identity.channel,
+            agent_id: selectedAgent,
+            context: buildChatSubmissionContext(
+              context,
+              identity,
+              selectedAgent,
+            ),
+          },
+          { source: "direct", sessionId: chatId },
+        );
+      } finally {
+        if (retryVisit.current === queueVisit) retryVisit.current = null;
+      }
+    },
+    [
+      backendChatId,
+      captureRequestContext,
+      chatId,
+      hasPendingSteer,
+      queueVisit,
+      restoreLatestHistory,
+      sdkSessionAdapter,
+      selectedAgent,
+      t,
+    ],
+  );
+
   // Plugin actions use the same durable queue without consuming composer drafts.
   useEffect(() => {
     if (!isChatActivePage) return;
     const binding = bindChatSubmit(async (input) => {
+      if (expertInputPending)
+        throw new Error(t("chat.pluginSubmission.notReady"));
       if (!MESSAGE_QUEUE_ENABLED) {
         const identity = sessionApi.getSessionIdentity(chatIdRef.current || "");
         const requested = sessionApi.getSessionIdentity(input.sessionId);
@@ -3108,7 +3245,7 @@ export default function ChatPage() {
             channel: identity.channel,
             agent_id: selectedAgent,
             context: buildChatSubmissionContext(
-              captureRequestContext(),
+              captureRequestContext(undefined, input.query),
               identity,
               selectedAgent,
             ),
@@ -3131,6 +3268,8 @@ export default function ChatPage() {
           usesQwenPawBackend
             ? prepareLoopModeMessage(input.query)
             : input.query,
+          undefined,
+          input.query,
         ),
         queueFullMessage: t("chat.queue.queueFull", { max: MAX_QUEUE_SIZE }),
         staleMessage: t("chat.pluginSubmission.staleConversation"),
@@ -3143,6 +3282,7 @@ export default function ChatPage() {
     queueKey,
     sdkSessionAdapter,
     captureRequestContext,
+    expertInputPending,
     usesQwenPawBackend,
     t,
   ]);
@@ -3155,11 +3295,13 @@ export default function ChatPage() {
     supportsAttachments,
     agents,
     displayName: (agent) => getAgentDisplayName(agent, t),
-    isReady: () => sdkSessionAdapter.isReady(chatIdRef.current),
+    isReady: () =>
+      !expertInputPending && sdkSessionAdapter.isReady(chatIdRef.current),
     getIdentity: () => sessionApi.getSessionIdentity(queueSessionId),
     prepareQuery: (text) =>
       usesQwenPawBackend ? prepareLoopModeMessage(text) : text,
     captureContext: captureRequestContext,
+    groupMembers: expertMode || expertMembers.length ? expertMembers : undefined,
   });
 
   // Intercept Enter to enqueue:
@@ -3178,7 +3320,11 @@ export default function ChatPage() {
       )
         return;
       if (!isChatActive() || e.key !== "Enter" || e.shiftKey) return;
-      if (!sdkSessionAdapter.isReady(chatIdRef.current) || isSessionTransition)
+      if (
+        expertInputPending ||
+        !sdkSessionAdapter.isReady(chatIdRef.current) ||
+        isSessionTransition
+      )
         return;
       const hasCtrl = e.ctrlKey || e.metaKey;
       const queueBusy =
@@ -3234,6 +3380,8 @@ export default function ChatPage() {
             ? { [ANSWER_QUOTES_KEY]: submittedQuotes }
             : undefined,
           queueText,
+          undefined,
+          val,
         ),
         bizParams: buildSubmissionBizParams(enqueueIdentity),
       });
@@ -3254,6 +3402,7 @@ export default function ChatPage() {
     queueSessionId,
     selectedAgent,
     captureRequestContext,
+    expertInputPending,
     queueKey,
     sdkSessionAdapter,
     isSessionTransition,
@@ -3286,6 +3435,8 @@ export default function ChatPage() {
         .find((item) => item.id === id);
       const previousContext =
         previous && getQueuedAgentMentionContext(previous);
+      const previousMention = getSubmittedAgentMention(previousContext);
+      const autoPrefix = previousMention?.autoLoopPrefix;
       useMessageQueueStore
         .getState()
         .edit(
@@ -3297,9 +3448,10 @@ export default function ChatPage() {
           captureRequestContext(
             previousContext,
             text,
-            getSubmittedAgentMention(previousContext)?.modes ??
-              previous?.agentMentionModes ??
-              {},
+            previousMention?.modes ?? previous?.agentMentionModes ?? {},
+            autoPrefix && text.startsWith(autoPrefix)
+              ? text.slice(autoPrefix.length)
+              : text,
           ),
         );
     },
@@ -3606,7 +3758,13 @@ export default function ChatPage() {
       },
       { sessionId: queueSessionId, source: "direct" },
     );
-  }, [queueSessionId, selectedAgent, captureRequestContext, steeringRunId, restoreLatestHistory]);
+  }, [
+    queueSessionId,
+    selectedAgent,
+    captureRequestContext,
+    steeringRunId,
+    restoreLatestHistory,
+  ]);
 
   const handleNewCommand = useCallback(() => {
     const usageState = useTurnUsageStore.getState();
@@ -3903,6 +4061,9 @@ export default function ChatPage() {
   // Unmount the old SDK during that render so it cannot fetch the old UUID
   // using the new Agent. The effect below navigates before mounting again.
   useEffect(() => {
+    // The canonical route can commit before the ownership effect below.
+    // Do not consume the same Agent switch again once its target is staged.
+    if (agentTransitionTarget?.agentId === selectedAgent) return;
     const prevAgent = prevSelectedAgentRef.current;
     if (prevAgent !== selectedAgent && prevAgent !== undefined) {
       // Session ownership has already advanced: sessionApi subscribes to the
@@ -3931,19 +4092,29 @@ export default function ChatPage() {
           : undefined;
       agentSwitchTarget.current = null;
       setAgentTransitionTarget({
+        originKey: locationRef.current.key,
         agentId: selectedAgent,
         chatId: targetChatId,
       });
       sessionApi.preferredChatId = targetChatId ?? null;
       sessionApi.lastActiveChatId = targetChatId ?? null;
+      const sourceQuery = new URLSearchParams(locationRef.current.search);
+      const nextQuery = new URLSearchParams();
+      if (targetChatId) {
+        if (approvalRequestId) nextQuery.set("approval", approvalRequestId);
+        const messageId = sourceQuery.get("searchMessage");
+        if (messageId && sourceQuery.get("agent") === selectedAgent) {
+          nextQuery.set("agent", selectedAgent);
+          nextQuery.set("searchMessage", messageId);
+        }
+      }
+      if (import.meta.env.DEV && sourceQuery.get("previewLayout") === "experts")
+        nextQuery.set("previewLayout", "experts");
       navigateRef.current(
-        targetChatId
-          ? `${buildChatPath(targetChatId)}${
-              approvalRequestId
-                ? `?approval=${encodeURIComponent(approvalRequestId)}`
-                : ""
-            }`
-          : CHAT_BASE_PATH,
+        {
+          pathname: targetChatId ? buildChatPath(targetChatId) : CHAT_BASE_PATH,
+          search: nextQuery.toString(),
+        },
         { replace: true },
       );
       // Mark the current session as stale so late-arriving onSessionSelected
@@ -3968,17 +4139,25 @@ export default function ChatPage() {
     agentSwitchTarget,
     approvalRequestId,
     routeChatId,
+    agentTransitionTarget?.agentId,
   ]);
 
   useEffect(() => {
     if (
       agentTransitionTarget?.agentId === selectedAgent &&
-      agentTransitionTarget.chatId === routeChatId
+      (agentTransitionTarget.chatId === routeChatId ||
+        agentTransitionTarget.originKey !== location.key)
     ) {
+      // Another navigation may have won before the staged route committed.
+      // Let the normal ownership gate resolve the actual location.
+      if (agentTransitionTarget.chatId !== routeChatId) {
+        sessionApi.preferredChatId = null;
+        sessionApi.lastActiveChatId = null;
+      }
       prevSelectedAgentRef.current = selectedAgent;
       setAgentTransitionTarget(null);
     }
-  }, [agentTransitionTarget, routeChatId, selectedAgent]);
+  }, [agentTransitionTarget, location.key, routeChatId, selectedAgent]);
 
   const copyResponse = useCallback(
     async (response: CopyableResponse) => {
@@ -4223,19 +4402,58 @@ export default function ChatPage() {
         selectedAgent,
       );
       // Resolve routing from the immutable submission, never the next composer draft.
-      const mentionContext = getSubmittedAgentMention(entrySnapshot.context)
-        ? entrySnapshot.context
-        : captureAgentMentionContext(
-            data.input
-              .slice(-1)
-              .map(withoutAnswerQuoteContent)
-              .map(extractUserMessageText)
-              .join("\n"),
+      let mentionContext = entrySnapshot.context;
+      if (!getSubmittedAgentMention(mentionContext)) {
+        const last = withoutAnswerQuoteContent(
+          data.input[data.input.length - 1],
+        );
+        const text = extractUserMessageText(last);
+        const sameChat =
+          chatId &&
+          entrySnapshot.agentId === selectedAgent &&
+          (fallbackLocalChatId === chatId ||
+            (backendChatId && fallbackIdentity.chatId === backendChatId));
+        const members = sameChat ? expertMembers : [];
+        const metadata = last.metadata as Record<string, unknown> | undefined;
+        const retryTarget = metadata?.qwenpaw_expert_retry_agent_id;
+        if (typeof retryTarget === "string") {
+          if (
+            !sameChat ||
+            ((expertMode || members.length) &&
+              !members.includes(retryTarget)) ||
+            !agents.some(
+              (agent) =>
+                agent.id === retryTarget &&
+                agent.enabled &&
+                agent.available_in_chat !== false,
+            )
+          )
+            throw new Error(
+              t("expertChat.missingMembers", { names: retryTarget }),
+            );
+          const original = readOrchestrationPrompt(text)?.text ?? text;
+          const task =
+            typeof metadata?.qwenpaw_expert_retry_task === "string"
+              ? metadata.qwenpaw_expert_retry_task
+              : original;
+          mentionContext = withExpertGroupDispatch(
+            mentionContext,
+            original,
+            [retryTarget],
+            "",
+            task,
+          );
+        } else {
+          mentionContext = captureExpertGroupMentionContext(
+            text,
             agents,
             (agent) => getAgentDisplayName(agent, t),
             entrySnapshot.context,
             {},
+            members,
           );
+        }
+      }
       const requestAgentId =
         getSubmittedAgentMention(mentionContext)?.targetAgentId ||
         entrySnapshot.agentId;
@@ -4254,7 +4472,7 @@ export default function ChatPage() {
         ...buildAuthHeaders(),
       };
       if (entrySnapshot.agentId) {
-        headers["X-Agent-Id"] = requestAgentId;
+        headers["X-Agent-Id"] = entrySnapshot.agentId;
       }
 
       const requestUsesQwenPawBackend =
@@ -4325,6 +4543,10 @@ export default function ChatPage() {
           .filter((entry) => entry.role === "user");
         const user = users?.[users.length - 1];
         if (api && user) {
+          const dispatch = getSubmittedAgentMention(mentionContext);
+          const assignment = dispatch?.coordinationRequested
+            ? readOrchestrationPrompt(dispatch.requestText)
+            : undefined;
           api.updateMessage(
             {
               ...user,
@@ -4334,11 +4556,23 @@ export default function ChatPage() {
                       ...card,
                       data: {
                         ...card.data,
+                        ...(assignment
+                          ? { assignmentDetails: assignment.details }
+                          : {}),
+                        ...(dispatch?.retryAgentId
+                          ? {
+                              qwenpaw_expert_retry_agent_id:
+                                dispatch.retryAgentId,
+                            }
+                          : {}),
                         input: card.data.input.map(
                           (entry: Record<string, unknown>) =>
-                            attachAnswerQuotes(
-                              attachClientMessageId(entry, clientMessageId),
-                              quotesFromContext(mentionContext),
+                            attachExpertRetryTarget(
+                              attachAnswerQuotes(
+                                attachClientMessageId(entry, clientMessageId),
+                                quotesFromContext(mentionContext),
+                              ),
+                              dispatch,
                             ),
                         ),
                       },
@@ -4460,6 +4694,10 @@ export default function ChatPage() {
       agents,
       t,
       recoverReplayOverflow,
+      chatId,
+      backendChatId,
+      expertMode,
+      expertMembers,
     ],
   );
 
@@ -4520,9 +4758,6 @@ export default function ChatPage() {
 
   const { renderAction: renderEditAction, renderRequest: renderEditRequest } =
     editResend;
-  const compactSender =
-    filesDrawerState.kind === "workspace" ||
-    (pageStyle !== "classic" && filesDrawerState.kind === "preview");
   const chatMessagesAreaRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const requestedSession = pendingLatestScrollRef.current;
@@ -4566,14 +4801,13 @@ export default function ChatPage() {
     (
       entry: {
         messageId: string;
-        preview: string;
-        createdAt: string;
-        anchor: string;
+        anchor: string | { messageId: string };
       },
       mode: HistoryNavigationMode = "replace",
+      visitSignal?: AbortSignal,
     ) => {
       const sessionId = chatIdRef.current;
-      if (!sessionId) return;
+      if (!sessionId || visitSignal?.aborted) return;
       if (mode === "append-newer" && historyLoadRef.current) return;
       if (
         mode === "append-newer" &&
@@ -4583,6 +4817,8 @@ export default function ChatPage() {
       historyMessageWindow.setNewerLoadFailed(sessionId, false);
       historyLoadAbortRef.current?.abort();
       const controller = new AbortController();
+      const abort = () => controller.abort();
+      visitSignal?.addEventListener("abort", abort, { once: true });
       historyLoadAbortRef.current = controller;
       if (historyTurnRowsRef.current === null) {
         sessionApi.syncVisibleHistory(
@@ -4704,11 +4940,14 @@ export default function ChatPage() {
             historyMessageWindow.setNewerLoadFailed(sessionId, true);
             return;
           }
+          // The global locator reports an unavailable exact message itself.
+          if (visitSignal) return;
           message.error(
             t("chat.historyNavigationFailed", "Failed to locate message"),
           );
         })
         .finally(() => {
+          visitSignal?.removeEventListener("abort", abort);
           const ownsLoad = historyLoadRef.current === load;
           if (ownsLoad) {
             historyLoadRef.current = null;
@@ -4721,9 +4960,83 @@ export default function ChatPage() {
           }
         });
       historyLoadRef.current = load;
+      return load;
     },
     [message, t],
   );
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const messageId = params.get("searchMessage");
+    if (
+      !messageId ||
+      !chatId ||
+      isSessionTransition ||
+      !isChatActivePage ||
+      params.get("agent") !== selectedAgent ||
+      routeChatId !== (backendChatId || chatId)
+    ) {
+      return;
+    }
+    const root = chatMessagesAreaRef.current?.closest<HTMLElement>(
+      "[data-global-search-chat]",
+    );
+    if (!root) return;
+    const visit = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let started = false;
+    const locateWhenReady = () => {
+      if (started) return;
+      if (sdkSessionAdapter.hasFailed(chatId)) {
+        delete root.dataset.globalSearchLoadingMessage;
+        return;
+      }
+      root.dataset.globalSearchLoadingMessage = messageId;
+      if (!sdkSessionAdapter.isReady(chatId)) return;
+      started = true;
+      // Give the SDK's initial history commit the first chance to show the row.
+      timer = setTimeout(() => {
+        if (
+          visit.signal.aborted ||
+          findSearchMessage(root, messageId) ||
+          root.dataset.globalSearchAgent !== selectedAgent ||
+          root.dataset.globalSearchChat !== routeChatId
+        ) {
+          delete root.dataset.globalSearchLoadingMessage;
+          return;
+        }
+        const load = navigateToHistoryUserMessage(
+          { messageId, anchor: { messageId } },
+          "replace",
+          visit.signal,
+        );
+        void Promise.resolve(load).finally(() => {
+          if (!visit.signal.aborted) {
+            delete root.dataset.globalSearchLoadingMessage;
+          }
+        });
+      }, 0);
+    };
+    const unsubscribe = sdkSessionAdapter.subscribe(locateWhenReady);
+    locateWhenReady();
+    return () => {
+      visit.abort();
+      clearTimeout(timer);
+      unsubscribe();
+      delete root.dataset.globalSearchLoadingMessage;
+    };
+  }, [
+    backendChatId,
+    chatId,
+    isChatActivePage,
+    isSessionTransition,
+    location.key,
+    location.search,
+    navigateToHistoryUserMessage,
+    routeChatId,
+    sdkSessionAdapter,
+    selectedAgent,
+  ]);
 
   const cancelPendingHistoryInteraction = useCallback(() => {
     historyLoadAbortRef.current?.abort();
@@ -4981,7 +5294,8 @@ export default function ChatPage() {
     const handleMessagesWheel = (event: WheelEvent) => {
       if (
         event.target instanceof Element &&
-        event.target.closest('[data-history-message-window="true"]')
+        (event.target.closest('[data-history-message-window="true"]') ||
+          (event.ctrlKey && event.target.closest(CHAT_WIDTH_HANDLE_SELECTOR)))
       ) {
         return;
       }
@@ -5027,7 +5341,6 @@ export default function ChatPage() {
   const options = useMemo(() => {
     // Retain the existing sender and owner invalidation boundaries.
     void bgTaskCount;
-    void compactSender;
     void contextAdmissionRevision;
     void contextDraftSources;
     void hasQueueItems;
@@ -5103,6 +5416,7 @@ export default function ChatPage() {
     ): Promise<boolean | IAgentScopeRuntimeWebUISenderBeforeSubmitResult> => {
       if (
         isComposingRef.current ||
+        expertInputPending ||
         isSessionTransition ||
         !sdkSessionAdapter.isReady(chatIdRef.current)
       )
@@ -5232,6 +5546,7 @@ export default function ChatPage() {
             requestContext,
             queueText,
             mentionModesAtSubmission,
+            val,
           ),
           bizParams: {
             ...data.biz_params,
@@ -5288,6 +5603,7 @@ export default function ChatPage() {
             requestContext,
             prepared,
             mentionModesAtSubmission,
+            data.query,
           ),
           identity,
           selectedAgent,
@@ -5299,6 +5615,11 @@ export default function ChatPage() {
     const handleBeforeSubmit = async (
       data: IAgentScopeRuntimeWebUIInputData,
     ): Promise<boolean | IAgentScopeRuntimeWebUISenderBeforeSubmitResult> => {
+      if (
+        retryVisit.current === queueVisitRef.current &&
+        !chatLoadingRef.current
+      )
+        return false;
       const submittedAttachments = getSubmissionAttachments(data);
       const release = beginAdmission(queueVisitRef.current, {
         text:
@@ -5467,7 +5788,7 @@ export default function ChatPage() {
     const requestOptions: IAgentScopeRuntimeWebUIOptions["request"] = {
       render: ({ data, fallback }) =>
         renderEditRequest({
-          data,
+          data: displayExpertRequest(data),
           fallback: () => {
             if (!(requestRenderEntry && requestRender))
               return renderQuotedRequest(data, fallback());
@@ -5479,7 +5800,9 @@ export default function ChatPage() {
                 fallback={fallbackNode}
               >
                 {requestRender({
-                  data: data as unknown as ChatRequestData,
+                  data: displayExpertRequest(
+                    data,
+                  ) as unknown as ChatRequestData,
                   fallback: () => fallbackNode,
                 })}
               </PluginSlotBoundary>
@@ -5589,18 +5912,40 @@ export default function ChatPage() {
               onLoadingChange={setChatLoading}
               sessionAdapter={sdkSessionAdapter}
               sessionId={chatId}
-              agentTransition={isSessionTransition}
+              agentTransition={isSessionTransition || expertInputPending}
             />
             <ComposerAccessibilityLabels />
-            <span className={styles.pageHeaderContext}>
-              {selectedAgentDisplayName}
-              <span>/</span>
-            </span>
-            <ChatHeaderTitle />
+            {expertMode ? (
+              <ExpertHeading
+                title={expertHeading || selectedAgentDisplayName}
+                owner={selectedAgent}
+                ownerName={selectedAgentDisplayName}
+                members={expertMembers}
+                historyKind={expertHistoryKind}
+              />
+            ) : (
+              <>
+                <span className={styles.pageHeaderContext}>
+                  {selectedAgentDisplayName}
+                  <span>/</span>
+                </span>
+                <ChatHeaderTitle />
+              </>
+            )}
             <span className={styles.headerSpacer} />
+            {expertMode && (
+              <ExpertMembers
+                owner={selectedAgent}
+                members={expertMembers}
+                agents={agents}
+              />
+            )}
             <ChatActionGroup
+              workspaceLabel={
+                expertMode ? t("expertChat.files", "Files") : undefined
+              }
               onToggleWorkspace={toggleFilesWorkspace}
-              workspaceOpen={filesWorkspaceOpen}
+              workspaceScopeKey={currentSessionFilesScopeKey}
             />
             {pluginRightHeader}
           </>
@@ -5756,6 +6101,11 @@ export default function ChatPage() {
             </div>
             <AnswerQuoteComposer
               key={quoteDraftKey}
+              expertConclusionScope={
+                expertMode && backendChatId
+                  ? { agentId: selectedAgent, chatId: backendChatId }
+                  : undefined
+              }
               scope={quoteDraftKey}
               rootRef={chatMessagesAreaRef}
               enabled={!isSessionTransition && isChatActivePage}
@@ -5768,6 +6118,11 @@ export default function ChatPage() {
               <ComposerAddMenu
                 commands={composerCommands}
                 allowAgent={usesQwenPawBackend}
+              />
+            )}
+            {expertMode && expertMembers.length > 0 && usesQwenPawBackend && (
+              <ExpertComposerMention
+                disabled={expertInputPending || isSessionTransition}
               />
             )}
             {whisperEnabled ? (
@@ -6303,6 +6658,11 @@ export default function ChatPage() {
     selectedAgent,
     selectedAgentBackend,
     selectedAgentDisplayName,
+    expertHeading,
+    expertMembers,
+    expertHistoryKind,
+    expertMode,
+    expertInputPending,
     backendCapabilities,
     backendCommands,
     approvalPresets,
@@ -6337,9 +6697,8 @@ export default function ChatPage() {
     handleCompactCommand,
     handleNewCommand,
     isMobile,
-    compactSender,
+    currentSessionFilesScopeKey,
     sessionScope,
-    filesWorkspaceOpen,
     pageStyle,
     toggleFilesWorkspace,
     isOwner,
@@ -6374,14 +6733,11 @@ export default function ChatPage() {
     restoreLatestHistory,
   ]);
 
-  const filesDrawerClass =
-    filesDrawerState.kind === "closed" ||
-    filesDrawerState.presentation === "floating"
-      ? ""
-      : filesDrawerState.kind === "preview"
-      ? styles.filesPreviewOpen
-      : styles.filesWorkspaceOpen;
-
+  // UGSci merge guard: navigation belongs to the route, not the SDK session.
+  // Keep the selected tab, search field and scroll position during resolution.
+  const expertNavigation = expertMode && isChatRoute && (
+    <ExpertChatNavigation {...expertWorkspace.navigationProps} />
+  );
   const chatSurface = (
     <TerminalDock
       scope={sessionScope}
@@ -6389,15 +6745,46 @@ export default function ChatPage() {
       open={!isSessionTransition && terminalEnabled && terminalOpen}
       setOpen={setTerminalOpen}
     >
-      <div
+      <ChatFilesLayout
         data-chat-home-host
-        data-global-search-chat={chatId}
+        data-expert-mode={expertMode || undefined}
+        data-global-search-chat={backendChatId || chatId}
         data-global-search-agent={selectedAgent}
-        className={`${styles.chatPageRoot} ${filesDrawerClass}`}
+        scope={sessionScope}
+        scopeKey={currentSessionFilesScopeKey}
+        transitioning={isSessionTransition}
+        runtimeSessionId={bgBackendSessionId}
+        dispatch={dispatchFilesDrawer}
         onClickCapture={handleInternalFileLink}
       >
+        {expertSidebarTarget
+          ? createPortal(expertNavigation, expertSidebarTarget)
+          : expertNavigation}
         {/* Main chat area */}
         <div className={styles.chatMainArea}>
+          {(!expertMode || expertWorkspace.continueWithAvailable) &&
+            expertInputPending &&
+            expertWorkspace.navigationProps.loadError && (
+              <Alert
+                type="warning"
+                showIcon
+                message={expertWorkspace.navigationProps.loadError}
+                action={
+                  <>
+                    <Button onClick={expertWorkspace.navigationProps.onRetry}>
+                      {t("common.retry")}
+                    </Button>
+                    {expertWorkspace.continueWithAvailable && (
+                      <Button onClick={expertWorkspace.continueWithAvailable}>
+                        {t(expertWorkspace.coordinatorOnly
+                          ? "expertChat.continueCoordinator"
+                          : "expertChat.continueAvailable")}
+                      </Button>
+                    )}
+                  </>
+                }
+              />
+            )}
           <div
             ref={chatMessagesAreaRef}
             data-chat-wide={isWideMode ? "true" : "false"}
@@ -6462,11 +6849,16 @@ export default function ChatPage() {
                 >
                   {!isAgentTransition && (
                     <TurnFilesScopeProvider value={sessionScope}>
-                      <AgentScopeRuntimeWebUI
-                        ref={chatRef}
-                        key={refreshKey}
-                        options={options}
-                      />
+                      <SessionModelControlContext.Provider value={
+                        usesQwenPawBackend && !advisorConversation && !isSessionTransition
+                          ? sessionModelControl : null
+                      }>
+                        <AgentScopeRuntimeWebUI
+                          ref={chatRef}
+                          key={refreshKey}
+                          options={options}
+                        />
+                      </SessionModelControlContext.Provider>
                     </TurnFilesScopeProvider>
                   )}
                 </ChatSessionTransition>
@@ -6478,6 +6870,7 @@ export default function ChatPage() {
                 />
               </RichFileReferenceInputProvider>
             </LongTextPasteProvider>
+            <ChatWidthControls rootRef={chatMessagesAreaRef} />
           </div>
 
           {/* Rate-limit guidance banner */}
@@ -6673,18 +7066,7 @@ export default function ChatPage() {
           </Modal>
         </div>
         {/* End of main chat area */}
-        <AnimatePresence initial={false} mode="popLayout">
-          {!isSessionTransition && filesDrawerState.kind !== "closed" ? (
-            <FilesDrawer
-              key="session-files-drawer"
-              state={filesDrawerState}
-              dispatch={dispatchFilesDrawer}
-              scope={sessionScope}
-              runtimeSessionId={bgBackendSessionId}
-            />
-          ) : null}
-        </AnimatePresence>
-      </div>
+      </ChatFilesLayout>
     </TerminalDock>
   );
   return (
@@ -6693,7 +7075,27 @@ export default function ChatPage() {
       draftKey={quoteDraftKey}
       enabled={!isSessionTransition && isChatActivePage}
     >
-      {chatSurface}
+      <ExpertGroupPresentation.Provider
+        value={expertMode && expertMembers.length ? selectedAgent : undefined}
+      >
+        <ExpertSpeaker.Provider value={expertMode ? selectedAgent : undefined}>
+          <ExpertRetryContext.Provider
+            value={
+              expertMode &&
+              usesQwenPawBackend &&
+              expertMembers.length &&
+              !expertInputPending &&
+              !chatLoading &&
+              !showDetachedRunStop &&
+              !isSessionTransition
+                ? retryExpert
+                : null
+            }
+          >
+            {chatSurface}
+          </ExpertRetryContext.Provider>
+        </ExpertSpeaker.Provider>
+      </ExpertGroupPresentation.Provider>
     </WorkspaceQuoteProvider>
   );
 }

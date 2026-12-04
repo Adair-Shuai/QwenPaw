@@ -1,3 +1,7 @@
+import { ExpertAvatar } from "./components/ExpertIdentity";
+import { ExpertGroupReplies } from "./components/ExpertGroupReplies";
+import { collectExpertReplies } from "./expertReplies";
+import { ExpertGroupPresentation, ExpertSpeaker } from "../../utils/expertChatModePreference";
 import type { CopyableResponse } from "./utils";
 import { ForkBoundary } from "./ForkBoundary";
 import {
@@ -77,6 +81,7 @@ import { ToolCallTurnBoundary } from "./turnEndedProvider";
 import ResponseArtifactList from "../../features/files-workspace/ResponseArtifactList";
 import TurnFileSummary from "../../features/files-workspace/TurnFileSummary";
 import { useTurnFilesScope } from "../../features/files-workspace/TurnFilesScope";
+import { SessionModelControlContext } from "../../features/thinking/sessionModelControl";
 import { isToolLikeResponseMessageType } from "./responseMessageTypes";
 import {
   countCollapsedSteps,
@@ -428,6 +433,10 @@ function DefaultHostResponseCard({
 }) {
   const { t } = useTranslation();
   const fileScope = useTurnFilesScope();
+  const modelControl = React.useContext(SessionModelControlContext);
+  const providerDisabled = data.error?.code === "MODEL_PROVIDER_DISABLED" ||
+    (data.error?.code === "PROVIDER_ERROR" &&
+      /^Provider is disabled(?: \[dump: [^\r\n]+\])?$/.test(data.error.message));
   const avatar = useChatAnywhereOptions((options) => options.welcome?.avatar);
   const nick = useChatAnywhereOptions((options) => options.welcome?.nick);
   const nickNode =
@@ -461,10 +470,22 @@ function DefaultHostResponseCard({
     data.status,
     assistantDisplayPreference,
   );
-  const messageBlocks = useMemo(
-    () => groupResponseMessages(messages, messageDisplayMode),
-    [messageDisplayMode, messages],
+  const expertGroup = React.useContext(ExpertGroupPresentation);
+  const expertReplies = useMemo(
+    () => expertGroup ? collectExpertReplies(data.output || []) : [],
+    [expertGroup, data.output],
   );
+  const speaker = React.useContext(ExpertSpeaker) || expertGroup;
+  const expertResultFirst =
+    !!expertGroup && data.status === AgentScopeRuntimeRunStatus.Completed;
+  const messageBlocks = useMemo(
+    () => groupResponseMessages(messages, messageDisplayMode, expertResultFirst),
+    [messageDisplayMode, messages, expertResultFirst],
+  );
+  const coordinatorId =
+    expertReplies.length || messageBlocks.some((block) => block.kind === "steps" && block.expertCount)
+      ? expertGroup
+      : undefined;
   const activeStepBlockIndex = findActiveStepBlockIndex(messageBlocks);
   const statusStepBlockIndex =
     messageDisplayMode === "text-only"
@@ -472,6 +493,7 @@ function DefaultHostResponseCard({
       : findLastStepBlockIndex(messageBlocks);
 
   const generating = AgentScopeRuntimeResponseBuilder.maybeGenerating(data);
+  const replyAvatarId = speaker || (!generating && fileScope?.agentId);
   const toolRunning =
     generating &&
     mergedMessages.some((message) => {
@@ -495,7 +517,7 @@ function DefaultHostResponseCard({
   ) {
     return (
       <Flex align="center" gap={8} role="status">
-        <UgsciAssistantVisual state="thinking" size={32} />
+        {speaker ? <ExpertAvatar id={speaker} /> : <UgsciAssistantVisual state="thinking" size={32} />}
         <span>{t("chat.execution.thinking")}</span>
       </Flex>
     );
@@ -510,15 +532,26 @@ function DefaultHostResponseCard({
 
   return (
     <div style={{ width: "100%", minWidth: 0 }}>
+      {expertReplies.map(expert => <ExpertGroupReplies key={JSON.stringify([messageId, expert.agentId, expert.attempts[expert.attempts.length - 1].callId])}
+        expert={expert} messageId={messageId} finished={!generating} />)}
       {avatar ? (
         <Flex align="center" gap={8} style={{ marginBottom: 8 }}>
           {typeof avatar === "string" &&
           avatar.endsWith("ugsci-mono/avatars/assistant-256.png") ? (
-            <UgsciAssistantVisual state={visualState} size={32} />
+            replyAvatarId ? (
+              <ExpertAvatar id={replyAvatarId} />
+            ) : (
+              <UgsciAssistantVisual state={visualState} size={32} />
+            )
           ) : (
             <Avatar src={avatar} />
           )}
           {nickNode ? <span>{nickNode}</span> : null}
+          {coordinatorId && (
+            <small className={styles.coordinatorRole}>
+              {t(expertReplies.length ? "expertChat.coordinatorSummary" : "expertChat.coordinator")}
+            </small>
+          )}
         </Flex>
       ) : null}
       {contentPrepend}
@@ -537,6 +570,15 @@ function DefaultHostResponseCard({
         }
         render={(block, index) => {
           if (block.kind === "message") {
+            if (expertReplies.length && messageDisplayMode === "result-only" &&
+              block.message.type === AgentScopeRuntimeMessageType.MESSAGE &&
+              block.message.content.every(content => "text" in content && typeof content.text === "string") &&
+              block.message.content.reduce((sum, content) => sum + ("text" in content ? String(content.text).length : 0), 0) > 600 &&
+              !new URLSearchParams(window.location.search).has("searchMessage")) {
+              return <details className={styles.expertSummary}><summary>{t("expertChat.readSummary")}</summary>
+                {renderResponseMessage(block.message)}
+              </details>;
+            }
             return renderResponseMessage(block.message);
           }
 
@@ -572,9 +614,11 @@ function DefaultHostResponseCard({
               key={stepKey}
               className={styles.collapsedSteps}
               status={presentation.status}
-              title={t(presentation.titleKey, {
-                count: stepCount,
-              })}
+              title={
+                block.expertCount
+                  ? t("expertChat.collaborationTrace", { count: block.expertCount })
+                  : t(presentation.titleKey, { count: stepCount })
+              }
               defaultOpen={presentation.defaultOpen}
               renderChildren={() => (
                 <ResponseWindow
@@ -616,7 +660,17 @@ function DefaultHostResponseCard({
           <span>{t("chat.outputTruncated")}</span>
         </div>
       ) : null}
-      {data.error ? <ResponseError data={data.error} /> : null}
+      {data.error && (providerDisabled ? (
+        <div role="alert" className={styles.completionWarning}>
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>{t("expertChat.providerDisabledReason")}</span>
+          {fileScope && modelControl && (
+            <Button type="link" size="small" onClick={() => modelControl.current?.open(fileScope)}>
+              {t("expertChat.viewSessionModel")}
+            </Button>
+          )}
+        </div>
+      ) : <ResponseError data={data.error} />)}
       {data.status === "canceled" && !messages.length && !data.error ? (
         <Bubble.Interrupted
           title={t(

@@ -76,6 +76,7 @@ async def begin_turn_files(
     response_id: str,
     project_dirs: list[Path],
     track_tools: bool = False,
+    archive_workspace_dir: Path | None = None,
 ) -> TurnFileTracker | None:
     if workspace_dir is None:
         return None
@@ -116,7 +117,7 @@ async def begin_turn_files(
             path.absolute() == directory.absolute() for _, path in roots
         ):
             roots.append(("output", directory / "output"))
-        store = get_store(directory)
+        store = get_store(archive_workspace_dir or directory)
         capture = store.start(
             session_id=str(getattr(request, "session_id", "") or "default"),
             user_id=str(

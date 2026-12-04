@@ -22,6 +22,10 @@ from .source import extract
 
 
 def public_key():
+    from ..plugins.loader import _is_frozen
+
+    if _is_frozen():
+        return COMPONENT_PUBLIC_KEY
     return os.environ.get("UGSCI_EXPERT_PUBLIC_KEY", COMPONENT_PUBLIC_KEY)
 
 

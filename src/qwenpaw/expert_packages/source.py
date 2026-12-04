@@ -12,6 +12,7 @@ import httpx
 from packaging.version import Version
 
 from ..components.update import _verify_signature, detect_target
+from .runtime import interpreter_metadata
 from .models import Release, ReleaseIndex, relative_path
 
 
@@ -55,15 +56,18 @@ class Channel:
         signature = self.read(f"{path}.sig", 4096).decode().strip()
         _verify_signature(raw, signature, self.key)
         if json.loads(raw).get("schema_version") == "expert-index.v1":
-            import sys
+            markers, _ = interpreter_metadata()
 
             index = ReleaseIndex.model_validate_json(raw)
             matches = [
                 r
                 for r in index.releases
-                if r.target == detect_target()
-                and r.python
-                == f"{sys.version_info.major}.{sys.version_info.minor}"
+                if r.target
+                == detect_target(
+                    markers["platform_system"],
+                    markers["platform_machine"],
+                )
+                and r.python == markers["python_version"]
             ]
             if len(matches) != 1:
                 raise ValueError("此专家版本暂无适配当前系统及 Python 的安装包")
@@ -101,14 +105,14 @@ class Channel:
         release = Release.model_validate_json(raw)
         if set(release.mcp.schemas) != set(release.mcp.tools):
             raise ValueError("专家包缺少已验证的工具契约")
-        import sys
+        markers, _ = interpreter_metadata()
 
-        if release.target != detect_target():
-            raise ValueError("此专家包不支持当前系统或架构")
-        if (
-            release.python
-            != f"{sys.version_info.major}.{sys.version_info.minor}"
+        if release.target != detect_target(
+            markers["platform_system"],
+            markers["platform_machine"],
         ):
+            raise ValueError("此专家包不支持当前系统或架构")
+        if release.python != markers["python_version"]:
             raise ValueError("专家运行环境与当前 Python 不兼容，请更新宿主")
         if Version(core_version) < Version(release.core_min):
             raise ValueError("请先更新宿主到此专家包要求的版本")

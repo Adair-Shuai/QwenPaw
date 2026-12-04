@@ -53,9 +53,10 @@ import {
 } from "./workbenchTabsStore";
 import styles from "./WorkbenchTabs.module.less";
 import workspaceStyles from "./FilesWorkspace.module.less";
+import { loadFilesWorkspace } from "./loadFilesWorkspace";
 
 const MemoryGraphView = lazy(() => import("./MemoryGraphView"));
-const FilesWorkspace = lazy(() => import("./FilesWorkspace"));
+const FilesWorkspace = lazy(loadFilesWorkspace);
 const fileId = (path: string) => `file:${path}`;
 const basename = (path: string) =>
   path.replace(/\\/g, "/").split("/").pop() || path;

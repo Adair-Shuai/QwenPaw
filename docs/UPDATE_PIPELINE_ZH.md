@@ -31,19 +31,19 @@
 
 `<OSS>` = `https://ugsci-download.oss-cn-beijing.aliyuncs.com`（UGSci-download 桶，可用 `QWENPAW_DOWNLOAD_BASE_URL` / `vars.OSS_BUCKET` 覆盖）。
 
+桌面使用“稍后安装”时，Windows 可离线验证并启动已缓存的安装包。macOS 和 Linux 还会连接桌面更新源，确认该版本、平台和签名仍可用，再交给 Tauri 安装。断网时保留缓存，恢复网络后可再次安装。
+
 ### 2.1 受管组件（签名管线，UGSci 主通道）
 
 - 清单与工件由 GitHub Actions 用 Ed25519 私钥签名后发布到 OSS
-  （工作流：`component-release.yml` / `release.yml` / `desktop-publish.yml`）。
+  （工作流：`component-release.yml` / `release-resume.yml` / `desktop-publish.yml`）。
 - 客户端用内置公钥验签（`distribution.COMPONENT_PUBLIC_KEY`），
   原子激活 + 回滚 + 数据保留（`update_policy.DEFAULT_PRESERVE_PATHS`）。
 - **受管集合自动扩展**：`ComponentUpdateService.check()` 会「收编」签名清单中
   新出现的组件——本地不存在的新插件直接纳管；通过 URL 安装的插件会写入
   `<WORKING_DIR>/components/adopted.json`（见 `set_component_update_adoption`），
-  之后同样纳入签名更新。**因此新的 UGSci 插件 / U 系列应用只需发布进签名清单，
-  客户端无需改代码。**
-- 默认受管集合来自 `plugins/bundle/` + `plugins/apps/` 的 manifest id
-  （含 `ugsci`、`ugsci_research`、`uideas`、`ulit`），外加运行时目录组件。
+  应用由各自的独立流水线发布到市场。需要签名组件更新的应用可由独立流水线对该应用签名，并在验证后合并它的清单条目。
+- 主程序发行包的内置插件以 `bundled_plugin_policy.py` 白名单为准。应用源码保留在 `plugins/apps/`，应用独立发布。
 
 ### 2.2 插件/应用目录（双目录）
 
@@ -142,8 +142,7 @@ cd console && npx tsc -b --noEmit && npm run test:run -- src/api/modules/plugin.
 1. 在 `plugins/bundle/<id>/` 或 `plugins/apps/<id>/` 编写 `plugin.json`
    （含 `qwenpaw_version` 兼容范围；`author` 建议含 UGSci，或显式
    `"channel": "ugsci"`）。
-2. 走组件发布工作流：打 zip、签名、更新签名清单并上传 OSS
-   （`component-release.yml` 会 stage `bundle` + `apps`，U 系列会进入签名管线）。
+2. 扩展走对应插件流水线，应用走各自独立流水线。独立应用签名发布可参考 `storage-capacity-release.yml`。首次发布桌面基线或修改宿主指纹时走主发布 `release-resume.yml`。
 3. 更新 OSS 目录索引 `metadata/plugins/index.json`（`generate_plugin_metadata.py`
    默认写入 `channel: ugsci` 以及 `sha256`、`url`、`qwenpaw_version`）。
 4. **不必**把新 ID 写进前端白名单。UGSci 目录页按 `channel` / `author` 过滤。
@@ -154,7 +153,7 @@ cd console && npx tsc -b --noEmit && npm run test:run -- src/api/modules/plugin.
 这些不是再改 YAML 的任务，而是发布与清理时必须记住的约束：
 
 1. **核心清单要正式发布才会上 OSS。** `metadata/ugsci-core-latest.json` 由
-   `release.yml` 的 `promote-release-metadata` 写出。工作区里的 workflow
+   `release-resume.yml` 的 `promote-release-metadata` 写出。工作区里的 workflow
    改动必须进仓库，并且跑完一次正式 release，OSS 上才会有这份文件。
    在那之前，Web / CLI 探测会把 404 当成「没有更新」；桌面 Tauri 不受影响
    （桌面仍读 `metadata/qwenpaw-tauri-latest.json`）。

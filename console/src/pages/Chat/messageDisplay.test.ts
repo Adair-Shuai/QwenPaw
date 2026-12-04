@@ -33,6 +33,18 @@ function message(
 }
 
 describe("message display mode", () => {
+  it("shows the finished expert result ahead of its deduplicated collaboration record", () => {
+    const call = (id: string, args: unknown) => message(id, AgentScopeRuntimeMessageType.TOOL_CALL, AgentScopeRuntimeRunStatus.Completed, [
+      { type: "data", data: { name: "chat_with_agent", arguments: args } },
+    ]);
+    const messages = [call("1", {to_agent: "geo"}), call("2", '{"to_agent":"geo"}'), call("3", {to_agent: "sim"}), message("result", AgentScopeRuntimeMessageType.MESSAGE)];
+    expect(groupResponseMessages(messages, "result-only", true)).toEqual([
+      {kind: "message", message: messages[3]}, {kind: "steps", messages: messages.slice(0,3), expertCount: 2},
+    ]);
+    expect(groupResponseMessages(messages, "result-only")[0].kind).toBe("steps");
+    expect(groupResponseMessages(messages, "text-only", true)[0].kind).toBe("steps");
+  });
+
   it("filters only reasoning messages when thinking is hidden", () => {
     const messages = [
       message("reasoning", AgentScopeRuntimeMessageType.REASONING),

@@ -164,6 +164,10 @@ class JsonChatRepository(BaseChatRepository):
             changed = True
         return changed
 
+    def load_sync(self, *, verify_bindings: bool = False) -> ChatsFile:
+        """Read the catalog when the caller already runs off the event loop."""
+        return self._load_sync(verify_bindings=verify_bindings)
+
     async def load(self) -> ChatsFile:
         """Load and validate chat specs without blocking the event loop.
 

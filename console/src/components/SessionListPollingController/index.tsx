@@ -94,7 +94,8 @@ export function SessionListPollingController() {
     }, REFRESH_INTERVAL_MS);
 
     const onVisibility = () => {
-      if (!document.hidden) void fetchSessions(true);
+      if (!document.hidden)
+        void fetchSessions(!useSessionListStore.getState().sessions.length);
     };
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener(SESSION_LIST_REFRESH_EVENT, onSessionListRefresh);

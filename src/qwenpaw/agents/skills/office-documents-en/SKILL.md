@@ -3,7 +3,7 @@ name: office-documents
 description: "Create, read, and modify Word/Excel/PowerPoint documents using officecli tools. Triggered when creating .docx/.xlsx/.pptx files, editing document content, taking document screenshots, validating format, or merging templates. Includes: creating presentations/reports/spreadsheets from scratch; modifying element properties in existing documents; screenshotting rendered output; validating document format correctness."
 license: Proprietary. LICENSE.txt has complete terms
 metadata:
-  builtin_skill_version: "1.0"
+  builtin_skill_version: "1.1"
   qwenpaw:
     emoji: "📄"
 ---
@@ -18,6 +18,8 @@ metadata:
 
 ## Tool List
 
+Prefer the enabled `office_*` functions for local Office files. If a function is missing from the tool list, look it up by name with `search_tools`. Use OfficeCLI through the shell for operations that the built-in tools do not cover.
+
 ### Default Tools (enabled by default)
 
 | Tool | Purpose | Write |
@@ -28,8 +30,8 @@ metadata:
 | `office_get_element` | Get element details | No |
 | `office_query_elements` | Query elements (CSS selector) | No |
 | `office_remove_element` | Remove elements | Yes |
-| `office_view_document` | View document (outline/html/issues) | No |
-| `office_view_screenshot` | Screenshot rendered output | No |
+| `office_view_document` | Read back text, cells, or structure (text/outline/html/issues/forms) | No |
+| `office_view_screenshot` | Inspect visual layout using HTML rendering by default | No |
 | `office_validate_document` | Validate document format | No |
 | `office_merge_template` | Merge data into templates | Yes |
 | `office_batch_operations` | Batch operations | Yes |
@@ -59,9 +61,8 @@ These tools are not loaded by default to reduce tool-selection overhead. Enable 
 1. office_create_document("report.pptx")
 2. office_add_element("report.pptx", "/", "slide", {"title": "Title Page"})
 3. office_add_element("report.pptx", "/slide[1]", "shape", {"type": "text", "content": "Content"})
-4. office_view_screenshot("report.pptx", 1)  → check rendering
-5. If issues → office_set_properties to fix → screenshot again
-6. office_validate_document("report.pptx")  → validate format
+4. office_view_document("report.pptx", "text")  → read back the content
+5. office_validate_document("report.pptx")  → validate the structure
 ```
 
 ### Modify Existing Document
@@ -70,14 +71,16 @@ These tools are not loaded by default to reduce tool-selection overhead. Enable 
 1. office_view_document("existing.docx", "outline")  → view structure
 2. office_get_element("existing.docx", "/", 2)  → inspect root and children
 3. office_set_properties("existing.docx", "/paragraph[3]", {"text": "New content"})
-4. office_view_screenshot("existing.docx", 1)  → confirm changes
+4. office_view_document("existing.docx", "text")  → confirm the saved changes
+5. office_validate_document("existing.docx")  → validate the structure
 ```
 
 ### Template Merge
 
 ```
 1. office_merge_template("template.docx", "output.docx", {"name": "John", "date": "2024-01-01"})
-2. office_view_screenshot("output.docx", 1)  → check merged result
+2. office_view_document("output.docx", "text")  → check the merged content
+3. office_validate_document("output.docx")  → validate the structure
 ```
 
 ## Property Formats
@@ -271,9 +274,9 @@ Paths use XPath-like syntax:
 | `/sheet[1]/row[3]/cell[2]` | Row 3, cell 2 on first worksheet |
 | `/paragraph[1]` | First paragraph |
 
-## Visual Inspection (Important)
+## Verify Content and Layout
 
-**After creating or modifying a document, always use `office_view_screenshot` to check the rendered output.**
+For routine verification, read back saved changes with `office_view_document` or `office_query_elements`, then check the structure with `office_validate_document`. Use `office_view_screenshot` when a screenshot is requested or when you need to check visual details such as pagination, overlap, or alignment. The default `render="html"` renders in the background. Set `render="native"` only when exact Word or PowerPoint layout is needed, since this mode uses the corresponding desktop app.
 
 Check for:
 - Overlapping elements

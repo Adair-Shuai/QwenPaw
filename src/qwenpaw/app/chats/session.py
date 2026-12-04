@@ -354,6 +354,24 @@ class SafeJSONSession:
             session_save_path,
         )
 
+    async def seed_session_state(
+        self,
+        session_id: str,
+        user_id: str,
+        channel: str,
+        state: dict,
+    ) -> None:
+        """Install recovered history only if this session still has no file."""
+        path = await run_sync_io(
+            self._get_save_path,
+            session_id,
+            user_id,
+            channel,
+        )
+        async with get_path_lock(path):
+            if not await run_sync_io(os.path.exists, path):
+                await write_json_atomic_async(path, state, indent=None)
+
     async def load_session_state(
         self,
         session_id: str,
@@ -733,17 +751,17 @@ class DatabaseSession:
         await run_sync_io(
             recover_qoder_boundaries,
             self._catalog,
-            dict(session_id=session_id, user_id=user_id, channel=channel),
+            {"session_id": session_id, "user_id": user_id, "channel": channel},
         )
         if self._backend_runtime is not None:
             try:
                 await recover_codex_boundaries(
                     self._catalog,
-                    dict(
-                        session_id=session_id,
-                        user_id=user_id,
-                        channel=channel,
-                    ),
+                    {
+                        "session_id": session_id,
+                        "user_id": user_id,
+                        "channel": channel,
+                    },
                     self._backend_runtime(),
                 )
             except (OSError, ValueError, RuntimeError):
@@ -1069,11 +1087,11 @@ class DatabaseSession:
         messages = agentscope_msg_to_message(
             [Msg.model_validate(raw) for raw in context],
         )
-        identity = dict(
-            session_id=session_id,
-            user_id=user_id,
-            channel=channel,
-        )
+        identity = {
+            "session_id": session_id,
+            "user_id": user_id,
+            "channel": channel,
+        }
         async with self._migration_lock:
             await run_sync_io(
                 self._catalog.import_legacy_messages,

@@ -7,6 +7,7 @@ from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import gzip
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import sqlite3
@@ -1125,6 +1126,38 @@ def test_proxy_rejects_non_loopback_runtime_record(tmp_path: Path) -> None:
     assert response.status_code == 503
     assert "loopback-only" in response.json()["detail"]
     assert calls == 1
+
+
+def test_personal_runtime_proxy_ignores_host_http_proxy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+
+    class ProbeHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if not self.headers.get("X-QwenPaw-Runtime-Token"):
+                self.send_error(401)
+                return
+            data = b"personal runtime"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ProbeHandler) as backend:
+        worker = threading.Thread(target=backend.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with _client(tmp_path, runtime_port=backend.server_port) as client:
+                token = _register(client, "owner")
+                response = client.get("/api/probe", headers=_headers(token))
+            assert response.status_code == 200
+            assert response.text == "personal runtime"
+        finally:
+            backend.shutdown()
+            worker.join(timeout=5)
 
 
 def test_proxy_rejects_declared_request_body_over_limit(

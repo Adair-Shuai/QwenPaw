@@ -88,7 +88,7 @@ def _propagate_event_metadata(
 
             event_metadata = getattr(event, "metadata", None)
             if isinstance(event_metadata, dict):
-                envelope._absorb_turn_metadata(event_metadata)
+                envelope.absorb_turn_metadata(event_metadata)
             yield _with_event_metadata(output, event)
 
     return wrapped
@@ -142,7 +142,6 @@ class Envelope:
         self._seq_counter = 0
 
         self._error_text: str | None = None
-        self._error_code: str = "error"
         self._finalized = False
         self._cancelled = False
 
@@ -154,7 +153,7 @@ class Envelope:
         self._seq_counter += 1
         return self._seq_counter
 
-    def _absorb_turn_metadata(self, metadata: Dict[str, Any]) -> None:
+    def absorb_turn_metadata(self, metadata: Dict[str, Any]) -> None:
         """Carry per-turn notices onto the completed message.
 
         Streamed deltas reach Console consumers with this metadata, but a
@@ -1029,9 +1028,15 @@ class Envelope:
         self,
         error_text: str,
         error_code: str = "error",
+        *,
+        provider_id: str | None = None,
     ) -> AsyncGenerator[Any, None]:
         self._error_text = error_text
-        self._error_code = error_code
+        if self._finalized:
+            return
+        self._response.error = {"code": error_code, "message": error_text}
+        if provider_id:
+            self._response.error["provider_id"] = provider_id
         async for obj in self._finalize_response():
             yield obj
 
@@ -1181,10 +1186,6 @@ class Envelope:
 
         if self._error_text:
             self._response.status = RunStatus.Failed
-            self._response.error = {
-                "code": self._error_code,
-                "message": self._error_text,
-            }
         elif self._cancelled:
             self._response.status = RunStatus.Cancelled
         else:

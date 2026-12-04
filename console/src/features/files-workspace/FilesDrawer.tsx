@@ -18,6 +18,7 @@ import type { FilesWorkspaceScope } from "./filesWorkspaceScope";
 import { filesWorkspaceScopeKey } from "./filesWorkspaceScope";
 import { useWorkspaceQuotes } from "./workspaceQuotes";
 import WorkbenchContent from "./WorkbenchContent";
+import { preloadDocumentPreview } from "../../components/Workspace/renderers/documentPreviewLoaders";
 import { EMPTY_WORKBENCH, useWorkbenchTabsStore } from "./workbenchTabsStore";
 import styles from "./FilesWorkspace.module.less";
 import { useTheme } from "../../contexts/ThemeContext";
@@ -62,6 +63,11 @@ function SessionFilesDrawer({
   forwardedRef,
 }: FilesDrawerProps & { forwardedRef: ForwardedRef<HTMLElement> }) {
   const { t } = useTranslation();
+  const requestedPath = state.target?.path;
+  const preferredView = state.target?.preferredView;
+  useEffect(() => {
+    preloadDocumentPreview(requestedPath, preferredView);
+  }, [requestedPath, preferredView]);
   const { message } = useAppMessage();
   const quotes = useWorkspaceQuotes();
   const drawerRef = useRef<HTMLElement>(null);

@@ -47,10 +47,12 @@ def test_assistant_covers_visible_handoff_and_safe_install_stages() -> None:
     assert "Shown += delegate { SignalReadyAndStart(); };" in source
     assert "File.WriteAllText(options.ReadyFile" in source
     assert '"Local\\\\UGSciDesktopUpdateAssistant"' in source
-    assert (
-        "VerifySha256(options.PackagePath, options.ExpectedSha256)" in source
-    )
-    assert "ExtractSafely(options.PackagePath" in source
+    opened = source.index("var package = File.Open(options.PackagePath")
+    verified = source.index("VerifySha256(package, options.ExpectedSha256)")
+    rewind = source.index("package.Position = 0;", verified)
+    extracted = source.index("ExtractSafely(package, stagingRoot", rewind)
+    assert opened < verified < rewind < extracted
+    assert "new ZipArchive(package, ZipArchiveMode.Read, true)" in source
     assert "ZIP entry escapes the staging directory" in source
     assert "ZIP symbolic links are not allowed" in source
     assert "WaitForParent(options.ParentPid" in source

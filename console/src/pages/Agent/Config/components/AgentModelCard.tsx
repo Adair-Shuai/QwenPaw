@@ -121,6 +121,9 @@ export function AgentModelCard() {
         </div>
       ) : agent ? (
         <>
+          <div className={styles.scopeNote}>
+            {t("thinkingControl.expertScope", { name: agent.name || agent.id })}
+          </div>
           <div
             className={styles.choice}
             data-settings-target="models.primaryModel"

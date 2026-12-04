@@ -1,3 +1,5 @@
+import { additionalTypes } from "./networkKit.js";
+
 // Local drawing symbols. The reference letters are project conventions.
 const entries = [
   [
@@ -351,4 +353,40 @@ export const equipment = Object.fromEntries(
     { group, type, tag, name, detail, path },
   ]),
 );
-export const groups = [...new Set(entries.map((row) => row[0]))];
+
+const kitTags = {
+  "production-wellhead": ["井场与站场", "WHP"],
+  "injection-wellhead": ["井场与站场", "WHI"],
+  "bidirectional-wellhead": ["井场与站场", "WHB"],
+  "gas-source": ["井场与站场", "SRC"],
+  sink: ["井场与站场", "SNK"],
+  junction: ["管线与连接", "JCT"],
+  splitter: ["管线与连接", "SPL"],
+  "network-inlet": ["井场与站场", "IN"],
+  "network-outlet": ["井场与站场", "OUT"],
+  "jet-pump": ["增压与计量", "JP"],
+  "gathering-center": ["井场与站场", "GC"],
+  "two-phase-separator": ["站内处理", "V2"],
+  "three-phase-separator": ["站内处理", "V3"],
+  "component-separator": ["站内处理", "CSP"],
+  "component-splitter": ["站内处理", "CSL"],
+  "pressure-gauge": ["仪表", "PI"],
+  valve: ["阀门与保护", "VLV"],
+  "gas-lift-valve": ["阀门与保护", "GLV"],
+  "input-switch": ["管线与连接", "ISW"],
+  "output-switch": ["管线与连接", "OSW"],
+  flowmeter: ["增压与计量", "FM"],
+};
+for (const [type, { name, detail }] of Object.entries(additionalTypes)) {
+  const [group, tag] = kitTags[type];
+  equipment[type] = {
+    type,
+    name: type === "pressure-gauge" ? "压力表" : name,
+    detail,
+    group,
+    tag,
+  };
+}
+export const groups = [
+  ...new Set(Object.values(equipment).map((item) => item.group)),
+];

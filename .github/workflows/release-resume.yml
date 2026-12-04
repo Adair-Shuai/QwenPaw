@@ -464,6 +464,34 @@ jobs:
           print(f"OK: tag normalizes to __version__ ({ver}).")
           PY
 
+      - name: Reject a stale draft before building or publishing it
+        if: ${{ !inputs.dry_run && steps.pick.outputs.was_draft == 'true' }}
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: &check_core_draft |
+          python -m pip install --quiet packaging oss2
+          python - <<'PY'
+          import json, os
+          import oss2
+          from packaging.version import Version
+          endpoint = os.environ["OSS_ENDPOINT"]
+          if "://" not in endpoint:
+              endpoint = "https://" + endpoint
+          bucket = oss2.Bucket(oss2.Auth(os.environ["OSS_ACCESS_KEY_ID"], os.environ["OSS_ACCESS_KEY_SECRET"]),
+                               endpoint, os.environ["OSS_BUCKET"])
+          try:
+              current = json.loads(bucket.get_object("metadata/ugsci-core-latest.json").read())
+          except oss2.exceptions.NoSuchKey:
+              pass
+          else:
+              if Version(os.environ["TAG"]) < Version(current["version"]):
+                  raise SystemExit("Refusing to publish a stale core draft")
+          PY
+
       - name: Report optional desktop verification secret
         env:
           QWENPAW_DASHSCOPE_API_KEY: ${{ secrets.QWENPAW_DASHSCOPE_API_KEY }}
@@ -820,7 +848,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency: &metadata_writer
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
     steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Reject a stale draft before building or publishing it
+        if: ${{ !inputs.dry_run && needs.resolve.outputs.was_draft == 'true' }}
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: *check_core_draft
       - name: Publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -869,9 +913,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    concurrency:
-      group: oss-production-metadata
-      cancel-in-progress: false
+    concurrency: *metadata_writer
     env:
       OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
       COMPONENT_SIGNING_PUBLIC_KEY: T0VO6V4iNHzSxU3eV68N4nifjq2CqtDfMO0QPtH72mw=
@@ -992,6 +1034,22 @@ jobs:
           entries="${RUNNER_TEMP}/release-mutable-entries.tsv"
           : > "$entries"
           python -c 'from pathlib import Path; import json,re; text=Path("src/qwenpaw/__version__.py").read_text(encoding="utf-8"); m=re.search(r"__version__\s*=\s*\"([^\"]+)\"", text); assert m, "could not read __version__"; Path("ugsci-core-latest.json").write_text(json.dumps({"version": m.group(1)}, indent=2)+"\n", encoding="utf-8")'
+          latest_uri="oss://${OSS_BUCKET}/metadata/ugsci-core-latest.json"
+          if latest_stat=$(ossutil stat "$latest_uri" 2>&1); then
+            ossutil cp "$latest_uri" "$RUNNER_TEMP/previous-core-latest.json"
+            python - "$RUNNER_TEMP/previous-core-latest.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from packaging.version import Version
+          def version(path):
+              return Version(json.loads(Path(path).read_bytes())["version"])
+          if version("ugsci-core-latest.json") < version(sys.argv[1]):
+              raise SystemExit("Refusing to downgrade the published core latest version")
+          PY
+          elif ! grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$latest_stat"; then
+            echo "::error::Could not verify the existing core latest version"
+            exit 1
+          fi
           printf '%s\t%s\t%s\n' 'ugsci-core-latest.json' 'metadata/ugsci-core-latest.json' 'public, max-age=60, must-revalidate' >> "$entries"
           for pointer in "${component_pointers[@]}"; do
             base="$(basename "$pointer")"

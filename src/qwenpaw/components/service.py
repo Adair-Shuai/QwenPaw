@@ -595,18 +595,25 @@ def _pending_snapshot():
             for key, value in pending.items()
             if not _pending_expired(value)
         }
-        from .runtime_updates import unpin_pending
-
-        for component in pending.keys() - records.keys():
-            unpin_pending(component, pending[component])
-        # Persist IDs for legacy queue entries before releasing exclusion.
+        # Persist IDs for legacy entries and drop expired records before
+        # allowing any of their cached files to be reclaimed.
         _store_pending_records(records)
+        from .runtime_updates import reconcile_pending_pins
+
+        try:
+            reconcile_pending_pins(records)
+        except OSError:
+            logger.warning(
+                "Could not reconcile component cache pins",
+                exc_info=True,
+            )
         return records
 
 
 def _acknowledge_pending(snapshot, remaining):
     with _pending_transaction():
         current = _load_pending_records()
+        removed = []
         for component, original in snapshot.items():
             if (
                 current.get(component, {}).get("operation_id")
@@ -616,9 +623,7 @@ def _acknowledge_pending(snapshot, remaining):
             result = remaining.get(component)
             if result is None or _pending_expired(result):
                 current.pop(component, None)
-                from .runtime_updates import unpin_pending
-
-                unpin_pending(component, original)
+                removed.append((component, original))
             else:
                 current[component] = result
         # A runtime transaction may discover companion components. Preserve
@@ -627,13 +632,20 @@ def _acknowledge_pending(snapshot, remaining):
             if component not in snapshot and not _pending_expired(result):
                 current.setdefault(component, result)
         _store_pending_records(current)
+        from .runtime_updates import unpin_pending
+
+        for component, original in removed:
+            unpin_pending(component, original)
 
 
 def _write_pending_components(components: set[str], *, versions=None) -> None:
     if not components:
         return
+    from .runtime_updates import unpin_pending
+
     with _pending_transaction():
         records = _load_pending_records()
+        replaced = []
         for component in components:
             previous = records.get(str(component), {})
             record = _new_pending_record()
@@ -657,7 +669,10 @@ def _write_pending_components(components: set[str], *, versions=None) -> None:
                         ),
                     )
             records[str(component)] = record
+            replaced.append((component, previous, record))
         _store_pending_records(records)
+        for component, previous, record in replaced:
+            unpin_pending(component, previous, keep=record)
 
 
 def _record_pending_failure(
@@ -751,6 +766,11 @@ def queue_all_component_updates() -> dict[str, Any]:
 
 
 def configured_service() -> "ComponentUpdateService | None":
+    if (
+        os.environ.get("QWENPAW_COMPONENT_UPDATES", "").strip().lower()
+        == "off"
+    ):
+        return None
     target = detect_target()
     manifest_url = os.environ.get(
         "QWENPAW_COMPONENT_MANIFEST_URL",

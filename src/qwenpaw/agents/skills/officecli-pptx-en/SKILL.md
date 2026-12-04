@@ -2,7 +2,7 @@
 name: officecli-pptx
 description: "Use this skill any time a .pptx file is involved. QwenPaw wraps common operations as office_* tools; this skill provides the deep PPTX schema knowledge (slides, shapes, charts, tables, animations, transitions) that complements the tools."
 metadata:
-  builtin_skill_version: "1.0"
+  builtin_skill_version: "1.1"
   qwenpaw:
     emoji: "📄"
 ---
@@ -530,7 +530,7 @@ Each gate is **run a command, judge its output** — the officecli commands are 
 
 Pick **one** path:
 
-**Screenshot (default)** — for vision-capable agents. Screenshot each slide in turn — `officecli view "<file>" screenshot --page 1 -o slide1.png`, then `--page 2`, … — until the page index runs past the deck (one screenshot = one slide). If it errors on page 1, use the fallback below.
+**Screenshots for visual layout checks** — when the task depends on slide layout or requests screenshots, use `office_view_screenshot` on the affected slides. For a CLI-only workflow, use `officecli view "<file>" screenshot --render html --page 1 -o slide1.png`. Use native rendering only when exact PowerPoint layout is required. If rendering fails, use the fallback below.
 
 **Judge every PNG against the checklist, adversarially** — "assume problems exist; finding none means you didn't look hard enough." Report one `slide N: <issue>` line per problem, or `PASS`. This step is required however you run it. **If** your harness can spawn a subagent, delegate the judging to a *fresh, independent* one — the agent that built the deck is biased toward "looks fine", a separate pair of eyes is more critical — handing it the screenshots + this checklist and the same adversarial framing. No subagent? Do exactly the same yourself.
 

@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import inspect
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -16,11 +17,19 @@ from filelock import FileLock, Timeout
 
 from ..components.update import _is_link_like
 from ..drivers.errors import DriverCardError
-from ..utils.io_utils import write_json_atomic, run_sync_io
+from ..utils.io_utils import (
+    run_async_to_completion,
+    write_json_atomic,
+    run_sync_io,
+)
 from . import binding, runtime
 from .source import Channel, extract, verify_tree
 from .readiness import ReadinessError
 from .environments import active_environment, identity_file
+
+logger = logging.getLogger(__name__)
+_CANCEL_GRACE_SECONDS = 2
+_SHUTDOWN_CLEANUP_SECONDS = 8
 
 ACTIVE = {
     "queued",
@@ -65,8 +74,12 @@ class ExpertInstallService:
 
     @staticmethod
     def environment_identity(artifact_hash: str):
+        version = runtime.interpreter_metadata()[0]["python_full_version"]
+        identity = (
+            sys.version if sys.version.split()[0] == version else version
+        )
         return hashlib.sha256(
-            (runtime.host_python() + sys.version + artifact_hash).encode(),
+            (runtime.host_python() + identity + artifact_hash).encode(),
         ).hexdigest()
 
     def environment_current(self, folder: Path):
@@ -82,9 +95,36 @@ class ExpertInstallService:
             identity = (
                 saved.get("identity") if isinstance(saved, dict) else saved
             )
-            return runtime.python_path(
-                environment,
-            ).is_file() and identity == self.environment_identity(artifact)
+            if not runtime.python_path(environment).is_file():
+                return False
+            if identity == self.environment_identity(artifact):
+                return True
+
+            # Older receipts hashed the host process build string even when
+            # a separate interpreter actually created the venv. Accept only
+            # an exact legacy receipt with matching venv creation metadata.
+            host = runtime.host_python()
+            legacy = hashlib.sha256((host + sys.version + artifact).encode())
+            if identity != legacy.hexdigest():
+                return False
+            config = {}
+            for line in (
+                (environment / "pyvenv.cfg")
+                .read_text(
+                    encoding="utf-8",
+                )
+                .splitlines()
+            ):
+                key, separator, value = line.partition("=")
+                if separator:
+                    config[key.strip()] = value.strip()
+            return (
+                config.get("version")
+                == runtime.interpreter_metadata()[0]["python_full_version"]
+                and bool(config.get("executable"))
+                and Path(config["executable"]).resolve()
+                == Path(host).resolve()
+            )
         except (OSError, ValueError, KeyError, DriverCardError):
             return False
 
@@ -262,8 +302,35 @@ class ExpertInstallService:
         self.on_ready = None
         tasks = list(self.tasks.values())
         for job_id in self.tasks:
-            write_json_atomic(self.path(job_id) / "cancel.json", True)
-        await asyncio.gather(*tasks, return_exceptions=True)
+            try:
+                write_json_atomic(self.path(job_id) / "cancel.json", True)
+            except OSError:
+                logger.warning(
+                    "Could not persist expert cancellation for %s",
+                    job_id,
+                    exc_info=True,
+                )
+        if tasks:
+            done, pending = await asyncio.wait(
+                tasks,
+                timeout=_CANCEL_GRACE_SECONDS,
+            )
+            for task in pending:
+                task.cancel()
+            if pending:
+                finished, pending = await asyncio.wait(
+                    pending,
+                    timeout=_SHUTDOWN_CLEANUP_SECONDS,
+                )
+                done.update(finished)
+                if pending:
+                    logger.warning(
+                        "%d expert jobs still finalizing during shutdown",
+                        len(pending),
+                    )
+            for task in done:
+                if not task.cancelled():
+                    task.exception()
 
     def cancel(self, job_id: str):
         state = self.status(job_id)
@@ -275,7 +342,7 @@ class ExpertInstallService:
             write_json_atomic(self.path(job_id) / "cancel.json", True)
         return state
 
-    def _remove_incomplete(
+    def remove_incomplete(
         self,
         target: Path,
         *,
@@ -412,6 +479,12 @@ class ExpertInstallService:
                     raise ValueError(
                         "已有专家运行环境需修复，请使用修复运行环境；原工作区会保留",
                     )
+                environment = active_environment(folder)
+                if environment.name != "environment":
+                    current = json.loads(
+                        identity_file(folder, environment).read_bytes(),
+                    )
+                    installed = current["verification"]
                 await activate(agent_id, installed)
                 return
             update("downloading")
@@ -437,7 +510,7 @@ class ExpertInstallService:
                     archive.unlink(missing_ok=True)
                     raise
                 finally:
-                    self._remove_incomplete(stage)
+                    self.remove_incomplete(stage)
             cancelled()
             update("preparing")
             environment = active_environment(folder)
@@ -450,7 +523,7 @@ class ExpertInstallService:
                 or not runtime.python_path(environment).is_file()
                 or not self.environment_current(folder)
             ):
-                self._remove_incomplete(environment, python_environment=True)
+                self.remove_incomplete(environment, python_environment=True)
                 await runtime.prepare_environment(
                     package,
                     environment,
@@ -471,16 +544,20 @@ class ExpertInstallService:
                     release,
                 )
             finally:
-                self._remove_incomplete(probe)
+                self.remove_incomplete(probe)
             cancelled()
             update("activating")
-            await binding.bind(
-                workspace,
-                package,
-                environment,
-                release,
-                agent_id,
-                receipt,
+            # Registration may cross a filesystem await. Finish the commit
+            # before a cancelled installation can release its job lock.
+            await run_async_to_completion(
+                binding.bind(
+                    workspace,
+                    package,
+                    environment,
+                    release,
+                    agent_id,
+                    receipt,
+                ),
             )
             await activate(agent_id, receipt)
         except InterruptedError as exc:

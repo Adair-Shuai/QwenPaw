@@ -1,5 +1,5 @@
 import { Select } from "antd";
-import { Bot } from "lucide-react";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -46,7 +46,7 @@ export default function SettingsAgentSelector() {
                 status={agent?.startup_status}
                 enabled={agent?.enabled}
               />
-              <Bot size={15} />
+              {agent && <AgentAvatar id={agent.id} agent={agent} size={22} />}
               <span>{label}</span>
             </span>
           );
@@ -60,7 +60,7 @@ export default function SettingsAgentSelector() {
                   status={agent?.startup_status}
                   enabled={agent?.enabled}
                 />
-                <Bot size={15} />
+                {agent && <AgentAvatar id={agent.id} agent={agent} size={22} />}
                 <span>{label}</span>
               </span>
               {agent?.backend && (

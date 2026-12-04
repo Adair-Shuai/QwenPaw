@@ -38,3 +38,16 @@
   text-align: center;
   pointer-events: auto;
 }
+
+// Keep short switches quiet. Longer reads get a small message below the header.
+.pending {
+  top: 58px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  animation: showSessionStatus 0s 180ms backwards;
+}
+@keyframes showSessionStatus {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

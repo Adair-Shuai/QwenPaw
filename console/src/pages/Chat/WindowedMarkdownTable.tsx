@@ -1,5 +1,6 @@
 import { Children, createContext, useContext, useMemo } from "react";
 import type { ComponentProps } from "@ant-design/x-markdown";
+import { ExpertGroupPresentation } from "../../utils/expertChatModePreference";
 import { MeasuredMessageWindow } from "./MeasuredMessageWindow";
 
 const LargeTable = createContext({ large: false, columns: 1 });
@@ -43,23 +44,27 @@ export function WindowedMarkdownTable({
         ),
     );
   const large = count > TABLE_ROW_THRESHOLD && !hasSpans;
+  const expertGroup = useContext(ExpertGroupPresentation);
+  const table = (
+    <table
+      className={className}
+      style={
+        large
+          ? {
+              display: "table",
+              tableLayout: "fixed",
+              width: "100%",
+              overflowWrap: "anywhere",
+            }
+          : undefined
+      }
+    >
+      {children}
+    </table>
+  );
   return (
     <LargeTable.Provider value={{ large, columns }}>
-      <table
-        className={className}
-        style={
-          large
-            ? {
-                display: "table",
-                tableLayout: "fixed",
-                width: "100%",
-                overflowWrap: "anywhere",
-              }
-            : undefined
-        }
-      >
-        {children}
-      </table>
+      {expertGroup ? <div data-expert-table>{table}</div> : table}
     </LargeTable.Provider>
   );
 }

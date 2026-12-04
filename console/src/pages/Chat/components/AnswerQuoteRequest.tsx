@@ -19,6 +19,17 @@ import {
   useWorkspaceQuotes,
 } from "../../../features/files-workspace/workspaceQuotes";
 import styles from "./AnswerQuoteComposer.module.less";
+import { displayExpertRequest } from "../readOrchestrationPrompt";
+
+function AssignmentDetails({ details }: { details: string }) {
+  const { t } = useTranslation();
+  return (
+    <details className={styles.sent} data-expert-assignment-details>
+      <summary>{t("expertChat.assignmentDetails", "指派详情")}</summary>
+      <div style={{ whiteSpace: "pre-wrap" }}>{details}</div>
+    </details>
+  );
+}
 
 export function FileReferenceButton({
   source,
@@ -97,30 +108,38 @@ export function renderQuotedRequest(
   data: IAgentScopeRuntimeRequest,
   fallback: ReactNode,
 ): ReactNode {
-  const quotes = (data.input || []).flatMap((message) =>
+  const display = displayExpertRequest(data);
+  const details = display.assignmentDetails;
+  const quotes = (display.input || []).flatMap((message) =>
     quotesFromMessage(message as unknown as Record<string, unknown>),
   );
-  if (!quotes.length || !isValidElement(fallback)) return fallback;
+  if ((!details && !quotes.length) || !isValidElement(fallback)) return fallback;
   const node = fallback as ReactElement<{
     data: IAgentScopeRuntimeRequest;
     contentPrepend?: ReactNode;
+    contentAppend?: ReactNode;
   }>;
   if (!node.props.data)
     return (
       <>
         <AnswerQuoteSummary quotes={quotes} />
         {fallback}
+        {details && <AssignmentDetails details={details} />}
       </>
     );
   return cloneElement(node, {
-    data: {
-      ...data,
-      input: data.input.map((message) =>
+    data: quotes.length ? {
+      ...display,
+      input: display.input.map((message) =>
         withoutAnswerQuoteContent(
           message as unknown as Record<string, unknown>,
         ),
       ),
-    } as IAgentScopeRuntimeRequest,
+    } as IAgentScopeRuntimeRequest : display,
+    contentAppend: details ? <>
+      <AssignmentDetails details={details} />
+      {node.props.contentAppend}
+    </> : node.props.contentAppend,
     contentPrepend: (
       <>
         {node.props.contentPrepend}

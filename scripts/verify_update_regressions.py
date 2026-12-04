@@ -10,6 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = (
+    "tests/unit/cli/test_uninstall_cmd.py",
     "tests/unit/app/test_expert_repair.py",
     "tests/unit/app/test_expert_publication.py",
     "tests/unit/app/test_expert_packages.py",
@@ -82,6 +83,11 @@ SUITES = (
     "tests/unit/verify/test_unit_sharding.py",
 )
 REQUIRED_CASES = {
+    "tests/unit/cli/test_uninstall_cmd.py": (
+        "test_installer_upgrade_reuses_environment_with_plugin_dependency",
+        "test_uninstall_removes_only_matching_user_path_entries",
+        "test_install_root_and_workspace_can_differ",
+    ),
     "tests/unit/scripts/test_macos_packaging.py": (
         "test_launcher_uses_real_top_level_app",
         "test_signing_skips_debug_symbols_and_keeps_native_signatures",
@@ -107,6 +113,7 @@ REQUIRED_CASES = {
     "tests/unit/app/test_expert_repair.py": (
         "test_repair_retains_instance_files_policy_and_recovers_committed_switch",
         "test_repair_failure_or_race_never_replaces_current_environment",
+        "test_legacy_identity_requires_matching_venv_creation_metadata",
         "test_inactive_repair_guard_blocks_startup_and_releases_after_error",
         "test_repair_cancellation_keeps_guard_until_atomic_commit_finishes",
     ),
@@ -119,6 +126,9 @@ REQUIRED_CASES = {
     ),
     "tests/unit/app/test_expert_packages.py": (
         "test_expert_startup_is_awaited_and_retried_without_reinstall",
+        "test_expert_command_stops_running_process_on_cancel_marker",
+        "test_expert_channel_trust_follows_deployment_mode",
+        "test_expert_shutdown_bounds_wait_for_inflight_commit",
         "test_installed_expert_runs_through_host_drivers_and_checks_prerequisites",
         "test_same_version_changed_content_is_rejected",
         "test_nested_wheel_private_files_block_signing",
@@ -302,6 +312,7 @@ REQUIRED_CASES = {
         "test_startup_receipt_is_atomic_per_launch_and_contains_only_outcome",
     },
     "tests/unit/plugins/test_bundled_startup_safety.py": {
+        "test_checkout_sync_installs_only_core_bundles",
         "test_disabled_candidate_drains_retained_ledger_before_commit",
         "test_startup_recovery_waits_for_real_lifecycle_teardown",
         "test_disabled_startup_candidate_commits_without_importing_code",
@@ -311,6 +322,12 @@ REQUIRED_CASES = {
         "test_disabled_candidate_invalid_entry_restores_without_import",
     },
     "tests/unit/plugins/test_plugin_update_transactions.py": {
+        "test_market_replace_preserves_user_data_without_defer_flag",
+        "test_replace_ack_error_preserves_committed_success",
+        "test_replace_older_deferred_request_preserves_newer_queue",
+        "test_backup_retention_is_scoped_to_exact_plugin",
+        "test_market_background_update_uses_catalog_version_and_digest",
+        "test_catalog_auto_update_installs_only_highest_compatible_entry",
         "test_replace_legacy_azure_bot_preserves_disabled_config",
         "test_replace_disabled_plugin_commits_without_activation",
         "test_replace_disabled_plugin_rejects_incompatible_candidate",
@@ -374,6 +391,8 @@ REQUIRED_CASES = {
         "test_runtime_discovery_binds_component_host_identity",
     },
     "tests/unit/tauri/test_component_service.py": {
+        "test_explicit_off_disables_component_updates",
+        "test_replaced_and_legacy_pending_pins_are_released",
         "test_startup_ack_preserves_requests_queued_during_install",
         "test_startup_consumer_lock_does_not_block_queue_admission",
         "test_pending_queue_serializes_independent_process_writers",
@@ -386,6 +405,11 @@ REQUIRED_CASES = {
         "test_core_release_resumes_from_the_origin_repository",
     },
     "tests/unit/verify/test_release_workflow_safety.py": {
+        "test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket",
+        "test_core_latest_monotonic_check_runs_before_promotion",
+        "test_stale_draft_preflight_fails_closed_before_finalize",
+        "test_channel_catalog_readback_failure_restores_indexes",
+        "test_standalone_host_verification_precedes_oss_upload",
         "test_clean_release_and_frontend_checks_build_openui_runtime",
         "test_reusable_plugin_build_matches_release_artifact_scope",
         "test_plugin_pack_jobs_install_channel_contract_dependencies",
@@ -428,6 +452,8 @@ REQUIRED_CASES = {
         "test_publication_gate_rejects_apps_in_signed_update_payloads",
     },
     "tests/unit/tauri/test_component_release.py": {
+        "test_standalone_requires_matching_signed_host",
+        "test_desktop_fingerprint_uses_input_list_from_published_tag",
         "test_builds_ten_direct_deltas_and_binds_signed_history",
         "test_history_preparation_reuses_identical_selected_components",
     },

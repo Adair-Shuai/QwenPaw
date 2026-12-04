@@ -43,12 +43,6 @@ choose_pypi_mirror() {
 }
 PYPI_MIRROR=$(choose_pypi_mirror)
 
-# New: Automatically clear old virtual environments and skip interactive prompts
-export UV_VENV_CLEAR=1
-
-
-
-
 VERSION=""
 FROM_SOURCE=false
 SOURCE_DIR=""
@@ -147,13 +141,14 @@ if ! (( 10#${BASH_REMATCH[1]} > 0 || 10#${BASH_REMATCH[2]} > 13 ||
 fi
 
 # ── Step 2: Create / update virtual environment ──────────────────────────────
-if [ -d "$QWENPAW_VENV" ]; then
-    info "Existing environment found, upgrading..."
+if [ -x "$QWENPAW_VENV/bin/python" ] && "$QWENPAW_VENV/bin/python" -c 'import sys; sys.exit(not (sys.prefix != sys.base_prefix and (3, 11) <= sys.version_info[:2] < (3, 14)))'; then
+    info "Upgrading the existing environment with its plugin dependencies..."
+elif [ -e "$QWENPAW_VENV" ]; then
+    die "Existing environment requires repair or migration to Python $PYTHON_VERSION: $QWENPAW_VENV"
 else
     info "Creating Python $PYTHON_VERSION environment..."
+    uv venv "$QWENPAW_VENV" --python "$PYTHON_VERSION" --quiet --seed --index-url "$PYPI_MIRROR"
 fi
-
-uv venv "$QWENPAW_VENV" --python "$PYTHON_VERSION" --quiet --seed --index-url "$PYPI_MIRROR"
 
 # Verify the venv was created
 [ -x "$QWENPAW_VENV/bin/python" ] || die "Failed to create virtual environment"

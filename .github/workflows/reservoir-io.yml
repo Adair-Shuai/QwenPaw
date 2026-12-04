@@ -1,0 +1,54 @@
+name: Reservoir IO library
+
+on:
+  pull_request:
+    paths:
+      - 'packages/ugsci-reservoir-io/**'
+      - '.github/workflows/reservoir-io.yml'
+  push:
+    paths:
+      - 'packages/ugsci-reservoir-io/**'
+      - '.github/workflows/reservoir-io.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: packages/ugsci-reservoir-io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e ".[dev,grid,arrow,cmg,summary]"
+      - run: python scripts/fetch_test_fixture.py
+      - run: python scripts/verify.py --check
+      - run: python scripts/verify.py core grid arrow cmg summary
+      - run: python -m ruff check src tests scripts examples
+      - run: python -m ruff format --check src tests scripts examples
+      - run: python -m mypy src
+      - run: python -m build
+      - run: python scripts/check_artifacts.py
+
+  eclipse:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/ugsci-reservoir-io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e ".[dev,eclipse]"
+      - run: python scripts/verify.py --check
+      - run: python scripts/verify.py core eclipse

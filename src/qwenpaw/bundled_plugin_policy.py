@@ -14,3 +14,14 @@ BUNDLED_PLUGIN_IDS = frozenset(
         "qwenpaw-run-center",
     },
 )
+
+
+def eligible_bundled_source(root, manifest):
+    """Apply the distribution allowlist to source checkouts."""
+    if root.parent.name == "plugins" and root.name in {"bundle", "apps"}:
+        return (
+            root.name == "bundle"
+            and manifest.get("type") != "app"
+            and manifest.get("id") in BUNDLED_PLUGIN_IDS
+        )
+    return True

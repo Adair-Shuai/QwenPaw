@@ -2096,8 +2096,11 @@ class BaseChannel(ABC):
                 "qwenpaw.token_usage.turn_usage",
             )
             workspace = self._workspace
+            owner = (
+                getattr(request, "_conversation_workspace", None) or workspace
+            )
             finalizer = getattr(
-                workspace,
+                owner,
                 "finalize_turn_usage",
                 None,
             )
@@ -2113,7 +2116,7 @@ class BaseChannel(ABC):
                         if workspace is not None
                         else "default"
                     ),
-                    session=None,
+                    session=getattr(owner, "session", None),
                     user_id=getattr(request, "user_id", "") or "",
                     channel=(getattr(request, "channel", "") or self.channel),
                 )

@@ -125,6 +125,11 @@ SHARED_PREFIXES = (
     "budget.",
     "funding.",
 )
+# The negotiation schedule can refine the profile's outline.
+PROFILE_REFERENCE_PREFIXES = tuple(
+    prefix for prefix in SHARED_PREFIXES if prefix != "milestones."
+)
+SELECTION_UNIT_KEYS = tuple(f"selection.partner{i}_name" for i in range(1, 4))
 EXTENSIONS = {
     ".doc",
     ".docx",
@@ -325,6 +330,68 @@ def _join_pdf_parts(parts):
     return "".join(text.strip() for _, _, text in parts if text.strip())
 
 
+def selection_approval_from_pdf(content):
+    """Recognize the two completed sign-offs in a non-tender approval form."""
+    evidence = {"kind": "selection", "parser_version": 1}
+    try:
+        pages = PdfReader(io.BytesIO(content)).pages
+        # The approval form comes before any supporting documents.
+        lines = [
+            line.strip()
+            for page in pages[:2]
+            for line in (page.extract_text() or "").splitlines()
+            if line.strip()
+        ]
+    except Exception:  # pylint: disable=broad-exception-caught
+        return dict(
+            evidence,
+            status="unreadable",
+            message="审批 PDF 无法读取，请人工核对。",
+        )
+    heading = re.compile(
+        r"非招标项目论证意见审批表(?:[（(]额度(?:以下|以上)[）)])?",
+    )
+    if not any(
+        heading.fullmatch(re.sub(r"\s+", "", line)) for line in lines[:4]
+    ):
+        return dict(evidence, status="unmatched")
+    signoffs = (
+        r"项目实施单位意见",
+        r"招标管理部门意见",
+    )
+    text = "\n".join(lines)
+    sections = re.split(r"(?m)^(?:" + "|".join(signoffs) + r")[：:]\s*", text)
+    dates = []
+    if len(sections) == 3 and re.search(
+        r"(?m)^项目实施单位意见[：:][\s\S]*^招标管理部门意见[：:]",
+        text,
+    ):
+        for section in sections[1:]:
+            signed = re.match(
+                r"同意[。.]?\n签[名字][：:][^\n]*(?:\n\s*)?"
+                r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日",
+                section,
+            )
+            if not signed:
+                break
+            try:
+                dates.append(date(*(int(value) for value in signed.groups())))
+            except ValueError:
+                break
+    if len(dates) == len(signoffs):
+        return dict(
+            evidence,
+            status="ready",
+            approved_at=max(dates).isoformat(),
+            fields=[],
+        )
+    return dict(
+        evidence,
+        status="unsupported",
+        message="未识别到双方同意及完整签批日期，请人工核对审批结果。",
+    )
+
+
 def approval_from_pdf(content):
     """Read the institute's plan approval table without model inference."""
     try:
@@ -469,7 +536,7 @@ class _ProjectStorage:
             for f in self.host.builtin.additional_shared_fields()
             if f["key"] not in existing
         )
-        if migrated:
+        if self.upgrade_selection_approvals(root, project) or migrated:
             self.save(root, project, update_time=False)
         return project
 
@@ -523,11 +590,131 @@ class _ProjectStorage:
 class _ProjectForms(_ProjectStorage):
     """Form preparation, linked stage content and field synchronization."""
 
+    def selection_page(self, root, project, case=None):
+        """Read the selection page without recursively opening forms."""
+        case = case or {}
+        case_ids = [project.get("form_id"), case.get("id")]
+        case_ids.extend(
+            form["case_id"]
+            for form in reversed(project["forms"])
+            if form["stage_id"] == "selection"
+        )
+        for case_id in dict.fromkeys(case_ids):
+            if not case_id:
+                continue
+            source = case
+            if case_id != case.get("id"):
+                path = self.host.folder(root, case_id) / "draft.json"
+                if not path.is_file():
+                    continue
+                source = json.loads(path.read_text(encoding="utf-8"))
+            page = (
+                source
+                if source.get("stage_id") == "selection"
+                else source.get("stage_contexts", {}).get("selection", {})
+            )
+            if any(
+                f["key"] in SELECTION_UNIT_KEYS for f in page.get("fields", [])
+            ):
+                return page
+        return {}
+
+    def selection_units(self, root, project, case=None):
+        fields = values(
+            self.selection_page(root, project, case).get("fields", []),
+        )
+        names = (fields.get(key, "").strip() for key in SELECTION_UNIT_KEYS)
+        return list(dict.fromkeys(name for name in names if name))
+
+    def post_meeting_report(self, root, project, case):
+        name = self.host.builtin.SELECTION_NAMES[1]
+        content = self.host.builtin.load_templates("selection")[name]
+        source = self.selection_page(root, project, case).get("fields", [])
+        fields = self.host.builtin.selection_fields(
+            project["fields"],
+            references=self.selection_references(project),
+        )
+        used = self.host.template_info(content, name)["keys"]
+        stored = values(source)
+        if case.get("recipient_source") == "selection":
+            stored.update(
+                zip(
+                    SELECTION_UNIT_KEYS,
+                    (r["name"] for r in case["recipients"]),
+                ),
+            )
+        for field in fields:
+            if (
+                field["key"] in used
+                and not field.get("read_only")
+                and (field.get("scope") != "shared" or not field["value"])
+            ):
+                field["value"] = stored.get(field["key"]) or field["value"]
+        missing = [
+            field["label"]
+            for field in fields
+            if field["key"] in used and not field["value"].strip()
+        ]
+        if missing:
+            raise ValueError("请在选商论证或其来源补齐报表字段：" + "、".join(missing))
+        return self.host.render_template(content, fields, extension=".xlsx")
+
+    def hydrate_references(self, root, project, case):
+        stage_id = case.get("stage_id", "negotiation")
+        if case.get("project_form") and stage_id != "contract":
+            shared = values(project["fields"])
+            snapshot = case.setdefault("project_snapshot", {})
+            prior_references = set(case.get("profile_references", []))
+            references = []
+            for field in case["fields"]:
+                key = field["key"]
+                if key == "project.name" and case.get(
+                    "use_workbook_project_name",
+                ):
+                    continue
+                source = shared.get(key, "")
+                if key.startswith(PROFILE_REFERENCE_PREFIXES) and (
+                    source.strip() or key in prior_references
+                ):
+                    if field["value"] != source:
+                        case["review_token"] = None
+                    field["value"] = source
+                    snapshot[key] = source
+                    references.append(key)
+            case["profile_references"] = references
+        case.pop("recipient_source", None)
+        if stage_id != "negotiation":
+            return
+        selection = next(
+            (s for s in project["stages"] if s["id"] == "selection"),
+            None,
+        )
+        if not selection or selection["status"] != "completed":
+            return
+        names = selection.get("approved_recipients")
+        if names is None:
+            names = self.selection_units(root, project, case)
+        if not names:
+            return
+        previous = {r["name"].strip(): r for r in case["recipients"]}
+        recipients = [
+            {**previous.get(name, {"start": "", "end": ""}), "name": name}
+            for name in names
+        ]
+        recipients = self.host.recipient_defaults(
+            recipients,
+            dispatch=self.host.recipient_dispatch(case),
+        )
+        if recipients != case["recipients"]:
+            case["review_token"] = None
+            case["recipients"] = recipients
+        case["recipient_source"] = "selection"
+
     def form_fingerprint(self, root, project, stage_id):
         states = []
         for link in project["forms"]:
             if link["case_id"] == project.get("form_id"):
-                case = self.host.load(root, link["case_id"])
+                case = self.host.load(root, link["case_id"], project=project)
                 context = case.get("stage_contexts", {}).get(stage_id)
                 if case.get("stage_id") == stage_id or context:
                     states.append(
@@ -632,6 +819,8 @@ class _ProjectForms(_ProjectStorage):
             "rules",
             "templates",
             "project_snapshot",
+            "profile_references",
+            "use_workbook_project_name",
             "template_notice",
         )
         case_id = project.get("form_id")
@@ -674,6 +863,19 @@ class _ProjectForms(_ProjectStorage):
         current = case.get("stage_id", "negotiation")
         if stage_id == "contract" and workbook:
             raise HTTPException(422, "合同审查直接引用前序资料，请在原阶段修改")
+        selection = self.stage(project, "selection")
+        if (
+            selection["status"] == "completed"
+            and "approved_recipients" not in selection
+        ):
+            names = self.selection_units(root, project, case)
+            if names:
+                selection["approved_recipients"] = names
+                if selection.get("completion_file_id"):
+                    selection["recipient_approval_file_id"] = selection[
+                        "completion_file_id"
+                    ]
+                self.save(root, project, update_time=False)
         if current == "contract":
             self.prepare_contract(root, project, case)
         if current == "plan":
@@ -689,6 +891,7 @@ class _ProjectForms(_ProjectStorage):
             and workbook is None
             and case.get("project_form")
         ):
+            self.hydrate_references(root, project, case)
             return self.host.public(case)
         common = values(shared_fields(case["fields"]))
         contexts[current] = {
@@ -704,6 +907,10 @@ class _ProjectForms(_ProjectStorage):
             )
             data = imported
             data["templates"] = contexts.get(stage_id, {}).get("templates", [])
+            if stage_id == "negotiation" and values(data["fields"]).get(
+                "project.name",
+            ):
+                data["use_workbook_project_name"] = True
         elif stage_id in contexts:
             data = copy.deepcopy(contexts[stage_id])
         else:
@@ -750,6 +957,7 @@ class _ProjectForms(_ProjectStorage):
                 )
         case.update(
             stage_id=stage_id,
+            project_id=project["id"],
             name="项目表单",
             project_form=True,
             review_token=None,
@@ -772,6 +980,7 @@ class _ProjectForms(_ProjectStorage):
             self.prepare_implementation(root, project, case)
         if stage_id == "contract":
             self.prepare_contract(root, project, case)
+        self.hydrate_references(root, project, case)
         if not case["templates"]:
             try:
                 self.host.attach_default_templates(root, case)
@@ -821,7 +1030,9 @@ another copy."""
     def prepare_implementation(self, root, project, case):
         """Extend bundled negotiation pages while retaining custom \
 templates."""
+        self.host.upgrade_implementation_template(root, case)
         if case.get("implementation_schema") == 1:
+            self.sync_implementation_type(project, case)
             return
         existing = {field["key"] for field in case["fields"]}
         if (
@@ -871,10 +1082,58 @@ templates."""
                 target.mkdir(exist_ok=True)
                 (target / (info["id"] + ".docx")).write_bytes(content)
                 case["templates"].append(info)
+        self.sync_implementation_type(project, case)
         case["implementation_schema"] = 1
         case["review_token"] = None
         case["revision"] += 1
         self.host.save(root, case)
+
+    @staticmethod
+    def sync_implementation_type(project, case):
+        field = next(
+            (
+                f
+                for f in case["fields"]
+                if f["key"] == "implementation.project_type"
+            ),
+            None,
+        )
+        if field is None:
+            return
+        plan = next(
+            (stage for stage in project["stages"] if stage["id"] == "plan"),
+            {},
+        )
+        categories = [
+            (
+                file["id"] == plan.get("completion_file_id"),
+                file.get("uploaded_at", ""),
+                item["value"].strip(),
+            )
+            for material in plan.get("materials", [])
+            for file in material["files"]
+            if file.get("approval", {}).get("status") == "ready"
+            for item in file["approval"].get("fields", [])
+            if item["key"] == "plan.category" and item["value"].strip()
+        ]
+        stages = case.get("stage_contexts", {})
+        category = (
+            max(categories)[2]
+            if categories
+            else values(
+                stages.get("plan", {}).get("fields", []),
+            )
+            .get("plan.category", "")
+            .strip()
+        )
+        if category:
+            field.update(
+                value=category,
+                read_only=True,
+                derived_from="plan.category",
+            )
+        elif field.pop("derived_from", None):
+            field.update(value="", read_only=False)
 
     def selection_references(self, project):
         references = values(project["fields"])
@@ -1557,12 +1816,15 @@ class ProjectStore(_ProjectForms, _ProjectArchive):
                 for file in material["files"]:
                     approval = file.get("approval")
                     if approval:
-                        file["approval_review"] = self.approval_review(
-                            root,
-                            project,
-                            approval,
-                        )
                         file.pop("approval", None)
+                        if approval.get("kind") != "selection" or approval[
+                            "status"
+                        ] in {"ready", "unsupported"}:
+                            file["approval_review"] = self.approval_review(
+                                root,
+                                project,
+                                approval,
+                            )
                     source = (
                         self.path(root, project["id"])
                         / "files"
@@ -1577,7 +1839,10 @@ class ProjectStore(_ProjectForms, _ProjectArchive):
 
     def approval_review(self, root, project, approval):
         review = copy.deepcopy(approval)
-        if review.get("status") != "ready":
+        if (
+            review.get("status") != "ready"
+            or review.get("kind") == "selection"
+        ):
             return review
         current = values(project["fields"])
         case_id = project.get("form_id")
@@ -1610,13 +1875,43 @@ class ProjectStore(_ProjectForms, _ProjectArchive):
             [material.get("file_sequence", 0), *versions],
         )
 
+    def upgrade_selection_approvals(self, root, project):
+        stage = self.stage(project, "selection")
+        files = self.path(root, project["id"]) / "files"
+        migrated = False
+        candidates = []
+        for material in stage["materials"]:
+            for file in material["files"]:
+                if file.get("approval") or not file["storage"].endswith(
+                    ".pdf",
+                ):
+                    continue
+                try:
+                    source = (files / file["storage"]).read_bytes()
+                except OSError:
+                    continue
+                if hashlib.sha256(source).hexdigest() != file["sha256"]:
+                    continue
+                file["approval"] = selection_approval_from_pdf(source)
+                migrated = True
+                if file["approval"]["status"] == "ready":
+                    candidates.append((material, file))
+        if candidates and stage["status"] != "completed":
+            material, file = max(
+                candidates,
+                key=lambda pair: pair[1]["uploaded_at"],
+            )
+            self.touch(project, stage, root)
+            self.complete_approval(root, project, stage, material, file)
+        return migrated
+
     def update_file_state(
         self,
         root,
         project,
         stage,
         removed_id=None,
-        restored=None,
+        added=None,
     ):
         previous_id = stage.get("completion_file_id")
         previous_time = stage.get("completed_at")
@@ -1625,20 +1920,20 @@ class ProjectStore(_ProjectForms, _ProjectArchive):
         if previous_id == removed_id or automatic:
             stage.pop("approval_date", None)
             stage.pop("completion_file_id", None)
-        if stage["id"] != "plan" or not (
-            automatic
-            or restored
-            and restored.get("approval", {}).get("status") == "ready"
+        added_approval = (
+            added and added.get("approval", {}).get("status") == "ready"
+        )
+        if stage["id"] not in {"plan", "selection"} or not (
+            automatic or added_approval
         ):
             return
+        prefer_previous = automatic and (
+            added is None or stage["id"] == "selection" and not added_approval
+        )
         candidates = [(m, f) for m in stage["materials"] for f in m["files"]]
         candidates.sort(
             key=lambda pair: (
-                bool(
-                    automatic
-                    and restored is None
-                    and pair[1]["id"] == previous_id,
-                ),
+                bool(prefer_previous and pair[1]["id"] == previous_id),
                 pair[1].get("uploaded_at", ""),
                 pair[1].get("version", 0),
             ),
@@ -1652,7 +1947,10 @@ class ProjectStore(_ProjectForms, _ProjectArchive):
 
     def complete_approval(self, root, project, stage, material, file):
         approval = file.get("approval", {})
-        if stage["id"] != "plan" or approval.get("status") != "ready":
+        if (
+            stage["id"] != approval.get("kind", "plan")
+            or approval.get("status") != "ready"
+        ):
             return False
         try:
             approved_at = date.fromisoformat(approval.get("approved_at", ""))
@@ -1663,6 +1961,12 @@ class ProjectStore(_ProjectForms, _ProjectArchive):
         stage["approval_date"] = approved_at.isoformat()
         stage["completion_file_id"] = file["id"]
         stage["completed_at"] = now()
+        if (
+            stage["id"] == "selection"
+            and stage.get("recipient_approval_file_id") != file["id"]
+        ):
+            stage["approved_recipients"] = self.selection_units(root, project)
+            stage["recipient_approval_file_id"] = file["id"]
         stage["acknowledged"] = self.dependencies(project, stage["id"], root)
         stage["confirmed_forms"] = self.form_fingerprint(
             root,
@@ -1676,6 +1980,7 @@ class ProjectStore(_ProjectForms, _ProjectArchive):
             (
                 file
                 for stage in project["stages"]
+                if stage["id"] == "plan"
                 for material in stage["materials"]
                 for file in material["files"]
                 if file["id"] == file_id
@@ -1801,6 +2106,9 @@ class ProjectStore(_ProjectForms, _ProjectArchive):
             self.host.attach_default_templates(root, case)
         except (ValueError, KeyError, OSError):
             case["template_notice"] = "默认模板未能载入，请重新选择 Word 文件"
+        if stage_id == "negotiation":
+            self.sync_implementation_type(project, case)
+            self.hydrate_references(root, project, case)
         self.host.save(root, case)
         project["forms"].append({"case_id": case["id"], "stage_id": stage_id})
         self.touch(project, self.stage(project, stage_id), root)
@@ -1996,6 +2304,11 @@ def register_stage_routes(router, scope, lock, store):
                 now() if body.status == "completed" else None
             )
             if body.status == "completed":
+                if stage_id == "selection":
+                    stage["approved_recipients"] = store.selection_units(
+                        root,
+                        project,
+                    )
                 stage["acknowledged"] = store.dependencies(
                     project,
                     stage_id,
@@ -2121,17 +2434,24 @@ def register_file_routes(router, scope, lock, store):
                     or "application/octet-stream",
                 },
             )
-            if stage_id == "plan" and suffix == ".pdf":
-                material["files"][-1]["approval"] = approval_from_pdf(content)
+            uploaded = material["files"][-1]
+            if suffix == ".pdf":
+                if stage_id == "plan":
+                    uploaded["approval"] = approval_from_pdf(content)
+                elif stage_id == "selection":
+                    uploaded["approval"] = selection_approval_from_pdf(content)
             material["status"] = "preparing"
-            store.touch(project, stage, root)
-            store.complete_approval(
-                root,
-                project,
-                stage,
-                material,
-                material["files"][-1],
-            )
+            if stage_id == "selection":
+                store.update_file_state(root, project, stage, added=uploaded)
+            else:
+                store.touch(project, stage, root)
+                store.complete_approval(
+                    root,
+                    project,
+                    stage,
+                    material,
+                    uploaded,
+                )
             try:
                 store.save(root, project)
             except OSError:
@@ -2212,18 +2532,21 @@ def register_file_routes(router, scope, lock, store):
                 raise HTTPException(422, "单项材料最多保留 50 个文件版本")
             file = deleted["file"]
             source = store.path(root, project_id) / "files" / file["storage"]
-            if (
-                not source.is_file()
-                or hashlib.sha256(source.read_bytes()).hexdigest()
-                != file["sha256"]
-            ):
+            original = source.read_bytes() if source.is_file() else b""
+            if hashlib.sha256(original).hexdigest() != file["sha256"]:
                 raise HTTPException(422, "材料文件缺失或校验失败，无法恢复")
             material["files"].append(file)
             material["files"].sort(key=lambda item: item["version"])
             material["deleted_files"].remove(deleted)
             if len(material["files"]) == 1:
                 material["status"] = deleted["material_status"]
-            store.update_file_state(root, project, stage, restored=file)
+            if (
+                stage_id == "selection"
+                and file["storage"].endswith(".pdf")
+                and not file.get("approval")
+            ):
+                file["approval"] = selection_approval_from_pdf(original)
+            store.update_file_state(root, project, stage, added=file)
             store.save(root, project)
             return store.public(root, project)
 

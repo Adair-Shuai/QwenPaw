@@ -374,6 +374,54 @@ jobs:
             -i '${{ secrets.OSS_ACCESS_KEY_ID }}' \
             -k '${{ secrets.OSS_ACCESS_KEY_SECRET }}' -L CH
 
+      - name: Resolve current desktop release for this platform
+        if: inputs.upload_to_oss
+        id: published-desktop
+        env:
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          ossutil cp "oss://${OSS_BUCKET}/metadata/apps/desktop/index.json" "$RUNNER_TEMP/desktop-index.json"
+          python - "$RUNNER_TEMP/desktop-index.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          from packaging.version import Version
+          from scripts.pack.prepare_core_release import release_tag
+          platform = {"windows-x86_64": "win-tauri", "macos-aarch64": "mac-tauri"}[os.environ["TARGET"]]
+          index = json.loads(Path(sys.argv[1]).read_bytes())
+          latest = index["platforms"][platform]["latest"]
+          version = Version(index["files"][latest]["version"])
+          tag = release_tag(str(version)) if version.pre else f"v{version}"
+          print(f"tag={tag}")
+          PY
+
+      - name: Check out the advertised desktop sources
+        if: inputs.upload_to_oss
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.published-desktop.outputs.tag }}
+          path: .published-desktop
+          persist-credentials: false
+
+      - name: Verify standalone release against the published desktop host
+        if: inputs.upload_to_oss
+        env:
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+          COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          pointer="component-release/metadata/components/stable/${{ matrix.target }}.current.json"
+          manifest=$(find component-release/metadata/components/stable -name '${{ matrix.target }}-*.json' ! -name '*.history.json' -type f -print -quit)
+          remote_pointer="${RUNNER_TEMP}/verified-desktop-pointer.json"
+          ossutil cp "oss://${OSS_BUCKET}/metadata/components/stable/${{ matrix.target }}.current.json" "$remote_pointer"
+          remote_manifest_key=$(python -c 'import json,sys; from urllib.parse import urlsplit; print(urlsplit(json.load(open(sys.argv[1]))["manifest_url"]).path.lstrip("/"))' "$remote_pointer")
+          remote_manifest="${RUNNER_TEMP}/${{ matrix.target }}.published-manifest.json"
+          ossutil cp "oss://${OSS_BUCKET}/${remote_manifest_key}" "$remote_manifest"
+          python scripts/pack-tauri/check_component_pointer_promotion.py \
+            --desktop-source .published-desktop --standalone-manifests "$manifest" "$remote_manifest" \
+            --local "$pointer" --remote "$remote_pointer" --target '${{ matrix.target }}'
+
       - name: Upload immutable component artifacts first
         if: inputs.upload_to_oss
         env:
@@ -448,8 +496,7 @@ jobs:
           pointer="component-release/metadata/components/stable/${{ matrix.target }}.current.json"
           remote_pointer="${RUNNER_TEMP}/${{ matrix.target }}.remote-current.json"
           if ossutil cp "oss://${OSS_BUCKET}/metadata/components/stable/${{ matrix.target }}.current.json" "$remote_pointer" >/dev/null 2>&1; then
-            python scripts/pack-tauri/check_component_pointer_promotion.py \
-              --local "$pointer" --remote "$remote_pointer" --target '${{ matrix.target }}'
+            cmp "$remote_pointer" "${RUNNER_TEMP}/verified-desktop-pointer.json"
             history=$(find component-release/metadata/components/stable -name '${{ matrix.target }}-*.history.json' -type f | head -1)
             remote_history_url=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("history_url", ""))' "$remote_pointer")
             if [[ -z "$remote_history_url" ]]; then
@@ -470,8 +517,8 @@ jobs:
               --target '${{ matrix.target }}' --limit '${{ inputs.history_count || 10 }}'
             fi
           else
-            python scripts/pack-tauri/check_component_pointer_promotion.py \
-              --local "$pointer" --target '${{ matrix.target }}'
+            echo "::error::Standalone component publication requires a readable signed desktop baseline. Use the core release workflow to bootstrap it."
+            exit 1
           fi
           history=$(find component-release/metadata/components/stable -name '${{ matrix.target }}-*.history.json' -type f | head -1)
           publish_immutable "$history" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$history")" "history $(basename "$history")"

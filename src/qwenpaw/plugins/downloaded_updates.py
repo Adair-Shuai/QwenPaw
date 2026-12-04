@@ -69,7 +69,7 @@ def queue_downloaded_plugin(body, archive, *, dependency_operation_id=None):
         records = _records()
         previous = records.get(body.plugin_id, {})
         if previous and Version(previous["version"]) > Version(body.version):
-            return
+            return False
         destination = _ROOT / f"{digest}.zip"
         if not destination.is_file() or _digest(destination) != digest:
             temporary = _ROOT / f".{uuid.uuid4().hex}.tmp"
@@ -91,6 +91,7 @@ def queue_downloaded_plugin(body, archive, *, dependency_operation_id=None):
                 dependency_operation_id=dependency_operation_id,
             )
         write_json_atomic(_ROOT / "pending.json", records)
+        return True
 
 
 def acknowledge_downloaded_plugin(plugin_id, version, operation_id=None):

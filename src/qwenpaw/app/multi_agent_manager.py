@@ -59,6 +59,7 @@ class MultiAgentManager:
         """Initialize multi-agent manager."""
         self.agents: Dict[str, Workspace] = {}
         self._lock = asyncio.Lock()
+        self.default_startup_error: str | None = None
         self._pending_starts: Dict[str, asyncio.Event] = {}
         self._workspace_readiness: dict[
             int,
@@ -450,22 +451,7 @@ class MultiAgentManager:
                 event = self._pending_starts[agent_id]
             else:
                 # We are the first caller — validate config and claim startup
-                config = load_config()
-                if agent_id not in config.agents.profiles:
-                    raise ConfigurationException(
-                        config_key="agent",
-                        message=(
-                            f"Agent '{agent_id}' not found in configuration. "
-                            f"Available agents: "
-                            f"{list(config.agents.profiles.keys())}"
-                        ),
-                    )
-                agent_ref = config.agents.profiles[agent_id]
-                event = asyncio.Event()
-                self._pending_starts[agent_id] = event
-                self._agent_startup_statuses[
-                    agent_id
-                ] = AgentStartupStatus.STARTING
+                agent_ref, event = self._claim_agent_startup(agent_id)
                 should_start = True
 
         if not should_start:
@@ -549,6 +535,23 @@ class MultiAgentManager:
             await run_async_to_completion(
                 self._finish_agent_startup(agent_id, event),
             )
+
+    def _claim_agent_startup(self, agent_id):
+        config = load_config()
+        if agent_id not in config.agents.profiles:
+            raise ConfigurationException(
+                config_key="agent",
+                message=(
+                    f"Agent '{agent_id}' not found in configuration. "
+                    f"Available agents: "
+                    f"{list(config.agents.profiles.keys())}"
+                ),
+            )
+        agent_ref = config.agents.profiles[agent_id]
+        event = asyncio.Event()
+        self._pending_starts[agent_id] = event
+        self._agent_startup_statuses[agent_id] = AgentStartupStatus.STARTING
+        return agent_ref, event
 
     async def _finish_agent_startup(self, agent_id, event):
         async with self._lock:
@@ -1836,6 +1839,7 @@ class MultiAgentManager:
             dict[str, bool]: Mapping of agent_id to success status
         """
         config = load_config()
+        self.default_startup_error = None
         # Filter only enabled agents
         enabled_agents = {
             agent_id: ref
@@ -1886,6 +1890,10 @@ class MultiAgentManager:
                     f"{sanitize_log_value(e)}. "
                     f"Continuing with other agents...",
                 )
+                if agent_id == "default":
+                    # The detailed exception is logged above. Only expose its
+                    # class to the unauthenticated startup progress endpoint.
+                    self.default_startup_error = type(e).__name__
                 return (agent_id, False)
 
         core_agent_ids = [

@@ -2,7 +2,7 @@
 name: officecli-reference
 description: "OfficeCLI reference guide: L1(read)→L2(DOM edit)→L3(raw XML) strategy, command syntax, element types, property formats, and common pitfalls for .docx/.xlsx/.pptx. Load this skill when working with Office documents that need advanced operations beyond the basic office_* tools."
 metadata:
-  builtin_skill_version: "1.0"
+  builtin_skill_version: "1.1"
   qwenpaw:
     emoji: "📘"
 ---
@@ -19,10 +19,10 @@ metadata:
 > | `remove` | `office_remove_element` | |
 > | `move` | | `office_move_element` |
 > | `swap` | | `office_swap_elements` |
-> | `view text` | | `office_get_text` |
+> | `view text` | `office_view_document` with `mode="text"` | `office_get_text` for line ranges |
 > | `view stats` | | `office_get_stats` |
 > | `view html/outline/issues` | `office_view_document` | |
-> | `view screenshot` | `office_view_screenshot` | |
+> | `view screenshot` | `office_view_screenshot` (HTML by default) | |
 > | `import` | | `office_import_data` |
 > | `refresh` | | `office_refresh_fields` |
 > | `validate` | `office_validate_document` | |

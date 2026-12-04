@@ -274,7 +274,11 @@ export default function AppBrand({
       else {
         setModalUpdate(null);
         setUpdateMarkdown("");
-        message.success(t("sidebar.updateModal.upToDate"));
+        if (result.componentsDisabled) {
+          message.info(t("sidebar.updateModal.componentsDisabled"));
+        } else {
+          message.success(t("sidebar.updateModal.upToDate"));
+        }
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);

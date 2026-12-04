@@ -31,6 +31,7 @@ import {
 import type { Disposable } from "../../../plugins/registry/types";
 import { rendererRegistry } from "./rendererRegistry";
 import { MimeTypes } from "./rendererRegistry";
+import { documentPreviewLoaders } from "../renderers/documentPreviewLoaders";
 import type {
   RendererComponent,
   RendererContext,
@@ -55,10 +56,8 @@ function lazyRenderer(
   };
 }
 
-const MarkdownRenderer = lazyRenderer(
-  () => import("../renderers/MarkdownRenderer"),
-);
-const HtmlRenderer = lazyRenderer(() => import("../renderers/HtmlRenderer"));
+const MarkdownRenderer = lazyRenderer(documentPreviewLoaders.markdown);
+const HtmlRenderer = lazyRenderer(documentPreviewLoaders.html);
 const CodeRenderer = lazyRenderer(() => import("../renderers/CodeRenderer"));
 const JsonRenderer = lazyRenderer(() => import("../renderers/JsonRenderer"));
 const CsvRenderer = lazyRenderer(() => import("../renderers/CsvRenderer"));

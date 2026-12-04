@@ -1,9 +1,13 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Layout } from "antd";
 import { UgsciLoading } from "../../components/UgsciMotion";
 import { Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Sidebar from "../Sidebar";
+import {
+  ExpertChatSidebarTarget,
+  useExpertChatMode,
+} from "../../utils/expertChatModePreference";
 import GlobalSearch from "../../features/global-search/GlobalSearch";
 import AmbientLight from "../AmbientLight";
 import Header from "../Header";
@@ -40,6 +44,8 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
   const { pageStyle } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
+  const expertMode = useExpertChatMode(location.search);
+  const [expertTarget, setExpertTarget] = useState<HTMLDivElement | null>(null);
   const openApprovals = useCallback(
     (target?: ApprovalNotificationTarget) => {
       if (target?.rootSessionId?.trim()) {
@@ -139,6 +145,11 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
         <AmbientLight />
         {showSidebar && (
           <Sidebar
+            expertTargetRef={
+              expertMode && selectedKey === "core.chat"
+                ? setExpertTarget
+                : undefined
+            }
             selectedKey={selectedKey}
             hubMode={hubMode}
             settingsActive={settingsCenterActive}
@@ -168,32 +179,34 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
                     <UgsciLoading variant="page" label={t("common.loading")} />
                   }
                 >
-                  <Routes>
-                    {renderableRoutes.map((r) => (
-                      <Route
-                        key={r.id}
-                        path={r.path}
-                        caseSensitive={r.caseSensitive}
-                        element={
-                          <PageShell
-                            title={getRouteTitle(r, i18n.language)}
-                            mode="compat"
-                          >
-                            {SettingsCenterPage &&
-                            pluginSettingsContext &&
-                            r.id === selectedKey ? (
-                              <SettingsCenterPage
-                                routeId={r.id}
-                                pluginContext={pluginSettingsContext}
-                              />
-                            ) : (
-                              <r.Component />
-                            )}
-                          </PageShell>
-                        }
-                      />
-                    ))}
-                  </Routes>
+                  <ExpertChatSidebarTarget.Provider value={expertTarget}>
+                    <Routes>
+                      {renderableRoutes.map((r) => (
+                        <Route
+                          key={r.id}
+                          path={r.path}
+                          caseSensitive={r.caseSensitive}
+                          element={
+                            <PageShell
+                              title={getRouteTitle(r, i18n.language)}
+                              mode="compat"
+                            >
+                              {SettingsCenterPage &&
+                              pluginSettingsContext &&
+                              r.id === selectedKey ? (
+                                <SettingsCenterPage
+                                  routeId={r.id}
+                                  pluginContext={pluginSettingsContext}
+                                />
+                              ) : (
+                                <r.Component />
+                              )}
+                            </PageShell>
+                          }
+                        />
+                      ))}
+                    </Routes>
+                  </ExpertChatSidebarTarget.Provider>
                 </ChunkRecoverySuspense>
               </ChunkErrorBoundary>
             </div>

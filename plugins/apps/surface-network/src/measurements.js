@@ -17,6 +17,11 @@ const fields = [
   "气量标况",
 ];
 const tagPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
+export function pressureDifference(p, c) {
+  const a = c.pressureMPa[p.from],
+    b = c.pressureMPa[p.to];
+  return Number.isFinite(a) && Number.isFinite(b) ? a - b : null;
+}
 const instant = (t) =>
   typeof t === "string" &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(
@@ -105,7 +110,7 @@ export function comparison(model, c, s) {
       ? model.pipes.find((p) => p.id === s.target)
       : null;
   const predicted = pipe
-    ? c.pressureMPa[pipe.from] - c.pressureMPa[pipe.to]
+    ? pressureDifference(pipe, c)
     : c[quantities[s.kind].field]?.[s.target];
   const status = !measured
     ? "缺实测"
@@ -156,7 +161,7 @@ export function measurementsCsv(model, results = false) {
           : row,
       );
     }
-  if (rows.length === 1 && !results) {
+  if (rows.length === 1 && !results && model.nodes.length) {
     const c = model.cases[0];
     rows.push([
       "PT-001",

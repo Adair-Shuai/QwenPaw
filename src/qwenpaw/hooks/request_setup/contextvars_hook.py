@@ -505,7 +505,11 @@ async def _session_project_dirs(ctx: HookContext) -> list | None:
         session_project_dirs_raw_from_meta,
     )
 
-    workspace = getattr(ctx, "workspace", None)
+    workspace = getattr(ctx, "conversation_workspace", None) or getattr(
+        ctx,
+        "workspace",
+        None,
+    )
     chat_manager = getattr(workspace, "chat_manager", None)
     if chat_manager is None:
         return None

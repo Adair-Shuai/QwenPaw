@@ -143,6 +143,81 @@ def _existing_path(path):
         os.close(descriptor)
 
 
+def _windows_volume_relative_path(path):
+    """Query a normalized name without resolving its DOS device link."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_file = kernel.CreateFileW
+    open_file.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    open_file.restype = wintypes.HANDLE
+    final_name = kernel.GetFinalPathNameByHandleW
+    final_name.argtypes = (
+        wintypes.HANDLE,
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+    )
+    final_name.restype = wintypes.DWORD
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+
+    # Share reads, writes, and deletes. BACKUP_SEMANTICS permits a directory
+    # handle, and zero desired access is sufficient for querying its name.
+    handle = open_file(_lock_filename(path), 0, 7, None, 3, 0x02000000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        name = ctypes.create_unicode_buffer(32768)
+        length = final_name(handle, name, len(name), 4)  # VOLUME_NAME_NONE
+        if not length:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if length >= len(name):
+            raise OSError(
+                "Normalized Windows path exceeds the supported length",
+            )
+        return name.value
+    finally:
+        close(handle)
+
+
+def _strict_realpath(path):
+    try:
+        return Path(os.path.realpath(path, strict=True)), False
+    except PermissionError as exc:
+        if (
+            sys.platform != "win32"
+            or getattr(exc, "winerror", None) != 5
+            or len(path.drive) != 2
+            or not path.drive.endswith(":")
+        ):
+            raise
+        # AppContainer can open the object, but Windows may deny the DOS
+        # volume lookup. Reuse the input drive only if the normalized path
+        # on that drive names the same filesystem object.
+        relative = _windows_volume_relative_path(path)
+        if not relative.startswith("\\") or relative.startswith("\\\\"):
+            raise
+        resolved = Path(path.drive + relative)
+        expected = path.stat()
+        if not expected.st_ino or not os.path.samestat(
+            expected,
+            resolved.stat(),
+        ):
+            raise
+        return resolved, True
+
+
 def canonical(path):
     """Resolve existing identity; append only genuinely absent suffixes."""
     ancestor = Path(path)
@@ -152,7 +227,7 @@ def canonical(path):
     missing = []
     while True:
         try:
-            resolved = Path(os.path.realpath(ancestor, strict=True))
+            resolved, volume_fallback = _strict_realpath(ancestor)
             break
         except FileNotFoundError:
             # lstat distinguishes a missing name from a dangling symlink.
@@ -168,7 +243,7 @@ def canonical(path):
         raise RuntimeError("DEPENDENCY_ENVIRONMENT_IDENTITY_CHANGED")
     suffix = tuple(reversed(missing))
     result = current.joinpath(*suffix)
-    if os.path.realpath(ancestor, strict=True) != str(resolved):
+    if str(_strict_realpath(ancestor)[0]) != str(resolved):
         raise RuntimeError("DEPENDENCY_ENVIRONMENT_IDENTITY_CHANGED")
     # A candidate becoming real during resolution needs a new observation.
     for index in range(len(missing)):
@@ -178,9 +253,14 @@ def canonical(path):
         except FileNotFoundError:
             continue
         raise RuntimeError("DEPENDENCY_ENVIRONMENT_IDENTITY_CHANGED")
-    if os.path.realpath(original) != str(
-        resolved.joinpath(*reversed(missing)),
-    ):
+    # Non-strict realpath silently retains the original spelling if it cannot
+    # resolve the DOS volume. Recheck the existing identity in that case.
+    confirmed = (
+        _strict_realpath(ancestor)[0].joinpath(*suffix)
+        if volume_fallback
+        else Path(os.path.realpath(original))
+    )
+    if str(confirmed) != str(resolved.joinpath(*suffix)):
         raise RuntimeError("DEPENDENCY_ENVIRONMENT_IDENTITY_CHANGED")
     return result
 
@@ -617,7 +697,7 @@ def host_sites():
 # Keep the transaction and verification boundary intact.
 # pylint: disable-next=R0912
 def live_readers(sites, ignore_pid=None, *, clean_stale=True):
-    """Inspect OS-held leases. A child checking its parent only needs to read."""
+    """Inspect OS leases with read-only access to the parent."""
     readers = []
     for root in sites:
         directory = Path(_lock_filename(_readers_dir(root)))

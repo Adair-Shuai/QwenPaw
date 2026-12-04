@@ -32,6 +32,7 @@ from .process_isolation import (
 from .windows_reverse_tunnel import WindowsReverseTunnelBroker
 
 _START_TIMEOUT_SECONDS = 30.0
+_WINDOWS_START_TIMEOUT_SECONDS = 120.0
 _STOP_TIMEOUT_SECONDS = 10.0
 
 
@@ -51,13 +52,22 @@ class LocalProcessRuntimeProvisioner(RuntimeProvisioner):
     def __init__(
         self,
         *,
-        start_timeout: float = _START_TIMEOUT_SECONDS,
+        start_timeout: float | None = None,
         stop_timeout: float = _STOP_TIMEOUT_SECONDS,
         isolator: ProcessIsolator | None = None,
     ) -> None:
-        self._start_timeout = start_timeout
         self._stop_timeout = stop_timeout
         self._isolator = isolator or platform_process_isolator()
+        default_start_timeout = (
+            _WINDOWS_START_TIMEOUT_SECONDS
+            if self._isolator.name == "windows-appcontainer"
+            else _START_TIMEOUT_SECONDS
+        )
+        # Cold Windows runtimes install the bundled plugins before serving API
+        # readiness. An explicitly supplied timeout still takes precedence.
+        self._start_timeout = (
+            default_start_timeout if start_timeout is None else start_timeout
+        )
         if self._isolator.name == "macos-seatbelt":
             self.security_level = "isolated-local"
         elif self._isolator.name == "linux-bubblewrap":

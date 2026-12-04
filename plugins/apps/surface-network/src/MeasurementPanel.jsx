@@ -49,9 +49,9 @@ function PipeTable({ model, c, selected, onPick }) {
                 {nodes.get(p.from)} → {nodes.get(p.to)}
               </td>
               <td>DN {p.dn}</td>
-              <td>{c.pressureMPa[p.from].toFixed(2)}</td>
-              <td>{c.pressureMPa[p.to].toFixed(2)}</td>
-              <td>{c.flow10kSm3d[p.id].toFixed(1)}</td>
+              <td>{c.pressureMPa[p.from]?.toFixed(2) ?? "—"}</td>
+              <td>{c.pressureMPa[p.to]?.toFixed(2) ?? "—"}</td>
+              <td>{c.flow10kSm3d[p.id]?.toFixed(1) ?? "—"}</td>
             </tr>
           ))}
         </tbody>

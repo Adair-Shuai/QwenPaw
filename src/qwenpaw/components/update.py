@@ -221,9 +221,12 @@ def _safe_component_id(value: Any) -> str:
     return component
 
 
-def detect_target() -> str:
-    system = platform.system().lower()
-    machine = platform.machine().lower()
+def detect_target(
+    system: str | None = None,
+    machine: str | None = None,
+) -> str:
+    system = (system or platform.system()).lower()
+    machine = (machine or platform.machine()).lower()
     arch = "aarch64" if machine in {"aarch64", "arm64"} else "x86_64"
     if system == "windows":
         return f"windows-{arch}"
@@ -1770,7 +1773,7 @@ class ComponentUpdater:
                     f"core version is below {component} minimum",
                     reason="core_below_minimum",
                 )
-            # A plugin-only host still authenticates the complete desktop manifest.
+            # Plugin-only hosts verify the full desktop manifest.
             directory_entry = self.is_directory_component(component) or (
                 component not in self.managed_components
                 and component in DIRECTORY_COMPONENT_IDS
@@ -1783,9 +1786,7 @@ class ComponentUpdater:
                     else _normalize_preserve_paths(
                         raw_preserve,
                         default=(
-                            ()
-                            if directory_entry
-                            else DEFAULT_PRESERVE_PATHS
+                            () if directory_entry else DEFAULT_PRESERVE_PATHS
                         ),
                     )
                 ),

@@ -312,10 +312,12 @@
       "tests/unit/agents/context/test_history_store.py",
       "tests/unit/app/chats/test_api_project_dirs_and_crud.py",
       "tests/unit/app/chats/test_attachment_history.py",
+      "tests/unit/app/chats/test_message_search.py",
       "tests/unit/app/crons/test_executor.py",
       "tests/unit/app/routers/test_agents_router.py",
       "tests/unit/app/routers/test_console_chat_task.py",
       "tests/unit/app/routers/test_console_chat_task_timeout.py",
+      "tests/unit/app/routers/test_console_chat_target_agent.py",
       "tests/unit/app/routers/test_portability_imports_router.py",
       "tests/unit/app/routers/test_skills_router_pool_ops.py",
       "tests/unit/app/routers/test_workspace_router_agent_surface.py",
@@ -370,6 +372,12 @@
     ]
   },
   "required_cases": {
+    "tests/unit/app/chats/test_message_search.py": [
+      "test_expert_search_and_navigation_use_original_but_keep_replay",
+      "test_scoped_batch_search_reads_older_text_and_excludes_other_surfaces",
+      "test_batch_message_search_reports_limits_failures_and_disconnects",
+      "test_catalog_search_lease_survives_concurrent_delete_or_close"
+    ],
     "tests/unit/agents/tools/test_websearch_providers.py": [
       "test_deepseek_search_with_sources",
       "test_deepseek_search_requires_its_own_key"
@@ -482,6 +490,8 @@
       "test_authoring_diff_distinguishes_boolean_and_zero"
     ],
     "tests/unit/runtime/test_tool_discovery_accuracy.py": [
+      "test_local_office_requests_expose_first_turn_tools",
+      "test_chinese_office_intents_find_matching_tools",
       "test_unknown_identifiers_never_substitute_other_apps",
       "test_exact_identity_case_and_server_scope",
       "test_exact_server_precedes_similarly_named_tool_prefixes",
@@ -648,7 +658,9 @@
       "test_native_imessage_platform_admission"
     ],
     "tests/unit/agents/tools/test_office_tools.py": [
-      "test_managed_officecli_passes_update_guard_to_real_child"
+      "test_managed_officecli_passes_update_guard_to_real_child",
+      "test_text_mode_reads_saved_content",
+      "test_screenshot_defaults_to_html_and_supports_native"
     ],
     "tests/unit/routers/test_workspace_office.py": [
       "test_managed_office_preview_passes_update_guard_to_real_child"
@@ -858,6 +870,7 @@
       "test_explicit_reinstall_clears_persistent_tombstone"
     ],
     "tests/unit/plugins/test_plugin_startup_perf.py": [
+      "test_primary_navigation_plugins_activate_together",
       "test_frozen_metadata_probe_searches_plugin_site_dir",
       "test_satisfied_requirements_are_memoised",
       "test_boot_checks_missing_dependencies_without_running_installer",
@@ -867,7 +880,13 @@
       "test_startup_ranks_only_current_unloaded_plugin_candidates",
       "test_startup_metadata_probe_keeps_event_loop_responsive"
     ],
+    "tests/unit/plugins/ugsci/test_plugin_registration.py": [
+      "test_startup_recovers_simulations_without_fetching_avatars"
+    ],
     "tests/unit/app/routers/test_plugins_router.py": [
+      "test_shipped_navigation_is_available_before_backend_discovery",
+      "test_early_navigation_reads_wait_for_the_real_route",
+      "test_status_changes_when_registered_frontend_activates",
       "test_replace_installed_plugin_full_isolated_lifecycle",
       "test_replace_installed_plugin_uses_backend_lifecycle",
       "test_replace_bundled_plugin_rejects_untrusted_or_mismatched_source"
@@ -883,12 +902,23 @@
       "test_stage_completion_requires_confirmation_and_tracks_upstream_rework",
       "test_project_attachments_retain_versions_scope_and_real_archive",
       "test_plan_approval_pdf_compares_and_applies_selected_changes",
+      "test_selection_approval_completes_new_and_existing_files",
+      "test_negotiation_pickup_rechecks_selection_approval_at_generation",
+      "test_recipient_times_follow_dispatch_and_keep_roundtrip_overrides",
+      "test_independent_cross_day_recipient_end_survives_start_change",
+      "test_incomplete_post_meeting_draft_survives_reopen",
+      "test_implementation_derives_values_and_upgrades_legacy_templates",
+      "test_implementation_uses_project_settings_in_generated_word",
+      "test_draft_checks_without_saving_and_direct_generation",
       "test_project_stage_defaults_do_not_replace_negotiation_defaults",
       "test_project_sync_rejects_stale_confirmation_and_missing_archive_files",
       "test_response_review_uses_scoped_agent_and_archives_immutable_inputs",
       "test_response_review_rejects_invalid_inputs_and_runtime_failure",
+      "test_response_review_prepares_visual_evidence_for_cross_supplier_checks",
       "test_response_review_model_inheritance_preserves_custom_settings",
       "test_project_single_form_reuses_stage_pages_and_preserves_old_materials",
+      "test_negotiation_references_approved_units_and_preserves_pickup_overrides",
+      "test_post_meeting_generates_minutes_and_selection_report_as_own_batch",
       "test_project_assistant_keeps_project_conversation_and_file_scope",
       "test_plan_templates_split_shared_information_and_generate_word_and_excel",
       "test_plan_full_necessity_upgrades_legacy_builtin_once_and_keeps_backups",
@@ -1209,6 +1239,7 @@
       "test_scope_traversal_and_blob_integrity_are_enforced",
       "test_http_routes_enforce_chat_identity_and_serve_archived_bytes",
       "test_history_pagination_filters_scope_before_page_boundaries",
+      "test_origin_chat_can_preview_legacy_assignment_files_after_follow_up",
       "test_damaged_archive_never_falls_back_to_mutable_workspace_bytes",
       "test_unavailable_snapshot_bytes_do_not_manufacture_a_file_modification",
       "test_workspace_sqlite_sidecars_are_internal_but_project_databases_remain_user_files",
@@ -1479,6 +1510,16 @@
       "test_edit_resend_missing_session_and_other_user_cannot_rewind",
       "test_edit_resend_cannot_checkpoint_a_replacement_through_steering",
       "test_edit_resend_http_rejects_backend_without_history_replacement"
+    ],
+    "tests/unit/app/routers/test_console_chat_target_agent.py": [
+      "test_direct_assignment_streams_and_persists_in_origin_chat",
+      "test_internal_expert_chat_registration_through_console",
+      "test_disabled_provider_reaches_only_its_expert_tool_call",
+      "test_empty_expert_output_does_not_imply_disabled_provider",
+      "test_expert_receipt_omits_unconfirmed_provider"
+    ],
+    "tests/unit/app/chats/test_api_project_dirs_and_crud.py": [
+      "test_resolves_completed_first_turn_assignment_from_placeholder"
     ],
     "tests/unit/app/chats/test_context_inspection.py": [
       "test_actual_model_call_captures_transient_memory_and_persists_frozen_rules",

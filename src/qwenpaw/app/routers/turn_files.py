@@ -19,6 +19,7 @@ from ...turn_files import get_store
 from ...services import desktop_associations, desktop_delivery
 from ...utils.io_utils import run_sync_io
 from ..agent_context import get_agent_for_request
+from ..chats.resolver import find_legacy_console_dispatch
 
 router = APIRouter(prefix="/workspace/turn-files", tags=["turn-files"])
 
@@ -45,12 +46,22 @@ async def _scope(request: Request, session_id: str):
             raise HTTPException(404, "Chat not found")
         chat = matches[0]
     store = await run_sync_io(get_store, workspace.workspace_dir)
-    return store, {
+    scope = {
         "session_id": session_id,
         "agent_id": agent_id,
         "user_id": chat.user_id,
         "channel": chat.channel,
     }
+    return store, scope, chat
+
+
+async def _legacy_scope(scope, chat):
+    routed = await find_legacy_console_dispatch(scope["agent_id"], chat)
+    if routed is None:
+        return None
+    expert_id, workspace_dir = routed
+    store = await run_sync_io(get_store, workspace_dir)
+    return store, {**scope, "agent_id": expert_id}
 
 
 async def _read(operation, *args, **kwargs):
@@ -62,6 +73,20 @@ async def _read(operation, *args, **kwargs):
         raise HTTPException(422, "File version unavailable") from exc
 
 
+async def _read_turn(request, session_id, method, *args, **kwargs):
+    store, scope, chat = await _scope(request, session_id)
+    try:
+        return await _read(getattr(store, method), *args, **kwargs, **scope)
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        legacy = await _legacy_scope(scope, chat)
+        if legacy is None:
+            raise
+    store, scope = legacy
+    return await _read(getattr(store, method), *args, **kwargs, **scope)
+
+
 @router.get("")
 async def list_turn_files(
     request: Request,
@@ -71,13 +96,18 @@ async def list_turn_files(
     response_id: str | None = Query(default=None, max_length=500),
     client_message_id: str | None = Query(default=None, max_length=500),
 ) -> dict:
-    store, scope = await _scope(request, session_id)
+    store, scope, chat = await _scope(request, session_id)
+    legacy = await _legacy_scope(scope, chat)
+    filters = {
+        "response_id": response_id,
+        "client_message_id": client_message_id,
+    }
     turns = await _read(
         store.list_turns,
         limit=limit + 1,
         offset=offset,
-        response_id=response_id,
-        client_message_id=client_message_id,
+        legacy=legacy,
+        **filters,
         **scope,
     )
     has_more = len(turns) > limit
@@ -93,8 +123,7 @@ async def get_turn_files(
     request: Request,
     session_id: str = Query(min_length=1),
 ) -> dict:
-    store, scope = await _scope(request, session_id)
-    return await _read(store.get_turn, turn_id, **scope)
+    return await _read_turn(request, session_id, "get_turn", turn_id)
 
 
 @router.get("/{turn_id}/files/{file_id}/diff")
@@ -104,8 +133,7 @@ async def get_turn_file_diff(
     request: Request,
     session_id: str = Query(min_length=1),
 ) -> dict:
-    store, scope = await _scope(request, session_id)
-    return await _read(store.diff, turn_id, file_id, **scope)
+    return await _read_turn(request, session_id, "diff", turn_id, file_id)
 
 
 @router.get("/{turn_id}/files/{file_id}")
@@ -117,13 +145,13 @@ async def get_turn_file(
     version: Literal["before", "after"] = "after",
     download: bool = True,
 ) -> Response:
-    store, scope = await _scope(request, session_id)
-    content, name = await _read(
-        store.get_file,
+    content, name = await _read_turn(
+        request,
+        session_id,
+        "get_file",
         turn_id,
         file_id,
         version=version,
-        **scope,
     )
     media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
     disposition = "attachment" if download else "inline"
@@ -149,8 +177,7 @@ async def download_turn_files(
     request: Request,
     session_id: str = Query(min_length=1),
 ) -> Response:
-    store, scope = await _scope(request, session_id)
-    content = await _read(store.bundle, turn_id, **scope)
+    content = await _read_turn(request, session_id, "bundle", turn_id)
     return Response(
         content,
         media_type="application/zip",
@@ -213,7 +240,7 @@ async def stage_desktop_file(
     session_id: str,
 ) -> dict:
     _require_local_desktop(request)
-    _, scope = await _scope(request, session_id)
+    _, scope, _ = await _scope(request, session_id)
     try:
         content = base64.b64decode(body.contentBase64, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -233,7 +260,7 @@ async def desktop_file_action(
     session_id: str,
 ) -> dict:
     _require_local_desktop(request)
-    _, scope = await _scope(request, session_id)
+    _, scope, _ = await _scope(request, session_id)
     await _read(
         desktop_delivery.act_on_file,
         tuple(sorted(scope.items())),

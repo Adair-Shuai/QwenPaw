@@ -4,6 +4,7 @@ import {
   type HistoryWindowSnapshot,
 } from "./historyMessageWindowStore";
 import { extractTextFromMessage } from "./utils";
+import { visibleUserContent } from "./readOrchestrationPrompt";
 
 /** Read full input text, never the truncated navigation index preview. */
 export function getInputHistoryTexts(
@@ -24,7 +25,10 @@ export function getInputHistoryTexts(
     for (const row of rows) {
       if (row.role !== "user" || seen.has(row.id)) continue;
       seen.add(row.id);
-      const text = extractTextFromMessage(row);
+      const request = row.cards?.[0]?.data;
+      const text = request?.assignmentDetails
+        ? extractTextFromMessage(row)
+        : visibleUserContent(request?.input?.[0]?.content);
       if (text.trim()) texts.push(text);
     }
   }

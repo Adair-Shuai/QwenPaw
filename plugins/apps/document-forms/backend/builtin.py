@@ -25,9 +25,23 @@ SELECTION_NAMES = (
     "02_非招标方案填报_模板.xlsx",
 )
 ACCEPTANCE_NAMES = ("01_项目验收意见_模板.docx",)
-ALL_NAMES = NAMES + PLAN_NAMES + SELECTION_NAMES + ACCEPTANCE_NAMES
+POST_MEETING_NAMES = ("01_谈判纪要_模板.docx",)
+ALL_NAMES = (
+    NAMES
+    + PLAN_NAMES
+    + SELECTION_NAMES
+    + ACCEPTANCE_NAMES
+    + POST_MEETING_NAMES
+)
 LEGACY_PLAN_WORD = (
     "64492548958b8ae57d825be95d6a5ae6469b0adbd26a89e0efa64c1d8f8e3e0a"
+)
+LEGACY_IMPLEMENTATION_WORDS = frozenset(
+    {
+        "c849448820f1fa6a592241f0b69f0a0df4efddf29b9db6be7d93fdcc8299bc3a",
+        "915b5996edf46c39834966a0a99badf687e1726eab08a2a277643ab9e65302ec",
+        "a5365cc2cc0d8ca88e5b10df79d820d91039a859ba18a8784b950cd9aff158fc",
+    },
 )
 
 
@@ -703,6 +717,7 @@ def load_templates(stage_id="negotiation"):
             "plan": PLAN_NAMES,
             "selection": SELECTION_NAMES,
             "acceptance": ACCEPTANCE_NAMES,
+            "post_meeting": POST_MEETING_NAMES,
         }.get(stage_id, NAMES)
         if entry["name"] in wanted:
             result[entry["name"]] = content
@@ -727,30 +742,36 @@ def implementation_fields():
             "key": "implementation." + key,
             "label": label,
             "group": "服务选商实施方案",
-            "kind": kind,
-            "required": True,
+            "kind": "text",
+            "required": key != "project_type",
             "value": "",
             "help": help_text,
         }
-        for key, label, kind, help_text in (
-            ("year", "实施方案年度", "text", "填写四位年份。"),
+        for key, label, help_text in (
             (
-                "expert_group",
-                "谈判专家组组成",
-                "textarea",
-                "填写人数、成员来源及组成。",
+                "year",
+                "实施方案年度",
+                "优先引用选商论证的计划年度，未设置时引用商务谈判或文件落款年份。",
             ),
-            ("service_period", "服务周期", "text", "例如：2026年11月至2027年3月。"),
+            (
+                "project_type",
+                "项目类型",
+                "引用计划批复或上报计划的类别，也可按审批文件填写。",
+            ),
+            (
+                "service_period",
+                "服务周期",
+                "自动引用进度安排中最早和最晚的年月。",
+            ),
         )
     ]
 
 
 def starter_files():
     # The host loads backend as a subpackage of the dynamic plugin root.
-    from .engine import (  # pylint: disable=relative-beyond-top-level
+    from .engine import (
         export_excel,
-        recipient_defaults,
-    )
+    )  # pylint: disable=relative-beyond-top-level
 
     files = load_templates()
     files.update(
@@ -798,9 +819,9 @@ def starter_files():
     files["变量管理表.xlsx"] = export_excel(
         {
             "fields": blank_fields(),
-            "recipients": recipient_defaults(
-                [{"name": "", "start": "", "end": ""} for _ in range(3)],
-            ),
+            "recipients": [
+                {"name": "", "start": "", "end": ""} for _ in range(3)
+            ],
             "rules": [],
             "templates": [],
         },

@@ -6,6 +6,11 @@ The command rewrites shell profiles discovered at import time from
 ``Path.home()``, so every test redirects ``_SHELL_PROFILES`` to temp paths.
 """
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from click.testing import CliRunner
 
@@ -15,11 +20,22 @@ from qwenpaw.cli import uninstall_cmd as un_mod
 _PATH_BLOCK = '# QwenPaw\nexport PATH="$HOME/.qwenpaw/bin:$PATH"\n'
 
 
+@pytest.fixture(autouse=True)
+def isolate_installer_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("QWENPAW_HOME", str(tmp_path / "installer-home"))
+    from unittest.mock import MagicMock
+
+    registry = MagicMock()
+    registry.OpenKey.side_effect = FileNotFoundError
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+
+
 @pytest.fixture()
 def env(monkeypatch, tmp_path):
     """Isolate WORKING_DIR and the shell profiles from the real machine."""
     wd = tmp_path / "qwenpaw-home"
     wd.mkdir()
+    monkeypatch.setenv("QWENPAW_HOME", str(wd))
     monkeypatch.setattr(un_mod, "WORKING_DIR", wd)
 
     profiles = tuple(
@@ -228,3 +244,106 @@ class TestFinalMessage:
 
         assert result.exit_code == 0
         assert "Please restart your terminal." in result.output
+
+
+def test_install_root_and_workspace_can_differ(env, monkeypatch):
+    install = env["tmp"] / "custom-install"
+    (install / "venv").mkdir(parents=True)
+    (env["wd"] / "venv").mkdir()
+    monkeypatch.setenv("QWENPAW_HOME", str(install))
+    result = CliRunner().invoke(un_mod.uninstall_cmd, ["--yes"])
+    assert result.exit_code == 0
+    assert not (install / "venv").exists()
+    assert (env["wd"] / "venv").is_dir()
+
+
+def test_installer_upgrade_reuses_environment_with_plugin_dependency(tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    venv = tmp_path / "venv"
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(venv)],
+        check=True,
+    )
+    interpreter = venv / (
+        "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    )
+    site = Path(
+        subprocess.check_output(
+            [
+                str(interpreter),
+                "-c",
+                "import sysconfig; print(sysconfig.get_path('purelib'))",
+            ],
+            text=True,
+        ).strip(),
+    )
+    (site / "market_plugin_dependency.py").write_text("value = 42")
+    windows = os.name == "nt"
+    script = root / "scripts" / ("install.ps1" if windows else "install.sh")
+    code = script.read_text(encoding="utf-8").split(
+        "Step 2: Create / update virtual environment",
+        1,
+    )[1]
+    code = code.split("\n", 1)[1].split("Step 3: Install QwenPaw", 1)[0]
+    if windows:
+        wrapper = tmp_path / "upgrade.ps1"
+        wrapper.write_text(
+            "$ErrorActionPreference='Stop'\nfunction Write-Info {}\n"
+            "function Stop-WithError($message) {throw $message}\n"
+            "$QwenpawVenv=$env:TEST_VENV\n$PythonVersion='3.12'\n" + code,
+            encoding="utf-8-sig",
+        )
+        command = [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(wrapper),
+        ]
+    else:
+        wrapper = tmp_path / "upgrade.sh"
+        wrapper.write_text(
+            "set -eu\ninfo() { :; }\ndie() { exit 1; }\n"
+            "QWENPAW_VENV=$TEST_VENV\nPYTHON_VERSION=3.12\n" + code,
+        )
+        command = ["bash", str(wrapper)]
+    subprocess.run(
+        command,
+        env={**os.environ, "TEST_VENV": str(venv)},
+        check=True,
+    )
+    subprocess.run(
+        [
+            str(interpreter),
+            "-c",
+            "from market_plugin_dependency import value; assert value == 42",
+        ],
+        check=True,
+    )
+
+
+def test_uninstall_removes_only_matching_user_path_entries(tmp_path):
+    import winreg
+
+    target = tmp_path / "installer" / "bin"
+    entries = [
+        str(target) + "-extra",
+        '"' + str(target).upper() + '"',
+        "%LOCALAPPDATA%",
+        str(target),
+    ]
+    winreg.OpenKey.side_effect = None
+    key = winreg.OpenKey.return_value.__enter__.return_value
+    winreg.QueryValueEx.return_value = (
+        ";".join(entries),
+        winreg.REG_EXPAND_SZ,
+    )
+    un_mod._remove_windows_bin(target)
+    winreg.SetValueEx.assert_called_once_with(
+        key,
+        "Path",
+        0,
+        winreg.REG_EXPAND_SZ,
+        entries[0] + ";" + entries[2],
+    )

@@ -108,6 +108,95 @@ describe.each([
     );
   }
 
+  it("searches available skill providers and only paginates providers with more results", async () => {
+    let started!: () => void;
+    const firstSearch = new Promise<void>((resolve) => { started = resolve; });
+    const fallback = fetchHost.getMockImplementation()!;
+    const searches: {
+      query: string;
+      provider_pages: Record<string, number>;
+    }[] = [];
+    fetchHost.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/market/providers") {
+        return Response.json([
+          {
+            key: "qwenpaw",
+            label: "QwenPaw",
+            available: true,
+            supports_browse: true,
+          },
+          {
+            key: "keyword",
+            label: "关键词来源",
+            available: true,
+            supports_browse: false,
+          },
+          {
+            key: "offline",
+            label: "不可用来源",
+            available: false,
+            supports_browse: true,
+          },
+        ]);
+      }
+      if (url !== "/market/search") return fallback(url, init);
+      const body = JSON.parse(String(init?.body));
+      searches.push(body);
+      started();
+      const isSecondPage = body.provider_pages.qwenpaw === 2;
+      const name = body.query
+        ? isSecondPage
+          ? "Python 下一页技能"
+          : "Python 搜索技能"
+        : "默认来源技能";
+      return Response.json({
+        results: [
+          {
+            source: "qwenpaw",
+            slug: name,
+            name,
+            source_url: "https://example.com/skill",
+          },
+        ],
+        by_provider: {
+          qwenpaw: { has_more: Boolean(body.query) && !isSecondPage, total: 2 },
+          ...(body.provider_pages.keyword
+            ? { keyword: { has_more: false, total: 0 } }
+            : {}),
+        },
+        errors: [],
+      });
+    });
+
+    await openMarket();
+    // Wait for provider discovery and the real debounced request before
+    // checking its rendered result.
+    await firstSearch;
+    expect(await screen.findByText("默认来源技能")).toBeVisible();
+    expect(searches).toEqual([
+      expect.objectContaining({ query: "", provider_pages: { qwenpaw: 1 } }),
+    ]);
+    const typedSearch = new Promise<void>((resolve) => { started = resolve; });
+    await userEvent.type(screen.getByPlaceholderText("搜索技能市场..."), "Python");
+    await typedSearch;
+    expect(await screen.findByText("Python 搜索技能")).toBeVisible();
+    expect(screen.queryByText("默认来源技能")).not.toBeInTheDocument();
+    expect(searches[1]).toMatchObject({
+      query: "Python",
+      provider_pages: { qwenpaw: 1, keyword: 1 },
+    });
+    await userEvent.click(screen.getByRole("button", { name: /加载更多/ }));
+    expect(await screen.findByText("Python 下一页技能")).toBeVisible();
+    expect(screen.getByText("Python 搜索技能")).toBeVisible();
+    expect(searches[2]).toMatchObject({
+      query: "Python",
+      provider_pages: { qwenpaw: 2 },
+    });
+    expect(
+      screen.queryByRole("button", { name: /加载更多/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it("paints skills and MCP before a slow expert catalog and limits initial cards", async () => {
     await openMarket();
     expect(await screen.findByText("快速技能-1")).toBeVisible();
@@ -289,16 +378,16 @@ describe.each([
   });
 
   it("opens scoped expert recovery actions and rejects unknown destinations", async () => {
-    const host = (window as any).QwenPaw.host;
+    const host = window.QwenPaw.host;
     let selected = "researcher";
     const events: string[] = [];
     host.setSelectedAgent = vi.fn((id: string) => {
       selected = id;
       events.push(`select:${id}`);
     });
-    const navigate = vi.fn((route: string) =>
-      events.push(`navigate:${selected}:${route}`),
-    );
+    const navigate = vi.fn((route: unknown) => {
+      events.push(`navigate:${selected}:${String(route)}`);
+    });
     host.useNavigate = () => navigate;
     const fallback = fetchHost.getMockImplementation()!;
     fetchHost.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -445,10 +534,11 @@ describe.each([
     await userEvent.click(start);
     expect(await screen.findByText("待修复专家 · 专家尚未启用")).toBeVisible();
     const writes = fetchHost.mock.calls
-      .filter(([, init]) => init?.method === "POST")
+      .filter(
+        ([url, init]) => init?.method === "POST" && url !== "/market/search",
+      )
       .map(([url]) => url);
     expect(writes).toEqual([
-      "/market/search",
       ...Array(5).fill(`/expert-packages/installations/${id}/repair`),
       `/expert-packages/installations/${id}`,
     ]);

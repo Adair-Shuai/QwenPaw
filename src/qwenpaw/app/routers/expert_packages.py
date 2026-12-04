@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ...__version__ import __version__
 from ...constant import WORKING_DIR
-from ...distribution import COMPONENT_PUBLIC_KEY
+from ...expert_packages.publication import public_key
 from ...expert_packages.service import ExpertInstallService
 from ...expert_packages.readiness import start_expert
 from ...expert_packages.source import Channel
@@ -26,18 +26,17 @@ def service(request: Request) -> ExpertInstallService:
     if not hasattr(request.app.state, "expert_install_service"):
         from .agents import _get_multi_agent_manager
 
+        from ...plugins.loader import _is_frozen
+
+        channel_url = "https://ugsci-awesome-tools.oss-cn-beijing.aliyuncs.com"
+        if not _is_frozen():
+            channel_url = os.environ.get(
+                "UGSCI_EXPERT_CHANNEL_URL",
+                channel_url,
+            )
         request.app.state.expert_install_service = ExpertInstallService(
             Path(WORKING_DIR) / "expert-packages",
-            Channel(
-                os.environ.get(
-                    "UGSCI_EXPERT_CHANNEL_URL",
-                    "https://ugsci-awesome-tools.oss-cn-beijing.aliyuncs.com",
-                ),
-                os.environ.get(
-                    "UGSCI_EXPERT_PUBLIC_KEY",
-                    COMPONENT_PUBLIC_KEY,
-                ),
-            ),
+            Channel(channel_url, public_key()),
             os.environ.get("QWENPAW_DESKTOP_VERSION", "") or __version__,
             on_ready=lambda agent_id: start_expert(
                 _get_multi_agent_manager(request),

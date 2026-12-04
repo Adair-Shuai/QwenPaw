@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import importlib.util
 import json
@@ -666,3 +667,18 @@ def test_manifest_tool_sync_preserves_explicitly_disabled_simulation_tool(
         "reason": "用户偏好",
     }
     assert saved and saved[0][0] == "agent-a"
+
+
+def test_startup_recovers_simulations_without_fetching_avatars(monkeypatch):
+    from unittest.mock import Mock
+
+    from plugins.bundle.ugsci import plugin as entry
+    from plugins.bundle.ugsci.engine.tools import launcher
+
+    recover = Mock(return_value=1)
+    warm = Mock()
+    monkeypatch.setattr(launcher, "recover_persisted_jobs", recover)
+    monkeypatch.setattr(entry, "_prewarm_avatar_cache", warm)
+    asyncio.run(UGSciPlugin()._on_startup())
+    recover.assert_called_once_with()
+    warm.assert_not_called()

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadSessionProjectDirs } from "./loadSessionProjectDirs";
 import { setPendingProjectDirectory } from "./pendingProjectDirectory";
+import { notifyProjectDirectoryChanged } from "./projectDirectoryChangeEvent";
+import * as apiConfig from "../../api/config";
 
 vi.mock("../../api/config", () => ({
   getApiUrl: (path: string) => `/api${path}`,
@@ -16,6 +18,7 @@ const selectAgent = (agentId: string) =>
 
 afterEach(() => {
   sessionStorage.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -94,6 +97,82 @@ describe("new session directory persistence", () => {
 });
 
 describe("session directory request ownership", () => {
+  it.each(["token", "server"])(
+    "isolates pending directory reads when the %s changes but chat IDs match",
+    async (field) => {
+      const source =
+        field === "token"
+          ? vi.spyOn(apiConfig, "getApiToken").mockReturnValue("first")
+          : vi
+              .spyOn(apiConfig, "getApiUrl")
+              .mockImplementation((path) => "/first" + path);
+      let complete!: (value: Response) => void;
+      const response = (dirs: { path: string }[]) =>
+        new Response(
+          JSON.stringify({
+            project_dirs: dirs,
+            source: "session",
+            agent_project_dir: null,
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      const read = vi
+        .fn()
+        .mockReturnValueOnce(
+          new Promise<Response>((resolve) => {
+            complete = resolve;
+          }),
+        )
+        .mockResolvedValueOnce(response([{ path: "/current" }]));
+      vi.stubGlobal("fetch", read);
+      const load = () =>
+        loadSessionProjectDirs("agent-a", "same-session", "same-chat");
+      const previous = load();
+      source.mockReturnValue("second");
+      expect((await load()).dirs[0].path).toBe("/current");
+      complete(response([]));
+      await expect(previous).rejects.toMatchObject({ name: "AbortError" });
+      expect(read).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("shares an overlapping directory read and revalidates a changed binding", async () => {
+    const response = (path: string) =>
+      new Response(
+        JSON.stringify({
+          project_dirs: [{ path }],
+          source: "session",
+          agent_project_dir: null,
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    let complete!: (result: Response) => void;
+    const read = vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(response("/new"))
+      .mockResolvedValueOnce(response("/current"));
+    vi.stubGlobal("fetch", read);
+    const load = () => loadSessionProjectDirs("agent-a", "session-a", "chat-a");
+    const first = load();
+    const shared = load();
+    expect(read).toHaveBeenCalledTimes(1);
+    notifyProjectDirectoryChanged({
+      kind: "session",
+      agentId: "agent-a",
+      sessionId: "session-a",
+    });
+    expect((await load()).dirs[0].path).toBe("/new");
+    complete(response("/previous"));
+    expect(await first).toBe(await shared);
+    expect((await load()).dirs[0].path).toBe("/current");
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   it.each(["before the read", "while the read is pending"])(
     "keeps both directory endpoints bound to the Chat's Agent when switching %s",
     async (switchTiming) => {

@@ -11,7 +11,7 @@ from collections import Counter
 from copy import deepcopy
 from typing import Any
 
-from agentscope.message import TextBlock
+from agentscope.message import DataBlock, TextBlock
 from agentscope.permission import PermissionBehavior, PermissionDecision
 from agentscope.tool import Toolkit, ToolBase, ToolChunk
 
@@ -43,6 +43,32 @@ _CORE_TOOLS = (
     "chat_with_agent",
     "compress_context",
     "skill_viewer",
+)
+_OFFICE_TOOLS = (
+    "office_view_document",
+    "office_validate_document",
+    "office_create_document",
+    "office_batch_operations",
+    "office_replace_text",
+)
+_OFFICE_REQUEST = re.compile(
+    r"(?<![a-z0-9])(?:officecli|word|excel|powerpoint|ppt|"
+    r"doc[xm]|xls[xm]|ppt[xm])(?![a-z0-9])"
+    r"|幻灯片|演示文稿|电子表格",
+    re.IGNORECASE,
+)
+_OFFICE_ATTACHMENT = re.compile(
+    r"\.(?:doc[xm]|xls[xm]|ppt[xm])(?:$|[?#])",
+    re.IGNORECASE,
+)
+_OFFICE_INSTRUCTIONS = (
+    "For local Office files, prefer the enabled office_* functions. "
+    "Discover additional office_* tools by exact name before using the shell. "
+    "For routine verification, read back saved content with "
+    "office_view_document (text mode) or office_query_elements and check "
+    "structure with office_validate_document. For visual layout checks, use "
+    "office_view_screenshot. Request native rendering only when exact "
+    "Office layout is needed."
 )
 _ALIASES = (
     (("金山", "kdocs"), "kdocs"),
@@ -79,6 +105,8 @@ _ALIASES = (
     (("我的", "个人", "personal"), "my personal"),
     (("名称", "文件名"), "name filename title"),
     (("正文", "全文", "内容"), "content"),
+    (("校验", "验证", "检查", "核验", "校核"), "validate"),
+    (("截图", "截屏", "版式", "排版", "分页"), "screenshot layout"),
     (("空白", "blank", "empty"), "blank empty"),
     (("区域", "选区", "矩形", "range"), "range"),
     (("单位",), "unit units"),
@@ -132,6 +160,8 @@ _OPERATIONS = (
     ("rename", ("rename", "重命名")),
     ("cancel", ("cancel", "取消")),
     ("share", ("share", "sharing", "分享", "共享")),
+    ("validate", ("validate", "校验", "验证", "检查", "核验", "校核")),
+    ("screenshot", ("screenshot", "截图", "截屏", "版式", "排版", "分页")),
 )
 _NEGATED_OPERATION = re.compile(
     r"(?:不要|请勿|禁止|无需|不必|\bdo not\s+|\bdon't\s+)\s*(?:"
@@ -204,6 +234,26 @@ _INSTRUCTIONS = (
 )
 
 
+def has_office_request(messages) -> bool:
+    """Use the current user text or attachment to prioritize Office tools."""
+    message = next(
+        (msg for msg in reversed(messages) if msg.role == "user"),
+        None,
+    )
+    if message is None:
+        return False
+    if _OFFICE_REQUEST.search(message.get_text_content() or ""):
+        return True
+    return any(
+        _OFFICE_ATTACHMENT.search(block.name or "")
+        or _OFFICE_ATTACHMENT.search(
+            str(getattr(block.source, "url", None) or ""),
+        )
+        for block in message.content
+        if isinstance(block, DataBlock)
+    )
+
+
 def _tokens(text: str) -> Counter[str]:
     text = re.sub(r"read[_ -]?only", "readonly", text, flags=re.IGNORECASE)
     text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text).casefold()
@@ -267,8 +317,15 @@ class DiscoveryToolkit(Toolkit):
     every request, so restoring a session cannot resurrect a removed tool.
     """
 
-    def __init__(self, *, tools: list, skills_or_loaders=()) -> None:
+    def __init__(
+        self,
+        *,
+        tools: list,
+        skills_or_loaders=(),
+        prefer_office: bool = False,
+    ) -> None:
         super().__init__(tools=tools, skills_or_loaders=skills_or_loaders)
+        self._prefer_office = prefer_office
         self._search = SearchTools(self)
         # Avoid replacing an integration's own tool with the same name.
         names = {tool.name for tool in tools}
@@ -313,17 +370,7 @@ class DiscoveryToolkit(Toolkit):
         ):
             return ordinary, []
 
-        base = [self._search.name]
-        used = 2 + self._schema(available[self._search.name])[1]
-        # Include the SDK's actual skill/compression names, which vary by SDK.
-        core = (self.builtin_skill_viewer.tool.name,) + _CORE_TOOLS
-        for name in dict.fromkeys(core):
-            if name not in available or name in base:
-                continue
-            size = 2 + self._schema(available[name])[1]
-            if len(base) < _MAX_BASE_TOOLS and used + size <= _BASE_BYTES:
-                base.append(name)
-                used += size
+        base, used = self._base_tools(available)
 
         recent = list(
             dict.fromkeys(
@@ -350,6 +397,29 @@ class DiscoveryToolkit(Toolkit):
             used += size
         return base, list(reversed(active))
 
+    def _base_tools(self, available):
+        base = [self._search.name]
+        used = 2 + self._schema(available[self._search.name])[1]
+        # Include the SDK's actual skill/compression names, which vary by SDK.
+        core = (self.builtin_skill_viewer.tool.name,) + _CORE_TOOLS
+        for name in dict.fromkeys(core):
+            if name not in available or name in base:
+                continue
+            size = 2 + self._schema(available[name])[1]
+            if len(base) < _MAX_BASE_TOOLS and used + size <= _BASE_BYTES:
+                base.append(name)
+                used += size
+
+        if self._prefer_office:
+            for name in _OFFICE_TOOLS:
+                if name not in available:
+                    continue
+                size = 2 + self._schema(available[name])[1]
+                if used + size <= _BASE_BYTES:
+                    base.append(name)
+                    used += size
+        return base, used
+
     async def get_tool_schemas(self, groups=None) -> list[dict]:
         available = await self._get_available_tools(groups)
         base, active = self._base_and_active(available, groups or [])
@@ -370,6 +440,12 @@ class DiscoveryToolkit(Toolkit):
     async def get_skill_instructions(self, activated_groups=None):
         instructions = await super().get_skill_instructions(activated_groups)
         available = await self._get_available_tools(activated_groups)
+        if self._prefer_office and any(
+            name in available for name in _OFFICE_TOOLS
+        ):
+            instructions = "\n\n".join(
+                filter(None, (_OFFICE_INSTRUCTIONS, instructions)),
+            )
         base, _ = self._base_and_active(available, activated_groups or [])
         if self._search.name not in base:
             return instructions

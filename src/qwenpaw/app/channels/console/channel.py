@@ -314,6 +314,10 @@ class ConsoleChannel(BaseChannel):
         rc = meta.get("request_context")
         if isinstance(rc, dict) and rc:
             request.request_context = rc
+            # Retain the original group when this expert consults another.
+            lineage = rc.get("_inter_agent_chat")
+            if isinstance(lineage, dict) and lineage.get("root_session_id"):
+                request.root_session_id = lineage["root_session_id"]
         mso = payload.get("model_slot_override")
         if mso is not None:
             request.model_slot_override = mso
@@ -399,7 +403,12 @@ class ConsoleChannel(BaseChannel):
         )
         self._safe_print(f"📝 {turn_line}{ctx_line}")
 
-    async def stream_one(self, payload: Any) -> AsyncGenerator[str, None]:
+    async def stream_one(
+        self,
+        payload: Any,
+        *,
+        conversation_workspace=None,
+    ) -> AsyncGenerator[str, None]:
         """Process one payload and yield SSE-formatted events"""
         if isinstance(payload, dict) and "content_parts" in payload:
             session_id = self.resolve_session_id(
@@ -431,6 +440,13 @@ class ConsoleChannel(BaseChannel):
                 if merged and hasattr(request.input[0], "content"):
                     request.input[0].content = merged
         session_id = getattr(request, "session_id", "") or session_id
+        if conversation_workspace is not None:
+            # Only the host can attach a workspace to a dispatch.
+            # pylint: disable-next=protected-access
+            request._conversation_workspace = conversation_workspace
+            request.root_agent_id = conversation_workspace.agent_id
+            request.root_session_id = session_id
+        owner = conversation_workspace or self._workspace
         self._clear_session_turn_usage(session_id)
         user_id = getattr(request, "user_id", "") or ""
         channel_name = getattr(request, "channel", "") or self.channel
@@ -442,9 +458,9 @@ class ConsoleChannel(BaseChannel):
         # and terminal CLI paths, so touching here covers them all. We only
         # touch an already-existing chat (never create one) to preserve the
         # current behavior for sessions that have no ChatSpec yet.
-        if self._workspace is not None and session_id:
+        if owner is not None and session_id:
             try:
-                chat_mgr = getattr(self._workspace, "chat_manager", None)
+                chat_mgr = getattr(owner, "chat_manager", None)
                 if chat_mgr is not None:
                     touched_chat = await chat_mgr.touch_chat_by_session(
                         session_id=session_id,
@@ -605,7 +621,7 @@ class ConsoleChannel(BaseChannel):
             ):
                 publish_notification(
                     category=f"conversation",
-                    agent_id=getattr(self._workspace, f"agent_id", f"default"),
+                    agent_id=getattr(owner, "agent_id", "default"),
                     title=f"QwenPaw",
                     body=f"",
                     session_id=notification_session_id,

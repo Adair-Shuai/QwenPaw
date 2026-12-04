@@ -1,0 +1,2 @@
+# Install the adjacent ugsci-reservoir-io package separately; it is not on PyPI.
+mcp>=1.29.1,<2

@@ -12,6 +12,7 @@ require a valid Bearer token.
 
 import asyncio
 import json
+
 from fastapi import APIRouter, HTTPException, Request
 from ...plugins.lifecycle import PluginState
 from ...utils.io_utils import run_sync_io
@@ -74,6 +75,123 @@ def _disk_frontend_source(plugin_id):
     return source
 
 
+# These two shipped UIs own primary navigation. During cold boot only their
+# distribution entry scripts can run ahead of backend activation.
+_NAVIGATION_IDS = ("ugsci", "flowforge")
+_NAVIGATION_ENTRY = "ui/dist/index.js"
+
+
+def _bundled_navigation_entries(ids):
+    from ...config.utils import get_plugins_dir, load_config
+    from ...plugins.bundled import (
+        _get_bundled_plugins_dirs,
+        _is_development_environment,
+        _version_tuple,
+        is_plugin_uninstalled,
+    )
+    from ...plugins.settings import is_plugin_enabled
+
+    config = load_config().plugins or {}
+    installed = get_plugins_dir()
+    roots = _get_bundled_plugins_dirs()
+    entries = {}
+    for plugin_id in ids:
+        if not is_plugin_enabled(
+            config.get(plugin_id),
+        ) or is_plugin_uninstalled(
+            plugin_id,
+            plugins_dir=installed,
+        ):
+            continue
+        source = next(
+            (
+                root / plugin_id
+                for root in roots
+                if (root / plugin_id / "plugin.json").is_file()
+            ),
+            None,
+        )
+        if source is None:
+            continue
+        try:
+            manifest = json.loads((source / "plugin.json").read_bytes())
+            script = source / _NAVIGATION_ENTRY
+            if (
+                manifest["id"] != plugin_id
+                or manifest["entry"].get("frontend") != _NAVIGATION_ENTRY
+                or manifest.get("sdk")
+                or not script.is_file()
+            ):
+                continue
+            version = manifest["version"]
+            live = installed / plugin_id
+            revision = f"{version}-{('version:' + version)[:20]}"
+            if live.exists():
+                previous = json.loads((live / "plugin.json").read_bytes())
+                if (
+                    live / _NAVIGATION_ENTRY
+                ).read_bytes() != script.read_bytes():
+                    continue
+                if previous == manifest:
+                    revision = _frontend_revision(
+                        live,
+                        _NAVIGATION_ENTRY,
+                        version,
+                    )
+                elif (
+                    _is_development_environment()
+                    or previous | {"version": version} != manifest
+                    or _version_tuple(previous["version"])
+                    >= _version_tuple(version)
+                    or (live / ".bundle_revision").read_text().strip()
+                    != "version:" + previous["version"]
+                    or live.resolve() != live.absolute()
+                ):
+                    # Only a normal packaged upgrade with identical UI bytes
+                    # and otherwise identical metadata can reuse the new key.
+                    continue
+            elif _is_development_environment():
+                # Source installs use a full tree revision. Let the initial
+                # copy publish that revision before advertising its UI.
+                continue
+            entries[plugin_id] = (
+                source,
+                {
+                    "id": plugin_id,
+                    "name": manifest["name"],
+                    "version": version,
+                    "description": manifest.get("description", ""),
+                    "author": manifest.get("author", ""),
+                    "enabled": True,
+                    "loaded": False,
+                    "status": "starting",
+                    "plugin_type": manifest["type"],
+                    "frontend_entry": _NAVIGATION_ENTRY + "?bundled=1",
+                    "frontend_revision": revision,
+                    "harnesses": [],
+                },
+            )
+        except (AttributeError, KeyError, OSError, ValueError, TypeError):
+            continue
+    return entries
+
+
+def _starting_navigation(request, records):
+    ready = getattr(request.app.state, "navigation_plugins_ready", None)
+    if ready is None or ready.is_set():
+        return []
+    return [
+        plugin_id
+        for plugin_id in _NAVIGATION_IDS
+        if (record := records.get(plugin_id)) is None
+        or (
+            record.enabled
+            and record.status == "registered"
+            and not _is_harness(record.manifest)
+        )
+    ]
+
+
 @router.get(
     "",
     summary="List plugins (public)",
@@ -90,12 +208,24 @@ async def list_frontend_plugins(request: Request):
     management data (install paths, etc.) is not exposed here.
     """
     loader = getattr(request.app.state, "plugin_loader", None)
-
-    if loader is None:
-        return []
-
-    result = []
-    for _plugin_id, record in loader.get_all_loaded_plugins().items():
+    records = loader.get_all_loaded_plugins() if loader is not None else {}
+    starting = _starting_navigation(request, records)
+    bundled = (
+        await run_sync_io(_bundled_navigation_entries, starting)
+        if starting
+        else {}
+    )
+    # A live record can appear or fail while filesystem checks run.
+    loader = getattr(request.app.state, "plugin_loader", None)
+    records = loader.get_all_loaded_plugins() if loader is not None else {}
+    eligible = set(_starting_navigation(request, records))
+    result = [row for key, (_, row) in bundled.items() if key in eligible]
+    projected = {row["id"] for row in result}
+    if projected:
+        request.app.state.startup_navigation_ui.update(projected)
+    for _plugin_id, record in records.items():
+        if _plugin_id in projected:
+            continue
         if not _executable(loader, record):
             continue
         manifest = record.manifest
@@ -118,12 +248,14 @@ async def list_frontend_plugins(request: Request):
                 "frontend_entry": manifest.entry.frontend,
                 "frontend_revision": frontend_revision,
                 "status": getattr(record, "status", "active"),
-                "harnesses": [
-                    item["id"]
-                    for item in (manifest.meta or {}).get("harnesses", [])
-                ]
-                if _is_harness(manifest)
-                else [],
+                "harnesses": (
+                    [
+                        item["id"]
+                        for item in (manifest.meta or {}).get("harnesses", [])
+                    ]
+                    if _is_harness(manifest)
+                    else []
+                ),
             },
         )
 
@@ -149,6 +281,33 @@ async def serve_frontend_plugin_file(
     Path-traversal protection is handled inside serve_plugin_ui_file.
     """
     loader = getattr(request.app.state, "plugin_loader", None)
+    if request.query_params.get("bundled") == "1":
+        if plugin_id not in _NAVIGATION_IDS or file_path != _NAVIGATION_ENTRY:
+            raise HTTPException(404, "Plugin frontend is unavailable")
+        entries = await run_sync_io(_bundled_navigation_entries, [plugin_id])
+        loader = getattr(request.app.state, "plugin_loader", None)
+        record = loader.get_loaded_plugin(plugin_id) if loader else None
+        if plugin_id not in entries:
+            raise HTTPException(404, "Plugin frontend is unavailable")
+        if record is None:
+            available = plugin_id in _starting_navigation(request, {})
+        else:
+            available = (
+                record.status in {"registered", "active"}
+                and _executable(loader, record)
+                and not _is_harness(record.manifest)
+            )
+        if not available:
+            raise HTTPException(404, "Plugin frontend is unavailable")
+        source, row = entries[plugin_id]
+        if request.query_params.get("v") != row["frontend_revision"]:
+            raise HTTPException(404, "Plugin frontend changed")
+        return await run_sync_io(
+            _plugin_file_response,
+            source,
+            file_path,
+            versioned_entry=True,
+        )
     if loader is None:
         source = await run_sync_io(_disk_frontend_source, plugin_id)
         return await run_sync_io(

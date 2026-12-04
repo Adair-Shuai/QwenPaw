@@ -26,6 +26,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAgentStore } from "../../stores/agentStore";
 import { getSessionIdFromPath } from "../../utils/sessionRoute";
 import { OPEN_SEARCH_EVENT } from "./SearchTrigger";
+import { findSearchMessage } from "./messageTarget";
 import {
   excerpt,
   searchWorkspace,
@@ -212,8 +213,8 @@ export default function GlobalSearch() {
     )
       return;
     let highlighted: HTMLElement | undefined;
-    const find = () => {
-      const root = Array.from(
+    const getRoot = () =>
+      Array.from(
         document.querySelectorAll<HTMLElement>("[data-global-search-chat]"),
       ).find(
         (node) =>
@@ -221,18 +222,19 @@ export default function GlobalSearch() {
             getSessionIdFromPath(location.pathname) &&
           node.dataset.globalSearchAgent === selectedAgent,
       );
+    const find = () => {
+      const root = getRoot();
       if (!root) return false;
-      const target = Array.from(
-        root.querySelectorAll<HTMLElement>(
-          "[data-global-search-message], [data-role][id]",
-        ),
-      ).find((node) => (node.dataset.globalSearchMessage || node.id) === id);
+      const target = findSearchMessage(root, id);
       if (!target) return false;
       highlighted = target;
       target.dataset.globalSearchHighlight = "true";
       target.scrollIntoView?.({ block: "center", behavior: "auto" });
       target.setAttribute("tabindex", "-1");
       target.focus({ preventScroll: true });
+      target.closest(
+        "[data-history-message-window], .qwenpaw-chat-anywhere-message-list-bubble-scroll",
+      )?.dispatchEvent(new Event("chat-history-navigated"));
       return true;
     };
     const observer = new MutationObserver(() => {
@@ -251,11 +253,17 @@ export default function GlobalSearch() {
           ],
         },
       );
-    const timeout = setTimeout(() => {
+    const deadline = Date.now() + 60_000;
+    const finish = () => {
+      if (!highlighted && Date.now() < deadline && getRoot()?.dataset.globalSearchLoadingMessage === id) {
+        timeout = setTimeout(finish, 1000);
+        return;
+      }
       observer.disconnect();
       if (!highlighted) void message.info(t("globalSearch.locateUnavailable"));
       else delete highlighted.dataset.globalSearchHighlight;
-    }, 12000);
+    };
+    let timeout = setTimeout(finish, 12000);
     return () => {
       clearTimeout(timeout);
       observer.disconnect();

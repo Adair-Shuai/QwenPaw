@@ -180,6 +180,20 @@ describe("Header update entry", () => {
     clearResumeComponentUpdatesAfterCore();
   });
 
+  it("explains disabled component updates when the version button is checked", async () => {
+    mocks.isDesktop = true;
+    mocks.desktop.refreshUpdates.mockResolvedValue({
+      ...componentRefreshResult(0),
+      componentsDisabled: true,
+    });
+    render(<AppBrand version="2.3.0" />);
+    fireEvent.click(updateEntryButton());
+    expect(
+      await screen.findByText("sidebar.updateModal.componentsDisabled"),
+    ).toBeVisible();
+    expect(screen.queryByText("sidebar.updateModal.upToDate")).toBeNull();
+  });
+
   it("uses the version as the only update entry", async () => {
     render(<AppBrand />);
 

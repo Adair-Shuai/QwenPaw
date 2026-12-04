@@ -1,0 +1,9 @@
+.venv/
+.cache/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+__pycache__/
+*.pyc
+*.rio.lock

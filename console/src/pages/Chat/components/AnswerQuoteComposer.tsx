@@ -22,6 +22,10 @@ import {
   useWorkspaceQuotes,
 } from "../../../features/files-workspace/workspaceQuotes";
 import { getActiveSenderTextarea } from "../utils";
+import {
+  confirmExcerpt,
+  type ExpertConclusionScope,
+} from "../expertConclusions";
 import { FileReferenceButton } from "./AnswerQuoteRequest";
 import styles from "./AnswerQuoteComposer.module.less";
 
@@ -59,17 +63,25 @@ export function getAnswerSelection(
     return null;
   const text = selection.toString().replace(/\r\n?/g, "\n");
   if (!text.trim()) return null;
-  return { messageId: source.dataset.answerQuoteSource || "", text, range };
+  return {
+    messageId: source.dataset.answerQuoteSource || "",
+    sourceMessageId: source.closest<HTMLElement>("[data-global-search-message]")
+      ?.dataset.globalSearchMessage,
+    text,
+    range,
+  };
 }
 
 export function AnswerQuoteComposer({
   scope,
   rootRef,
   enabled,
+  expertConclusionScope,
 }: {
   scope: string;
   rootRef: RefObject<HTMLDivElement>;
   enabled: boolean;
+  expertConclusionScope?: ExpertConclusionScope;
 }) {
   const { t } = useTranslation();
   const workspace = useWorkspaceQuotes();
@@ -80,6 +92,7 @@ export function AnswerQuoteComposer({
   );
   const [selection, setSelection] = useState<null | {
     messageId: string;
+    sourceMessageId?: string;
     text: string;
     x: number;
     y: number;
@@ -118,7 +131,11 @@ export function AnswerQuoteComposer({
     setSelection(null);
     if (!enabled) return;
     const update = () => {
-      if (document.activeElement === buttonRef.current) return;
+      if (
+        document.activeElement === buttonRef.current ||
+        document.activeElement?.closest("[data-conclusion-toolbar]")
+      )
+        return;
       const root = rootRef.current;
       const selected = root && getAnswerSelection(root, window.getSelection());
       if (!selected) {
@@ -223,18 +240,56 @@ export function AnswerQuoteComposer({
       )}
       {current &&
         createPortal(
-          <button
-            ref={buttonRef}
-            type="button"
-            className={styles.selection}
-            aria-keyshortcuts="Alt+Shift+Q"
+          <div
+            className={styles.selectionToolbar}
+            data-conclusion-toolbar={expertConclusionScope ? "" : undefined}
             style={{ left: current.x, top: current.y }}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={quoteSelection}
           >
-            <Quote size={14} />
-            {t("chat.answerQuote.action")}
-          </button>,
+            <button
+              ref={buttonRef}
+              type="button"
+              className={styles.selection}
+              aria-keyshortcuts="Alt+Shift+Q"
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={quoteSelection}
+            >
+              <Quote size={14} />
+              {t("chat.answerQuote.action")}
+            </button>
+            {expertConclusionScope && current.sourceMessageId && (
+              <button
+                type="button"
+                className={styles.selection}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  try {
+                    confirmExcerpt(
+                      expertConclusionScope,
+                      current.sourceMessageId!,
+                      current.text,
+                    );
+                    message.success(
+                      t(
+                        "expertChat.conclusionSaved",
+                        "Conclusion saved on this device",
+                      ),
+                    );
+                    setSelection(null);
+                    window.getSelection()?.removeAllRanges();
+                  } catch {
+                    message.error(
+                      t(
+                        "expertChat.conclusionStorageError",
+                        "Local storage is unavailable.",
+                      ),
+                    );
+                  }
+                }}
+              >
+                {t("expertChat.saveConclusion", "Save conclusion")}
+              </button>
+            )}
+          </div>,
           document.body,
         )}
     </>

@@ -1,4 +1,5 @@
 import { cloneElement } from "react";
+import { preloadDocumentPreview } from "../../components/Workspace/renderers/documentPreviewLoaders";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -633,6 +634,7 @@ export default function FilesWorkspace({
         const resolvedTarget = withDefaultFileView(
           await resolveEditableTarget(target),
         );
+        preloadDocumentPreview(resolvedTarget.path, resolvedTarget.preferredView);
         const canAlias =
           resolvedTarget.source === "daily" ||
           resolvedTarget.source === "digest" ||

@@ -10,6 +10,7 @@ import { renderWithProviders } from "@/test/common_setup";
 import i18n, { i18nReady } from "@/i18n";
 import SettingsCenter from "@/pages/SettingsCenter";
 import DualSidebarNavigation from "@/layouts/DualSidebarNavigation";
+import { expertChatModePreference } from "@/utils/expertChatModePreference";
 import { sidebarDensityPreference } from "@/utils/sidebarDensityPreference";
 import { menuRegistry, routeRegistry } from "./registry/store";
 
@@ -73,6 +74,7 @@ describe.each([
       value: {
         host: {
           React,
+          expertChatMode: expertChatModePreference,
           sidebarDensity: sidebarDensityPreference,
           antd: { ...antd, message: feedback },
           antdIcons: {},
@@ -149,6 +151,17 @@ describe.each([
     expect(
       await screen.findByRole("switch", { name: "启用 GenUI" }),
     ).not.toBeChecked();
+  });
+
+  it("switches expert chat navigation from packaged settings and restores classic mode", async () => {
+    await loadPlugin();
+    renderWithProviders(<SettingsCenter />, { initialEntries: ["/settings/ugsci"] });
+    await screen.findByRole("radio", { name: "专家会话" });
+    expect(screen.getByRole("radio", { name: "经典布局" })).toBeChecked();
+    await userEvent.click(screen.getByText("专家会话"));
+    expect(expertChatModePreference.get()).toBe("experts");
+    await userEvent.click(screen.getByText("经典布局"));
+    expect(expertChatModePreference.get()).toBe("classic");
   });
 
   it("changes sidebar density from packaged settings without remounting navigation", async () => {

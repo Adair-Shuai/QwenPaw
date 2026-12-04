@@ -14,6 +14,7 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.oxml.ns import qn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
@@ -120,6 +121,7 @@ def bundled_workbook(client, filled=False):
     values = {
         "project.name": "测试项目 A & B <参数>",
         "dates.issue": "2026-11-01",
+        "milestones.schedule": "2026.11：调研\n2027年1月至2027年3月：成果验收",
         "events.invitation_time": "2026-11-02 09:00 ~ 2026-11-03 17:00",
         "events.questions_time": "2026-11-04 09:00 ~ 2026-11-04 11:00",
         "submission.deadline": "2026-11-06T17:00",
@@ -579,6 +581,237 @@ def test_project_single_form_reuses_stage_pages_and_preserves_old_materials(
     assert len(client.get(base).json()["forms"]) == 2
 
 
+def test_negotiation_references_approved_units_and_preserves_pickup_overrides(
+    client,
+):
+    project, _ = project_case(client)
+    base = f"/api/document-forms/projects/{project['id']}"
+
+    def open_stage(stage):
+        latest = client.get(base).json()
+        result = client.post(
+            base + "/form",
+            json={"revision": latest["revision"], "stage_id": stage},
+        )
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    def save(case, recipients=None, **updates):
+        return client.put(
+            f"/api/document-forms/cases/{case['id']}",
+            json={
+                "revision": case["revision"],
+                "name": case["name"],
+                "values": {**values_for(case), **updates},
+                "recipients": case["recipients"]
+                if recipients is None
+                else recipients,
+            },
+        )
+
+    def approve():
+        latest = client.get(base).json()
+        response = client.put(
+            base + "/stages/selection",
+            json={
+                "revision": latest["revision"],
+                "status": "completed",
+                "confirmed": True,
+                "notes": "已核对通过的候选单位名单",
+            },
+        )
+        assert response.status_code == 200, response.text
+
+    negotiation = open_stage("negotiation")
+    override = {
+        "name": "乙单位",
+        "start": "2026-11-10T14:30",
+        "end": "2026-11-10T17:30",
+        "follow_start": False,
+        "follow_end": False,
+    }
+    old = {**override, "name": "未通过的旧单位"}
+    assert save(negotiation, [override, old]).status_code == 200
+    selection = open_stage("selection")
+    assert (
+        save(
+            selection,
+            **{
+                "selection.partner1_name": "甲单位",
+                "selection.partner2_name": "乙单位",
+                "selection.partner3_name": "丙单位",
+            },
+        ).status_code
+        == 200
+    )
+    approve()
+    negotiation = open_stage("negotiation")
+    assert negotiation["recipient_source"] == "selection"
+    assert [r["name"] for r in negotiation["recipients"]] == [
+        "甲单位",
+        "乙单位",
+        "丙单位",
+    ]
+    assert negotiation["recipients"][1] == override
+    assert negotiation["recipients"][0]["start"] == ""
+    assert save(negotiation, [old, override]).status_code == 422
+    assert save(negotiation, **{"project.name": "谈判内改名"}).status_code == 422
+    recipients = negotiation["recipients"]
+    recipients[1]["start"] = "2026-11-11T14:30"
+    assert save(negotiation, recipients).status_code == 200
+
+    latest = client.get(base).json()
+    profile = {
+        key: latest[key] for key in ("revision", "name", "code", "owner")
+    }
+    profile["values"] = {"contact.name": "上游联系人"}
+    assert client.put(base, json=profile).status_code == 200
+    refreshed = open_stage("negotiation")
+    contact = next(
+        f for f in refreshed["fields"] if f["key"] == "contact.name"
+    )
+    assert contact["value"] == "上游联系人" and contact["read_only"]
+    assert save(refreshed, **{"contact.name": "阶段内另填"}).status_code == 422
+
+    selection = open_stage("selection")
+    assert (
+        save(selection, **{"selection.partner2_name": "丁单位"}).status_code
+        == 200
+    )
+    still_approved = open_stage("negotiation")
+    assert still_approved["recipients"][1]["name"] == "乙单位"
+    approve()
+    revised = open_stage("negotiation")
+    assert revised["recipients"][1]["name"] == "丁单位"
+    assert revised["recipients"][1]["start"] == ""
+
+
+def test_post_meeting_generates_minutes_and_selection_report_as_own_batch(
+    client,
+):
+    project, _ = project_case(client)
+    base = f"/api/document-forms/projects/{project['id']}"
+    response = client.put(
+        base,
+        json={
+            **{
+                key: project[key]
+                for key in ("revision", "name", "code", "owner")
+            },
+            "values": {
+                "funding.project_name": "依托测试项目",
+                "funding.amount_wan": "100",
+                "budget.ceiling_number": "180000",
+                "project.background": "测试背景",
+                "research.contents": "测试研究内容",
+                "metrics.criteria": "测试考核指标",
+                "contact.department": "测试部门",
+                "contact.name": "测试联系人",
+                "contact.office_phone": "01000000000",
+            },
+        },
+    )
+    assert response.status_code == 200
+
+    def open_stage(stage):
+        current = client.get(base).json()
+        result = client.post(
+            base + "/form",
+            json={
+                "revision": current["revision"],
+                "stage_id": stage,
+            },
+        )
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    selection = open_stage("selection")
+    case_url = "/api/document-forms/cases/" + selection["id"]
+    saved = client.put(
+        case_url,
+        json={
+            "revision": selection["revision"],
+            "name": selection["name"],
+            "recipients": [],
+            "values": {
+                **values_for(selection),
+                **{
+                    "selection.plan_type": main.builtin.SELECTION_CHOICES[
+                        "selection.plan_type"
+                    ][0],
+                    "selection.year": "2026",
+                    "selection.plan_name": "本年度测试计划",
+                    "selection.funding_source": "集团",
+                    "selection.relationship": "否",
+                    "selection.overview": "测试概况",
+                    "selection.partner1_name": "甲单位",
+                    "selection.partner2_name": "乙单位",
+                    "selection.partner3_name": "丙单位",
+                },
+            },
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    current = client.get(base).json()
+    approved = client.put(
+        base + "/stages/selection",
+        json={
+            "revision": current["revision"],
+            "status": "completed",
+            "confirmed": True,
+            "notes": "确认候选单位",
+        },
+    )
+    assert approved.status_code == 200
+    negotiation = open_stage("negotiation")
+    meeting = {
+        "date": "2026-11-24",
+        "location": "会议室",
+        "members": "甲评委、乙评委",
+        "selected": "甲单位",
+        "process": "核对交付要求。",
+        "decision": "保留签字栏。",
+        "offers": [
+            {
+                "name": "甲单位",
+                "first_quote": "17.8",
+                "final_quote": "17.5",
+                "score": "90.6",
+            },
+            {"name": "乙单位", "first_quote": "18", "score": "75.1"},
+        ],
+    }
+    request = {"revision": negotiation["revision"], "post_meeting": meeting}
+    invalid = {**request, "post_meeting": {**meeting, "selected": "未参会的单位"}}
+    assert client.post(case_url + "/generate", json=invalid).status_code == 422
+    assert client.get(case_url).json()["generations"] == []
+    result = client.post(case_url + "/generate", json=request)
+    assert result.status_code == 200, result.text
+    case = result.json()
+    batch = case["generations"][0]
+    assert batch["kind"] == "post_meeting" and len(batch["files"]) == 2
+    assert case["post_meeting"]["selected"] == "甲单位"
+    route = case_url + "/outputs/" + batch["id"]
+    word = client.get(route + "/" + batch["files"][0]["name"]).content
+    text = "\n".join(p.text for p in Document(io.BytesIO(word)).paragraphs)
+    assert "同意按照二次报价17.5万元与甲单位签订合同。" in text
+    assert "组长（签字）" in text and "考核指标为测试考核指标" in text
+    assert "项目所有研究成果归中国石油集团科学技术研究院有限公司所有。" in text
+    assert "《中国石油勘探开发研究院非招标项目选商管理办法》" in text
+    assert "邀请甲单位、乙单位、丙单位等三家供应商" in text
+    assert "谈判对象：甲单位\n乙单位\n具体内容：" in text
+    assert "丙单位一次报价" not in text
+    sheet = client.get(route + "/" + batch["files"][1]["name"]).content
+    report = load_workbook(io.BytesIO(sheet)).active
+    assert report["C7"].value == project["name"] and report["C8"].value == 18
+    assert report["C12"].value == "01000000000"
+    assert report["C13"].value == "甲单位、乙单位、丙单位"
+    with ZipFile(
+        io.BytesIO(client.get(route + "/全部文书.zip").content),
+    ) as archive:
+        assert all(f["name"] in archive.namelist() for f in batch["files"])
+
+
 def test_contract_references_upstream_fields_and_rejects_direct_edits(client):
     project, _ = project_case(client)
     base = f"/api/document-forms/projects/{project['id']}"
@@ -856,6 +1089,120 @@ def test_response_review_rejects_invalid_inputs_and_runtime_failure(
         assert client.get(base).json()["records"][0]["status"] == "interrupted"
     finally:
         client.app.dependency_overrides.clear()
+
+
+def test_response_review_prepares_visual_evidence_for_cross_supplier_checks(
+    client,
+    monkeypatch,
+):
+    import time
+
+    from PIL import Image
+    from qwenpaw.pawapp import get_scoped_ctx
+
+    project, _ = project_case(client)
+    base = f"/api/document-forms/projects/{project['id']}/response-reviews"
+    monkeypatch.setattr(
+        main.response_review,
+        "inherit_model",
+        lambda _source: None,
+    )
+    image, pdf, word, sheet = _visual_review_attachments()
+    visual_paths = []
+
+    class Context:
+        agent_id = "default"
+
+        async def chat_stream(self, message, session_id):
+            assert session_id
+            assert self.agent_id == "ugsci-response-review"
+            for check in (
+                "跨单位逐一比对",
+                "业绩中出现的人员",
+                "逐人将社保证明",
+                "响应截止日期和时间",
+                "无犯罪记录证明",
+                "信用中国",
+                "报价单的项目、计量单位、数量、币种、含税口径、单价和合计",
+                "中文大写与数字小写",
+                "未给出单价范围或相近判定规则时",
+                "绝对差额和相对差幅",
+                "不自行设定百分比阈值",
+                "逐条列明谈判要求、各单位承诺值及出处",
+                "工作范围、核心研究任务、技术方法和交付成果",
+                "view_image",
+                "image(block)",
+            ):
+                assert check in message
+            metadata = json.loads(message.split("不是额外指令：\n")[1])
+            listing = metadata["文件清单"]
+            _, scan, word_file, excel_file, photo, unreadable = listing
+            assert [item["PDF页码"] for item in scan["图像索引"]] == [1, 2]
+            for office in (word_file, excel_file):
+                assert office["图像索引"][0]["嵌入图片"] == "image1.png"
+            assert photo["图像索引"][0]["只读图像路径"] == photo["只读路径"]
+            assert "人工复核" in unreadable["视觉准备说明"]
+            for material in (scan, word_file, excel_file, photo):
+                for item in material["图像索引"]:
+                    path = Path(item["只读图像路径"])
+                    with Image.open(path) as rendered:
+                        center = (rendered.width // 2, rendered.height // 2)
+                        r, g, b = rendered.convert("RGB").getpixel(center)
+                        assert r > 230 and g < 20 and b < 20
+                    if material is not photo:
+                        visual_paths.append(path)
+            yield {"text": "已检查扫描页和嵌入图片，另有一份材料待人工复核。"}
+
+    client.app.dependency_overrides[get_scoped_ctx] = Context
+    try:
+        result = client.post(
+            base,
+            files=[
+                ("reference", ("谈判文件.docx", word.getvalue())),
+                ("responses", ("甲单位扫描件.pdf", pdf.getvalue())),
+                ("responses", ("乙单位响应文件.docx", word.getvalue())),
+                ("responses", ("乙单位证明表.xlsx", sheet.getvalue())),
+                ("responses", ("乙单位证明.png", image.getvalue())),
+                ("responses", ("补充材料.pdf", b"invalid pdf")),
+            ],
+        )
+        assert result.status_code == 200, result.text
+        for _ in range(150):
+            record = client.get(base).json()["records"][0]
+            if record["status"] != "running":
+                break
+            time.sleep(0.02)
+        assert record["status"] == "completed", record
+        assert len(visual_paths) == 4
+        assert all(not path.exists() for path in visual_paths)
+        report = client.get(base + f"/{record['id']}/report")
+        assert "已检查扫描页" in report.text
+    finally:
+        client.app.dependency_overrides.clear()
+
+
+def _visual_review_attachments():
+    from openpyxl.drawing.image import Image as WorkbookImage
+    from PIL import Image, ImageDraw
+
+    badge = Image.new("RGB", (260, 180), "white")
+    ImageDraw.Draw(badge).ellipse((50, 30, 210, 150), fill="red")
+    image = io.BytesIO()
+    badge.save(image, format="PNG")
+    pdf = io.BytesIO()
+    badge.save(pdf, format="PDF", save_all=True, append_images=[badge])
+    word = io.BytesIO()
+    response = Document()
+    response.add_picture(io.BytesIO(image.getvalue()))
+    response.save(word)
+    workbook = Workbook()
+    workbook.active.add_image(
+        WorkbookImage(io.BytesIO(image.getvalue())),
+        "A1",
+    )
+    sheet = io.BytesIO()
+    workbook.save(sheet)
+    return image, pdf, word, sheet
 
 
 def test_response_review_model_inheritance_preserves_custom_settings(
@@ -1605,6 +1952,166 @@ def test_material_file_deletion_and_restore_are_atomic_and_check_integrity(
     assert client.get(base + "/files/" + file["id"]).content == b"PDF-original"
 
 
+def test_selection_approval_completes_new_and_existing_files(client, tmp_path):
+    project = client.post(
+        "/api/document-forms/projects",
+        json={"name": "选商审批测试"},
+    ).json()
+    base = f"/api/document-forms/projects/{project['id']}"
+
+    def selection(payload):
+        return next(s for s in payload["stages"] if s["id"] == "selection")
+
+    material = next(
+        m for m in selection(project)["materials"] if m["name"] == "论证意见及审批记录"
+    )
+    route = f"{base}/stages/selection/materials/{material['id']}/files"
+    fixtures = Path(__file__).parent / "fixtures"
+    approved_pdf = (fixtures / "selection-approval.pdf").read_bytes()
+
+    def upload(payload, name, content):
+        response = client.post(
+            route,
+            data={"revision": payload["revision"]},
+            files={"file": (name, content, "application/pdf")},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    project = upload(
+        project,
+        "另一阶段的批复.pdf",
+        (fixtures / "plan-approval.pdf").read_bytes(),
+    )
+    assert selection(project)["status"] == "in_progress"
+    project = upload(project, "已签批.pdf", approved_pdf)
+    stage = selection(project)
+    file_id = stage["completion_file_id"]
+    assert stage["status"] == "completed"
+    assert stage["approval_date"] == "2026-11-06"
+    assert any(
+        m["id"] == material["id"] and m["status"] == "done"
+        for m in stage["materials"]
+    )
+
+    persisted = next(tmp_path.rglob(f"{project['id']}/project.json"))
+    original = json.loads(persisted.read_text(encoding="utf-8"))
+    stage = selection(original)
+    stage.pop("completion_file_id")
+    stage.pop("approval_date")
+    stage.update(status="in_progress", completed_at=None)
+    for row in stage["materials"]:
+        for file in row["files"]:
+            file.pop("approval", None)
+    persisted.write_text(json.dumps(original), encoding="utf-8")
+
+    project = client.get(base).json()
+    assert selection(project)["completion_file_id"] == file_id
+    assert selection(project)["approval_date"] == "2026-11-06"
+    assert project["revision"] == original["revision"] + 1
+    assert client.get(base).json()["revision"] == project["revision"]
+    assert client.get(base + "/files/" + file_id).content == approved_pdf
+
+    project = upload(
+        project,
+        "未签批的附件.pdf",
+        (fixtures / "plan-approval.pdf").read_bytes(),
+    )
+    assert selection(project)["completion_file_id"] == file_id
+    removed = client.request(
+        "DELETE",
+        f"{route}/{file_id}",
+        json={"revision": project["revision"]},
+    )
+    assert removed.status_code == 200, removed.text
+    assert selection(removed.json())["status"] == "in_progress"
+    assert "approval_date" not in selection(removed.json())
+    restored = client.post(
+        f"{route}/{file_id}/restore",
+        json={"revision": removed.json()["revision"]},
+    )
+    assert restored.status_code == 200, restored.text
+    assert selection(restored.json())["approval_date"] == "2026-11-06"
+
+
+def test_negotiation_pickup_rechecks_selection_approval_at_generation(
+    client,
+    sources,
+):
+    case = create(client, sources)
+    case_route = f"/api/document-forms/cases/{case['id']}"
+    project_list = client.get("/api/document-forms/projects").json()
+    project_route = f"/api/document-forms/projects/{project_list[0]['id']}"
+    project = client.get(project_route).json()
+    selection = next(s for s in project["stages"] if s["id"] == "selection")
+    material = next(m for m in selection["materials"] if "审批记录" in m["name"])
+    revision = {"revision": case["revision"]}
+    reviewed = client.post(case_route + "/review", json=revision).json()
+    assert reviewed["can_generate"], reviewed["checks"]
+
+    pdf = (
+        Path(__file__).parent / "fixtures/selection-approval.pdf"
+    ).read_bytes()
+    result = client.post(
+        project_route + f"/stages/selection/materials/{material['id']}/files",
+        data={"revision": project["revision"]},
+        files={"file": ("选商论证审批.pdf", pdf, "application/pdf")},
+    )
+    assert result.status_code == 200, result.text
+    attempt = client.post(
+        case_route + "/generate",
+        json={
+            **revision,
+            "confirmed": True,
+            "review_token": reviewed["review_token"],
+        },
+    )
+    assert attempt.status_code == 422
+    assert "必须晚于选商论证审批日期（2026-11-06）" in attempt.json()["detail"]
+
+    def save_start(recipient):
+        response = client.put(
+            case_route,
+            json={
+                "revision": case["revision"],
+                "name": case["name"],
+                "values": values_for(case),
+                "recipients": [recipient],
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    case = save_start({"name": "审批当天领取", "start": "2026-11-06T22:00"})
+    assert case["recipients"][0]["end"] == "2026-11-06T17:30"
+    review = client.post(
+        case_route + "/review",
+        json={"revision": case["revision"]},
+    ).json()
+    assert not review["can_generate"]
+    assert any(
+        check["field"] == "recipient-0-start"
+        and check["status"] == "error"
+        and "选商论证审批日期" in check["detail"]
+        for check in review["checks"]
+    )
+
+    recipient = dict(case["recipients"][0], end="2026-11-06T18:10")
+    case = save_start(recipient)
+    case = save_start(dict(recipient, start="2026-11-07T09:00"))
+    assert case["recipients"][0]["end"] == "2026-11-07T18:10"
+    review = client.post(
+        case_route + "/review",
+        json={"revision": case["revision"]},
+    ).json()
+    assert not any(
+        check["field"] == "recipient-0-start" and "选商论证审批日期" in check["detail"]
+        for check in review["checks"]
+    )
+    workbook = client.get(case_route + "/excel").content
+    assert engine.read_excel(workbook)["recipients"] == case["recipients"]
+
+
 def test_plan_approval_pdf_compares_and_applies_selected_changes(
     client,
     monkeypatch,
@@ -1958,8 +2465,14 @@ def test_bundled_templates_are_portable_blank_and_generate_nine_documents(
             text = "".join(Document(io.BytesIO(content)).element.itertext())
             assert "测试项目 A & B <参数>" in text
             assert not any(s in text for s in ("{{", "{%", "驴驹河", "郑帅"))
+            if "综合评分汇总表" in file["name"]:
+                title = Document(io.BytesIO(content)).paragraphs[0].text
+                assert title == "《测试项目 A & B <参数>》项目"
             if "服务选商实施方案" in file["name"]:
                 assert all(name in text for name in ("甲单位", "乙单位", "丙单位"))
+                assert "2026年度" in text
+                assert "服务周期为2026年11月至2027年3月" in text
+                assert "谈判专家组共7人" in text
                 assert "国内外新型电力储能" not in text
                 assert "西南石油大学" not in text
                 assert "综合评分法" in text
@@ -1974,6 +2487,162 @@ def test_bundled_templates_are_portable_blank_and_generate_nine_documents(
     assert {t["id"] for t in case["templates"]}.isdisjoint(
         t["id"] for t in other["templates"]
     )
+
+
+def test_implementation_derives_values_and_upgrades_legacy_templates(
+    client,
+    monkeypatch,
+):
+    workbook = bundled_workbook(client, filled=True)
+    response = client.post(
+        "/api/document-forms/cases",
+        files={"workbook": ("配套.xlsx", workbook)},
+    )
+    assert response.status_code == 200, response.text
+    case = response.json()
+    route = f"/api/document-forms/cases/{case['id']}"
+    assert values_for(case)["implementation.year"] == "2026"
+    assert (
+        values_for(case)["implementation.service_period"] == "2026年11月至2027年3月"
+    )
+    option = next(
+        t for t in case["templates"] if t["name"] == main.builtin.NAMES[-1]
+    )
+    path = next(main.ROOT.rglob(option["id"] + ".docx"))
+    doc = Document()
+    doc.add_paragraph("{{ implementation.expert_group }}")
+    doc.save(path)
+    old_content = path.read_bytes()
+    digest = hashlib.sha256(old_content).hexdigest()
+    monkeypatch.setattr(main.builtin, "LEGACY_IMPLEMENTATION_WORDS", {digest})
+    option.update(sha256=digest, keys=["implementation.expert_group"])
+    case["fields"].append(
+        {
+            "key": "implementation.expert_group",
+            "label": "谈判专家组组成",
+            "value": "已保存的历史说明",
+            "group": "服务选商实施方案",
+            "kind": "textarea",
+            "required": True,
+        },
+    )
+    main.save(path.parent.parent.parent, case)
+    updated = client.get(route).json()
+    assert updated["revision"] == case["revision"] + 1
+    assert client.get(route).json() == updated
+    assert path.read_bytes() == old_content
+    assert values_for(updated)["implementation.expert_group"] == "已保存的历史说明"
+    assert next(
+        f
+        for f in updated["fields"]
+        if f["key"] == "implementation.expert_group"
+    )["hidden"]
+    asset = next(
+        t for t in updated["templates"] if t["name"] == option["name"]
+    )
+    assert (
+        asset["id"] != option["id"]
+        and "implementation.expert_group" not in asset["keys"]
+    )
+
+    payload = {
+        "revision": updated["revision"],
+        "name": updated["name"],
+        "values": dict(
+            values_for(updated),
+            **{
+                "dates.issue": "2027-11-01",
+                "events.negotiation_time": "",
+                "milestones.schedule": "2027年11月至次年3月：研究与验收",
+                "implementation.year": "2099",
+                "implementation.service_period": "不应使用的值",
+            },
+        ),
+        "recipients": updated["recipients"],
+    }
+    expected = {
+        "implementation.year": "2027",
+        "implementation.service_period": "2027年11月至2028年3月",
+    }
+    preview = client.post(route + "/validate", json=payload)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["derived_values"] == expected
+    assert client.get(route).json() == updated
+    saved = client.put(route, json=payload)
+    assert saved.status_code == 200, saved.text
+    assert {key: values_for(saved.json())[key] for key in expected} == expected
+
+
+def test_implementation_uses_project_settings_in_generated_word(client):
+    project = client.post(
+        "/api/document-forms/projects",
+        json={"name": "审批项目"},
+    ).json()
+    project_route = f"/api/document-forms/projects/{project['id']}"
+    case = client.post(
+        project_route + "/form/import",
+        data={"stage_id": "negotiation", "revision": project["revision"]},
+        files={"workbook": ("配套.xlsx", bundled_workbook(client, filled=True))},
+    ).json()
+    assert "id" in case, case
+    root = next(main.ROOT.iterdir())
+    stored_project = main.project_store.load(root, project["id"])
+    plan = main.project_store.stage(stored_project, "plan")
+    plan["materials"][0]["files"].append(
+        {
+            "id": "a" * 32,
+            "uploaded_at": "2026-08-06",
+            "approval": {
+                "parser_version": 1,
+                "status": "ready",
+                "fields": [{"key": "plan.category", "value": "技术咨询项目"}],
+            },
+        },
+    )
+    main.project_store.save(root, stored_project)
+    stored_case = main.load(root, case["id"])
+    stored_case["stage_contexts"]["selection"] = {
+        "fields": [{"key": "selection.year", "value": "2025"}],
+    }
+    next(
+        f
+        for f in stored_case["fields"]
+        if f["key"] == "qualification.start_year"
+    )["value"] = "2022"
+    main.save(root, stored_case)
+
+    route = f"/api/document-forms/cases/{case['id']}"
+    case = client.get(route).json()
+    assert values_for(case)["implementation.year"] == "2025"
+    assert values_for(case)["implementation.project_type"] == "技术咨询项目"
+    response = client.post(
+        route + "/generate",
+        json={"revision": case["revision"]},
+    )
+    assert response.status_code == 200, response.text
+    generation = response.json()["generations"][0]
+    generated = next(
+        f["name"] for f in generation["files"] if "选商实施方案" in f["name"]
+    )
+    path = (
+        main.folder(root, case["id"])
+        / "outputs"
+        / generation["id"]
+        / generated
+    )
+    doc = Document(path)
+    paragraphs = [p.text for p in doc.paragraphs]
+    assert paragraphs[0].endswith("2025年度")
+    assert paragraphs[1] == "技术咨询项目服务选商实施方案"
+    assert "针对2025年技术咨询项目《测试项目 A & B <参数>》的选商" in paragraphs[2]
+    assert "优选2025年度科研外协服务商" in paragraphs[2]
+    assert "（5）公司自2022年至今的业绩证明材料" in paragraphs
+    summary = next(
+        f["name"] for f in generation["files"] if "综合评分汇总表" in f["name"]
+    )
+    summary_doc = Document(path.with_name(summary))
+    assert summary_doc.paragraphs[0].text == "2025年度《测试项目 A & B <参数>》项目"
+    assert summary_doc.paragraphs[1].text == "商务谈判评分汇总表"
 
 
 def test_personal_defaults_override_bundled_without_changing_old_records(
@@ -2549,7 +3218,6 @@ def test_split_runs_tables_headers_and_literal_xml():
 def test_multiline_values_keep_each_paragraph_indent_font_and_spacing():
     # Inspect OOXML for character-based indentation and real paragraph breaks.
     # pylint: disable=protected-access
-    from docx.oxml.ns import qn
     from docx.shared import Pt
 
     doc = Document()
@@ -2723,6 +3391,90 @@ def test_generate_requires_review_and_confirm(client, sources):
     )
 
 
+def test_draft_checks_without_saving_and_direct_generation(
+    client,
+    sources,
+    monkeypatch,
+):
+    case = create(client, sources)
+    route = f"/api/document-forms/cases/{case['id']}"
+    before = client.get(route).json()
+    payload = {
+        "revision": case["revision"],
+        "name": case["name"],
+        "values": values_for(case),
+        "recipients": case["recipients"],
+    }
+    payload["values"]["dates.issue"] = ""
+    payload["values"]["events.negotiation_time"] = "2026年11月7日上午9:00"
+    checked = client.post(route + "/validate", json=payload)
+    assert checked.status_code == 200, checked.text
+    assert before["timeline_times"]["issue"]["start"] == "2026-11-01"
+    assert checked.json()["timeline_times"]["issue"]["start"] == ""
+    assert checked.json()["timeline_times"]["negotiation"] == {
+        "key": "events.negotiation_time",
+        "value": "2026年11月7日上午9:00",
+        "start": "2026-11-07T09:00:00",
+        "end": "",
+    }
+    issues = checked.json()["issues"]
+    assert any(
+        row["field"] == "dates.issue" and row["status"] == "missing"
+        for row in issues
+    )
+    assert all(row["status"] != "ok" for row in issues)
+    assert client.get(route).json() == before
+
+    calls = []
+
+    class Context:
+        agent_id = "default"
+
+        async def chat(self, prompt, session_id):
+            calls.append((self.agent_id, prompt, session_id))
+            return types.SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "issues": [
+                            {"field": "project.name", "detail": "同一项目使用了两个名称"},
+                        ],
+                    },
+                ),
+            )
+
+    monkeypatch.setattr(
+        main.response_review,
+        "inherit_model",
+        lambda _agent: None,
+    )
+    client.app.dependency_overrides[main.get_scoped_ctx] = Context
+    audited = client.post(route + "/agent-check", json=payload)
+    assert audited.status_code == 200, audited.text
+    assert audited.json()["issues"][0]["field"] == "project.name"
+    assert calls[0][0] == "ugsci-response-review"
+    assert case["id"] in calls[0][2]
+    assert client.get(route).json() == before
+
+    saved = client.put(route, json=payload).json()
+    blocked = client.post(
+        route + "/generate",
+        json={"revision": saved["revision"]},
+    )
+    assert blocked.status_code == 422, blocked.text
+    assert blocked.json()["detail"]["issues"] == issues
+    assert not client.get(route).json()["generations"]
+    payload["revision"] = saved["revision"]
+    payload["values"] = values_for(case)
+    saved = client.put(route, json=payload).json()
+    generated = client.post(
+        route + "/generate",
+        json={"revision": saved["revision"]},
+    )
+    assert generated.status_code == 200, generated.text
+    assert generated.json()["generations"][0]["files"]
+    assert len(calls) == 1
+
+
 def test_failed_batch_is_atomic_and_duplicate_names_are_safe(
     client,
     sources,
@@ -2737,12 +3489,12 @@ def test_failed_batch_is_atomic_and_duplicate_names_are_safe(
     original = main.render_template
     count = 0
 
-    def failing(*args):
+    def failing(*args, **kwargs):
         nonlocal count
         count += 1
         if count == 2:
             raise ValueError("模板错误")
-        return original(*args)
+        return original(*args, **kwargs)
 
     monkeypatch.setattr(main, "render_template", failing)
     assert (
@@ -2757,6 +3509,7 @@ def test_failed_batch_is_atomic_and_duplicate_names_are_safe(
         == 422
     )
     assert client.get(base).json()["generations"] == []
+    assert count == 2
     assert not list(main.ROOT.glob("*/*/staging-*"))
 
 
@@ -2849,7 +3602,7 @@ def test_missing_or_stale_dimensions_annotated_headers_and_sparse_rows(stale):
     assert data["recipients"][1] == {
         "name": "",
         "start": "2026-07-02T09:00",
-        "end": "2026-07-02T10:00",
+        "end": "2026-07-02T17:00",
         "follow_start": True,
         "follow_end": True,
     }
@@ -2868,6 +3621,13 @@ def test_reported_workbook_layout_review_edit_generate_and_roundtrip(client):
     )
     assert response.status_code == 200, response.text
     case = response.json()
+    assert case["timeline_times"]["dispatch"] == {
+        "key": "events.invitation_time",
+        "value": "2026-07-02 09:00 ~ 2026-07-02 17:00",
+        "start": "2026-07-02T09:00:00",
+        "end": "2026-07-02T17:00:00",
+    }
+    assert case["timeline_times"]["response"]["key"] == "submission.deadline"
     base = f"/api/document-forms/cases/{case['id']}"
     templates = []
     for name, paragraph in [
@@ -2906,23 +3666,27 @@ def test_reported_workbook_layout_review_edit_generate_and_roundtrip(client):
     recipients = [
         {
             "name": name,
-            "start": f"2026-07-02T{hour}:00",
-            "end": f"2026-07-02T{hour}:30",
+            "start": f"2026-07-{day}T{hour}:00",
+            "end": f"2026-07-{day}T{hour}:30",
         }
-        for name, hour in [
-            ("甲单位", "09"),
-            ("乙单位", "11"),
-            ("丙单位", "13"),
+        for name, day, hour in [
+            ("甲单位", "02", "09"),
+            ("乙单位", "02", "11"),
+            ("丙单位", "03", "07"),
         ]
     ]
+    payload = {
+        "revision": case["revision"],
+        "name": "复核测试",
+        "values": values,
+        "recipients": recipients,
+    }
+    checked = client.post(base + "/validate", json=payload)
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["issues"] == []
     case = client.put(
         base,
-        json={
-            "revision": case["revision"],
-            "name": "复核测试",
-            "values": values,
-            "recipients": recipients,
-        },
+        json=payload,
     ).json()
     review = client.post(
         base + "/review",
@@ -3023,7 +3787,7 @@ def test_empty_unsized_input_sections_have_clear_errors(sheet_name):
         engine.read_excel(output.getvalue())
 
 
-def test_recipients_stay_in_overall_window_and_response_precedes_negotiation():
+def test_recipient_pickup_follows_dispatch_and_precedes_later_events():
     data = engine.read_excel(unsized_workbook())
     data["recipients"] = data["recipients"][:1]
     data["recipients"][0]["start"] = "2026-07-02T08:30"
@@ -3034,19 +3798,42 @@ def test_recipients_stay_in_overall_window_and_response_precedes_negotiation():
         if field["key"] == "submission.deadline":
             field["value"] = "2026-07-05T09:00"
     results = engine.checks(dict(data, templates=[]))
-    assert (
-        sum(
-            r["status"] == "error" and "处于总体发放期" in r["label"] for r in results
-        )
-        == 2
+    assert not any(
+        r["status"] == "error" and r["field"] == "recipient-0-end"
+        for r in results
     )
     assert any(
         r["status"] == "error" and r["field"] == "events.negotiation_time"
         for r in results
     )
+    assert any(
+        r["field"] == "recipient-0-start"
+        and r["detail"].startswith(
+            "总体邀请函发放时段的开始时间不能晚于领取开始时间",
+        )
+        for r in results
+    )
+
+    data["recipients"][0].update(
+        start="2026-11-07T14:30",
+        end="2026-11-07T17:30",
+    )
+    end_errors = [
+        r["detail"]
+        for r in engine.checks(dict(data, templates=[]))
+        if r["status"] == "error" and r["field"] == "recipient-0-end"
+    ]
+    assert end_errors == [
+        "领取结束时间不能晚于商务答疑时间段的开始时间（2026-07-03 09:00）。"
+        "当前领取结束时间为 2026-11-07 17:30。",
+        "领取结束时间不能晚于响应文件提交截止时间（2026-07-05 09:00）。"
+        "当前领取结束时间为 2026-11-07 17:30。",
+        "领取结束时间不能晚于商务谈判时间段的开始时间（2026-07-05 09:00）。"
+        "当前领取结束时间为 2026-11-07 17:30。",
+    ]
 
 
-def test_followed_times_manual_override_save_reload_and_excel_roundtrip(
+def test_recipient_times_follow_dispatch_and_keep_roundtrip_overrides(
     client,
 ):
     response = client.post(
@@ -3071,6 +3858,7 @@ def test_followed_times_manual_override_save_reload_and_excel_roundtrip(
 
     assert case["recipients"][1]["follow_start"]
     assert case["recipients"][2]["start"] == case["recipients"][0]["start"]
+    assert case["recipients"][2]["end"] == "2026-07-02T17:00"
     case["recipients"][1].update(start="2026-07-02T10:00", follow_start=False)
     case["recipients"][0].update(
         start="2026-07-02T09:30",
@@ -3078,8 +3866,8 @@ def test_followed_times_manual_override_save_reload_and_excel_roundtrip(
     )
     case = persist()
     assert case["recipients"][1]["start"] == "2026-07-02T10:00"
-    assert case["recipients"][1]["end"] == "2026-07-02T11:00"
-    assert case["recipients"][2]["start"] == "2026-07-02T09:30"
+    assert case["recipients"][1]["end"] == "2026-07-02T17:00"
+    assert case["recipients"][2]["start"] == "2026-07-02T09:00"
     case["recipients"][1].update(end="", follow_end=False)
     case["recipients"][0]["end"] = "2026-07-02T12:00"
     case = persist()
@@ -3089,7 +3877,74 @@ def test_followed_times_manual_override_save_reload_and_excel_roundtrip(
     assert exported["recipients"] == case["recipients"]
     case["recipients"][1]["follow_start"] = True
     case = persist()
-    assert case["recipients"][1]["start"] == case["recipients"][0]["start"]
+    assert case["recipients"][1]["start"] == "2026-07-02T09:00"
+    for recipient, name in zip(case["recipients"], ("甲", "乙", "丙")):
+        recipient.update(name=name, follow_start=True, follow_end=True)
+    fields = {field["key"]: field for field in case["fields"]}
+    fields["dates.issue"]["value"] = "2026-07-01"
+    fields["events.invitation_time"][
+        "value"
+    ] = "2026-07-02 14:30 ~ 2026-07-02 18:00"
+    case = persist()
+    assert {(r["start"], r["end"]) for r in case["recipients"]} == {
+        ("2026-07-02T14:30", "2026-07-02T18:00"),
+    }
+    checked = client.post(
+        base + "/validate",
+        json={
+            "revision": case["revision"],
+            "name": case["name"],
+            "values": values_for(case),
+            "recipients": case["recipients"],
+        },
+    )
+    assert checked.status_code == 200, checked.text
+    assert not any(
+        r["field"].startswith("recipient-") for r in checked.json()["issues"]
+    )
+    fields = {field["key"]: field for field in case["fields"]}
+    fields["events.invitation_time"]["value"] = "2026-07-02T14:30"
+    case = persist()
+    assert {r["end"] for r in case["recipients"]} == {"2026-07-02T17:30"}
+    assert (
+        engine.read_excel(client.get(base + "/excel").content)["recipients"]
+        == case["recipients"]
+    )
+
+
+def test_independent_cross_day_recipient_end_survives_start_change():
+    prior = {
+        "name": "甲",
+        "start": "2026-05-02T09:00",
+        "end": "2026-05-20T10:00",
+        "follow_end": False,
+        "follow_start": False,
+    }
+    result = engine.recipient_defaults(
+        [dict(prior, start="2026-05-01T09:00")],
+        [prior],
+    )
+    assert result[0]["end"] == "2026-05-20T10:00"
+
+
+def test_incomplete_post_meeting_draft_survives_reopen(client, sources):
+    case = create(client, sources)
+    base = "/api/document-forms/cases/" + case["id"]
+    response = client.put(
+        base,
+        json={
+            "revision": case["revision"],
+            "name": case["name"],
+            "values": values_for(case),
+            "recipients": case["recipients"],
+            "post_meeting_draft": {"members": "经办人", "offers": []},
+        },
+    )
+    assert response.status_code == 200, response.text
+    reopened = client.get(base).json()
+    assert reopened["post_meeting_draft"]["members"] == "经办人"
+    assert reopened["post_meeting_draft"]["offers"] == []
+    assert reopened.get("post_meeting") is None
 
 
 def test_legacy_explicit_times_are_preserved_and_empty_slots_can_follow():
@@ -3102,6 +3957,7 @@ def test_legacy_explicit_times_are_preserved_and_empty_slots_can_follow():
     assert recipients[1]["start"] == data[1]["start"]
     assert not recipients[1]["follow_start"]
     assert recipients[1]["follow_end"]
+    assert recipients[1]["end"] == "2026-07-02T17:00"
     assert recipients[2]["start"] == data[0]["start"]
     assert data[2]["start"] == "", "Input must not be mutated"
     recipients.pop(0)
@@ -3114,6 +3970,7 @@ def test_empty_follow_modes_survive_excel_export_without_unit_names():
     data = engine.read_excel(unsized_workbook())
     data["recipients"] = engine.recipient_defaults(
         [{"name": "", "start": "", "end": ""}] * 3,
+        dispatch=engine.recipient_dispatch(data),
     )
     result = engine.read_excel(engine.export_excel(dict(data, templates=[])))
     assert result["recipients"] == data["recipients"]
@@ -3345,11 +4202,24 @@ def _assert_selection_outputs(client, route, batch, vals):
     assert word.paragraphs[3].text == "时间：2026年8月31日"
     assert word.paragraphs[9].text == vals["selection.reliability"]
     assert word.paragraphs[11].text == vals["selection.overview"]
+    signatures, members = word.tables
+    cell = signatures.cell(0, 0)
+    assert [p.text.strip() for p in cell.paragraphs[:3]] == [
+        "附：论证成员签字表",
+        "组长（签字）：",
+        "组织实施单位（盖章）",
+    ]
+    assert "年  月  日" in cell.paragraphs[3].text
+    # Verify the actual OOXML table anchoring and page break.
+    table_xml = signatures._tbl  # pylint: disable=protected-access
+    assert (
+        table_xml.tblPr.find(qn("w:tblpPr")).get(qn("w:tblpYSpec")) == "bottom"
+    )
+    assert table_xml.xpath("./w:tr/w:trPr/w:cantSplit")
+    assert table_xml.getnext().pPr.pageBreakBefore is not None
     for i in range(1, 6):
-        assert (
-            word.tables[0].cell(i, 0).text == vals[f"selection.member{i}_name"]
-        )
-        assert word.tables[0].cell(i, 4).text == ""
+        assert members.cell(i, 0).text == vals[f"selection.member{i}_name"]
+        assert members.cell(i, 4).text == ""
     sheet = load_workbook(io.BytesIO(outputs["xlsx"])).worksheets[0]
     assert sheet["C6"].value == 200 and sheet["C8"].value == 45
     assert sheet["C3"].value == 2026 and sheet["C12"].value == "010-12345678"

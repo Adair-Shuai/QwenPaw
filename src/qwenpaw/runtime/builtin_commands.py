@@ -476,9 +476,11 @@ async def _load_agent_state(ctx: Any) -> "tuple[Any, dict]":
     """
     from agentscope.state import AgentState
 
-    workspace = getattr(ctx, "workspace", None)
-    if workspace is None:
-        return None, {}
+    workspace = getattr(ctx, "conversation_workspace", None) or getattr(
+        ctx,
+        "workspace",
+        None,
+    )
     session = getattr(workspace, "session", None)
     if session is None:
         return None, {}
@@ -532,7 +534,11 @@ async def _save_agent_state(
     key). Passing ``None`` writes no scroll block — callers that want to
     *preserve* the existing one must pass it back in explicitly.
     """
-    workspace = getattr(ctx, "workspace", None)
+    workspace = getattr(ctx, "conversation_workspace", None) or getattr(
+        ctx,
+        "workspace",
+        None,
+    )
     if workspace is None:
         return
     session = getattr(workspace, "session", None)

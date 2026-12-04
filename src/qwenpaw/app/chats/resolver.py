@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
 """Resolve Console Chat references without starting agent workspaces."""
 
+import re
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from .models import ChatSpec
+from .models import ChatSpec, SessionSource
 from .repo.json_repo import JsonChatRepository
+from .session import SafeJSONSession, session_relative_paths
 from ...config.config import Config
-from ...utils.io_utils import read_json_async
+from ...config.utils import load_config
+from ...utils.io_utils import read_json_async, run_sync_io
 
 
 class ChatResolution(BaseModel):
@@ -32,6 +35,94 @@ async def _available_in_console(workspace_dir: Path) -> bool:
         return True
     template_id = profile.get(f"template_id") or f""
     return not template_id.startswith(f"pawapp:")
+
+
+def _has_session_file(workspace_dir: Path, chat: ChatSpec) -> bool:
+    paths = session_relative_paths(chat.session_id, chat.user_id, chat.channel)
+    return any((workspace_dir / "sessions" / path).is_file() for path in paths)
+
+
+async def find_legacy_console_dispatch(
+    agent_id: str,
+    source: ChatSpec,
+    *,
+    history_only: bool = False,
+) -> tuple[str, Path] | None:
+    """Find the uniquely matching executor of an old first-turn assignment."""
+    if not isinstance(source, ChatSpec):
+        return None
+    placeholder = source.meta.get("console_placeholder_name")
+    if (
+        source.source != SessionSource.chat
+        or source.channel != "console"
+        or is_app_owned_chat(source)
+        or (history_only and source.last_finished_at is not None)
+    ):
+        return None
+    if (
+        not isinstance(placeholder, str)
+        or not placeholder.lstrip().startswith("@")
+        or not re.fullmatch(r"[0-9]{13}-[a-z0-9]+", source.session_id)
+    ):
+        return None
+
+    config = await run_sync_io(load_config)
+    sender_profile = config.agents.profiles.get(agent_id)
+    if (
+        history_only
+        and sender_profile
+        and await run_sync_io(
+            _has_session_file,
+            Path(sender_profile.workspace_dir),
+            source,
+        )
+    ):
+        return None
+    created_at = source.created_at.timestamp()
+    routed = None
+    for target_id, profile in config.agents.profiles.items():
+        if target_id == agent_id or not profile.enabled:
+            continue
+        workspace_dir = Path(profile.workspace_dir)
+        repository = JsonChatRepository(workspace_dir / "chats.json")
+        catalog = await repository.load()
+        for chat in catalog.chats:
+            same_chat = (
+                chat.source == SessionSource.chat
+                and chat.session_id == source.session_id
+                and chat.user_id == source.user_id
+                and chat.channel == source.channel
+                and chat.created_at.timestamp() >= created_at
+            )
+            if (
+                same_chat
+                and chat.last_finished_at is not None
+                and not is_app_owned_chat(chat)
+                and await _available_in_console(workspace_dir)
+                and await run_sync_io(_has_session_file, workspace_dir, chat)
+            ):
+                if routed is not None:
+                    return None
+                routed = (target_id, workspace_dir)
+    return routed
+
+
+async def read_routed_console_state(agent_id: str, source: ChatSpec) -> dict:
+    """Read a legacy transcript if the original chat has no local history."""
+    routed = await find_legacy_console_dispatch(
+        agent_id,
+        source,
+        history_only=True,
+    )
+    if routed is None:
+        return {}
+    _, workspace_dir = routed
+    session = SafeJSONSession(str(workspace_dir / "sessions"))
+    return await session.get_session_state_dict(
+        source.session_id,
+        source.user_id,
+        source.channel,
+    )
 
 
 async def find_chat_matches(

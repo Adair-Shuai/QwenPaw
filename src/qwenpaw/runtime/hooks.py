@@ -112,6 +112,14 @@ class HookContext:
     mode_state: dict[str, Any] = field(default_factory=dict)
     extras: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def conversation_workspace(self) -> Any:
+        """The workspace that owns the chat."""
+        return (
+            getattr(self.request, "_conversation_workspace", None)
+            or self.workspace
+        )
+
     def inject_context(
         self,
         content: str,

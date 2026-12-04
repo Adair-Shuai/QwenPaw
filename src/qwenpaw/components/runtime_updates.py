@@ -85,6 +85,32 @@ def unpin_pending(component, record, *, keep=None):
                 )
 
 
+def reconcile_pending_pins(records):
+    """Release legacy orphan pins under the same lock as queue publication."""
+    from .update import _is_link_like
+
+    cache = services.WORKING_DIR / "components" / "cache"
+    for group, field in (
+        ("manifests", "manifest_cache"),
+        ("artifacts", "artifact_sha256"),
+    ):
+        root = cache / group
+        if not root.is_dir() or _is_link_like(root) or _is_link_like(cache):
+            continue
+        for folder in root.iterdir():
+            if not re.fullmatch(r"[0-9a-f]{64}", folder.name) or _is_link_like(
+                folder,
+            ):
+                continue
+            for pin in folder.glob(".pending-*"):
+                component = pin.name.removeprefix(".pending-")
+                if (
+                    records.get(component, {}).get(field) != folder.name
+                    and pin.is_file()
+                ):
+                    pin.unlink(missing_ok=True)
+
+
 def _download_full(service, manifest, plan):
     full = manifest["components"][plan.component]["full"]
     full_plan = replace(
@@ -146,6 +172,7 @@ def _queue_downloaded(
         raise ComponentUpdateError("verified update manifest was not cached")
     with services._pending_transaction():
         pending = services._load_pending_records()
+        replaced = []
         for plan in downloaded:
             previous = pending.get(plan.component, {})
             if previous.get("target_version") and Version(
@@ -170,8 +197,10 @@ def _queue_downloaded(
                 root = service.client.cache_root / group / digest
                 (root / f".pending-{plan.component}").touch()
             pending[plan.component] = record
-            unpin_pending(plan.component, previous, keep=record)
+            replaced.append((plan.component, previous, record))
         services._store_pending_records(pending)
+        for component, previous, record in replaced:
+            unpin_pending(component, previous, keep=record)
 
 
 def preserve_candidate_data(updater, plan, destination, candidate):

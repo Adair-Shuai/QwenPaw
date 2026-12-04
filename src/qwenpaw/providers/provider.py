@@ -353,7 +353,7 @@ class ProviderInfo(BaseModel):
         )
 
     def masked_api_key(self) -> str:
-        """Show a configured key in provider API responses without its value."""
+        """Report key configuration without exposing its value."""
         if not self.api_key:
             return ""
         prefix = next(
@@ -426,7 +426,7 @@ class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
             )
 
     def validate_chat_model_override(self, model_id: str) -> None:
-        """Require a configured, available model for an explicit chat override."""
+        """Require an available configured model for a chat override."""
         self.validate_model_selection(model_id)
         model = self.resolve_model_info(model_id)
         if not self.model_available(model):
@@ -1498,6 +1498,10 @@ class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
         raise ProviderError(
             message=f"Provider '{self.id}' has no chat model adapter",
         )
+
+    def multimodal_probe(self, model_id: str):
+        """Open the provider-specific context for a model capability probe."""
+        return self._multimodal_probe(model_id)
 
     @asynccontextmanager
     async def _multimodal_probe(self, _model_id: str):

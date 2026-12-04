@@ -2,9 +2,16 @@ import React from "react";
 
 import { IconButton } from "@agentscope-ai/design";
 import { useTranslation } from "react-i18next";
-import { Flex, Tooltip, message } from "antd";
-import { PanelRightClose, PanelRightOpen, Terminal } from "lucide-react";
+import { Button, Flex, Tooltip, message } from "antd";
+import {
+  FolderClosed,
+  PanelRightClose,
+  PanelRightOpen,
+  Terminal,
+} from "lucide-react";
 import styles from "./ChatActionGroup.module.less";
+import { preloadFilesWorkspace } from "../../../../features/files-workspace/loadFilesWorkspace";
+import { useSessionFilesDrawer } from "../../../../stores/filesSurfaceStore";
 import { PlatformMobileButton } from "../../../../features/platform-access/PlatformAccess";
 
 interface ChatActionGroupProps {
@@ -14,6 +21,8 @@ interface ChatActionGroupProps {
   terminalDisabledReason?: string;
   onToggleWorkspace?: (trigger: HTMLElement) => void;
   workspaceOpen?: boolean;
+  workspaceScopeKey?: string;
+  workspaceLabel?: string;
 }
 
 const ChatActionGroup: React.FC<ChatActionGroupProps> = ({
@@ -22,9 +31,13 @@ const ChatActionGroup: React.FC<ChatActionGroupProps> = ({
   terminalEnabled = false,
   terminalDisabledReason = "",
   onToggleWorkspace,
-  workspaceOpen = false,
+  workspaceOpen: controlledOpen = false,
+  workspaceScopeKey,
+  workspaceLabel,
 }) => {
   const { t } = useTranslation();
+  const drawer = useSessionFilesDrawer(workspaceScopeKey ?? "");
+  const workspaceOpen = workspaceScopeKey ? drawer.kind === "workspace" : controlledOpen;
   const WorkspaceIcon = workspaceOpen ? PanelRightClose : PanelRightOpen;
 
   return (
@@ -68,36 +81,55 @@ const ChatActionGroup: React.FC<ChatActionGroupProps> = ({
           />
         </Tooltip>
       )}
-      {onToggleWorkspace && (
-        <Tooltip
-          title={t(
+      {onToggleWorkspace && workspaceLabel ? (
+        <Button
+          size="small"
+          className={styles.labeledWorkspace}
+          icon={<FolderClosed size={15} />}
+          aria-label={t(
             workspaceOpen ? "files.closeWorkspace" : "files.openWorkspace",
           )}
-          mouseEnterDelay={0.5}
+          aria-expanded={workspaceOpen}
+          onPointerEnter={workspaceOpen ? undefined : preloadFilesWorkspace}
+          onFocus={workspaceOpen ? undefined : preloadFilesWorkspace}
+          onClick={(event) => onToggleWorkspace(event.currentTarget)}
         >
-          <IconButton
-            className={styles.workspaceButton}
-            bordered={false}
-            aria-label={t(
+          <span className={styles.workspaceLabel}>{workspaceLabel}</span>
+        </Button>
+      ) : (
+        onToggleWorkspace && (
+          <Tooltip
+            title={t(
               workspaceOpen ? "files.closeWorkspace" : "files.openWorkspace",
             )}
-            aria-pressed={workspaceOpen}
-            icon={
-              <WorkspaceIcon
-                size={17}
-                strokeWidth={2}
-                style={{ width: 17, height: 17 }}
-              />
-            }
-            style={{
-              width: 32,
-              height: 32,
-              padding: 0,
-              ...(workspaceOpen ? { color: "var(--app-accent)" } : {}),
-            }}
-            onClick={(event) => onToggleWorkspace(event.currentTarget)}
-          />
-        </Tooltip>
+            mouseEnterDelay={0.5}
+          >
+            <IconButton
+              className={styles.workspaceButton}
+              bordered={false}
+              aria-label={t(
+                workspaceOpen ? "files.closeWorkspace" : "files.openWorkspace",
+              )}
+              aria-pressed={workspaceOpen}
+              onPointerEnter={workspaceOpen ? undefined : preloadFilesWorkspace}
+              onFocus={workspaceOpen ? undefined : preloadFilesWorkspace}
+              icon={
+                <WorkspaceIcon
+                  size={17}
+                  strokeWidth={2}
+                  style={{ width: 17, height: 17 }}
+                />
+              }
+              style={{
+                width: 32,
+                height: 32,
+                padding: 0,
+                ...(workspaceOpen ? { color: "var(--app-accent)" } : {}),
+              }}
+              onClick={(event) => onToggleWorkspace(event.currentTarget)}
+            />
+          </Tooltip>
+        )
       )}
     </Flex>
   );

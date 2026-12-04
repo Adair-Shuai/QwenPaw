@@ -17,7 +17,7 @@ function readTemplate(element) {
   return read(element);
 }
 
-export default function LinkedOpinion({ field, inputId, onChange }) {
+export default function LinkedOpinion({ field, inputId, onChange, onOpenReference }) {
   const editor = useRef(null);
   useLayoutEffect(() => {
     const element = editor.current;
@@ -36,7 +36,8 @@ export default function LinkedOpinion({ field, inputId, onChange }) {
       if (typeof part === "string")
         fragment.append(document.createTextNode(part));
       else {
-        const token = document.createElement("span");
+        const token = document.createElement(onOpenReference ? "a" : "span");
+        if (onOpenReference) token.href = "#df-input-" + part.field.split("|")[0];
         token.className = "df-reference-token";
         token.dataset.reference = part.field;
         token.setAttribute("contenteditable", "false");
@@ -64,6 +65,12 @@ export default function LinkedOpinion({ field, inputId, onChange }) {
       contentEditable
       suppressContentEditableWarning
       onInput={changed}
+      onClick={(event) => {
+        const token = event.target.closest("a[data-reference]");
+        if (!token) return;
+        event.preventDefault();
+        onOpenReference?.(token.dataset.reference);
+      }}
       onPaste={(event) => {
         event.preventDefault();
         const text = event.clipboardData.getData("text/plain");

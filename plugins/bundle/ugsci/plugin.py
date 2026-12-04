@@ -853,7 +853,7 @@ class UGSciPlugin:
             )
 
     async def _on_startup(self) -> None:
-        """Warm assets and reattach durable simulation monitors."""
+        """Reattach durable monitors. Avatar routes cache on demand."""
         logger.info("[%s] Startup hook executed", PLUGIN_ID)
         try:
             from .engine.tools.launcher import recover_persisted_jobs
@@ -870,7 +870,6 @@ class UGSciPlugin:
                 "[%s] Failed to recover simulation jobs",
                 PLUGIN_ID,
             )
-        await asyncio.to_thread(_prewarm_avatar_cache)
 
     async def _on_startup_sync_skills(self) -> None:
         """Synchronize bundled skills into the shared pool."""

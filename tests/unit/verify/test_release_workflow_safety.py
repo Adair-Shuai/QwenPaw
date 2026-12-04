@@ -2130,3 +2130,221 @@ def test_application_version_preparation_commits_and_repacks_real_artifact(
         ],
     )
     assert json.loads(published_manifest)["version"] == "1.0.1"
+
+
+def test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket():
+    channel = yaml.safe_load(_workflow("channel-release.yml"))
+    plugins = yaml.safe_load(_workflow("plugins-release.yml"))
+    assert (
+        channel["concurrency"]["group"]
+        == plugins["concurrency"]["group"]
+        == "oss-production-metadata"
+    )
+    assert (
+        channel["env"]["OSS_BUCKET"]
+        == "${{ vars.OSS_BUCKET || 'ugsci-download' }}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("previous", "candidate", "allowed"),
+    [
+        ("2.3.1b2", "2.3.1b10", True),
+        ("2.3.1", "2.3.1", True),
+        ("2.3.1", "2.3.1b10", False),
+    ],
+)
+def test_core_latest_monotonic_check_runs_before_promotion(
+    tmp_path,
+    previous,
+    candidate,
+    allowed,
+):
+    jobs = yaml.safe_load(_workflow("release-resume.yml"))["jobs"]
+    step = next(
+        s["run"]
+        for s in jobs["promote-release-metadata"]["steps"]
+        if s.get("name")
+        == "Promote core version and component pointers atomically"
+    )
+    command = 'python - "$RUNNER_TEMP/previous-core-latest.json"'
+    assert step.index(command) < step.index(
+        "printf '%s\\t%s\\t%s\\n' 'ugsci-core-latest.json'",
+    )
+    check = step.split(command + " <<'PY'\n", 1)[1].split("\nPY", 1)[0]
+    (tmp_path / "previous.json").write_text(json.dumps({"version": previous}))
+    (tmp_path / "ugsci-core-latest.json").write_text(
+        json.dumps({"version": candidate}),
+    )
+    result = subprocess.run(
+        [sys.executable, "-", "previous.json"],
+        input=check,
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert (result.returncode == 0) is allowed, result.stderr
+
+
+def test_standalone_host_verification_precedes_oss_upload():
+    steps = yaml.safe_load(_workflow("component-release.yml"))["jobs"][
+        "build-components"
+    ]["steps"]
+    names = [s.get("name") for s in steps]
+    resolve = names.index("Resolve current desktop release for this platform")
+    checkout = names.index("Check out the advertised desktop sources")
+    verify = names.index(
+        "Verify standalone release against the published desktop host",
+    )
+    upload = names.index("Upload immutable component artifacts first")
+    assert resolve < checkout < verify < upload
+    assert all(
+        steps[n]["if"] == "inputs.upload_to_oss"
+        for n in (resolve, checkout, verify, upload)
+    )
+    assert (
+        steps[checkout]["with"]["ref"]
+        == "refs/tags/${{ steps.published-desktop.outputs.tag }}"
+    )
+    guard = steps[verify]
+    assert (
+        guard["env"]["COMPONENT_SIGNING_PRIVATE_KEY"]
+        == "${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}"
+    )
+    assert (
+        "--desktop-source .published-desktop --standalone-manifests"
+        in guard["run"]
+    )
+    assert '--local "$pointer" --remote "$remote_pointer"' in guard["run"]
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_channel_catalog_readback_failure_restores_indexes(
+    monkeypatch,
+    existing,
+):
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts/pack"))
+    from patch_main_index import publish_channel_indexes
+
+    workflow = _workflow("channel-release.yml")
+    assert "publish_channel_indexes(store," in workflow
+    plugin, main = "metadata/plugins/index.json", "metadata/index.json"
+    originals = (
+        {plugin: b'{"files":{}}', main: b'{"products":{}}'} if existing else {}
+    )
+    objects = dict(originals)
+    writes = []
+
+    def put(key, data, headers):
+        assert headers is not None
+        writes.append(key)
+        objects[key] = b"partial" if key == main and len(writes) == 2 else data
+
+    store = SimpleNamespace(
+        read=objects.get,
+        bucket=SimpleNamespace(put_object=put, delete_object=objects.pop),
+    )
+    with pytest.raises(RuntimeError, match="read-back mismatch"):
+        publish_channel_indexes(store, {"files": {"demo": {}}})
+    assert writes[:2] == [plugin, main]
+    assert objects == originals
+
+    publish_channel_indexes(store, {"files": {"demo": {}}})
+    assert (
+        json.loads(objects[main])["products"]["plugins"]["index_url"]
+        == "/" + plugin
+    )
+    published_main = objects[main]
+    count = len(writes)
+    publish_channel_indexes(store, {"files": {"another": {}}})
+    assert writes[count:] == [plugin]
+    assert objects[main] == published_main
+    assert set(json.loads(objects[plugin])["files"]) == {"demo", "another"}
+
+    # A read outage after a successful write must not prevent restoration.
+    snapshot = dict(objects)
+    count = len(writes)
+
+    def read(key):
+        if len(writes) > count:
+            raise OSError("catalog reads unavailable")
+        return objects.get(key)
+
+    store.read = read
+    with pytest.raises(RuntimeError, match="Catalog restore failed"):
+        publish_channel_indexes(store, {"files": {"third": {}}})
+    assert objects == snapshot
+
+
+def test_stale_draft_preflight_fails_closed_before_finalize(monkeypatch):
+    jobs = yaml.safe_load(_workflow("release-resume.yml"))["jobs"]
+    step = next(
+        s
+        for s in jobs["resolve"]["steps"]
+        if s.get("name")
+        == "Reject a stale draft before building or publishing it"
+    )
+    assert "was_draft" in step["if"] and "resolve" in jobs["finalize"]["needs"]
+    final_steps = jobs["finalize"]["steps"]
+    publish = next(
+        i
+        for i, item in enumerate(final_steps)
+        if item.get("name") == "Publish the release"
+    )
+    final_guard = next(s for s in final_steps if s.get("name") == step["name"])
+    assert final_steps.index(final_guard) < publish
+    for guard, source in (
+        (step, "steps.pick"),
+        (final_guard, "needs.resolve"),
+    ):
+        assert f"{source}.outputs.was_draft" in guard["if"]
+        assert f"{source}.outputs.tag" in guard["env"]["TAG"]
+    assert final_guard["run"] == step["run"]
+    assert (
+        jobs["finalize"]["concurrency"]
+        == jobs["promote-release-metadata"]["concurrency"]
+    )
+    code = step["run"].split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+
+    class Missing(Exception):
+        pass
+
+    bucket = SimpleNamespace(
+        get_object=lambda key: BytesIO(b'{"version":"2.1.0"}'),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "oss2",
+        SimpleNamespace(
+            Auth=lambda *args: None,
+            Bucket=lambda *args: bucket,
+            exceptions=SimpleNamespace(NoSuchKey=Missing),
+        ),
+    )
+    for key in (
+        "OSS_ACCESS_KEY_ID",
+        "OSS_ACCESS_KEY_SECRET",
+        "OSS_ENDPOINT",
+        "OSS_BUCKET",
+    ):
+        monkeypatch.setenv(key, "fixture")
+    monkeypatch.setenv("TAG", "v2.0.0")
+    with pytest.raises(SystemExit, match="stale"):
+        exec(code, {})
+    monkeypatch.setenv("TAG", "v2.1.0")
+    exec(code, {})
+
+    def missing(key):
+        assert key == "metadata/ugsci-core-latest.json"
+        raise Missing(key)
+
+    bucket.get_object = missing
+    exec(code, {})
+
+    def unreadable(key):
+        raise PermissionError(key)
+
+    bucket.get_object = unreadable
+    with pytest.raises(PermissionError):
+        exec(code, {})

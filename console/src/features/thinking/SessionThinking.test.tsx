@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { createRef, type ReactNode } from "react";
+import { SessionModelControlContext, type SessionModelControl } from "./sessionModelControl";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/common_setup";
@@ -182,6 +183,28 @@ vi.mock("../../pages/Chat/ModelSelector/ModelPickerPopover", () => ({
     </>
   ),
 }));
+
+it("opens the current session model picker without saving or accepting another chat's failure", async () => {
+  const scope = {agentId: "owner", sessionId: "runtime", chatId: "chat"};
+  const controls = createRef<SessionModelControl>();
+  vi.mocked(sessionThinkingApi.get).mockResolvedValue({...effortView, model_source: "session"});
+  renderWithProviders(
+    <SessionModelControlContext.Provider value={controls}>
+      <SessionThinking {...scope} />
+    </SessionModelControlContext.Provider>,
+  );
+  const trigger = screen.getByRole("button", {name: "thinkingControl.title"});
+  await waitFor(() => expect(trigger).toHaveTextContent("Reasoning model"));
+  for (const wrong of [{agentId:"mentioned-peer"},{sessionId:"stale"},{chatId:"other"}]) {
+    act(() => controls.current!.open({...scope, ...wrong}));
+    expect(trigger).toHaveAttribute("aria-expanded","false");
+  }
+  act(() => controls.current!.open(scope));
+  expect(trigger).toHaveAttribute("aria-expanded","true");
+  expect(screen.getByText("thinkingControl.modelSource.session")).toBeVisible();
+  expect(sessionThinkingApi.set).not.toHaveBeenCalled();
+  expect(resetSessionModel).not.toHaveBeenCalled();
+});
 
 it("reports decision configuration without a second decision-model switch", async () => {
   const onDecisionConfiguredChange = vi.fn();
@@ -447,6 +470,16 @@ it("keeps the new depth visible while saving instead of reverting the indicator"
   expect(
     screen.getByRole("img", { name: "thinkingControl.intensive" }),
   ).toBeInTheDocument();
+});
+
+it("explains chat-only edits even when the effective model comes from the agent", async () => {
+  vi.mocked(sessionThinkingApi.get).mockResolvedValue({
+    ...effortView,
+    model_source: "agent",
+  });
+  renderWithProviders(<SessionThinking agentId="qa" sessionId="s" chatId="c" />);
+  expect(await screen.findByText("thinkingControl.modelSource.agent")).toBeVisible();
+  expect(screen.getByText("thinkingControl.sessionScope")).toBeVisible();
 });
 
 it("ignores a scoped model change for another Chat", async () => {

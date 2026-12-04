@@ -11,6 +11,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, Optional, Union
 
@@ -44,6 +45,7 @@ from ...utils.logging import LOG_FILE_PATH, sanitize_log_value
 from ..agent_context import get_agent_for_request
 from ..approvals.display import approval_display_fields
 from ..chats.models import ChatUpdate
+from ..chats.resolver import read_routed_console_state
 from ..chats.title_generator import generate_and_update_title
 from ..replay_snapshot import ReplayPrefix
 from ..task_tracker import REPLAY_END_SSE, RunUnavailableError
@@ -176,6 +178,7 @@ async def _persist_pending_model_settings(workspace, chat, request_context):
             workspace,
             preference,
             session_model(chat.meta),
+            meta=chat.meta,
         )
         if preference.level != f"inherit" and view[f"reason"] is not None:
             raise HTTPException(422, f"Invalid session thinking setting")
@@ -446,22 +449,17 @@ def _chat_registration_fields(native_payload: dict[str, Any]) -> dict:
     request_context = native_payload["meta"].get("request_context")
     if not isinstance(request_context, dict):
         return {}
-    if request_context.get("_spawn_subagent") is not True:
+    if request_context.get("_spawn_subagent") is True:
+        lineage = request_context
+    elif isinstance(request_context.get("_inter_agent_chat"), dict):
+        lineage = request_context["_inter_agent_chat"]
+    else:
         return {}
     return {
         "source": "subagent",
-        "parent_session_id": (
-            str(
-                request_context.get("parent_session_id") or "",
-            )
-            or None
-        ),
-        "root_session_id": (
-            str(
-                request_context.get("root_session_id") or "",
-            )
-            or None
-        ),
+        "parent_session_id": str(lineage.get("parent_session_id") or "")
+        or None,
+        "root_session_id": str(lineage.get("root_session_id") or "") or None,
     }
 
 
@@ -537,6 +535,15 @@ async def post_console_chat(
             status_code=503,
             detail="Channel Console not found",
         )
+    owner_header = request.headers.get("X-Agent-Id")
+    owner = workspace
+    if (
+        target_agent_id
+        and isinstance(owner_header, str)
+        and owner_header
+        and owner_header != target_agent_id
+    ):
+        owner = await get_agent_for_request(request)
     try:
         native_payload = _extract_session_and_payload(request_data)
     except ValueError as e:
@@ -567,14 +574,14 @@ async def post_console_chat(
     name, first_text = _extract_placeholder_name(
         native_payload["content_parts"],
     )
-    chat = await workspace.chat_manager.get_or_create_chat(
+    chat = await owner.chat_manager.get_or_create_chat(
         session_id,
         native_payload["sender_id"],
         native_payload["channel_id"],
         name=name,
         **_chat_registration_fields(native_payload),
     )
-    tracker = workspace.task_tracker
+    tracker = owner.task_tracker
 
     replay_prefix: list[str] | ReplayPrefix = []
     if is_reconnect:
@@ -586,73 +593,16 @@ async def post_console_chat(
             # history. Returning a JSON null here left the chat blank.
             return _empty_sse_response()
     else:
-        # The web UI allocates a Chat UUID before its first message. Give
-        # that explicit placeholder the same first-turn naming behavior as
-        # get_or_create_chat, without overwriting a user's renamed Chat.
-        if (
-            first_text
-            and not chat.last_finished_at
-            and chat.meta.get("console_placeholder_name") == chat.name
-        ):
-            renamed = await workspace.chat_manager.patch_chat_if_name_matches(
-                chat.id,
-                chat.name,
-                ChatUpdate(name=name),
-            )
-            if renamed is not None:
-                chat = renamed
-        chat = await _persist_pending_project_dirs(
+        chat, queue = await _start_console_run(
+            owner,
             workspace,
+            tracker,
             chat,
+            first_text,
+            name,
             native_payload,
+            console_channel,
         )
-        # Project directories are resolved exactly once, inside
-        # ContextVarsSetupHook (from the chat meta persisted above);
-        # the router no longer pre-resolves or injects them.
-
-        from ..steering import SteeringController
-
-        steering = None
-        if (
-            getattr(getattr(workspace, "config", None), "backend", None)
-            == "qwenpaw"
-        ):
-            steering = SteeringController(workspace, chat)
-        try:
-            queue, is_new_run = await tracker.attach_or_start(
-                chat.id,
-                native_payload,
-                console_channel.stream_one,
-                owner=workspace,
-                steering=steering,
-                on_succeeded=workspace.chat_manager.mark_chat_finished,
-                can_start=lambda: workspace.chat_manager.can_start_run(
-                    chat.id,
-                ),
-            )
-        except RunUnavailableError as exc:
-            raise HTTPException(409, str(exc)) from exc
-        if not is_new_run:
-            await tracker.detach_subscriber(chat.id, queue)
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "A task is already running for this chat. Wait for it "
-                    "to finish or use a different session_id."
-                ),
-            )
-
-        # Title generation is only needed when starting a new run.
-        if first_text and chat.name == name:
-            asyncio.create_task(
-                generate_and_update_title(
-                    workspace=workspace,
-                    chat_id=chat.id,
-                    user_message=first_text,
-                    placeholder_name=name,
-                    request=native_payload,
-                ),
-            )
 
     relay_run = request.headers.get("X-QwenPaw-Relay-Run")
     if relay_run:
@@ -694,6 +644,97 @@ async def post_console_chat(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+async def _start_console_run(
+    owner,
+    workspace,
+    tracker,
+    chat,
+    first_text,
+    name,
+    native_payload,
+    console_channel,
+):
+    recovered = await read_routed_console_state(owner.agent_id, chat)
+    if recovered:
+        await owner.session.seed_session_state(
+            chat.session_id,
+            chat.user_id,
+            chat.channel,
+            recovered,
+        )
+    # The web UI allocates a Chat UUID before its first message. Give
+    # that explicit placeholder the same first-turn naming behavior as
+    # get_or_create_chat, without overwriting a user's renamed Chat.
+    if (
+        first_text
+        and not chat.last_finished_at
+        and chat.meta.get("console_placeholder_name") == chat.name
+    ):
+        renamed = await owner.chat_manager.patch_chat_if_name_matches(
+            chat.id,
+            chat.name,
+            ChatUpdate(name=name),
+        )
+        if renamed is not None:
+            chat = renamed
+    chat = await _persist_pending_project_dirs(
+        owner,
+        chat,
+        native_payload,
+    )
+    # Project directories are resolved exactly once, inside
+    # ContextVarsSetupHook (from the chat meta persisted above);
+    # the router no longer pre-resolves or injects them.
+
+    from ..steering import SteeringController
+
+    steering = None
+    if (
+        getattr(getattr(workspace, "config", None), "backend", None)
+        == "qwenpaw"
+    ):
+        steering = SteeringController(owner, chat)
+    stream_one = console_channel.stream_one
+    if owner is not workspace:
+        stream_one = partial(stream_one, conversation_workspace=owner)
+    try:
+        queue, is_new_run = await tracker.attach_or_start(
+            chat.id,
+            native_payload,
+            stream_one,
+            owner=owner,
+            steering=steering,
+            on_succeeded=owner.chat_manager.mark_chat_finished,
+            can_start=lambda: owner.chat_manager.can_start_run(
+                chat.id,
+            ),
+        )
+    except RunUnavailableError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not is_new_run:
+        await tracker.detach_subscriber(chat.id, queue)
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "A task is already running for this chat. Wait for it "
+                "to finish or use a different session_id."
+            ),
+        )
+
+    # Title generation is only needed when starting a new run.
+    if first_text and chat.name == name:
+        asyncio.create_task(
+            generate_and_update_title(
+                workspace=owner,
+                chat_id=chat.id,
+                user_message=first_text,
+                placeholder_name=name,
+                request=native_payload,
+            ),
+        )
+    return chat, queue
 
 
 @router.post(

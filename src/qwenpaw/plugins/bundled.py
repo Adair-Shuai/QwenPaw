@@ -43,6 +43,7 @@ import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from ..bundled_plugin_policy import eligible_bundled_source
 from ..update_policy import DEFAULT_PRESERVE_PATHS
 from ..utils.windows_paths import io_path, remove_tree, retry_windows_io
 
@@ -1131,6 +1132,8 @@ def ensure_bundled_plugins_installed(
                     "Skipping bundled sync for remotely updated plugin '%s'",
                     plugin_id,
                 )
+                continue
+            if not eligible_bundled_source(bundled_dir, bundled_manifest):
                 continue
             if plugin_id in _BUNDLED_EXCLUDE:
                 logger.debug(

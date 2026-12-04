@@ -11,6 +11,7 @@ import {
   Shield,
 } from "lucide-react";
 import { Tooltip } from "antd";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { ChatWelcome } from "./ChatWelcome";
 import { useSessionListStore } from "@/stores/sessionListStore";
 import { useApprovalContext } from "@/contexts/ApprovalContext";
@@ -35,6 +36,9 @@ export default function ChatHome({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const root = useRef<HTMLElement>(null);
+  const title = t(currentSessionId ? "chat.history.empty" : "chat.home.title");
+  const description =
+    welcome.description || (!currentSessionId && t("chat.home.description"));
   // The shared store is cleared synchronously when the selected agent changes.
   const sessions = useSessionListStore((s) => s.sessions);
   const { approvals } = useApprovalContext();
@@ -102,18 +106,21 @@ export default function ChatHome({
       ref={root}
       data-chat-home
       className={styles.home}
-      aria-label={t("chat.home.title")}
+      aria-label={title}
     >
       <div className={styles.intro}>
         <div className={styles.avatar}>
-          {typeof welcome.avatar === "string" ? (
+          {typeof welcome.avatar === "string" && welcome.avatar.endsWith("ugsci-mono/avatars/assistant-256.png") ? (
+            <AgentAvatar id={agentId} size={36} />
+          ) : typeof welcome.avatar === "string" ? (
             <img src={welcome.avatar} alt="" />
           ) : (
             welcome.avatar
           )}
         </div>
-        <h2>{customGreeting ? welcome.greeting : t("chat.home.title")}</h2>
-        <p>{welcome.description || t("chat.home.description")}</p>
+        <h2>{customGreeting ? welcome.greeting : title}</h2>
+        {customGreeting && currentSessionId && <p>{title}</p>}
+        {description && <p>{description}</p>}
       </div>
       {!currentSessionId && recent.length > 0 && (
         <section className={styles.recent} aria-label={t("chat.home.resume")}>

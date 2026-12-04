@@ -47,9 +47,8 @@ class SessionLoadHook(LifecycleHook):
     async def run(self, ctx: HookContext) -> HookResult:
         if _is_ephemeral_request(ctx):
             return HookResult()
-        if ctx.workspace is None:
-            return HookResult()
-        session = getattr(ctx.workspace, "session", None)
+        workspace = getattr(ctx, "conversation_workspace", ctx.workspace)
+        session = getattr(workspace, "session", None)
         if session is None:
             return HookResult()
         try:
@@ -99,9 +98,10 @@ class SessionSaveHook(LifecycleHook):
         ctx.extras[SESSION_SAVE_SUCCEEDED_KEY] = False
         if _is_ephemeral_request(ctx):
             return HookResult()
-        if ctx.workspace is None or ctx.agent is None:
+        if ctx.agent is None:
             return HookResult()
-        session = getattr(ctx.workspace, "session", None)
+        workspace = getattr(ctx, "conversation_workspace", ctx.workspace)
+        session = getattr(workspace, "session", None)
         if session is None:
             return HookResult()
         try:

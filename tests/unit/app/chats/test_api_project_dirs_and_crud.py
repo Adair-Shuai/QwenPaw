@@ -12,6 +12,8 @@ the effective project-directory projection can be asserted on its own.
 
 from __future__ import annotations
 
+import json
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -22,7 +24,9 @@ from agentscope.state import AgentState
 from fastapi import BackgroundTasks, HTTPException
 
 from qwenpaw.app.chats import api as chats_api
-from qwenpaw.app.chats.models import BatchArchiveResult, ChatSpec
+from qwenpaw.app.chats.models import BatchArchiveResult, ChatSpec, ChatsFile
+from qwenpaw.app.chats.repo.json_repo import JsonChatRepository
+from qwenpaw.app.chats.session import SafeJSONSession, session_filename
 
 
 def _spec(
@@ -644,7 +648,9 @@ def _state_with_context(text: str) -> dict:
         content=[TextBlock(type="text", text=text)],
         role="user",
     )
-    return {"agent": {"state": AgentState(context=[msg]).model_dump()}}
+    return {
+        "agent": {"state": AgentState(context=[msg]).model_dump(mode="json")},
+    }
 
 
 @pytest.fixture(name="chat_config_loader")
@@ -681,6 +687,104 @@ async def test_get_chat_missing_spec_is_404(chat_config_loader) -> None:
     chat_config_loader.assert_not_awaited()
     assert raised.value.status_code == 404
     assert raised.value.detail == "Chat not found: gone"
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["routed", "local-history", "other-user", "ambiguous", "app-owned"],
+)
+async def test_resolves_completed_first_turn_assignment_from_placeholder(
+    tmp_path,
+    chat_config_loader,
+    monkeypatch,
+    scenario,
+) -> None:
+    runtime_id = "1795351396489-test"
+    source = _spec(
+        "sender-chat",
+        session_id=runtime_id,
+        meta={"console_placeholder_name": "@Expert"},
+    )
+    target = _spec(
+        "expert-chat",
+        session_id=runtime_id,
+        user_id="other" if scenario == "other-user" else source.user_id,
+        meta=(
+            {"pawapp": {"app_id": "private"}}
+            if scenario == "app-owned"
+            else {}
+        ),
+    )
+    target.created_at = source.created_at + timedelta(seconds=1)
+    target.last_finished_at = target.created_at + timedelta(seconds=1)
+    profiles = {}
+
+    async def save_chat(agent_id, chat, *, history):
+        workspace = tmp_path / agent_id
+        workspace.mkdir()
+        profiles[agent_id] = SimpleNamespace(
+            workspace_dir=str(workspace),
+            enabled=True,
+        )
+        repo = JsonChatRepository(workspace / "chats.json")
+        await repo.save(ChatsFile(chats=[chat]))
+        if history:
+            session_dir = workspace / "sessions" / chat.channel
+            session_dir.mkdir(parents=True)
+            filename = session_filename(chat.session_id, chat.user_id)
+            (session_dir / filename).write_text(
+                json.dumps(_state_with_context(history)),
+                encoding="utf-8",
+            )
+
+    await save_chat(
+        "sender",
+        source,
+        history="Existing local turn" if scenario == "local-history" else None,
+    )
+    await save_chat("expert", target, history="Recovered question")
+    if scenario == "ambiguous":
+        await save_chat(
+            "other-expert",
+            target.model_copy(update={"id": "other-expert-chat"}),
+            history="Another question",
+        )
+    config = SimpleNamespace(agents=SimpleNamespace(profiles=profiles))
+    monkeypatch.setattr(chats_api, "load_config", lambda: config)
+
+    monkeypatch.setattr(
+        "qwenpaw.app.chats.resolver.load_config",
+        lambda: config,
+    )
+
+    resolution = await chats_api.resolve_chat(source.id, "sender")
+
+    assert (resolution.agent_id, resolution.chat.id) == ("sender", source.id)
+    sender_session = SafeJSONSession(str(tmp_path / "sender" / "sessions"))
+    history = await chats_api.get_chat(
+        chat_id=resolution.chat.id,
+        include_app_owned=False,
+        mgr=_mgr(get_chat=AsyncMock(return_value=source)),
+        session=sender_session,
+        workspace=_chat_workspace(agent_id=resolution.agent_id),
+    )
+    if scenario in {"routed", "local-history"}:
+        assert len(history.messages) == 1
+        expected = (
+            "Recovered question"
+            if scenario == "routed"
+            else "Existing local turn"
+        )
+        assert expected in history.messages[0].model_dump_json()
+    else:
+        assert history.messages == []
+    if scenario == "routed":
+        assert not await sender_session.get_session_state_dict(
+            runtime_id,
+            source.user_id,
+            source.channel,
+        )
+    chat_config_loader.assert_awaited_once_with("sender")
 
 
 async def test_get_chat_projects_context_messages(chat_config_loader) -> None:

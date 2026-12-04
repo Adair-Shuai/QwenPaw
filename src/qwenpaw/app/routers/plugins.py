@@ -42,7 +42,7 @@ from ...distribution import (
     EXTERNAL_PLUGIN_UPGRADE_HOSTS,
     upgrade_source_requires_digest,
 )
-from ...utils.windows_paths import copy_tree
+from ...utils.windows_paths import copy_tree, remove_tree
 
 from ...plugins.archive import find_plugin_root, safe_extract_zip
 from ...plugins.dependency_upgrade import (
@@ -83,7 +83,8 @@ def dependency_http_error(exc):
     instructions = {
         "DEPENDENCY_ENVIRONMENT_AMBIGUOUS": (
             "Check the candidate versions and module sources in the plugin's "
-            "dependency diagnostics. Align conflicting requirements before retrying."
+            "dependency diagnostics. Align conflicting requirements "
+            "before retrying."
         ),
         "DEPENDENCY_UNSATISFIED": (
             "Resolve the missing dependency requirements, then "
@@ -1376,6 +1377,30 @@ async def install_plugin(
     }
 
 
+def _prune_upgrade_backups(current: Path, plugin_id: str) -> None:
+    """Keep the current snapshot and two previous snapshots of this plugin."""
+    from ...components.update import _is_link_like
+
+    # copytree preserves the source directory timestamp. Date the completed
+    # backup itself so subsequent upgrades can retain snapshots in order.
+    os.utime(current, None)
+    pattern = re.compile(re.escape(plugin_id) + r"-[0-9a-f]{32}")
+    previous = sorted(
+        (
+            path
+            for path in current.parent.iterdir()
+            if path != current
+            and pattern.fullmatch(path.name)
+            and not _is_link_like(path)
+            and path.is_dir()
+        ),
+        key=lambda path: path.stat().st_mtime_ns,
+        reverse=True,
+    )
+    for path in previous[2:]:
+        remove_tree(path)
+
+
 @router.post(
     "/replace",
     summary="Replace an installed plugin from an approved catalog",
@@ -1457,12 +1482,17 @@ async def replace_installed_plugin(
 
         if not retained_archive.is_file():
             return None
-        await asyncio.to_thread(
+        queued = await asyncio.to_thread(
             queue_downloaded_plugin,
             body,
             retained_archive,
             dependency_operation_id=dependency_operation_id,
         )
+        if queued is False:
+            raise HTTPException(
+                status_code=409,
+                detail="A newer plugin update is already queued",
+            )
         return {
             "id": plugin_id,
             "name": plugin_id,
@@ -1514,7 +1544,7 @@ async def replace_installed_plugin(
                 temp_dir,
             )
         else:
-            # Preservation writes into the candidate after the old instance stops.
+            # Write preserved files after the old instance stops.
             source_path = temp_dir / "candidate"
             await run_sync_io(copy_tree, bundled_source, source_path)
 
@@ -1554,6 +1584,10 @@ async def replace_installed_plugin(
                     },
                 )
             backup_root = plugins_dir.parent / "plugin-upgrades" / "backups"
+            from ...components.update import _is_link_like
+
+            if _is_link_like(backup_root) or _is_link_like(backup_root.parent):
+                raise ValueError("Invalid plugin backup directory")
             await run_sync_io(
                 backup_root.mkdir,
                 parents=True,
@@ -1563,74 +1597,80 @@ async def replace_installed_plugin(
                 backup_root / f"{plugin_id}-{uuid.uuid4().hex}"
             )
             backup_path = concrete_backup_path
-            await run_sync_io(
-                copy_tree,
-                destination,
-                concrete_backup_path,
+            try:
+                await run_sync_io(copy_tree, destination, concrete_backup_path)
+            except BaseException:
+                await run_sync_io(
+                    remove_tree,
+                    concrete_backup_path,
+                    ignore_errors=True,
+                )
+                raise
+            try:
+                await run_sync_io(
+                    _prune_upgrade_backups,
+                    concrete_backup_path,
+                    plugin_id,
+                )
+            except OSError:
+                logger.warning(
+                    "Could not prune upgrade backups for %s",
+                    plugin_id,
+                    exc_info=True,
+                )
+
+            from ...components.update import (
+                ComponentUpdater,
+                ComponentUpdatePlan,
+            )
+            from ...components.runtime_updates import (
+                preserve_candidate_data,
+            )
+            from ...update_policy import DEFAULT_PRESERVE_PATHS
+
+            preservation = ComponentUpdater(
+                public_key_b64="",
+                managed_components={plugin_id},
+                core_version="0.0.0",
+                backup_root=plugins_dir.parent / "components" / "backups",
+            )
+            preserve_paths = (
+                (*DEFAULT_PRESERVE_PATHS, "visualization/data")
+                if plugin_id == "ugsci"
+                else DEFAULT_PRESERVE_PATHS
+            )
+            plan = ComponentUpdatePlan(
+                plugin_id,
+                current_manifest.version,
+                incoming_manifest.version,
+                "full",
+                "",
+                "",
+                "",
+                preserve_paths,
+                None,
             )
 
-            if body.defer_if_needed or cached is not None:
-                from ...components.update import (
-                    ComponentUpdater,
-                    ComponentUpdatePlan,
-                )
-                from ...components.runtime_updates import (
+            async def preserve(_plugin_id):
+                await asyncio.to_thread(
                     preserve_candidate_data,
-                )
-                from ...update_policy import DEFAULT_PRESERVE_PATHS
-
-                preservation = ComponentUpdater(
-                    public_key_b64="",
-                    managed_components={plugin_id},
-                    core_version="0.0.0",
-                    backup_root=plugins_dir.parent / "components" / "backups",
-                )
-                preserve_paths = (
-                    (*DEFAULT_PRESERVE_PATHS, "visualization/data")
-                    if plugin_id == "ugsci"
-                    else DEFAULT_PRESERVE_PATHS
-                )
-                plan = ComponentUpdatePlan(
-                    plugin_id,
-                    current_manifest.version,
-                    incoming_manifest.version,
-                    "full",
-                    "",
-                    "",
-                    "",
-                    preserve_paths,
-                    None,
-                )
-
-                async def preserve(_plugin_id):
-                    await asyncio.to_thread(
-                        preserve_candidate_data,
-                        preservation,
-                        plan,
-                        destination,
-                        source_path,
-                    )
-
-                if loader.get_loaded_plugin(plugin_id) is None:
-                    await preserve(plugin_id)
-                record = await _load_plugin_with_optional_force_reinstall(
-                    loader,
-                    request,
+                    preservation,
+                    plan,
+                    destination,
                     source_path,
-                    force=True,
-                    **_interrupt_options(body.interrupt_tasks),
-                    after_force_unload=preserve,
-                    installation_source=body.source,
                 )
-            else:
-                record = await _load_plugin_with_optional_force_reinstall(
-                    loader,
-                    request,
-                    source_path,
-                    force=True,
-                    **_interrupt_options(body.interrupt_tasks),
-                    installation_source=body.source,
-                )
+
+            if loader.get_loaded_plugin(plugin_id) is None:
+                await preserve(plugin_id)
+            record = await _load_plugin_with_optional_force_reinstall(
+                loader,
+                request,
+                source_path,
+                force=True,
+                **_interrupt_options(body.interrupt_tasks),
+                after_force_unload=preserve,
+                installation_source=body.source,
+            )
     except HTTPException:
         raise
     except (DependencyUpgradeRequired, SharedDependencyError) as exc:
@@ -1669,14 +1709,22 @@ async def replace_installed_plugin(
     finally:
         await loader.cleanup_preparation_source(temp_dir)
 
+    from ...plugins.install_lock import InstallLockError
     from ...plugins.downloaded_updates import acknowledge_downloaded_plugin
 
-    await asyncio.to_thread(
-        acknowledge_downloaded_plugin,
-        plugin_id,
-        record.manifest.version,
-        pending_operation,
-    )
+    try:
+        await asyncio.to_thread(
+            acknowledge_downloaded_plugin,
+            plugin_id,
+            record.manifest.version,
+            pending_operation,
+        )
+    except (OSError, TimeoutError, InstallLockError):
+        logger.warning(
+            "Installed %s but could not acknowledge its queue entry",
+            plugin_id,
+            exc_info=True,
+        )
     return {
         "id": record.manifest.id,
         "name": record.manifest.name,
@@ -2448,7 +2496,6 @@ async def oss_proxy(request: Request, path: str, refresh: bool = False):
             clean_path,
             force=refresh,
         )
-        from fastapi.responses import Response
 
         etag = f'"{hashlib.sha256(content).hexdigest()}"'
         headers = {

@@ -1,5 +1,5 @@
 import { ModelPickerPopover } from "../../pages/Chat/ModelSelector/ModelPickerPopover";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Spin, Tooltip } from "antd";
 import { ChevronDown, ArrowLeft, RotateCcw, Layers2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -25,6 +25,7 @@ import {
   waitForSessionThinkingWrites,
 } from "./sessionThinkingWrites";
 import styles from "./thinking.module.less";
+import { SessionModelControlContext } from "./sessionModelControl";
 
 export function SessionThinking({
   agentId,
@@ -38,6 +39,7 @@ export function SessionThinking({
   onDecisionConfiguredChange?: (configured: boolean | undefined) => void;
 }) {
   const { t } = useTranslation();
+  const modelControl = useContext(SessionModelControlContext);
   const { message } = useAppMessage();
   // Notifications can change without changing the session or its pending load.
   const loadMessageRef = useRef(message);
@@ -87,6 +89,15 @@ export function SessionThinking({
       }
     }
   }, [agentId, chatId, sessionId, identity, scope, onDecisionConfiguredChange]);
+  useImperativeHandle(modelControl, () => ({
+    open(target) {
+      if (target.agentId !== agentId || target.sessionId !== sessionId ||
+          (target.chatId ?? null) !== (chatId ?? null)) return;
+      setChoosing(true);
+      setOpen(true);
+      void load();
+    },
+  }), [agentId, chatId, sessionId, load]);
   useEffect(() => {
     generation.current += 1;
     onDecisionConfiguredChange?.(undefined);
@@ -208,6 +219,12 @@ export function SessionThinking({
       }}
       content={
         <div className={showPicker ? styles.picker : styles.popover}>
+          <div className={styles.scopeNote}>
+            <strong>{t("thinkingControl.sessionScope")}</strong>
+            {view?.model_source && (
+              <span>{t(`thinkingControl.modelSource.${view.model_source}`)}</span>
+            )}
+          </div>
           {showPicker ? (
             <>
               {(view?.model || canReset) && (

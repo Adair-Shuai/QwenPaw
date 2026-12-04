@@ -16,6 +16,7 @@ from agentscope.message import ToolResultState
 
 from ...config.config import load_agent_config
 from ...config.utils import read_last_api
+from ...exceptions import ProviderDisabledError
 from ...constant import (
     DEFAULT_SPAWN_FOREGROUND_TIMEOUT_SECONDS,
     DEFAULT_STREAM_TASK_TIMEOUT_SECONDS,
@@ -37,6 +38,9 @@ DEFAULT_AGENT_API_TIMEOUT = 30.0
 AGENT_CHAT_STOP_TIMEOUT = 3.0
 MAX_SPAWN_BATCH_SIZE = 10
 MAX_SPAWN_BATCH_CONCURRENCY = 3
+_RECEIPT_HEADER_ESCAPES = str.maketrans(
+    {"%": "%25", "\r": "%0D", "\n": "%0A", "]": "%5D"},
+)
 
 
 def resolve_agent_api_base_url(base_url: Optional[str] = None) -> str:
@@ -66,12 +70,33 @@ def _normalize_api_base_url(base_url: Optional[str]) -> str:
     return base
 
 
-def _tool_text_response(text: str) -> ToolChunk:
+def _tool_text_response(
+    text: str,
+    *,
+    state: ToolResultState = ToolResultState.SUCCESS,
+) -> ToolChunk:
     return ToolChunk(
         is_last=True,
-        state=ToolResultState.SUCCESS,
+        state=state,
         content=[TextBlock(type="text", text=text)],
     )
+
+
+def _confirmed_provider_id(value: str) -> str | None:
+    """A remote or plugin error may only name a locally registered provider."""
+    from ...providers.provider_manager import ProviderManager
+
+    try:
+        provider = ProviderManager.get_instance().get_provider(value)
+        if (
+            provider is not None
+            and provider.enabled is False
+            and ProviderDisabledError.public_id(provider) == value
+        ):
+            return value
+    except Exception:
+        logger.debug("Could not confirm provider for expert error receipt")
+    return None
 
 
 def _cooperative_cancel_response(tool_name: str) -> ToolChunk | None:
@@ -261,6 +286,7 @@ def build_agent_chat_request(
     session_id: Optional[str] = None,
     from_agent: Optional[str] = None,
     root_session_id: Optional[str] = None,
+    parent_session_id: Optional[str] = None,
 ) -> tuple[str, Dict[str, Any], bool]:
     """Build the inter-agent chat payload and resolve the final session ID.
 
@@ -270,6 +296,7 @@ def build_agent_chat_request(
         session_id: Optional session ID override
         from_agent: Calling agent ID (for identity prefix)
         root_session_id: Root session ID for cross-session approval routing
+        parent_session_id: Calling tool's session; None for CLI conversations
 
     Returns:
         Tuple of (final_session_id, request_payload, text_was_prefixed)
@@ -281,7 +308,7 @@ def build_agent_chat_request(
         session_id,
     )
     final_text = ensure_agent_identity_prefix(text, caller_agent_id)
-    request_payload = {
+    request_payload: dict[str, Any] = {
         "session_id": final_session_id,
         "user_id": caller_agent_id,
         "input": [
@@ -294,6 +321,12 @@ def build_agent_chat_request(
             "root_agent_id": caller_agent_id,
         },
     }
+
+    if parent_session_id is not None:
+        request_payload["request_context"]["_inter_agent_chat"] = {
+            "parent_session_id": parent_session_id,
+            "root_session_id": root_session_id or parent_session_id,
+        }
 
     # Add root_session_id as top-level field for approval routing
     if root_session_id:
@@ -733,6 +766,7 @@ async def chat_with_agent(
         session_id=normalized_session_id,
         from_agent=None,
         root_session_id=final_root_session,
+        parent_session_id=caller_session_id,
     )
 
     try:
@@ -748,8 +782,40 @@ async def chat_with_agent(
         if cancel_response is None:
             raise
         return cancel_response
+    return await _agent_chat_response(response_data, final_session_id)
+
+
+async def _agent_chat_response(response_data, final_session_id):
     if not response_data:
         return _tool_text_response("(No response received)")
+
+    error = response_data.get("error")
+    if (
+        response_data.get("object") == "response"
+        and response_data.get("status") == "failed"
+        and response_data.get("session_id") == final_session_id
+        and isinstance(error, dict)
+        and error.get("code") == ProviderDisabledError.ERROR_CODE
+    ):
+        # Custom session IDs are caller-controlled. Keep them on one header
+        # line so they cannot introduce an unverified PROVIDER field.
+        session_header = final_session_id.translate(_RECEIPT_HEADER_ESCAPES)
+        receipt = (
+            f"ERROR: {ProviderDisabledError.ERROR_CODE}\n"
+            f"[SESSION: {session_header}]"
+        )
+        provider_id = error.get("provider_id")
+        if isinstance(
+            provider_id,
+            str,
+        ) and ProviderDisabledError.is_public_slug(provider_id):
+            confirmed = await asyncio.to_thread(
+                _confirmed_provider_id,
+                provider_id,
+            )
+            if confirmed:
+                receipt += f"\n[PROVIDER: {confirmed}]"
+        return _tool_text_response(receipt, state=ToolResultState.ERROR)
 
     return _tool_text_response(
         format_agent_chat_text(response_data, session_id=final_session_id),
@@ -846,6 +912,7 @@ async def submit_to_agent(
         session_id=normalized_session_id,
         from_agent=None,
         root_session_id=final_root_session,
+        parent_session_id=caller_session_id,
     )
 
     result = await asyncio.to_thread(

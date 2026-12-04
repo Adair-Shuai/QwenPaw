@@ -1,7 +1,13 @@
-import { equipmentMesh } from "./equipmentMesh.js";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { bounds } from "./model.js";
+import { expandedSpatialDrawing } from "./spatialLayout.js";
+import { kitAssetId, networkKit } from "./networkKit.js";
+import {
+  disposeGeometryAndMaterials,
+  equipmentInstance,
+  loadKitAssets,
+} from "./networkKitModels.js";
 const React = window.QwenPaw.host.React;
 const up = new T.Vector3(0, 1, 0);
 function cylinder(scene, start, end, r, material) {
@@ -15,7 +21,16 @@ function cylinder(scene, start, end, r, material) {
   scene.add(mesh);
   return mesh;
 }
-function buildScene(mount, model, onPick, onSensor, onFail) {
+function buildScene(
+  mount,
+  model,
+  onPick,
+  onSensor,
+  onFail,
+  schemes,
+  models,
+  expanded,
+) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
@@ -33,6 +48,7 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
   ]);
   const unit = 80 / Math.max(x1 - x0, y1 - y0, z1 - z0, 1),
     floor = -1;
+  const symbolScale = expanded ? 0.34 : 1;
   const position = ([east, north, z]) =>
     new T.Vector3(
       (east - (x0 + x1) / 2) * unit,
@@ -72,8 +88,12 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
   const fittings = new Map();
   for (const n of model.nodes) {
     const v = coords.get(n.id);
-    const part = equipmentMesh(n.type);
-    part.scale.setScalar(1.28);
+    const { part, ports } = equipmentInstance(
+      n.type,
+      schemes.get(n.id),
+      models,
+    );
+    part.scale.setScalar(1.28 * symbolScale);
     part.position.copy(v);
     const connected = model.pipes.find((p) => p.from === n.id || p.to === n.id);
     if (connected) {
@@ -82,28 +102,72 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
       const neighbor = next
         ? position(next)
         : coords.get(forward ? connected.to : connected.from);
-      const dir = neighbor
-        .clone()
-        .sub(v)
-        .multiplyScalar(forward ? 1 : -1);
-      part.rotation.y = Math.atan2(-dir.z, dir.x);
+      const dir = neighbor.clone().sub(v);
+      if (ports) {
+        const horizontal = ports.filter(
+          (p) => Math.hypot(p.direction.x, p.direction.z) > 0.1,
+        );
+        const role = forward ? "outlet" : "inlet";
+        const port =
+          ports[connected[forward ? "fromPort" : "toPort"]] ??
+          horizontal.find((p) => p.role.includes(role)) ??
+          horizontal.find((p) => p.direction.x * (forward ? 1 : -1) > 0.1) ??
+          horizontal[0];
+        if (port) {
+          part.rotation.y =
+            Math.atan2(-dir.z, dir.x) -
+            Math.atan2(-port.direction.z, port.direction.x);
+        }
+      } else {
+        dir.multiplyScalar(forward ? 1 : -1);
+        part.rotation.y = Math.atan2(-dir.z, dir.x);
+      }
     }
     part.traverse((o) => {
       if (o.isMesh) attach(o, n.id);
     });
     scene.add(part);
-    const baseHeight = new T.Box3().setFromObject(part).min.y;
-    const pad = box(n.id, v, 4.8, 0.18, 2.9, baseHeight - v.y - 0.09, 0xb8bfc0);
+    const bounds = new T.Box3().setFromObject(part);
+    const baseHeight = bounds.isEmpty() ? v.y : bounds.min.y;
+    const pad = box(
+      n.id,
+      v,
+      4.8 * symbolScale,
+      0.18,
+      2.9 * symbolScale,
+      baseHeight - v.y - 0.09,
+      0xb8bfc0,
+    );
     nodes.push([n.id, pad]);
-    fittings.set(n.id, { part, type: n.type });
+    fittings.set(n.id, { part, type: n.type, ports });
     const label = document.createElement("span");
     label.textContent = n.id;
     label.className = "sn-tag";
     mount.appendChild(label);
-    tags.push([label, v.clone().addScaledVector(up, 4.4)]);
+    const secondary = ["junction", "valve", "splitter"].includes(n.type);
+    tags.push({
+      tag: label,
+      anchor: v.clone().addScaledVector(up, 4.4 * symbolScale),
+      id: n.id,
+      priority: secondary ? 0 : 1,
+    });
   }
-  function nozzle(id, towards) {
-    const { part, type } = fittings.get(id);
+  function nozzle(id, towards, index) {
+    const { part, type, ports } = fittings.get(id);
+    if (ports?.length) {
+      part.updateWorldMatrix(true, false);
+      if (ports[index]) return part.localToWorld(ports[index].position.clone());
+      const points = ports.map(({ position, direction }) => {
+        const point = part.localToWorld(position.clone());
+        const toward = towards.clone().sub(point);
+        const facing = direction
+          .clone()
+          .transformDirection(part.matrixWorld)
+          .dot(toward.clone().normalize());
+        return { point, score: facing * 2 - toward.length() * 0.1 };
+      });
+      return points.reduce((a, b) => (a.score >= b.score ? a : b)).point;
+    }
     const connections = {
       separator: [
         [-1.45, -0.05, 0],
@@ -177,10 +241,11 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
     ];
     const next = points[1],
       prev = points.at(-2);
-    points[0] = nozzle(p.from, next);
-    points[points.length - 1] = nozzle(p.to, prev);
+    points[0] = nozzle(p.from, next, p.fromPort);
+    points[points.length - 1] = nozzle(p.to, prev, p.toPort);
     const bodyMaterial = mat(0xffffff);
-    const r = Math.min(0.39, Math.max(0.14, p.dn / 950));
+    const r =
+      Math.min(0.39, Math.max(0.14, p.dn / 950)) * (expanded ? 0.55 : 1);
     let longest = 0,
       a = points[0],
       b = points.at(-1);
@@ -218,22 +283,71 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
     const shift = offsets.get(s.target) ?? 0;
     offsets.set(s.target, shift + 1);
     button.style.marginTop = -15 - 17 * shift + "px";
-    tags.push([button, anchor.clone().addScaledVector(up, 2.2)]);
+    tags.push({
+      tag: button,
+      anchor: anchor.clone().addScaledVector(up, 2.2 * symbolScale),
+      priority: 2,
+    });
     sensors.push([button, s.tag]);
   }
   const ring = new T.Mesh(
-    new T.TorusGeometry(2.7, 0.13, 8, 48),
+    new T.TorusGeometry(2.7 * symbolScale, 0.13 * symbolScale, 8, 48),
     new T.MeshBasicMaterial({ color: 0x145c52 }),
   );
   ring.rotation.x = Math.PI / 2;
   scene.add(ring);
+  let selectedId = null;
+  if (expanded) {
+    tags.sort((a, b) => b.priority - a.priority);
+    for (const info of tags) {
+      info.width = info.tag.offsetWidth + 6;
+      info.height = info.tag.offsetHeight + 4;
+      info.marginTop = parseFloat(info.tag.style.marginTop) || 0;
+    }
+  }
   function draw() {
     renderer.render(scene, camera);
-    for (const [tag, v] of tags) {
-      const q = v.clone().project(camera);
-      tag.style.left = 50 + 50 * q.x + "%";
-      tag.style.top = 50 - 50 * q.y + "%";
-      tag.hidden = Math.abs(q.x) > 1 || Math.abs(q.y) > 1 || Math.abs(q.z) > 1;
+    const occupied = [];
+    const width = mount.clientWidth;
+    const height = mount.clientHeight;
+    const overview = camera.position.distanceTo(controls.target) > 72;
+    const active = expanded && tags.find((info) => info.id === selectedId);
+    const ordered = active
+      ? [active, ...tags.filter((info) => info !== active)]
+      : tags;
+    for (const {
+      tag,
+      anchor,
+      priority,
+      id,
+      width: labelWidth,
+      height: labelHeight,
+      marginTop,
+    } of ordered) {
+      const q = anchor.clone().project(camera);
+      const left = 0.5 + 0.5 * q.x;
+      const top = 0.5 - 0.5 * q.y;
+      let hidden = Math.abs(q.x) > 1 || Math.abs(q.y) > 1 || Math.abs(q.z) > 1;
+      if (expanded && !hidden) {
+        hidden =
+          tag.style.display === "none" ||
+          (overview && !priority && id !== selectedId);
+        if (!hidden) {
+          const x = left * width - labelWidth / 2;
+          const y = top * height - labelHeight * 0.75 + marginTop;
+          hidden = occupied.some(
+            ([ox, oy, ow, oh]) =>
+              x < ox + ow &&
+              x + labelWidth > ox &&
+              y < oy + oh &&
+              y + labelHeight > oy,
+          );
+          if (!hidden) occupied.push([x, y, labelWidth, labelHeight]);
+        }
+      }
+      tag.style.left = 100 * left + "%";
+      tag.style.top = 100 * top + "%";
+      tag.hidden = hidden;
     }
   }
   function resize() {
@@ -247,13 +361,14 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
   }
   function reset() {
     controls.target.set(0, (z1 - z0) * unit * 0.45, 0);
-    camera.position
-      .copy(controls.target)
-      .add(
-        new T.Vector3(24, 42, 58).multiplyScalar(
+    const offset = expanded
+      ? new T.Vector3(0, 0.88, 0.475).multiplyScalar(
+          Math.max(87, 145 / camera.aspect),
+        )
+      : new T.Vector3(24, 42, 58).multiplyScalar(
           Math.max(1, 1.75 / camera.aspect),
-        ),
-      );
+        );
+    camera.position.copy(controls.target).add(offset);
     controls.update();
   }
   controls.addEventListener("change", draw);
@@ -291,6 +406,7 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
   return {
     reset,
     update(c, colors, selected, showSensors, sensorTag) {
+      selectedId = selected;
       for (const [button, tag] of sensors) {
         button.style.display = showSensors ? "" : "none";
         button.setAttribute("aria-pressed", String(sensorTag === tag));
@@ -299,13 +415,14 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
         body.color.set(colors.color(p));
         body.emissive.set(p.id === selected ? 0x15443d : 0);
         arrow.material.color.copy(body.color);
-        arrow.visible = c.flow10kSm3d[p.id] !== 0;
+        arrow.visible = Boolean(c.flow10kSm3d[p.id]);
         arrow.quaternion.setFromUnitVectors(
           up,
           d.clone().multiplyScalar(c.flow10kSm3d[p.id] < 0 ? -1 : 1),
         );
         if (p.id === selected) ring.position.copy(arrow.position);
       }
+      ring.visible = anchors.has(selected);
       for (const [id, pad] of nodes) {
         pad.material.color.set(id === selected ? 0x54b99c : 0xc6d5cc);
         if (id === selected) ring.position.copy(coords.get(id));
@@ -318,10 +435,7 @@ function buildScene(mount, model, onPick, onSensor, onFail) {
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("pointerdown", start);
       canvas.removeEventListener("pointerup", pick);
-      scene.traverse((o) => {
-        o.geometry?.dispose();
-        o.material?.dispose();
-      });
+      disposeGeometryAndMaterials(scene);
       renderer.dispose();
       renderer.forceContextLoss();
       mount.replaceChildren();
@@ -337,28 +451,88 @@ export function Spatial({
   onSensor,
   showSensors,
   sensorTag,
+  iconScheme,
+  expanded,
 }) {
   const mount = React.useRef(null),
     view = React.useRef(null),
-    [error, setError] = React.useState("");
+    [error, setError] = React.useState(""),
+    [assetStatus, setAssetStatus] = React.useState("");
+  const current = React.useRef(null);
+  current.current = [c, colors, selected, showSensors, sensorTag];
+  const positioned = React.useMemo(() => {
+    if (expanded) return expandedSpatialDrawing(model);
+    const nodes = model.nodes.filter((n) => n.enuM);
+    const nodeIds = new Set(nodes.map((n) => n.id));
+    const pipes = model.pipes.filter(
+      (p) => nodeIds.has(p.from) && nodeIds.has(p.to),
+    );
+    const ids = new Set([...nodeIds, ...pipes.map((p) => p.id)]);
+    const sensors = (model.sensors ?? []).filter(
+      (s) => s.enuM || ids.has(s.target),
+    );
+    return { ...model, nodes, pipes, sensors };
+  }, [model, expanded]);
   React.useEffect(() => {
-    setError("");
-    try {
-      view.current = buildScene(
-        mount.current,
-        model,
-        onPick,
-        onSensor,
-        setError,
+    if (!positioned.nodes.length) {
+      setError(
+        expanded
+          ? "请先添加元件。"
+          : "请在模型中填写元件的 ENU 坐标后查看三维空间图。",
       );
-    } catch {
-      setError("当前环境无法启用 WebGL 2，可使用二维工艺图查看同一组数据。");
+      return;
     }
+    setError("");
+    const controller = new AbortController();
+    const schemes = new Map(positioned.nodes.map((n) => [n.id, iconScheme]));
+    for (const p of positioned.pipes) {
+      if (p.fromPort != null) schemes.set(p.from, networkKit);
+      if (p.toPort != null) schemes.set(p.to, networkKit);
+    }
+    const ids = [
+      ...new Set(
+        positioned.nodes
+          .map((n) => kitAssetId(n.type, schemes.get(n.id)))
+          .filter(Boolean),
+      ),
+    ];
+    setAssetStatus(ids.length ? "正在载入方案三维模型…" : "");
+    function display(models, failed) {
+      if (controller.signal.aborted) {
+        disposeGeometryAndMaterials(...models.values());
+        return;
+      }
+      setAssetStatus(
+        failed.length ? "部分设备模型暂不可用，已保留管线和设备位置。" : "",
+      );
+      try {
+        view.current = buildScene(
+          mount.current,
+          positioned,
+          onPick,
+          onSensor,
+          setError,
+          schemes,
+          models,
+          expanded,
+        );
+        view.current.update(...current.current);
+      } catch {
+        disposeGeometryAndMaterials(...models.values());
+        setError("当前环境无法启用 WebGL 2，可使用二维工艺图查看同一组数据。");
+      }
+    }
+    if (ids.length) {
+      loadKitAssets(ids, controller.signal).then(({ models, failed }) =>
+        display(models, failed),
+      );
+    } else display(new Map(), []);
     return () => {
+      controller.abort();
       view.current?.dispose();
       view.current = null;
     };
-  }, [model, onPick, onSensor]);
+  }, [positioned, onPick, onSensor, iconScheme, expanded]);
   React.useEffect(() => {
     view.current?.update(c, colors, selected, showSensors, sensorTag);
   }, [c, colors, selected, model, showSensors, sensorTag]);
@@ -368,9 +542,16 @@ export function Spatial({
       {error ? (
         <p role="alert">{error}</p>
       ) : (
-        <button className="sn-reset" onClick={() => view.current?.reset()}>
-          复位视角
-        </button>
+        <>
+          <button className="sn-reset" onClick={() => view.current?.reset()}>
+            复位视角
+          </button>
+          {(assetStatus || positioned.nodes.length < model.nodes.length) && (
+            <p className="sn-spatial-note" role="status">
+              {assetStatus || "仅显示已填写 ENU 坐标的元件及相连管段。"}
+            </p>
+          )}
+        </>
       )}
     </div>
   );

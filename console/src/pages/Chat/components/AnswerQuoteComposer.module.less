@@ -50,9 +50,14 @@
   overflow-wrap: anywhere;
   font-size: var(--app-font-caption);
 }
-.selection {
+.selectionToolbar {
   position: fixed;
   z-index: 1050;
+  display: flex;
+  gap: 4px;
+  max-width: calc(100vw - 16px);
+}
+.selection {
   display: inline-flex;
   align-items: center;
   gap: 6px;

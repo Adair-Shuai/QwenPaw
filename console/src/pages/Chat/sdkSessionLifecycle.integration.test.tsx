@@ -566,6 +566,37 @@ it("restores the mounted sidebar history after an empty SDK reload without chang
 });
 
 describe("installed SDK activation after route ownership resolution", () => {
+  it.each([false, true])(
+    "reopens a first-turn assignment in the original chat (preloaded=%s)",
+    async (preloaded) => {
+      const runtimeId = "1795351396489-example";
+      const source = {
+        ...record(A),
+        session_id: runtimeId,
+        meta: { console_placeholder_name: "@Expert" },
+      };
+      fixture.records[0] = source;
+      if (preloaded) syncSessionsGlobal(await sessionApi.getSessionList());
+      const resolve = vi.spyOn(api, "resolveChat").mockResolvedValue({
+        agent_id: AGENT,
+        chat: source,
+      });
+      fixture.history.mockResolvedValue(linkedHistory(A));
+      const host = mountLinkedHost(`/chat/${A}`);
+
+      await waitFor(() =>
+        expect(screen.getByTestId("linked-messages")).toHaveTextContent(
+          `linked-history-${A}`,
+        ),
+      );
+      if (preloaded) expect(resolve).not.toHaveBeenCalled();
+      expect(fixture.history).toHaveBeenCalledWith(A, expect.any(Object));
+      expect(host.current().path).toBe(`/chat/${A}`);
+      expect(useAgentStore.getState().selectedAgent).toBe(AGENT);
+      expect(fixture.transport).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["1788357954784-abc123", "9a8f4757-69c8-4179-b8a4-f02471bba385"])(
     "loads persisted history through a resolved runtime alias (%s)",
     async (alias) => {

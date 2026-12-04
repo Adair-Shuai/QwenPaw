@@ -1,5 +1,6 @@
 import type { QueueAttachment } from "../../stores/messageQueueStore";
 import { extractClientMessageId } from "../../utils/clientMessageId";
+import { readOrchestrationPrompt } from "./readOrchestrationPrompt";
 import type { AgentMentionModesSnapshot } from "./components/agentMentionModes";
 import {
   quotesFromMessage,
@@ -12,6 +13,9 @@ export interface RequestEditSnapshot {
   attachments: QueueAttachment[];
   unsupported: boolean;
   mentionModes?: AgentMentionModesSnapshot;
+  retryAgentId?: string;
+  retryTask?: string;
+  legacyGroupTarget?: string;
   answerQuotes?: AnswerQuote[];
 }
 
@@ -207,11 +211,29 @@ export function getRequestEditSnapshot(
   }
   const modes = mentionModes(root.metadata) ?? mentionModes(users[0]!.metadata);
   const answerQuotes = users.flatMap((message) => quotesFromMessage(message!));
+  const combined = text.join("\n");
+  const envelope = root.assignmentDetails ? undefined : readOrchestrationPrompt(combined);
+  const original = envelope?.text ?? combined;
+  const details = envelope?.details ?? string(root.assignmentDetails);
+  // Early group histories kept only the formatted request. For an implicit
+  // single-member assignment the destination is recoverable from that header.
+  const assignment = details && !/\n\d+\. @/.test(details)
+    ? /^1\. @[^\n]+（agent_id: ([\w.-]+)）\n {3}分工：([\s\S]*)$/.exec(details)
+    : undefined;
+  const legacyTarget = !original.includes("@") && assignment?.[1];
+  const retryMetadata = record(users[0]!.metadata);
+  const retryAgentId = string(root.qwenpaw_expert_retry_agent_id,
+    retryMetadata?.qwenpaw_expert_retry_agent_id);
+  const retryTask = string(retryMetadata?.qwenpaw_expert_retry_task,
+    assignment?.[1] === (retryAgentId || legacyTarget) ? assignment?.[2] : undefined);
   return {
-    text: text.join("\n"),
+    text: original,
     attachments,
     unsupported,
     ...(modes ? { mentionModes: modes } : {}),
+    ...(retryAgentId ? { retryAgentId } : {}),
+    ...(retryTask ? { retryTask } : {}),
+    ...(legacyTarget && !retryAgentId ? { legacyGroupTarget: legacyTarget } : {}),
     ...(answerQuotes.length ? { answerQuotes } : {}),
   };
 }

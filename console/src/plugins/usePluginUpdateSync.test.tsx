@@ -6,6 +6,11 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import "./hostSdk/install";
+import { installHostExternals } from "./hostExternals";
+import { loadHostUiDependencies } from "./hostUiDependencies";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PluginProvider, usePlugins } from "./PluginContext";
 import { usePluginUpdateSync } from "./usePluginUpdateSync";
@@ -101,6 +106,132 @@ describe("background plugin UI synchronization", () => {
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
     delete (globalThis as TestGlobal).__registerAutomaticApp;
+  });
+
+  it("mounts the shell with both bundled navigation routes before a slow unrelated app", async () => {
+    vi.useRealTimers();
+    await loadHostUiDependencies();
+    const originalUrl = window.location.href;
+    window.history.replaceState({}, "", "/?desktop=1");
+    installHostExternals();
+    const firstRender = vi.fn();
+    function Shell() {
+      const { pluginRoutes } = usePlugins();
+      firstRender(pluginRoutes.map((route) => route.path));
+      return <main>Console</main>;
+    }
+    // jsdom lacks importable blob URLs. Execute the two distribution scripts
+    // at the same import boundary the WebView uses.
+    const scripts: Blob[] = [];
+    vi.stubGlobal(
+      "__runStartupBundle",
+      (index: number) =>
+        new Promise<void>((done, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(reader.error);
+          reader.onload = () => {
+            try {
+              new Function(String(reader.result))();
+              done();
+            } catch (error) {
+              reject(error);
+            }
+          };
+          reader.readAsText(scripts[index]);
+        }),
+    );
+    let finishOther!: (response: Response) => void;
+    const other = new Promise<Response>((done) => {
+      finishOther = done;
+    });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/frontend_plugin") && !url.includes("/files/"))
+        return Response.json(
+          ["other", "ugsci", "flowforge"].map((id) => ({
+            id,
+            name: id,
+            status: id === "other" ? "active" : "starting",
+            frontend_entry:
+              id === "other"
+                ? "ui/dist/index.js"
+                : "ui/dist/index.js?bundled=1",
+          })),
+        );
+      if (url.endsWith("/bundled/status"))
+        return Response.json({ state: "ready", loaded_count: 3 });
+      const id = url.split("/frontend_plugin/")[1]?.split("/")[0];
+      if (id === "other") return other;
+      return new Response(
+        readFileSync(
+          resolve("..", "plugins", "bundle", id, "ui/dist/index.js"),
+          "utf8",
+        ),
+      );
+    });
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      const index = scripts.push(blob) - 1;
+      return `data:text/javascript,await globalThis.__runStartupBundle(${index})`;
+    });
+    try {
+      render(
+        <PluginProvider startupFallback={<span>Starting</span>}>
+          <Shell />
+        </PluginProvider>,
+      );
+      expect(await screen.findByText("Console")).toBeVisible();
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/ugsci/files/ui/dist/index.js?bundled=1&v="),
+        expect.anything(),
+      );
+      expect(firstRender.mock.calls[0][0]).toEqual(
+        expect.arrayContaining([
+          "/ugsci-experts",
+          "/flowforge",
+          "/ugsci-settings",
+          "/oilgas-visualization",
+        ]),
+      );
+      expect(
+        menuRegistry.snapshot().filter((item) => item.id === "ugsci.experts"),
+      ).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/other/files/"),
+        expect.anything(),
+      );
+    } finally {
+      finishOther(new Response(""));
+      await act(async () => {});
+      window.history.replaceState({}, "", originalUrl);
+      sessionStorage.removeItem("qpDesktop");
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(window, "__ugsciVisualizationFrontendRegistered");
+      Reflect.deleteProperty(window, "QwenPaw");
+    }
+  }, 15_000);
+
+  it("releases the shell when the startup manifest stalls", async () => {
+    let finish!: (response: Response) => void;
+    const manifest = new Promise<Response>((done) => {
+      finish = done;
+    });
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).endsWith("/frontend_plugin")
+        ? manifest
+        : Response.json({ state: "ready" }),
+    );
+    render(
+      <PluginProvider startupFallback={<span>Starting</span>}>
+        <main>Console</main>
+      </PluginProvider>,
+    );
+    expect(screen.getByText("Starting")).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1800);
+    });
+    expect(screen.getByText("Console")).toBeVisible();
+    finish(Response.json([]));
+    await act(async () => {});
   });
 
   it("loads background app updates through the mounted provider without restarting the page", async () => {

@@ -44,7 +44,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from agentscope.message import DataBlock, TextBlock, URLSource
 from agentscope.message import ToolResultState
@@ -785,22 +785,23 @@ async def office_remove_element(
     tool_type="file",
     target_param="file_path",
     policy_name="OfficeViewDocument",
-    ui_description="View Office document content (html/outline/issues)",
+    ui_description="Read Office document content (text/html/outline/issues)",
     ui_icon="👁️",
 )
 async def office_view_document(
     file_path: str,
     mode: str = "outline",
 ) -> ToolChunk:
-    """View an Office document in text/JSON form.
+    """Read back saved Word, Excel, or PowerPoint content and structure.
 
     Args:
         file_path (`str`):
             Document path (.docx/.xlsx/.pptx).
         mode (`str`):
-            View mode: "outline" (document structure), "html" (rendered
-            HTML), "issues" (formatting/accessibility issues), or "forms"
-            (Word content controls and their current values).
+            View mode: "text" (saved text or cell values), "outline"
+            (document structure), "html" (rendered HTML), "issues"
+            (formatting/accessibility issues), or "forms" (Word content
+            controls and their current values).
             Default: "outline".
 
     Returns:
@@ -808,7 +809,7 @@ async def office_view_document(
             JSON or text with the document view.
     """
     resolved = _resolve_workspace_path(file_path)
-    valid_modes = {"outline", "html", "issues", "forms"}
+    valid_modes = {"text", "outline", "html", "issues", "forms"}
     if mode not in valid_modes:
         return _json_toolchunk(
             {
@@ -886,18 +887,22 @@ async def _office_view_html(resolved: str) -> ToolChunk:
 async def office_view_screenshot(
     file_path: str,
     page: int = 1,
+    render: Literal["html", "native"] = "html",
 ) -> ToolChunk:
-    """Take a PNG screenshot of an Office document page.
+    """Screenshot a Word, Excel, or PowerPoint page for visual layout checks.
 
-    Used for AI visual inspection — see the rendered document and fix
-    issues. The screenshot is returned as an image block that the model
-    can perceive (if multimodal) and the user can see.
+    Use office_view_document and office_validate_document for routine
+    content and structure verification.
 
     Args:
         file_path (`str`):
             Document path (.docx/.xlsx/.pptx).
         page (`int`):
             Page/slide number (1-based). Default: 1.
+        render (`str`):
+            "html" (default) renders without opening desktop Office.
+            "native" requests exact Word or PowerPoint layout and requires
+            the corresponding desktop app. Excel uses HTML rendering.
 
     Returns:
         `ToolChunk`:
@@ -907,6 +912,20 @@ async def office_view_screenshot(
         return _not_installed_error()
 
     resolved = _resolve_workspace_path(file_path)
+    if render == "native" and Path(resolved).suffix.lower() not in {
+        ".docx",
+        ".docm",
+        ".pptx",
+        ".pptm",
+    }:
+        return _json_toolchunk(
+            {
+                "ok": False,
+                "error": (
+                    "Native rendering requires a Word or PowerPoint file."
+                ),
+            },
+        )
 
     # Use a unique workspace file: concurrent agents can screenshot the same
     # page without overwriting each other's image before the model reads it.
@@ -925,6 +944,8 @@ async def office_view_screenshot(
                 "view",
                 resolved,
                 "screenshot",
+                "--render",
+                render,
                 "--page",
                 str(page),
                 "-o",
@@ -1005,7 +1026,10 @@ async def office_view_screenshot(
     ui_icon="✅",
 )
 async def office_validate_document(file_path: str) -> ToolChunk:
-    """Validate an Office document's format and structure.
+    """Validate the format and structure of Word, Excel, or PowerPoint files.
+
+    Use this to check a saved document for structural errors without
+    rendering pages or opening Office.
 
     Args:
         file_path (`str`):

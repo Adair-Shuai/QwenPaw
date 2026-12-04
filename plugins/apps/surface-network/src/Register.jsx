@@ -2,97 +2,177 @@ import { Icon } from "./Icon.jsx";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { equipment, groups } from "./equipment.js";
-import { equipmentMesh } from "./equipmentMesh.js";
-import { SymbolMark } from "./Diagram.jsx";
+import { iconSchemeTemplate, validateIconScheme } from "./iconSchemes.js";
+import { kitAssetId } from "./networkKit.js";
+import {
+  disposeGeometryAndMaterials,
+  equipmentInstance,
+  loadKitAssets,
+} from "./networkKitModels.js";
+import { SymbolMark } from "./SymbolMark.jsx";
 const React = window.QwenPaw.host.React;
-function EquipmentView({ type }) {
+function EquipmentView({ type, scheme }) {
   const ref = React.useRef(null),
-    [error, setError] = React.useState("");
+    [error, setError] = React.useState(""),
+    [loading, setLoading] = React.useState(false),
+    [shown, setShown] = React.useState(null);
+  const assetId = kitAssetId(type, scheme);
   React.useEffect(() => {
     const mount = ref.current;
-    let renderer;
-    try {
-      renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-    } catch {
-      setError("三维视图需要 WebGL 2");
-      return;
-    }
+    const controller = new AbortController();
+    let dispose;
     setError("");
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.setClearColor(0x000000, 0);
-    mount.appendChild(renderer.domElement);
-    const scene = new T.Scene(),
-      camera = new T.PerspectiveCamera(32, 1, 0.05, 100);
-    const model = equipmentMesh(type);
-    scene.add(model);
-    const box = new T.Box3().setFromObject(model),
-      center = box.getCenter(new T.Vector3()),
-      size = box.getSize(new T.Vector3()).length();
-    const grid = new T.GridHelper(12, 24, 0x728392, 0x8d98a1);
-    grid.material.transparent = true;
-    grid.material.opacity = 0.33;
-    grid.position.y = box.min.y - 0.04;
-    scene.add(grid);
-    scene.add(new T.HemisphereLight(0xffffff, 0x99a3a9, 2.15));
-    const sun = new T.DirectionalLight(0xffffff, 2.6);
-    sun.position.set(-4, 7, 5);
-    scene.add(sun);
-    const ctl = new OrbitControls(camera, renderer.domElement);
-    ctl.target.copy(center);
-    ctl.maxPolarAngle = Math.PI * 0.85;
-    ctl.minDistance = size * 0.54;
-    ctl.maxDistance = size * 4.8;
-    function resize() {
-      const { clientWidth: w, clientHeight: h } = mount;
-      if (!w || !h) return;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-      draw();
+    setShown(null);
+    setLoading(Boolean(assetId));
+    function display(models) {
+      if (controller.signal.aborted) {
+        disposeGeometryAndMaterials(...models.values());
+        return;
+      }
+      setLoading(false);
+      if (assetId && !models.has(assetId) && !equipment[type].path) {
+        setError("设备模型暂不可用，可查看二维图例。");
+        return;
+      }
+      const { part } = equipmentInstance(type, scheme, models);
+      dispose = mountEquipment(mount, part, setError);
+      if (dispose && models.has(assetId)) setShown(assetId);
+      if (dispose && assetId && !models.has(assetId))
+        setError("设备模型暂不可用，正在显示原三维示意。");
     }
-    function draw() {
-      renderer.render(scene, camera);
+    if (assetId) {
+      loadKitAssets([assetId], controller.signal).then(({ models }) =>
+        display(models),
+      );
+    } else {
+      display(new Map());
     }
-    camera.position
-      .copy(center)
-      .addScaledVector(new T.Vector3(1.2, 0.83, 1.75).normalize(), size * 1.85);
-    ctl.update();
-    ctl.addEventListener("change", draw);
-    const observer = new ResizeObserver(resize);
-    observer.observe(mount);
-    resize();
-    const lost = (e) => {
-      e.preventDefault();
-      setError("三维上下文中断，请重新选择设备");
-    };
-    renderer.domElement.addEventListener("webglcontextlost", lost);
     return () => {
-      observer.disconnect();
-      ctl.dispose();
-      scene.traverse((o) => {
-        o.geometry?.dispose();
-        o.material?.dispose();
-      });
-      renderer.domElement.removeEventListener("webglcontextlost", lost);
-      renderer.dispose();
-      renderer.forceContextLoss();
-      mount.replaceChildren();
+      controller.abort();
+      dispose?.();
     };
-  }, [type]);
+  }, [type, scheme, assetId]);
   return (
     <div
       className="sn-part-webgl"
       aria-label={equipment[type].name + "三维模型"}
-      ref={ref}
+      data-model-asset={shown ?? undefined}
     >
-      {error && <span role="alert">{error}</span>}
+      <div className="sn-part-model" ref={ref} />
+      {loading && (
+        <span className="sn-part-status" role="status">
+          正在载入设备模型…
+        </span>
+      )}
+      {error && (
+        <span className="sn-part-status" role="alert">
+          {error}
+        </span>
+      )}
     </div>
   );
 }
-export function Register({ initial = "well" }) {
+
+function mountEquipment(mount, model, setError) {
+  let renderer;
+  try {
+    renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+  } catch {
+    disposeGeometryAndMaterials(model);
+    setError("三维视图需要 WebGL 2");
+    return;
+  }
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setClearColor(0x000000, 0);
+  mount.appendChild(renderer.domElement);
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(32, 1, 0.05, 100);
+  scene.add(model);
+  const box = new T.Box3().setFromObject(model),
+    center = box.getCenter(new T.Vector3()),
+    size = box.getSize(new T.Vector3()).length();
+  const grid = new T.GridHelper(12, 24, 0x728392, 0x8d98a1);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.33;
+  grid.position.y = box.min.y - 0.04;
+  scene.add(grid);
+  scene.add(new T.HemisphereLight(0xffffff, 0x99a3a9, 2.15));
+  const sun = new T.DirectionalLight(0xffffff, 2.6);
+  sun.position.set(-4, 7, 5);
+  scene.add(sun);
+  const ctl = new OrbitControls(camera, renderer.domElement);
+  ctl.target.copy(center);
+  ctl.maxPolarAngle = Math.PI * 0.85;
+  ctl.minDistance = size * 0.54;
+  ctl.maxDistance = size * 4.8;
+  function resize() {
+    const { clientWidth: w, clientHeight: h } = mount;
+    if (!w || !h) return;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+    draw();
+  }
+  function draw() {
+    renderer.render(scene, camera);
+  }
+  camera.position
+    .copy(center)
+    .addScaledVector(new T.Vector3(1.2, 0.83, 1.75).normalize(), size * 1.85);
+  ctl.update();
+  ctl.addEventListener("change", draw);
+  const observer = new ResizeObserver(resize);
+  observer.observe(mount);
+  resize();
+  const lost = (e) => {
+    e.preventDefault();
+    setError("三维上下文中断，请重新选择设备");
+  };
+  renderer.domElement.addEventListener("webglcontextlost", lost);
+  return () => {
+    observer.disconnect();
+    ctl.dispose();
+    disposeGeometryAndMaterials(scene);
+    renderer.domElement.removeEventListener("webglcontextlost", lost);
+    renderer.dispose();
+    renderer.forceContextLoss();
+    mount.replaceChildren();
+  };
+}
+export function Register({ initial = "well", schemes, download }) {
   const [type, choose] = React.useState(initial),
-    [query, search] = React.useState("");
+    [query, search] = React.useState(""),
+    [schemeMessage, setSchemeMessage] = React.useState(null);
   const indexList = React.useRef(null);
+  const schemeFile = React.useRef(null),
+    importSequence = React.useRef(0);
+  React.useEffect(
+    () => () => {
+      importSequence.current++;
+    },
+    [],
+  );
+
+  async function importScheme(event) {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    const seq = ++importSequence.current;
+    try {
+      if (file.size > 256 * 1024) throw Error("方案文件超过 256 KB。");
+      const text = await file.text();
+      if (seq !== importSequence.current) return;
+      const next = validateIconScheme(JSON.parse(text.replace(/^\uFEFF/, "")));
+      schemes.add(next);
+      setSchemeMessage({ text: "已应用「" + next.name + "」。" });
+    } catch (err) {
+      if (seq === importSequence.current) {
+        const detail =
+          err instanceof SyntaxError ? "请选择有效的 JSON 文件。" : err.message;
+        setSchemeMessage({ error: true, text: "导入失败 · " + detail });
+      }
+    }
+  }
   React.useLayoutEffect(() => {
     const list = indexList.current,
       active = list.querySelector('[aria-pressed="true"]');
@@ -122,6 +202,60 @@ export function Register({ initial = "well" }) {
           {groups.length} 个分类 · {Object.keys(equipment).length} 类设备
         </span>
       </header>
+      <div className="sn-icon-scheme">
+        <div className="sn-icon-scheme-controls">
+          <label>
+            图标方案
+            <select
+              value={schemes.current.id}
+              onChange={(e) => {
+                setSchemeMessage(null);
+                schemes.select(e.target.value);
+              }}
+            >
+              {schemes.options.map((scheme) => (
+                <option key={scheme.id} value={scheme.id}>
+                  {scheme.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="sn-icon-scheme-actions">
+            <button onClick={() => schemeFile.current.click()}>
+              <Icon name="upload" />
+              导入图标方案
+            </button>
+            <button
+              onClick={() =>
+                download(
+                  "设备图标方案模板.json",
+                  JSON.stringify(iconSchemeTemplate(), null, 2),
+                  "application/json",
+                )
+              }
+            >
+              <Icon name="download" />
+              下载方案模板
+            </button>
+          </div>
+          <input
+            ref={schemeFile}
+            type="file"
+            hidden
+            accept=".json,application/json"
+            aria-label="图标方案文件"
+            onChange={importScheme}
+          />
+        </div>
+        {schemeMessage && (
+          <p role={schemeMessage.error ? "alert" : "status"}>
+            {schemeMessage.text}
+          </p>
+        )}
+        {!schemes.saved && (
+          <p role="alert">浏览器无法保存当前方案，本次打开期间仍可使用。</p>
+        )}
+      </div>
       <div className="sn-register">
         <nav aria-label="设备分类">
           <div className="sn-index-head">
@@ -151,7 +285,7 @@ export function Register({ initial = "well" }) {
                         onClick={() => choose(e.type)}
                       >
                         <svg viewBox="-18 -16 36 32" aria-hidden="true">
-                          <SymbolMark type={e.type} />
+                          <SymbolMark type={e.type} scheme={schemes.current} />
                         </svg>
                         {e.name}
                         <code>{e.tag}</code>
@@ -190,7 +324,7 @@ export function Register({ initial = "well" }) {
                   strokeDasharray="3 1 .5 1"
                   strokeWidth=".28"
                 />
-                <SymbolMark type={type} />
+                <SymbolMark type={type} scheme={schemes.current} />
               </svg>
             </figure>
             <figure>
@@ -198,7 +332,7 @@ export function Register({ initial = "well" }) {
                 <Icon name="cube" />
                 三维外形
               </figcaption>
-              <EquipmentView type={type} />
+              <EquipmentView type={type} scheme={schemes.current} />
             </figure>
           </div>
           <dl className="sn-spec">

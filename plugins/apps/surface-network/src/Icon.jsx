@@ -2,6 +2,11 @@ const React = window.QwenPaw.host.React;
 
 // Same 20-unit, single-stroke construction as the storage-capacity workbench.
 const paths = {
+  select: "M4 2.5l11.5 8-5.7.8-2.7 5.9z",
+  pan: "M6.5 10V5.7a1.1 1.1 0 0 1 2.2 0v3.6-5.7a1.1 1.1 0 0 1 2.2 0v5.7-4.7a1.1 1.1 0 0 1 2.2 0v5-3a1.1 1.1 0 0 1 2.2 0v5.6c0 3-2 5.2-5 5.2-2 0-3.5-.8-4.7-2.5l-3-4a1.2 1.2 0 0 1 1.7-1.6l2.2 2",
+  connect: "M2 12.5h4v4H2zM14 3h4v4h-4zM6 14.5h3V5h5",
+  add: "M3 3h10v10H3zM15 10v8M11 14h8",
+  check: "M3 10l4 4 9-10",
   minus: "M4 10h12",
   plus: "M4 10h12M10 4v12",
   network: "M2 4h4v4H2zM2 12h4v4H2zM14 8h4v4h-4zM6 6h3l3 4h2M6 14h3l3-4",

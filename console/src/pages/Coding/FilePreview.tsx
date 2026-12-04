@@ -13,6 +13,7 @@ import type { WorkspaceArtifact } from "../../components/Workspace/types";
 import type { WorkspaceRoot } from "../../features/files-workspace/types";
 import { useAgentStore } from "../../stores/agentStore";
 import { mimeFromExtension } from "../../utils/mimeForPreview";
+import { documentPreviewKind } from "../../components/Workspace/renderers/documentPreviewLoaders";
 
 registerBuiltinRenderers();
 
@@ -97,8 +98,8 @@ export function getPreviewType(filePath: string): PreviewType {
     return "image";
   }
   if (extension === "pdf") return "pdf";
-  if (["md", "mdx", "markdown"].includes(extension)) return "markdown";
-  if (["html", "htm"].includes(extension)) return "html";
+  const documentKind = documentPreviewKind(extension);
+  if (documentKind) return documentKind;
   if (["csv", "tsv"].includes(extension)) return "csv";
   const mimeType = mimeFromExtension(filePath) ?? "application/octet-stream";
   return rendererRegistry.supports(mimeType, extension) ? "rich" : "none";

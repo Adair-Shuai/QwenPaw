@@ -354,3 +354,23 @@ def test_installs_serialised_through_shared_target_lock() -> None:
     assert "_shared_install_lock_path" in _inspect.getsource(
         loader_mod,
     ), "_shared_install_lock_path helper must exist"
+
+
+@pytest.mark.asyncio
+async def test_primary_navigation_plugins_activate_together(
+    tmp_path,
+    fresh_registry,
+):
+    for name in ("ugsci", "slow-integration", "flowforge"):
+        _plugin(tmp_path, name)
+    loader = PluginLoader([tmp_path])
+    loader.registry = fresh_registry
+    records = await loader.load_all_plugins()
+    settled = []
+    try:
+        await loader.activate_all_loaded(on_settled=settled.append)
+        assert settled == ["flowforge", "ugsci", "slow-integration"]
+        assert all(record.status == "active" for record in records.values())
+    finally:
+        for name in list(records):
+            await loader.unload_plugin(name)

@@ -14,10 +14,15 @@ import { AnswerQuoteComposer } from "../../pages/Chat/components/AnswerQuoteComp
 import { readAnswerQuotes } from "../../pages/Chat/answerQuotes";
 import { OPEN_FILE_PREVIEW_EVENT } from "./openFilePreview";
 import FilesDrawer from "./FilesDrawer";
+import ChatFilesLayout from "../../pages/Chat/components/ChatFilesLayout";
+import ChatActionGroup from "../../pages/Chat/components/ChatActionGroup";
+import { documentPreviewLoaders } from "../../components/Workspace/renderers/documentPreviewLoaders";
+import { useFilesSurfaceStore } from "../../stores/filesSurfaceStore";
+import { filesWorkspaceScopeKey } from "./filesWorkspaceScope";
 import { notifyProjectDirectoryChanged } from "../project-directory/projectDirectoryChangeEvent";
 import { useWorkbenchTabsStore } from "./workbenchTabsStore";
 import i18n from "../../i18n";
-import { filesDrawerReducer } from "./filesDrawerState";
+import { CLOSED_FILES_DRAWER, filesDrawerReducer, headerWorkspaceToggleEvent } from "./filesDrawerState";
 import { workspaceApi } from "../../api/modules/workspace";
 import { agentsApi } from "../../api/modules/agents";
 import type { FileTarget } from "./types";
@@ -186,6 +191,39 @@ describe("FilesDrawer", () => {
     sessionId: "interactions",
   };
 
+  it("opens and closes the session workspace without rerendering the chat transcript", async () => {
+    const scope = { ...interactionScope, sessionId: "render-isolation" };
+    const scopeKey = filesWorkspaceScopeKey(scope);
+    const dispatch = (event: Parameters<typeof filesDrawerReducer>[1]) =>
+      useFilesSurfaceStore.getState().dispatchSession(scopeKey, event);
+    const Transcript = vi.fn(() => <textarea aria-label="Message draft" />);
+    renderWithProviders(
+      <ChatFilesLayout scope={scope} scopeKey={scopeKey} transitioning={false} dispatch={dispatch}>
+        <ChatActionGroup
+          workspaceLabel="Files"
+          workspaceScopeKey={scopeKey}
+          onToggleWorkspace={(trigger) => {
+            const drawer = useFilesSurfaceStore.getState().sessionDrawers[scopeKey] ?? CLOSED_FILES_DRAWER;
+            dispatch(headerWorkspaceToggleEvent(drawer, trigger));
+          }}
+        />
+        <Transcript />
+      </ChatFilesLayout>,
+    );
+    const renders = Transcript.mock.calls.length;
+    const trigger = screen.getByRole("button", { name: i18n.t("files.openWorkspace") });
+    const draft = screen.getByRole("textbox", { name: "Message draft" });
+    fireEvent.change(draft, { target: { value: "keep my draft" } });
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await screen.findByTestId("file-navigator", {}, { timeout: 12_000 });
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("textbox", { name: "Message draft" })).toBe(draft);
+    expect(draft).toHaveValue("keep my draft");
+    expect(Transcript).toHaveBeenCalledTimes(renders);
+  });
+
   it("keeps seven labelled side activities and docked controls available with an empty workspace", async () => {
     const dispatch = vi.fn();
     renderWithProviders(
@@ -277,6 +315,9 @@ describe("FilesDrawer", () => {
         }}
       />,
     );
+    await act(async () => {
+      await documentPreviewLoaders.markdown();
+    });
     fireEvent.click(
       await screen.findByRole("link", { name: "next" }, { timeout: 12_000 }),
     );
@@ -1484,6 +1525,9 @@ describe("FilesDrawer", () => {
           ).toHaveAttribute("aria-pressed", "true"),
         { timeout: 12_000 },
       );
+      await act(async () => {
+        await documentPreviewLoaders.html();
+      });
       const frame = await findHtmlFrame(path);
       expect(frame).toBeVisible();
       expect(frame).toHaveAttribute("sandbox", "allow-scripts");

@@ -97,6 +97,17 @@ describe("DesktopUpdateContext", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
+  it("distinguishes disabled component checks from a current installation", async () => {
+    mocks.checkComponentUpdates.mockResolvedValue({ enabled: false, updates: [] });
+    const { result } = renderUpdate();
+    await act(async () => {
+      expect(await result.current.refreshUpdates()).toMatchObject({
+        available: false,
+        componentsDisabled: true,
+      });
+    });
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();

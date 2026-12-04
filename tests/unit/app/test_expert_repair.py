@@ -187,8 +187,8 @@ async def test_repair_failure_or_race_never_replaces_current_environment(
     assert active_environment(folder) == old_environment
     current = await store.load("expert-methods", protocol="mcp")
     assert current.endpoint["command"] == original.endpoint["command"]
+    assert not list(folder.glob("env-*"))
     if failure in {"tampered", "customized"}:
-        assert not list(folder.glob("env-*"))
         assert current.endpoint["args"] == original.endpoint["args"]
     if failure == "edited":
         assert current.endpoint["env"] == {"NEW_USER_SETTING": "preserved"}
@@ -258,3 +258,45 @@ async def test_repair_cancellation_keeps_guard_until_atomic_commit_finishes(
     assert service.status(job)["status"] == "repaired"
     assert len(list(folder.glob("env-*"))) == 1
     await service.close()
+
+
+def test_legacy_identity_requires_matching_venv_creation_metadata(
+    tmp_path,
+    monkeypatch,
+):
+    import hashlib
+    import sys
+    from pathlib import Path
+
+    service = ExpertInstallService(tmp_path, None, "1.0")
+    env = tmp_path / "environment"
+    python = runtime.python_path(env)
+    python.parent.mkdir(parents=True)
+    python.touch()
+    host = str(tmp_path / "desktop-python")
+    Path(host).touch()
+    artifact = "a" * 64
+    raw = json.dumps({"artifact": {"sha256": artifact}})
+    (tmp_path / "plan.json").write_text(json.dumps({"raw": raw}))
+    legacy = hashlib.sha256(
+        (host + sys.version + artifact).encode(),
+    ).hexdigest()
+    (tmp_path / "environment.json").write_text(json.dumps(legacy))
+    monkeypatch.setattr(runtime, "host_python", lambda: host)
+    monkeypatch.setattr(
+        runtime,
+        "interpreter_metadata",
+        lambda: ({"python_full_version": "3.11.999"}, set()),
+    )
+    cfg = env / "pyvenv.cfg"
+    assert not service.environment_current(tmp_path)
+    for version, executable, expected in [
+        ("3.11.999", host, True),
+        ("3.11.998", host, False),
+        ("3.11.999", host + "-other", False),
+    ]:
+        cfg.write_text(
+            f"version = {version}\nexecutable = {executable}\n",
+            encoding="utf-8",
+        )
+        assert service.environment_current(tmp_path) is expected

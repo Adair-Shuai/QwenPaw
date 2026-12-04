@@ -128,6 +128,43 @@ jobs:
           NODE_OPTIONS: "--max-old-space-size=8192"
         run: npm run build:prod
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Check out the PR base for same-runner timings
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: expert-perf-base
+          persist-credentials: false
+
+      - name: Build the comparable pre-merge Console
+        if: github.event_name == 'pull_request'
+        working-directory: expert-perf-base/console
+        run: |
+          # The first PR introducing expert mode has no comparable base UI.
+          if [[ -f src/pages/Chat/components/ExpertChatNavigation.tsx ]]; then
+            pnpm install --frozen-lockfile
+            pnpm exec vite build --mode production --outDir "$RUNNER_TEMP/expert-baseline"
+            echo "EXPERT_BASELINE=$RUNNER_TEMP/expert-baseline" >> "$GITHUB_ENV"
+          fi
+        env:
+          NODE_OPTIONS: "--max-old-space-size=8192"
+
+      - name: Check expert chat production interaction budgets
+        run: |
+          python -m venv "$RUNNER_TEMP/expert-perf"
+          python_bin="$RUNNER_TEMP/expert-perf/bin/python"
+          "$python_bin" -m pip install playwright==1.55.0
+          "$python_bin" -m playwright install --with-deps chromium
+          args=(--dist dist)
+          if [[ -n "${EXPERT_BASELINE:-}" ]]; then
+            args+=(--baseline-dist "$EXPERT_BASELINE")
+          fi
+          "$python_bin" scripts/check_expert_chat_performance.py "${args[@]}"
+
       - name: Verify standalone Plugin SDK types and behavior
         run: >-
           python3 ../scripts/check_plugin_sdk_frontend.py

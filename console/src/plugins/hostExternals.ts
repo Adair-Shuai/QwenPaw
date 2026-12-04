@@ -17,6 +17,7 @@ type ToolRendererMap = NonNullable<
 >;
 import type { harnessNamespace } from "./harnesses";
 import i18n from "../i18n";
+import { expertChatModePreference } from "../utils/expertChatModePreference";
 import { sidebarDensityPreference } from "../utils/sidebarDensityPreference";
 import ReactDOM from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -68,6 +69,7 @@ import {
 
 /** Shared host dependencies exposed to plugin bundles via `window.QwenPaw.host`. */
 export interface HostExternals {
+  expertChatMode?: typeof expertChatModePreference;
   sidebarDensity?: typeof sidebarDensityPreference;
   React: typeof React;
   ReactDOM: typeof ReactDOM;
@@ -398,6 +400,7 @@ export function installHostExternals(): void {
     window.QwenPaw.host.refreshAgents = (options?: { force?: boolean }) =>
       useAgentStore.getState().refreshAgents(options);
   }
+  window.QwenPaw.host.expertChatMode = expertChatModePreference;
   window.QwenPaw.host.sidebarDensity = sidebarDensityPreference;
   window.QwenPaw.host.useNavigate = useNavigate;
   window.QwenPaw.host.useLocation = useLocation;

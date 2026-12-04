@@ -5,6 +5,8 @@ import {
   fireEvent,
   render,
   screen,
+  within,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App, ConfigProvider } from "antd";
@@ -16,7 +18,13 @@ import { WorkspaceQuoteProvider } from "../../../features/files-workspace/worksp
 import { OPEN_FILE_PREVIEW_EVENT } from "../../../features/files-workspace/openFilePreview";
 import i18n, { i18nReady } from "../../../i18n";
 import { AnswerQuoteComposer } from "./AnswerQuoteComposer";
+import ExpertConclusions from "./ExpertConclusions";
+import { readExcerpts, type ExpertConclusionScope } from "../expertConclusions";
 import { renderQuotedRequest } from "./AnswerQuoteRequest";
+import { formatAgentOrchestrationPrompt } from "./agentMentionUtils";
+import { getRequestEditSnapshot } from "../requestEditSnapshot";
+import { extractUserMessageText } from "../utils";
+import { readOrchestrationPrompt } from "../readOrchestrationPrompt";
 import {
   applyAnswerQuotePayload,
   readAnswerQuotes,
@@ -39,14 +47,16 @@ afterEach(() => {
 function Fixture({
   scope,
   enabled = true,
+  conclusionScope,
 }: {
   scope: string;
   enabled?: boolean;
+  conclusionScope?: ExpertConclusionScope;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div ref={ref}>
-      <section data-answer-quote-source="m1">
+      <section data-answer-quote-source="m1:0" data-global-search-message="m1">
         <p>First answer passage</p>
         <pre>
           <code>print(42)</code>
@@ -71,7 +81,12 @@ function Fixture({
           defaultValue="Keep my question"
         />
       </div>
-      <AnswerQuoteComposer scope={scope} rootRef={ref} enabled={enabled} />
+      <AnswerQuoteComposer
+        scope={scope}
+        rootRef={ref}
+        enabled={enabled}
+        expertConclusionScope={conclusionScope}
+      />
     </div>
   );
 }
@@ -99,6 +114,50 @@ function select(node: Node, end = node) {
   });
 }
 describe("compact answer quote composer", () => {
+  it("confirms selected answer text locally and returns to its exact source", async () => {
+    const scope = { agentId: "expert-a", chatId: crypto.randomUUID() };
+    const onLocate = vi.fn();
+    const content = (
+      <I18nextProvider i18n={i18n}>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App>
+            <Fixture scope={scope.chatId} conclusionScope={scope} />
+            <ExpertConclusions {...scope} onLocate={onLocate} />
+          </App>
+        </ConfigProvider>
+      </I18nextProvider>
+    );
+    const view = render(content);
+    for (let i = 0; i < 2; i++) {
+      select(screen.getByText("First answer passage"));
+      fireEvent.click(screen.getByRole("button", { name: "Save conclusion" }));
+    }
+    expect(readExcerpts(scope)).toHaveLength(1);
+    expect(readExcerpts({ ...scope, agentId: "expert-b" })).toEqual([]);
+    expect(readExcerpts({ ...scope, chatId: "other-chat" })).toEqual([]);
+    view.unmount();
+    render(content);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmed conclusions" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    await waitFor(() =>
+      expect(dialog.getByText("First answer passage")).toBeVisible(),
+    );
+    fireEvent.click(
+      dialog.getByRole("button", { name: "View source message" }),
+    );
+    expect(onLocate).toHaveBeenCalledWith("m1");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmed conclusions" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Remove conclusion",
+      }),
+    );
+    expect(readExcerpts(scope)).toEqual([]);
+  });
   it("keeps keyboard quoting bound to the active scope and focused action", () => {
     const scope = crypto.randomUUID();
     const view = render(tree(scope));
@@ -209,7 +268,9 @@ describe("compact answer quote composer", () => {
             role: "user",
             type: "message",
             content: [
-              { type: "text", text: "My question" },
+              { type: "text", text: formatAgentOrchestrationPrompt("My question", "", [
+                { agentId: "review", mention: "@review", task: "Review the input" },
+              ]) },
               { type: "text", text: manualMarkdown },
               { type: "file", file_url: "/file.csv", file_name: "file.csv" },
             ],
@@ -234,8 +295,8 @@ describe("compact answer quote composer", () => {
                   requestActions: {
                     list: [
                       {
-                        render: () => (
-                          <button onClick={action}>Original action</button>
+                        render: ({ data }) => (
+                          <button onClick={() => action(data)}>Original action</button>
                         ),
                       },
                     ],
@@ -280,6 +341,10 @@ describe("compact answer quote composer", () => {
       </I18nextProvider>,
     );
     expect(screen.getByText("My question")).toBeVisible();
+    const details = screen.getByText(/指派详情|Assignment details/).closest("details");
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toHaveTextContent("Review the input");
+    expect(screen.queryByText(/必须使用 chat_with_agent/)).toBeNull();
     expect(screen.getByText("file.csv")).toBeVisible();
     expect(screen.getByText(manualMarkdown)).toBeVisible();
     expect(screen.queryByRole("img", { name: "示例" })).not.toBeInTheDocument();
@@ -305,5 +370,26 @@ describe("compact answer quote composer", () => {
     expect(screen.getByText("Detailed quote")).toBeVisible();
     fireEvent.click(screen.getByText("Original action"));
     expect(action).toHaveBeenCalledOnce();
+    const displayed = action.mock.calls[0][0];
+    expect(displayed.input.map(extractUserMessageText).join("\n")).toBe("My question\n" + manualMarkdown);
+    expect(getRequestEditSnapshot(displayed)?.text).toBe("My question\n" + manualMarkdown);
+  });
+
+  it("preserves multiline user text and ignores ordinary mentions of the dispatch marker", () => {
+    const text = "第一行\n用户原始请求：这是引文\n";
+    expect(readOrchestrationPrompt(text)).toBeUndefined();
+    const wire = formatAgentOrchestrationPrompt(text, "", [
+      { agentId: "one", mention: "@one", task: "" },
+      { agentId: "two", mention: "@two", task: "" },
+    ]);
+    expect(readOrchestrationPrompt("/goal " + wire)?.text).toBe(text);
+    const quoted = "解释一下这段历史指派\n" + wire;
+    const next = formatAgentOrchestrationPrompt(quoted, quoted, [
+      { agentId: "actual", mention: "@actual", task: "" },
+    ]);
+    expect(readOrchestrationPrompt(next)).toEqual({
+      text: quoted,
+      details: "1. @actual（agent_id: actual）\n   分工：结合原始请求完成对应专业任务",
+    });
   });
 });

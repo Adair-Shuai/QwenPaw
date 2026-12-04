@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { initializeConsoleHost } from "./features/platform-web/consoleHost";
+import { consoleHost } from "./features/platform-web/context";
 
 const INITIAL_RENDER_TIMEOUT_MS = 3000;
 
@@ -63,6 +64,28 @@ if (typeof window !== "undefined") {
 }
 
 void initializeConsoleHost().then(async () => {
+  // Start the existing backend check once the host is bound, while the
+  // console bundle and translations are loading. Retries still probe afresh.
+  const initialBackendInfo = import("./auth/gate").then(
+    ({ resolveBackendInfo }) => resolveBackendInfo(),
+  );
+  void initialBackendInfo
+    .then(async ({ mode, authStatus }) => {
+      if (consoleHost || mode !== "standard" || authStatus.enabled) return;
+      const { isExpertChatStartup } = await import(
+        "./utils/expertChatModePreference"
+      );
+      if (!isExpertChatStartup()) return;
+      const [{ useAgentStore }, { prepareExpertDirectory }] = await Promise.all(
+        [
+          import("./stores/agentStore"),
+          import("./features/expert-chat/directoryPrefetch"),
+        ],
+      );
+      prepareExpertDirectory(useAgentStore.getState().selectedAgent);
+      await useAgentStore.getState().refreshAgents();
+    })
+    .catch(() => {});
   const [{ default: App }, { ThemeProvider }, { i18nReady }] =
     await Promise.all([
       import("./ConsoleApp"),
@@ -79,7 +102,7 @@ void initializeConsoleHost().then(async () => {
   ]);
   createRoot(document.getElementById("root")!).render(
     <ThemeProvider>
-      <App />
+      <App initialBackendInfo={initialBackendInfo} />
     </ThemeProvider>,
   );
 });

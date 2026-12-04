@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import difflib
 import hashlib
+import heapq
 import io
 import json
 import os
@@ -18,6 +19,7 @@ import threading
 import tempfile
 import uuid
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -625,17 +627,14 @@ class TurnFileStore:
         # pylint: disable-next=missing-kwoa
         return _public(self._load(turn_id, **scope))
 
-    def list_turns(
+    def matching_turns(
         self,
         *,
         session_id: str,
-        limit: int = 100,
-        offset: int = 0,
         response_id: str | None = None,
         client_message_id: str | None = None,
         **scope,
-    ) -> list[dict]:
-        results = []
+    ) -> Iterator[dict]:
         directory = safe_path(self.directory / "turns")
         for path in directory.glob("*.json"):
             try:
@@ -654,16 +653,43 @@ class TurnFileStore:
                     and value.get("client_message_id") != client_message_id
                 ):
                     continue
-                results.append(value)
+                yield value
             except (OSError, ValueError, TypeError):
                 continue
-        results.sort(
-            key=lambda item: (item.get("started_at", ""), item["id"]),
-            reverse=True,
+
+    def list_turns(
+        self,
+        *,
+        session_id: str,
+        limit: int | None = 100,
+        offset: int = 0,
+        legacy: tuple[TurnFileStore, dict[str, str]] | None = None,
+        **filters,
+    ) -> list[dict]:
+        legacy_turns = (
+            legacy[0].matching_turns(**{**filters, **legacy[1]})
+            if legacy is not None
+            else ()
         )
+
+        def candidates() -> Iterator[dict]:
+            current_ids: set[str] = set()
+            for turn in self.matching_turns(session_id=session_id, **filters):
+                if legacy is not None:
+                    current_ids.add(turn["id"])
+                yield turn
+            for turn in legacy_turns:
+                if turn["id"] not in current_ids:
+                    yield turn
+
+        def order(turn):
+            return turn.get("started_at", ""), turn["id"]
+
         start = max(0, offset)
+        if limit is None:
+            return sorted(candidates(), key=order, reverse=True)[start:]
         end = start + max(1, min(limit, 500))
-        return results[start:end]
+        return heapq.nlargest(end, candidates(), key=order)[start:]
 
     def _entry(self, turn_id: str, file_id: str, **scope) -> dict:
         if not _ID.fullmatch(file_id):

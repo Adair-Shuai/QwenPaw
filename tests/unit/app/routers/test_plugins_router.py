@@ -111,6 +111,160 @@ def test_bundled_status_reports_incremental_loaded_count():
     assert result["loaded_count"] == 2
 
 
+@pytest.mark.asyncio
+async def test_shipped_navigation_is_available_before_backend_discovery(
+    tmp_path,
+    monkeypatch,
+):
+    from qwenpaw.config import utils as config_utils
+    from qwenpaw.plugins import bundled
+
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    monkeypatch.setattr(config_utils, "get_plugins_dir", lambda: installed)
+    monkeypatch.setattr(
+        config_utils,
+        "load_config",
+        lambda: SimpleNamespace(plugins={}),
+    )
+    monkeypatch.setenv("QWENPAW_BUNDLED_PLUGIN_HASH", "0")
+    roots = bundled._get_bundled_plugins_dirs()
+    source = next(
+        root / "ugsci"
+        for root in roots
+        if (root / "ugsci/plugin.json").is_file()
+    )
+    state = SimpleNamespace(
+        plugin_loader=None,
+        navigation_plugins_ready=asyncio.Event(),
+        startup_navigation_ui=set(),
+    )
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=state),
+        query_params={},
+    )
+    rows = await frontend_router.list_frontend_plugins(request)
+    assert {row["id"] for row in rows} == {"ugsci", "flowforge"}
+    row = next(row for row in rows if row["id"] == "ugsci")
+    assert row["status"] == "starting" and not row["loaded"]
+    request.query_params = {"bundled": "1", "v": row["frontend_revision"]}
+    entry = "ui/dist/index.js"
+    response = await frontend_router.serve_frontend_plugin_file(
+        "ugsci",
+        entry,
+        request,
+    )
+    assert Path(response.path).resolve() == (source / entry).resolve()
+
+    live = installed / "ugsci"
+    (live / "ui/dist").mkdir(parents=True)
+    shutil.copy(source / "plugin.json", live)
+    shutil.copy(source / entry, live / entry)
+    (live / ".bundle_revision").write_text(
+        "version:" + row["version"],
+        encoding="utf-8",
+    )
+    assert row["frontend_revision"] == plugin_router._frontend_revision(
+        live,
+        entry,
+        row["version"],
+    )
+    manifest = json.loads((source / "plugin.json").read_bytes())
+    for previous, expected in [("0.0.1", True), ("999.0.0", False)]:
+        (live / "plugin.json").write_text(
+            json.dumps(manifest | {"version": previous}),
+            encoding="utf-8",
+        )
+        (live / ".bundle_revision").write_text("version:" + previous)
+        versions = {
+            item["id"]: item["frontend_revision"]
+            for item in await frontend_router.list_frontend_plugins(request)
+        }
+        assert (versions.get("ugsci") == row["frontend_revision"]) is expected
+    shutil.copy(source / "plugin.json", live)
+    with pytest.raises(HTTPException) as denied:
+        await frontend_router.serve_frontend_plugin_file(
+            "ugsci",
+            "plugin.py",
+            request,
+        )
+    assert denied.value.status_code == 404
+
+    (live / entry).write_text("custom entry", encoding="utf-8")
+    assert "ugsci" not in {
+        item["id"]
+        for item in await frontend_router.list_frontend_plugins(request)
+    }
+    monkeypatch.setattr(
+        config_utils,
+        "load_config",
+        lambda: SimpleNamespace(plugins={"flowforge": {"enabled": False}}),
+    )
+    assert await frontend_router.list_frontend_plugins(request) == []
+    shutil.copy(source / entry, live / entry)
+    bundled.mark_plugin_uninstalled("ugsci", plugins_dir=installed)
+    assert await frontend_router.list_frontend_plugins(request) == []
+    state.navigation_plugins_ready.set()
+    assert await frontend_router.list_frontend_plugins(request) == []
+
+
+@pytest.mark.asyncio
+async def test_early_navigation_reads_wait_for_the_real_route():
+    import httpx
+    from fastapi import FastAPI
+    from qwenpaw.app.navigation_startup import NavigationStartupMiddleware
+
+    app = FastAPI()
+    app.state.navigation_plugins_ready = asyncio.Event()
+    app.state.startup_navigation_ui = {"ugsci"}
+    app.add_middleware(NavigationStartupMiddleware, wait_timeout=0.1)
+
+    @app.get("/api/core")
+    async def core():
+        return "available"
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app),
+        base_url="http://test",
+    ) as client:
+        assert not app.state.navigation_plugins_ready.is_set()
+        assert (await client.get("/api/core")).json() == "available"
+        assert (await client.post("/api/ugsci/resource")).status_code == 503
+
+        stalled = await client.get("/api/ugsci/stalled")
+        assert stalled.status_code == 503
+        assert stalled.headers["Retry-After"] == "1"
+        read = asyncio.create_task(client.get("/api/ugsci/resource"))
+        await asyncio.sleep(0)
+
+        @app.get("/api/ugsci/resource")
+        async def resource():
+            return "plugin data"
+
+        app.state.navigation_plugins_ready.set()
+        assert (
+            await asyncio.wait_for(read, timeout=2)
+        ).json() == "plugin data"
+
+
+def test_status_changes_when_registered_frontend_activates():
+    record = _loaded_record("ugsci")
+    record.status = "registered"
+    loader = SimpleNamespace(get_all_loaded_plugins=lambda: {"ugsci": record})
+    state = SimpleNamespace(
+        plugin_loader=loader,
+        bundled_plugins_status={"state": "registry_ready"},
+    )
+    request = SimpleNamespace(app=SimpleNamespace(state=state))
+
+    before = _app.get_bundled_plugins_status(request)
+    record.status = "active"
+    after = _app.get_bundled_plugins_status(request)
+    assert before["loaded_count"] == after["loaded_count"] == 1
+    assert before["active_frontend_count"] == 0
+    assert after["active_frontend_count"] == 1
+
+
 def _write_plugin_zip(path, *, plugin_id="external-plugin", version="2.0.0"):
     manifest = {
         "id": plugin_id,
@@ -158,6 +312,7 @@ def test_replace_installed_plugin_uses_backend_lifecycle(
     )
     archive = tmp_path / "external-plugin.zip"
     _write_plugin_zip(archive)
+
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 
     async def fake_download(_source, destination):
@@ -173,9 +328,11 @@ def test_replace_installed_plugin_uses_backend_lifecycle(
         force,
         interrupt_tasks=False,
         installation_source="",
+        after_force_unload=None,
     ):
         from qwenpaw.plugins.activity import PluginBusyError
 
+        assert callable(after_force_unload)
         assert installation_source == (
             "https://download.qwenpaw.agentscope.io/external-plugin.zip"
         )
@@ -491,34 +648,13 @@ def test_replace_installed_plugin_full_isolated_lifecycle(
 ):
     """Catalog updates use real backup, disk swap, busy gates and reload."""
     plugin_id = "isolated-upgrade-lifecycle"
-    plugins_dir = tmp_path / "plugins"
-    installed = plugins_dir / plugin_id
-    (installed / "dist").mkdir(parents=True)
-    (installed / "plugin.json").write_text(
-        json.dumps(
-            {
-                "id": plugin_id,
-                "name": "Isolated Upgrade Lifecycle",
-                "version": "1.0.0",
-                "type": "general",
-                "qwenpaw_version": {
-                    "min": "2.0.0",
-                    "max": "2.2.0"
-                    if source_kind == "bundled-failed"
-                    else "3.0.0",
-                },
-                "entry": {"frontend": "dist/index.js"},
-            },
-        ),
-        encoding="utf-8",
-    )
-    (installed / "dist" / "index.js").write_text(
-        "export const version = '1.0.0';\n",
-        encoding="utf-8",
+    plugins_dir, installed = _create_installed_plugin(
+        tmp_path,
+        plugin_id,
+        source_kind,
     )
     archive = tmp_path / "upgrade.zip"
     _write_upgrade_archive(archive, plugin_id, source_kind)
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 
     async def fake_download(_source, destination):
         shutil.copyfile(archive, destination)
@@ -577,7 +713,11 @@ def test_replace_installed_plugin_full_isolated_lifecycle(
             defer_if_needed=source_kind == "bundled-preserve",
             plugin_id=plugin_id,
             version="1.1.0",
-            sha256=digest if source_kind == "external" else None,
+            sha256=(
+                hashlib.sha256(archive.read_bytes()).hexdigest()
+                if source_kind == "external"
+                else None
+            ),
         )
         if not active_invocation:
             return await plugin_router.replace_installed_plugin(body, request)
@@ -621,3 +761,32 @@ def test_replace_installed_plugin_full_isolated_lifecycle(
         ]
         == "1.0.0"
     )
+
+
+def _create_installed_plugin(tmp_path, plugin_id, source_kind):
+    plugins_dir = tmp_path / "plugins"
+    installed = plugins_dir / plugin_id
+    (installed / "dist").mkdir(parents=True)
+    (installed / "plugin.json").write_text(
+        json.dumps(
+            {
+                "id": plugin_id,
+                "name": "Isolated Upgrade Lifecycle",
+                "version": "1.0.0",
+                "type": "general",
+                "qwenpaw_version": {
+                    "min": "2.0.0",
+                    "max": "2.2.0"
+                    if source_kind == "bundled-failed"
+                    else "3.0.0",
+                },
+                "entry": {"frontend": "dist/index.js"},
+            },
+        ),
+        encoding="utf-8",
+    )
+    (installed / "dist" / "index.js").write_text(
+        "export const version = '1.0.0';\n",
+        encoding="utf-8",
+    )
+    return plugins_dir, installed

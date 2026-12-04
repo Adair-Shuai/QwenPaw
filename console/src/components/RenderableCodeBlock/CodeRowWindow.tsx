@@ -1,8 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import {
-  createElement,
-  type SyntaxHighlighterProps,
-} from "react-syntax-highlighter";
+import type { SyntaxHighlighterProps } from "react-syntax-highlighter";
+import createElement from "react-syntax-highlighter/dist/esm/create-element";
 
 type Rows = Parameters<NonNullable<SyntaxHighlighterProps["renderer"]>>[0];
 const LINE_HEIGHT = 13 * 1.65;

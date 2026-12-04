@@ -88,7 +88,7 @@ const {
   mockExecutionCancel: vi.fn(),
   mockExecutionGetActiveRun: vi.fn(),
   mockExecutionResume: vi.fn(),
-  mockSdkRunListeners: new Set<(event: any) => void>(),
+  mockSdkRunListeners: new Set<Parameters<IAgentScopeRuntimeWebUIRef["execution"]["subscribe"]>[0]>(),
   mockFilePreviewUrl: vi.fn((f: string) => `/preview/${f}`),
   mockGetApiUrl: vi.fn((p: string) => `http://localhost:3000${p}`),
   mockSelectedAgent: vi.fn(() => "default"),
@@ -106,8 +106,8 @@ const {
   mockSdkMessages: {
     enabled: false,
     getMessages: vi.fn(() => [] as IAgentScopeRuntimeWebUIMessage[]),
-    getSessionMessages: vi.fn(
-      (_id: string) => [] as IAgentScopeRuntimeWebUIMessage[],
+    getSessionMessages: vi.fn<(id: string) => IAgentScopeRuntimeWebUIMessage[]>(
+      () => [],
     ),
     setSessionMessages: vi.fn(),
   },
@@ -188,6 +188,15 @@ vi.mock("@agentscope-ai/icons", async (importOriginal) => {
       (String(key).startsWith("Spark") ? placeholder : undefined),
   });
 });
+
+const testRunEvent = {
+  runId: "fixture-run",
+  sessionId: "test-session",
+  source: "direct",
+  backendAccepted: true,
+  backendAcceptance: "accepted",
+  timestamp: 1,
+} as const;
 
 vi.mock("@agentscope-ai/chat", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agentscope-ai/chat")>()),
@@ -1696,7 +1705,7 @@ describe("ChatPage coverage", () => {
     await screen.findByRole("button", { name: "Stop generating" });
     await act(async () => {
       for (const listener of mockSdkRunListeners) {
-        listener({ sessionId: "test-session", state: "completed" });
+        listener({ ...testRunEvent, state: "completed" });
       }
     });
 
@@ -1730,7 +1739,7 @@ describe("ChatPage coverage", () => {
     );
     await act(async () => {
       for (const listener of mockSdkRunListeners) {
-        listener({ sessionId: "test-session", state: "completed" });
+        listener({ ...testRunEvent, state: "completed" });
       }
       finishActiveRun(undefined);
     });
@@ -1764,7 +1773,7 @@ describe("ChatPage coverage", () => {
       now.mockReturnValue(completedAt);
       await act(async () => {
         for (const listener of mockSdkRunListeners) {
-          listener({ sessionId: "test-session", state: "completed" });
+          listener({ ...testRunEvent, state: "completed" });
         }
       });
       mockExecutionGetActiveRun.mockResolvedValue(undefined);
@@ -1812,7 +1821,7 @@ describe("ChatPage coverage", () => {
         // The SDK cancels its local run even when backend cancellation throws.
         mockExecutionGetActiveRun.mockResolvedValue(undefined);
         for (const listener of mockSdkRunListeners) {
-          listener({ sessionId: "test-session", state: "canceled" });
+          listener({ ...testRunEvent, state: "canceled" });
         }
         return { status: "failed", error, locallyCanceled: true };
       }
@@ -1865,7 +1874,7 @@ describe("ChatPage coverage", () => {
       await new Promise((resolve) => window.setTimeout(resolve, 10));
       await act(async () => {
         for (const listener of mockSdkRunListeners) {
-          listener({ sessionId: "test-session", state: "completed" });
+          listener({ ...testRunEvent, state: "completed" });
         }
       });
       expect(
@@ -1878,7 +1887,7 @@ describe("ChatPage coverage", () => {
       if (emitRunEvent) {
         await act(async () => {
           for (const listener of mockSdkRunListeners) {
-            listener({ sessionId: "test-session", state: runState });
+            listener({ ...testRunEvent, state: runState });
           }
         });
       }

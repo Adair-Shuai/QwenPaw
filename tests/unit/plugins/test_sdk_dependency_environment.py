@@ -286,3 +286,46 @@ def test_installer_fixture_supports_filesystems_without_symlinks(
     expose(source, destination)
     assert not destination.is_symlink()
     assert (destination / "module.py").read_text() == "VALUE = 1\n"
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="requires the Win32 name query",
+)
+@pytest.mark.parametrize("same_file", [True, False])
+def test_dependency_identity_when_windows_denies_dos_volume_lookup(
+    tmp_path,
+    monkeypatch,
+    same_file,
+):
+    """Use a volume-relative result only when it identifies the same object."""
+    import ctypes
+    import os
+
+    from qwenpaw.plugins import dependency_maintenance as maintenance
+
+    root = tmp_path / "DependencyRoot"
+    root.mkdir()
+    expected = os.path.realpath(root / "missing", strict=False)
+    original_realpath = os.path.realpath
+
+    def restricted_realpath(path, *, strict=False):
+        if strict and Path(path) == root:
+            raise ctypes.WinError(5)
+        return original_realpath(path, strict=strict)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os.path, "realpath", restricted_realpath)
+        if same_file:
+            resolved = maintenance.canonical(root / "missing")
+            assert str(resolved) == expected[0].lower() + expected[1:]
+        else:
+            other = tmp_path / "OtherRoot"
+            other.mkdir()
+            patch.setattr(
+                maintenance,
+                "_windows_volume_relative_path",
+                lambda path: str(other)[len(other.drive) :],
+            )
+            with pytest.raises(PermissionError):
+                maintenance.canonical(root / "missing")

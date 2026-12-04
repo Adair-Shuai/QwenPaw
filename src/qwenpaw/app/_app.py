@@ -23,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .navigation_startup import NavigationStartupMiddleware
 from ..__version__ import __version__
 from .. import distribution as _distribution
 from ..backup import BackupManager
@@ -540,6 +541,8 @@ async def _application_lifespan(
         "installed": [],
         "error": None,
     }
+    app.state.navigation_plugins_ready = asyncio.Event()
+    app.state.startup_navigation_ui = set()
     app.state.market_ready = asyncio.Event()
     app.state.market_startup_failed = False
     app.state.startup_time = startup_start_time
@@ -582,7 +585,9 @@ async def _application_lifespan(
 
     startup_display = AgentStartupDisplay(read_last_api()).start()
 
-    async def _background_startup():  # pylint: disable=too-many-statements
+    # Keep phase ordering visible to the desktop startup regression gate.
+    # pylint: disable-next=too-many-statements,too-many-branches
+    async def _background_startup():
         # Startup keeps activation rollback inside its owning phase.
         # pylint: disable=too-many-nested-blocks
         try:
@@ -827,7 +832,26 @@ async def _application_lifespan(
                 "error": None,
             }
             startup_state.update("resources", "正在准备扩展资源…", 50)
-            await plugin_loader.activate_all_loaded()
+            navigation_ids = {"flowforge", "ugsci"}
+            navigation_pending = navigation_ids.intersection(
+                plugin_loader.get_all_loaded_plugins(),
+            )
+            validate_navigation = not navigation_ids.isdisjoint(
+                set(newly_installed)
+                | component_updated_ids
+                | set(downloaded_plugins),
+            )
+
+            def navigation_settled(plugin_id: str) -> None:
+                navigation_pending.discard(plugin_id)
+                if not navigation_pending and not validate_navigation:
+                    app.state.navigation_plugins_ready.set()
+
+            if not navigation_pending and not validate_navigation:
+                app.state.navigation_plugins_ready.set()
+            await plugin_loader.activate_all_loaded(
+                on_settled=navigation_settled,
+            )
             from ..plugins._providers import restore_selected_providers
 
             restore_selected_providers(plugin_loader.registry)
@@ -852,7 +876,6 @@ async def _application_lifespan(
                 # Previously working offline users can transcribe as soon as
                 # workspaces start. Missing dependencies install in background.
                 await migration
-            from functools import partial
             from .plugin_activation import reconcile_plugin_activation
 
             from ..plugins.downloaded_updates import (
@@ -954,6 +977,10 @@ async def _application_lifespan(
                 ),
             }
 
+            # A new installation or update follows the full health and
+            # rollback path before releasing its desktop startup manifest.
+            app.state.navigation_plugins_ready.set()
+
             def _mark_core_agents_ready(_results: dict[str, bool]) -> None:
                 """Publish readiness after the core agent phase."""
                 core_elapsed = time.time() - startup_start_time
@@ -979,11 +1006,17 @@ async def _application_lifespan(
             )
             if startup_results.get("default") is False:
                 app.state.startup_failed = True
-                publish_startup_outcome("failed")
-                startup_state.mark_error("Default agent failed to start")
-                startup_display.mark_failed(
-                    "Default agent failed to start",
+                reason = (
+                    workspace_registry.default_startup_error or "startup error"
                 )
+                detail = (
+                    f"默认智能体 default 启动失败（{reason}）。"
+                    "请在后端日志中查看 Failed to start agent default，"
+                    "修复该智能体后点击重试。"
+                )
+                startup_state.mark_error(detail)
+                startup_display.mark_failed(detail)
+                publish_startup_outcome("failed")
             elif app.state.startup_ready.is_set():
                 startup_display.mark_finalizing()
 
@@ -1089,6 +1122,7 @@ async def _application_lifespan(
                 exc_info=True,
             )
         finally:
+            app.state.navigation_plugins_ready.set()
             if not app.state.market_ready.is_set():
                 app.state.market_startup_failed = True
                 app.state.market_ready.set()
@@ -1198,6 +1232,7 @@ app.add_middleware(ResponseCompressionMiddleware, minimum_size=1000)
 
 # Add agent context middleware for agent-scoped routes
 app.add_middleware(AgentContextMiddleware)
+app.add_middleware(NavigationStartupMiddleware)
 
 app.add_middleware(AuthMiddleware)
 app.add_middleware(TrustedProxySchemeMiddleware)
@@ -1396,8 +1431,16 @@ def get_bundled_plugins_status(request: Request):
     """Report plugin startup progress for the desktop UI."""
     status = dict(request.app.state.bundled_plugins_status)
     loader = request.app.state.plugin_loader
-    status["loaded_count"] = (
-        len(loader.get_all_loaded_plugins()) if loader is not None else 0
+    records = loader.get_all_loaded_plugins() if loader is not None else {}
+    status["loaded_count"] = len(records)
+    # Registration and activation are separate boot phases. The record count
+    # stays constant while activation makes frontend bundles executable.
+    status["active_frontend_count"] = sum(
+        1
+        for record in records.values()
+        if getattr(record, "status", None) == "active"
+        and record.enabled
+        and record.manifest.entry.frontend
     )
     return status
 

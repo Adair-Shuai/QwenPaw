@@ -10,9 +10,13 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { pluginSystem } from "./hostExternals";
+import { preparePluginHost } from "./preparePluginHost";
+import { waitForChatPaint } from "../pages/Chat/chatFirstPaint";
+import { isExpertChatStartup } from "../utils/expertChatModePreference";
 import { loadAllPlugins } from "./usePluginLoader";
 import { usePluginUpdateSync } from "./usePluginUpdateSync";
 import { fetchBundledPluginStatus } from "../api/modules/plugin";
+import { isDesktopApp } from "../tauri/backendRuntime";
 import { reportPluginUiVerification } from "../tauri/uiVerification";
 import type { PluginRouteDeclaration } from "./hostExternals";
 import {
@@ -66,7 +70,14 @@ const PluginContext = createContext<PluginContextValue>({
  * All descendants can then call `usePlugins()` to access plugin-registered
  * routes and tool renderers.
  */
-export function PluginProvider({ children }: { children: React.ReactNode }) {
+export function PluginProvider({
+  children,
+  startupFallback,
+}: {
+  children: React.ReactNode;
+  startupFallback?: React.ReactNode;
+}) {
+  const [navigationReady, setNavigationReady] = useState(false);
   const [toolRenderConfig, setToolRenderConfig] = useState<
     Record<string, React.FC<Record<string, unknown>>>
   >(
@@ -87,44 +98,65 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     // Re-sync state whenever any plugin registers new capabilities — both
     // the legacy pluginSystem (toolRenderers) and the new registry
     // (routes via shim + direct route.add) notify on change.
-    const unsubA = pluginSystem.subscribe(() => {
+    const syncRenderers = () => {
       setToolRenderConfig(
         pluginSystem.getToolRenderConfig() as Record<
           string,
           React.FC<Record<string, unknown>>
         >,
       );
-    });
-    const unsubB = registrySubscribe(() => {
-      setPluginRoutes(derivePluginRoutes());
-    });
-
-    // Attach window.QwenPaw.chat/host/audit and register built-in tool
-    // cards before the first plugin bundle executes (deferred so first
-    // paint stays fast, but still ahead of loadAllPlugins).
-    let hostSdkReady: Promise<void> | null = null;
-    const ensureHostSdk = () => {
-      if (!hostSdkReady) {
-        hostSdkReady = (async () => {
-          const [{ installHostSdk }, { registerBuiltinCards }] =
-            await Promise.all([
-              import("./hostSdk/install"),
-              import("../components/Chat/ToolCards/registerBuiltinCards"),
-            ]);
-          installHostSdk();
-          registerBuiltinCards();
-        })();
+    };
+    const unsubA = pluginSystem.subscribe(syncRenderers);
+    syncRenderers();
+    let previousRoutes = routeRegistry.snapshot();
+    const syncRoutes = () => {
+      const currentRoutes = routeRegistry.snapshot();
+      if (currentRoutes !== previousRoutes) {
+        previousRoutes = currentRoutes;
+        setPluginRoutes(derivePluginRoutes());
       }
-      return hostSdkReady;
+    };
+    const unsubB = registrySubscribe(syncRoutes);
+    setPluginRoutes(derivePluginRoutes());
+
+    // Share the startup screen with backend detection. If a plugin stalls,
+    // release the shell and continue loading the other plugins in parallel.
+    let finishNavigation!: () => void;
+    const navigationReleased = new Promise<void>((resolve) => {
+      finishNavigation = resolve;
+    });
+    const releaseNavigation = () => {
+      clearTimeout(deadline);
+      if (!cancelled) setNavigationReady(true);
+      finishNavigation();
+    };
+    const deadline = setTimeout(
+      releaseNavigation,
+      isDesktopApp() ? 3000 : 1800,
+    );
+    const waitForNavigation = (registered: Promise<unknown>) => {
+      void registered.then(releaseNavigation);
+      if (isExpertChatStartup()) {
+        return navigationReleased.then(waitForChatPaint);
+      }
+      return navigationReleased;
     };
 
     let loadPromise: Promise<void> | null = null;
     let reloadedAtRegistryReady = false;
     let reloadedAtReady = false;
-    const load = () => {
+    const load = (initial = false) => {
       if (!loadPromise) {
-        const hostSdkReady = ensureHostSdk().catch(() => undefined);
-        loadPromise = loadAllPlugins(hostSdkReady).then(async ({ failed }) => {
+        const hostSdkReady = preparePluginHost();
+        // The manifest may arrive later than an SDK import failure. Handle
+        // that rejection now and propagate it to each queued plugin.
+        void hostSdkReady.catch(() => undefined);
+        loadPromise = loadAllPlugins(
+          hostSdkReady,
+          initial ? waitForNavigation : undefined,
+        ).then(async ({ failed }) => {
+          if (initial) releaseNavigation();
+          if (cancelled) return;
           setError(failed.length > 0 ? failed.join("; ") : null);
           await reportPluginUiVerification();
           setLoading(false);
@@ -137,7 +169,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     // won’t block others). PawApps are 'app'-type plugins: the loader
     // executes their ui bundle, which self-registers the /apps/{id} route
     // so the App Center can render them inline.
-    void load();
+    void load(true);
 
     // The backend deliberately lets the core UI become interactive before
     // bundled-plugin repair finishes. If the first plugin list was observed
@@ -146,7 +178,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let syncAttempts = 0;
     let pollCount = 0;
-    let observedLoadedCount = -1;
+    let observedFrontendCount = -1;
 
     // Plugins are published by the backend shortly after the shell renders.
     // Poll quickly at first so newly registered plugins surface within a few
@@ -180,9 +212,10 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
         }
         syncAttempts = 0;
         let refreshedThisPoll = false;
-        const loadedCount = Math.max(0, status.loaded_count ?? 0);
-        if (loadedCount > observedLoadedCount) {
-          observedLoadedCount = loadedCount;
+        const frontendCount =
+          status.active_frontend_count ?? status.loaded_count ?? 0;
+        if (frontendCount !== observedFrontendCount) {
+          observedFrontendCount = frontendCount;
           await refreshPluginManifest();
           refreshedThisPoll = true;
         }
@@ -212,6 +245,7 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       cancelled = true;
+      releaseNavigation();
       if (timer) clearTimeout(timer);
       unsubA();
       unsubB();
@@ -222,7 +256,9 @@ export function PluginProvider({ children }: { children: React.ReactNode }) {
     <PluginContext.Provider
       value={{ toolRenderConfig, pluginRoutes, loading, error }}
     >
-      {children}
+      {navigationReady || startupFallback === undefined
+        ? children
+        : startupFallback}
     </PluginContext.Provider>
   );
 }

@@ -33,6 +33,26 @@ def _fake_run_command(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("python_platform", "expected"),
+    [("win-amd64", "x64"), ("win-arm64", "arm64")],
+)
+def test_windows_architecture_without_processor_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    python_platform: str,
+    expected: str,
+) -> None:
+    monkeypatch.setattr(system_info_module.platform, "machine", lambda: "")
+    monkeypatch.setattr(system_info_module.sys, "platform", "win32")
+    monkeypatch.setattr(
+        system_info_module.sysconfig,
+        "get_platform",
+        lambda: python_platform,
+    )
+
+    assert system_info_module.get_architecture() == expected
+
+
 def test_get_system_info_does_not_probe_nvidia_smi_twice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

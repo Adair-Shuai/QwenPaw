@@ -205,19 +205,24 @@ internal static class UGSciUpdateAssistant
             try
             {
                 SetStage("Verifying update package", "Checking the signed download before installation...", 2);
-                VerifySha256(options.PackagePath, options.ExpectedSha256);
-                WriteJournal("verified", null);
+                // Keep the package read-locked across verification and extraction.
+                using (var package = File.Open(options.PackagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    VerifySha256(package, options.ExpectedSha256);
+                    package.Position = 0;
+                    WriteJournal("verified", null);
 
-                string extraction = Path.Combine(Environment.GetFolderPath(
-                    Environment.SpecialFolder.LocalApplicationData), "UGSci", "u",
-                    Guid.NewGuid().ToString("N"));
-                if (Directory.Exists(extraction) || File.Exists(extraction))
-                    throw new IOException("Update extraction directory already exists.");
-                stagingRoot = extraction;
-                SetStage("Extracting update", "Preparing application files. UGSci has not crashed.", 5);
-                ExtractSafely(options.PackagePath, stagingRoot, delegate(int percent, string entry) {
-                    SetStage("Extracting update", "Extracting " + entry, 5 + (percent * 65 / 100));
-                });
+                    string extraction = Path.Combine(Environment.GetFolderPath(
+                        Environment.SpecialFolder.LocalApplicationData), "UGSci", "u",
+                        Guid.NewGuid().ToString("N"));
+                    if (Directory.Exists(extraction) || File.Exists(extraction))
+                        throw new IOException("Update extraction directory already exists.");
+                    stagingRoot = extraction;
+                    SetStage("Extracting update", "Preparing application files. UGSci has not crashed.", 5);
+                    ExtractSafely(package, stagingRoot, delegate(int percent, string entry) {
+                        SetStage("Extracting update", "Extracting " + entry, 5 + (percent * 65 / 100));
+                    });
+                }
                 string setup = Path.Combine(stagingRoot, "Setup.exe");
                 if (!File.Exists(setup)) throw new InvalidDataException("The update package does not contain Setup.exe.");
                 WriteJournal("extracted", null);
@@ -338,9 +343,8 @@ internal static class UGSciUpdateAssistant
             else File.Move(temporary, journalPath);
         }
 
-        private static void VerifySha256(string path, string expected)
+        private static void VerifySha256(Stream stream, string expected)
         {
-            using (var stream = File.OpenRead(path))
             using (var sha = SHA256.Create())
             {
                 string actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
@@ -395,10 +399,10 @@ internal static class UGSciUpdateAssistant
             return path.Length < 248 ? path : ToExtendedPath(path);
         }
 
-        private static void ExtractSafely(string zipPath, string destination, Action<int, string> report)
+        private static void ExtractSafely(Stream package, string destination, Action<int, string> report)
         {
             string root = Path.GetFullPath(destination).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            using (var archive = ZipFile.OpenRead(zipPath))
+            using (var archive = new ZipArchive(package, ZipArchiveMode.Read, true))
             {
                 long total = 0;
                 foreach (ZipArchiveEntry entry in archive.Entries)

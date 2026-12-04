@@ -20,9 +20,11 @@ import {
   type ComponentProps,
   forwardRef,
   useImperativeHandle,
+  useRef,
+  useContext,
   useEffect,
 } from "react";
-import { Modal, Upload } from "antd";
+import { ConfigProvider, Modal, Upload } from "antd";
 import {
   screen,
   waitFor,
@@ -39,6 +41,8 @@ import {
 import { useBackgroundTasksStore } from "@/stores/backgroundTasksStore";
 import { useCodingTabsStore } from "@/stores/codingTabsStore";
 import ChatPage from "./index";
+import { ExpertRetryContext } from "./expertRetry";
+import { applyAgentMentionSubmission, getSubmittedAgentMention, withExpertGroupDispatch } from "./agentMentionSubmission";
 import i18n, { i18nReady } from "../../i18n";
 import { TurnForkAction } from "./TurnForkAction";
 import { ChatUserMessageNavigation } from "./ChatUserMessageNavigation";
@@ -46,6 +50,16 @@ import { LongTextPasteInput } from "./LongTextPaste";
 import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
 import { PAGE_STYLES } from "@/utils/pageStyle";
 import { INTERFACE_STYLES } from "@/utils/interfaceStyle";
+import { expertChatModePreference } from "@/utils/expertChatModePreference";
+import { formatAgentOrchestrationPrompt } from "./components/agentMentionUtils";
+import { chatApi } from "@/api/modules/chat";
+import type { ChatSpec } from "@/api/types";
+import { ApiError } from "@/api/request";
+import { prepareExpertDirectory, takeExpertDirectory } from "@/features/expert-chat/directoryPrefetch";
+import {
+  CHAT_CONTENT_WIDTH_STORAGE_KEY,
+  setChatWideModePreference,
+} from "@/utils/chatLayoutPreference";
 import { ChatRunLifecycle } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Execution/runLifecycle";
 import sessionApi from "./sessionApi";
 import { getDraftStorageKey } from "./chatInputDraft";
@@ -101,6 +115,7 @@ const {
   mockUseActualContextUsageStore,
   mockGetContext,
   mockAgentList,
+  mockRememberedChats,
   mockHistoryRequests,
   mockGetLoading,
   mockGetMessages,
@@ -142,16 +157,18 @@ const {
   mockUseActualContextUsageStore: vi.fn(() => false),
   mockGetContext: vi.fn(),
   mockAgentList: vi.fn(),
+  mockRememberedChats: {} as Record<string, string>,
   mockHistoryRequests: vi.fn((_sessionId?: string): unknown[] => {
     void _sessionId;
     return [];
   }),
   mockGetLoading: vi.fn(() => false),
-  mockGetMessages: vi.fn(() => [] as any[]),
-  mockGetSessionMessages: vi.fn((_id: string) => [] as any[]),
+  mockGetMessages: vi.fn<() => unknown[]>(() => []),
+  mockGetSessionMessages: vi.fn<(id: string) => unknown[]>(() => []),
 }));
 
 let capturedOptions: CapturedChatOptions | null = null;
+let capturedExpertRetry: React.ContextType<typeof ExpertRetryContext> = null;
 
 function forkCapturedTurn() {
   const data = { id: "history-response:legacy:5", status: "completed" };
@@ -203,8 +220,11 @@ vi.mock("./components/ChatSessionInitializer", () => ({
   default: () => null,
 }));
 
+let showWidthTestTranscript = false;
+
 vi.mock("@agentscope-ai/chat", () => ({
   AgentScopeRuntimeWebUI: forwardRef((props: CapturedChatProps, ref) => {
+    capturedExpertRetry = useContext(ExpertRetryContext);
     capturedOptions = props.options as unknown as CapturedChatOptions;
     useEffect(() => {
       const id = props.options?.session?.currentSessionId;
@@ -232,6 +252,17 @@ vi.mock("@agentscope-ai/chat", () => ({
     }));
     return (
       <div data-testid="chat-ui">
+        {showWidthTestTranscript && (
+          <div
+            className="qwenpaw-chat-anywhere-message-list"
+            data-testid="width-test-transcript"
+          >
+            <div
+              className="qwenpaw-chat-anywhere-message-list-bubble-scroll qwenpaw-bubble-list-order-desc"
+              data-testid="width-test-scrollport"
+            />
+          </div>
+        )}
         {mockRenderWelcome() &&
           props.options?.welcome?.render?.({
             ...props.options.welcome,
@@ -372,6 +403,10 @@ vi.mock("@/api/modules/provider", () => ({
 vi.mock("@/api/modules/chat", () => ({
   sessionApi: {},
   chatApi: {
+    listChats: vi.fn(async () => []),
+    getChatMessages: vi.fn(async () => ({messages: [], has_more: false, migration_pending: false})),
+    getChat: vi.fn(),
+    createChat: vi.fn(),
     resolveChat: vi.fn(async () => {
       throw new Error("Chat not found");
     }),
@@ -410,6 +445,7 @@ vi.mock("@/stores/agentStore", () => {
       return mockAgentList();
     },
     setLastChatId: vi.fn(),
+    lastChatIdByAgent: mockRememberedChats,
     getLastChatId: vi.fn(() => null),
     removeLastChatId: vi.fn(),
   };
@@ -968,6 +1004,1122 @@ describe("ChatPage coverage", () => {
     stopBackgroundQueue();
     chatExtensions.__resetForTests();
     vi.clearAllMocks();
+  });
+
+  it("preserves the expert sidebar and its filter while a newer click supersedes a pending session switch", async () => {
+    mockAgentList.mockReturnValue([
+      { id: "default", name: "Default", backend: "qwenpaw", enabled: true },
+    ]);
+    const slow: ChatSpec = {
+      id: "43322222-2222-4222-8222-111111111111",
+      user_id: "test-user",
+      channel: "console",
+      name: "Well study A",
+      session_id: "well-a",
+      updated_at: null,
+      created_at: null,
+    };
+    const next = {
+      ...slow,
+      id: "43322222-2222-4222-8222-222222222222",
+      name: "Well study B",
+      session_id: "well-b",
+    };
+    vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
+      params?.agentId === "default" ? [slow, next] : [],
+    );
+    vi.mocked(sessionApi.getSessionIdentity).mockImplementation(
+      (referenceId) => ({
+        sessionId: referenceId === slow.id ? "" : "well-b",
+        sdkSessionId: referenceId || "test-session",
+        chatId: referenceId === slow.id ? undefined : referenceId || undefined,
+        userId: "test-user",
+        channel: "console",
+      }),
+    );
+    let finish!: (value: { agent_id: string; chat: ChatSpec }) => void;
+    vi.mocked(chatApi.resolveChat).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
+      const sidebar = await screen.findByRole("navigation", {
+        name: /Expert chats|专家会话/i,
+      });
+      const nav = within(sidebar);
+      fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
+      const filter = nav.getByRole("textbox");
+      fireEvent.change(filter, { target: { value: "Well study" } });
+      fireEvent.click(await nav.findByTitle(slow.name!));
+      await waitFor(() => expect(finish).toBeDefined());
+      expect(sidebar).toBeInTheDocument();
+      expect(nav.getByRole("textbox")).toBe(filter);
+      expect(filter).toHaveValue("Well study");
+      fireEvent.click(nav.getByTitle(next.name));
+      await act(async () => finish({ agent_id: "default", chat: slow }));
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-global-search-chat]"),
+        ).toHaveAttribute("data-global-search-chat", next.id),
+      );
+      expect(
+        nav.getByRole("button", { name: /^(History|历史)$/i }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(nav.getByRole("textbox")).toBe(filter);
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("reconciles expert history in place on focus and ignores clicks on the open chat", async () => {
+    mockAgentList.mockReturnValue([
+      { id: "default", name: "Default", backend: "qwenpaw", enabled: true },
+    ]);
+    const row: ChatSpec = {
+      id: "43322222-2222-4222-8222-777777777777",
+      name: "Focus history", session_id: "focus", user_id: "test-user",
+      channel: "console", created_at: null, updated_at: "2026-11-30T00:00:00Z",
+    };
+    const read = vi.mocked(chatApi.listChats).mockResolvedValue([row]);
+    let release!: (rows: ChatSpec[]) => void;
+    const refreshed = new Promise<ChatSpec[]>((resolve) => { release = resolve; });
+    function LocationKey() {
+      return <output data-testid="focus-route-key">{useLocation().key}</output>;
+    }
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<><ChatPage /><LocationKey /></>, {
+        initialEntries: ["/chat/" + row.id],
+      });
+      const nav = within(await screen.findByRole("navigation", { name: /Expert chats|专家会话/i }));
+      fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
+      const button = await nav.findByTitle(row.name!);
+      const key = screen.getByTestId("focus-route-key").textContent;
+      const input = nav.getByRole("textbox");
+      fireEvent.change(input, { target: { value: "Focus" } });
+      read.mockClear().mockReturnValue(refreshed);
+      act(() => window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(nav.getByTitle(row.name!)).toBe(button);
+      expect(nav.getByRole("textbox")).toHaveValue("Focus");
+      fireEvent.click(button);
+      expect(screen.getByTestId("focus-route-key").textContent).toBe(key);
+      await act(async () => release([{ ...row, name: "Focus renamed" }]));
+      expect(await nav.findByTitle("Focus renamed")).toBe(button);
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      release([]);
+      act(() => expertChatModePreference.set("classic"));
+      read.mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("keeps legacy inter-agent handoffs in history and resumes the user's own contact thread", async () => {
+    const privateChat: ChatSpec = {
+      id: "55322222-2222-4222-8222-222222222222",
+      user_id: "default",
+      session_id: "manual-session",
+      channel: "console",
+      source: "chat",
+      name: "[Agent default requesting] My own notes",
+      created_at: null,
+      updated_at: "2026-11-01T00:00:00Z",
+    };
+    const handoff: ChatSpec = {
+      ...privateChat,
+      id: "55322222-2222-4222-8222-888888888888",
+      session_id: "default:to:reviewer:1787723073818:a2385cda",
+      name: "Renamed collaboration",
+      pinned: true,
+      updated_at: "2026-11-20T00:00:00Z",
+    };
+    mockAgentList.mockReturnValue(
+      ["default", "reviewer"].map((id) => ({ id, name: id, enabled: true, backend: "qwenpaw" })),
+    );
+    vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
+      params?.agentId === "reviewer" ? [handoff, privateChat] : [],
+    );
+    mockRememberedChats.reviewer = handoff.id;
+    function LocationProbe() {
+      return <output>{useLocation().pathname}</output>;
+    }
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<><ChatPage /><LocationProbe /></>, { initialEntries: ["/chat"] });
+      const nav = within(await screen.findByRole("navigation", { name: /Expert chats|专家会话/i }));
+      expect(await nav.findByTitle(privateChat.name!)).toBeVisible();
+      expect(nav.queryByTitle(handoff.name!)).toBeNull();
+      fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
+      fireEvent.click(nav.getByText(/Background tasks|后台任务/i));
+      expect(await nav.findByTitle(handoff.name!)).toBeVisible();
+      fireEvent.click(nav.getByRole("button", { name: /^(Contacts|联系人)$/i }));
+      fireEvent.click(await nav.findByRole("button", { name: /reviewer/i }));
+      expect(await screen.findByText("/chat/" + privateChat.id)).toBeVisible();
+    } finally {
+      delete mockRememberedChats.reviewer;
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("keeps automation in history and opens only linked subtasks from the active expert group", async () => {
+    const group: ChatSpec = {
+      id: "53322222-2222-4222-8222-222222222222",
+      session_id: "review-room",
+      user_id: "test-user",
+      channel: "console",
+      name: "Weekly review",
+      meta: {
+        ugsci_expert_group: {
+          id: "team",
+          name: "Review team",
+          members: ["reviewer"],
+        },
+      },
+      created_at: null,
+      updated_at: null,
+    };
+    const child: ChatSpec = {
+      ...group,
+      id: "63322222-2222-4222-8222-222222222222",
+      session_id: "sub-review",
+      source: "subagent",
+      name: "Check the wells",
+      root_session_id: group.session_id,
+      // A worker may inherit metadata from its initiating group.
+    };
+    const cron: ChatSpec = {
+      ...group,
+      id: "73322222-2222-4222-8222-222222222222",
+      session_id: "simulation:45cd769b",
+      source: "cron",
+      pinned: true,
+      name: "Resume simulation 45cd769b",
+      meta: {},
+    };
+    const unrelated = {
+      ...child,
+      id: "unrelated",
+      name: "Other team task",
+      root_session_id: "another-room",
+    };
+    const external = {
+      ...group,
+      id: "external",
+      session_id: "telegram-review",
+      name: "External message",
+      channel: "telegram",
+      meta: {},
+    };
+    mockAgentList.mockReturnValue(
+      ["default", "reviewer"].map((id) => ({
+        id,
+        name: id,
+        enabled: true,
+        backend: "qwenpaw",
+      })),
+    );
+    vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
+      params?.agentId === "default"
+        ? [group, external]
+        : [child, cron, unrelated],
+    );
+    function LocationProbe() {
+      const location = useLocation();
+      return <output>{location.pathname + location.search}</output>;
+    }
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(
+        <>
+          <ChatPage />
+          <LocationProbe />
+        </>,
+        { initialEntries: ["/chat/" + group.id] },
+      );
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
+      await nav.findByTitle(group.name!);
+      const linked = await nav.findByText(
+        /Group collaboration records|群内协作记录/i,
+      );
+      expect(nav.queryByTitle(cron.name!)).toBeNull();
+      expect(nav.queryByTitle(child.name!)).toBeNull();
+      expect(nav.queryByTitle(external.name)).toBeNull();
+      fireEvent.click(linked);
+      expect(await nav.findByTitle(child.name!)).toBeVisible();
+      expect(nav.queryByTitle(unrelated.name)).toBeNull();
+      fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
+      expect(nav.queryByTitle(cron.name!)).toBeNull();
+      fireEvent.click(nav.getByText(/Background tasks|后台任务/i));
+      expect(await nav.findByTitle(unrelated.name)).toBeVisible();
+      const resume = await nav.findByTitle(cron.name!);
+      expect(resume).toHaveTextContent(/Simulation recovery|仿真恢复/i);
+      expect(nav.getByTitle(child.name!)).toHaveTextContent(
+        /Agent subtask|专家子任务/i,
+      );
+      fireEvent.click(nav.getByText(/Channel history|渠道记录/i));
+      expect(await nav.findByTitle(external.name)).toHaveTextContent(
+        "telegram",
+      );
+      fireEvent.click(resume);
+      expect(
+        await screen.findByText("/chat/" + cron.id + "?agent=reviewer"),
+      ).toBeVisible();
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("keeps classic chat as default and opens real expert conversation history without replacing the active sender", async () => {
+    const chatId = "43322222-2222-4222-8222-222222222222";
+    const storedChat = {
+      id: chatId,
+      pinned: true,
+      session_id: "review-thread",
+      user_id: "test-user",
+      channel: "console",
+      name: "Baseline water cut",
+      created_at: "2026-11-01T12:00:00Z",
+      updated_at: "2026-11-02T12:00:00Z",
+    };
+    const recentChat = {
+      ...storedChat,
+      id: "43322222-2222-4222-8222-888888888888",
+      name: "Most recent update",
+      pinned: false,
+      updated_at: "2026-11-03T12:00:00Z",
+    };
+    const page = {has_more: false, migration_pending: false, messages: [{role: "assistant", content: "Latest real reply"}]};
+    vi.mocked(chatApi.getChatMessages).mockResolvedValue(page);
+    mockRememberedChats.default = storedChat.id;
+    mockRenderSender.mockReturnValue(true);
+    mockAgentList.mockReturnValue([
+      { id: "default", name: "Default", enabled: true, backend: "qwenpaw" },
+      { id: "reviewer", name: "Reviewer", enabled: true, backend: "qwenpaw" },
+    ]);
+    vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
+      params?.agentId === "default" ? [recentChat, storedChat] : [],
+    );
+    function LocationProbe() {
+      return <output>{useLocation().pathname}</output>;
+    }
+    renderWithProviders(
+      <>
+        <ChatPage />
+        <LocationProbe />
+      </>,
+      { initialEntries: ["/chat/test-session"] },
+    );
+    const sender = await screen.findByTestId("mention-sender");
+    const navLabel = /Expert chats|专家会话/i;
+    expect(screen.queryByRole("navigation", { name: navLabel })).toBeNull();
+    try {
+      act(() => expertChatModePreference.set("experts"));
+      const nav = within(
+        await screen.findByRole("navigation", { name: navLabel }),
+      );
+      expect(screen.getByTestId("mention-sender")).toBe(sender);
+      expect(await nav.findByText(/^(Pinned|置顶)$/)).toBeVisible();
+      expect(await nav.findByText("Latest real reply")).toBeVisible();
+      expect(chatApi.getChatMessages).toHaveBeenCalledWith(recentChat.id, expect.objectContaining({agentId: "default", limit: 1}));
+      fireEvent.click(
+        nav.getByRole("button", { name: /^(Contacts|联系人)$/i }),
+      );
+      expect(
+        await nav.findByRole("button", { name: /Reviewer/ }),
+      ).toBeVisible();
+      fireEvent.click(nav.getByRole("button", { name: /^(Chats|会话)$/i }));
+      fireEvent.click(
+        await nav.findByTitle("Most recent update"),
+      );
+      await screen.findByText(`/chat/${storedChat.id}`);
+      fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
+      fireEvent.click(
+        await nav.findByRole("button", { name: /Most recent update/ }),
+      );
+      await screen.findByText(`/chat/${recentChat.id}`);
+      expect(screen.getByTestId("mention-sender")).toBeVisible();
+      act(() => expertChatModePreference.set("classic"));
+      expect(screen.queryByRole("navigation", { name: navLabel })).toBeNull();
+      expect(screen.getByText(`/chat/${recentChat.id}`)).toBeInTheDocument();
+      expect(screen.getByTestId("mention-sender")).toBeVisible();
+    } finally {
+      vi.mocked(chatApi.getChatMessages).mockReset().mockResolvedValue({...page, messages: []});
+      delete mockRememberedChats.default;
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("opens the last selected expert while other directories and contact creation are pending", async () => {
+    const owners = ["default", "ready", "alpha", "bravo", "failed"];
+    mockAgentList.mockReturnValue(
+      owners.map((id) => ({
+        id,
+        name: "Expert " + id,
+        enabled: true,
+        backend: "qwenpaw",
+      })),
+    );
+    const spec = (id: string, name: string): ChatSpec => ({
+      id,
+      name,
+      session_id: id,
+      channel: "console",
+      user_id: "test-user",
+      created_at: null,
+      updated_at: null,
+    });
+    const saved = new Map<string, ChatSpec[]>([
+      [
+        "ready",
+        [spec("43322222-2222-4222-8222-222222222222", "Already available")],
+      ],
+    ]);
+    let releaseSlow!: (items: ChatSpec[]) => void;
+    const slow = new Promise<ChatSpec[]>((resolve) => {
+      releaseSlow = resolve;
+    });
+    vi.mocked(chatApi.listChats).mockImplementation(async (params) => {
+      if (params?.agentId === "default") return slow;
+      if (params?.agentId === "failed") throw Error("temporarily unavailable");
+      return saved.get(params?.agentId || "") || [];
+    });
+    const finish = new Map<string, (chat: ChatSpec) => void>();
+    vi.mocked(chatApi.createChat).mockImplementation(
+      (_body, owner) =>
+        new Promise<ChatSpec>((resolve) => {
+          finish.set(owner!, (chat) => {
+            saved.set(owner!, [chat]);
+            resolve(chat);
+          });
+        }),
+    );
+    function LocationProbe() {
+      const location = useLocation();
+      return (
+        <output data-testid="race-route">
+          {location.pathname}
+          {location.search}
+        </output>
+      );
+    }
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(
+        <>
+          <ChatPage />
+          <LocationProbe />
+        </>,
+        { initialEntries: ["/chat"] },
+      );
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
+      expect(await nav.findByTitle("Already available")).toBeVisible();
+      fireEvent.click(
+        nav.getByRole("button", { name: /^(Contacts|联系人)$/i }),
+      );
+      const drawer = screen.getByRole("navigation", {
+        name: /Expert chats|专家会话/i,
+      });
+      fireEvent.click(
+        drawer.querySelector<HTMLButtonElement>("button[aria-expanded]")!,
+      );
+      expect(drawer).toHaveAttribute("data-expanded", "true");
+      fireEvent.click(nav.getByRole("button", { name: /Expert default/ }));
+      await act(async () => {});
+      fireEvent.click(
+        await nav.findByRole("button", { name: /Expert failed/ }),
+      );
+      await nav.findByText(/wait|请等待/i);
+      await act(async () => {
+        releaseSlow([]);
+      });
+      expect(drawer).toHaveAttribute("data-expanded", "true");
+      expect(nav.getByText(/wait|请等待/i)).toBeVisible();
+      expect(chatApi.createChat).not.toHaveBeenCalled();
+      fireEvent.click(nav.getByRole("button", { name: /Expert alpha/ }));
+      await waitFor(() => expect(finish.has("alpha")).toBe(true));
+      fireEvent.click(nav.getByRole("button", { name: /Expert alpha/ }));
+      fireEvent.click(nav.getByRole("button", { name: /Expert bravo/ }));
+      await waitFor(() => expect(finish.has("bravo")).toBe(true));
+      expect(
+        vi.mocked(chatApi.createChat).mock.calls.map((args) => args[1]),
+      ).toEqual(["alpha", "bravo"]);
+      const bravo = spec("63322222-2222-4222-8222-222222222222", "Bravo chat");
+      const alpha = spec("73322222-2222-4222-8222-222222222222", "Alpha chat");
+      await act(async () => {
+        finish.get("bravo")!(bravo);
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId("race-route")).toHaveTextContent(
+          "/chat/" + bravo.id + "?agent=bravo",
+        ),
+      );
+      await act(async () => {
+        finish.get("alpha")!(alpha);
+        releaseSlow([]);
+      });
+      expect(screen.getByTestId("race-route")).toHaveTextContent(
+        "/chat/" + bravo.id + "?agent=bravo",
+      );
+    } finally {
+      releaseSlow([]);
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.createChat).mockReset();
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("shows the original question in the expert sidebar while a group awaits replies", async () => {
+    const question = "请介绍各位的职责";
+    const userText = formatAgentOrchestrationPrompt(question, question, [
+      { agentId: "peer", mention: "@peer", task: "" },
+    ]);
+    const page = { has_more: false, migration_pending: false, messages: [
+      { role: "user", content: [{ type: "text", text: userText }] },
+    ] };
+    const list = vi.mocked(chatApi.listChats).mockResolvedValue([{
+      id: "43322222-2222-4222-8222-888888888888", name: "Preview group",
+      session_id: "preview-group", user_id: "default", channel: "console",
+      created_at: null, updated_at: null,
+      meta: { ugsci_expert_group: { id: "preview", name: "Preview group", members: ["peer"] } },
+    }]);
+    const latest = vi.mocked(chatApi.getChatMessages).mockResolvedValue(page);
+    mockAgentList.mockReturnValue([{ id: "default", name: "Default", enabled: true, backend: "qwenpaw" }]);
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
+      const nav = within(await screen.findByRole("navigation", { name: /Expert chats|专家会话/i }));
+      expect(await nav.findByText(question, { exact: true })).toBeVisible();
+      expect(nav.queryByText(/执行要求/)).toBeNull();
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      list.mockReset().mockResolvedValue([]);
+      latest.mockReset().mockResolvedValue({ ...page, messages: [] });
+    }
+  });
+
+  it("shares one missing preview route probe and keeps legacy summaries inside the owning expert", async () => {
+    const owners = ["default", "other"];
+    mockAgentList.mockReturnValue(
+      owners.map((id) => ({
+        id,
+        name: id,
+        enabled: true,
+        backend: "qwenpaw",
+      })),
+    );
+    const stored = (owner: string, app = false): ChatSpec => ({
+      // Identical topic UUIDs on two owners must not share excerpts.
+      id: "43322222-2222-4222-8222-" + (app ? "333333333333" : "222222222222"),
+      name: app ? "Private app chat" : owner + " topic",
+      channel: "console",
+      session_id: owner,
+      user_id: "user",
+      created_at: null,
+      updated_at: null,
+      meta: app ? { pawapp: { app_id: "private-dialogue" } } : {},
+    });
+    vi.mocked(chatApi.listChats).mockImplementation(async (options) => [
+      stored(options!.agentId!, true),
+      stored(options!.agentId!),
+    ]);
+    vi.mocked(chatApi.getChatMessages).mockRejectedValue(
+      new ApiError('Not Found - {"detail":"Not Found"}', 404),
+    );
+    vi.mocked(chatApi.getChat).mockImplementation(async (_id, opts) => ({
+      messages: [
+        { role: "assistant", content: "Legacy reply " + opts?.agentId },
+      ],
+    }));
+    prepareExpertDirectory("default");
+    prepareExpertDirectory("default");
+    expect(takeExpertDirectory("other")).toBeUndefined();
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
+      await nav.findByText("Legacy reply default");
+      await nav.findByText("Legacy reply other");
+      expect(
+        vi
+          .mocked(chatApi.listChats)
+          .mock.calls.filter(([options]) => options?.agentId === "default"),
+      ).toHaveLength(1);
+      expect(chatApi.getChatMessages).toHaveBeenCalledTimes(1);
+      for (const owner of owners)
+        expect(chatApi.getChat).toHaveBeenCalledWith(
+          stored(owner).id,
+          expect.objectContaining({ agentId: owner, include_app_owned: false, priority: "low" }),
+        );
+      expect(chatApi.getChat).toHaveBeenCalledTimes(2);
+      fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
+      expect(nav.queryByTitle("Private app chat")).toBeNull();
+      fireEvent.click(nav.getByRole("button", { name: /^(Chats|会话)$/i }));
+      expect(await nav.findByText("Legacy reply other")).toBeVisible();
+      expect(chatApi.getChat).toHaveBeenCalledTimes(2);
+      vi.mocked(chatApi.listChats).mockImplementation(async (options) =>
+        options?.agentId === "default" ? [stored("default")] : [],
+      );
+      vi.mocked(chatApi.getChat).mockResolvedValue({
+        messages: [{ role: "assistant", content: "Fresh account excerpt" }],
+      });
+      act(() => window.dispatchEvent(new Event("qwenpaw:auth-changed")));
+      expect(nav.queryByText("Legacy reply default")).toBeNull();
+      expect(nav.queryByText("Legacy reply other")).toBeNull();
+      expect(await nav.findByText("Fresh account excerpt")).toBeVisible();
+      expect(nav.queryByTitle("other topic")).toBeNull();
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.getChat).mockReset();
+      vi.mocked(chatApi.getChatMessages)
+        .mockReset()
+        .mockResolvedValue({ messages: [], has_more: false });
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("discards an unconsumed expert directory when the account changes", () => {
+    prepareExpertDirectory("alpha");
+    const signal = vi.mocked(chatApi.listChats).mock.lastCall?.[0]?.signal;
+    expect(signal?.aborted).toBe(false);
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "qwenpaw_auth_token" }),
+    );
+    expect(signal?.aborted).toBe(true);
+    expect(takeExpertDirectory("alpha")).toBeUndefined();
+  });
+
+  it("keeps denied and missing preview records out of the legacy reader", async () => {
+    const owners = ["default", "other"];
+    mockAgentList.mockReturnValue(
+      owners.map((id) => ({ id, name: id, enabled: true })),
+    );
+    vi.mocked(chatApi.listChats).mockImplementation(async (options) => [
+      {
+        id:
+          options?.agentId === "default"
+            ? "43322222-2222-4222-8222-222222222222"
+            : "53322222-2222-4222-8222-222222222222",
+        name: options?.agentId + " title",
+        session_id: "private",
+        channel: "console",
+        user_id: "user",
+        created_at: null,
+        updated_at: null,
+      },
+    ]);
+    vi.mocked(chatApi.getChatMessages).mockImplementation(
+      async (_id, options) => {
+        throw options?.agentId === "default"
+          ? new ApiError("Forbidden", 403)
+          : new ApiError("Chat not found: private", 404);
+      },
+    );
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
+      await waitFor(() =>
+        expect(chatApi.getChatMessages).toHaveBeenCalledTimes(2),
+      );
+      expect(await nav.findByTitle("other title")).toBeVisible();
+      fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
+      fireEvent.click(nav.getByRole("button", { name: /^(Chats|会话)$/i }));
+      expect(await nav.findByTitle("default title")).toBeVisible();
+      expect(chatApi.getChatMessages).toHaveBeenCalledTimes(2);
+      expect(chatApi.getChat).not.toHaveBeenCalled();
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.getChatMessages)
+        .mockReset()
+        .mockResolvedValue({ messages: [], has_more: false });
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("creates an expert group and a separate topic with the same membership on the mounted page", async () => {
+    const saved: ChatSpec[] = [];
+    const ids = [
+      "63322222-2222-4222-8222-222222222222",
+      "73322222-2222-4222-8222-222222222222",
+    ];
+    mockAgentList.mockReturnValue([
+      { id: "default", name: "Default", enabled: true, backend: "qwenpaw" },
+      { id: "reviewer", name: "Reviewer", enabled: true, backend: "qwenpaw" },
+    ]);
+    vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
+      params?.agentId === "default" ? [...saved] : [],
+    );
+    vi.mocked(chatApi.createChat).mockImplementation(async (body) => {
+      const spec = {
+        id: ids[saved.length],
+        session_id: "test-session",
+        user_id: "test-user",
+        channel: "console",
+        created_at: null,
+        updated_at: null,
+        ...body,
+      };
+      saved.push(spec);
+      return spec;
+    });
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <ChatPage />
+        </ConfigProvider>,
+        { initialEntries: ["/chat"] },
+      );
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
+      fireEvent.click(
+        nav.getByRole("button", { name: /^(New group|新建群聊)$/i }),
+      );
+      const group = within(await screen.findByRole("dialog"));
+      fireEvent.change(group.getByRole("textbox"), {
+        target: { value: "Field review" },
+      });
+      expect(
+        group.getByRole("button", { name: /^(Create|创\s*建)$/i }),
+      ).toBeDisabled();
+      fireEvent.click(group.getByRole("checkbox", { name: /Reviewer/ }));
+      fireEvent.click(
+        group.getByRole("button", { name: /^(Create|创\s*建)$/i }),
+      );
+      await waitFor(() =>
+        expect(capturedOptions?.session.currentSessionId).toBe(ids[0]),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
+      fireEvent.click(
+        nav.getByRole("button", { name: /^(New topic|新建话题)$/i }),
+      );
+      const topic = within(
+        await screen.findByRole("dialog", { name: /New topic|新建话题/i }),
+      );
+      fireEvent.change(topic.getByRole("textbox"), {
+        target: { value: "Sensitivity run" },
+      });
+      fireEvent.click(
+        topic.getByRole("button", { name: /^(Create|创\s*建)$/i }),
+      );
+      await waitFor(() =>
+        expect(capturedOptions?.session.currentSessionId).toBe(ids[1]),
+      );
+      const heading = document.querySelector("[data-expert-conversation-heading]");
+      expect(heading).toHaveTextContent("Field review");
+      expect(heading).not.toHaveTextContent("Sensitivity run");
+      fireEvent.click(screen.getByRole("button", { name: /^(Members|成员)$/ }));
+      await waitFor(() => expect(document.querySelector(".ant-popover")).toHaveTextContent("Reviewer"));
+      expect(await nav.findByRole("button", { name: /Sensitivity run/ })).toBeVisible();
+      expect(saved).toHaveLength(2);
+      expect(saved[0].meta?.ugsci_expert_group).toMatchObject({
+        name: "Field review",
+        members: ["reviewer"],
+      });
+      expect(saved[1].meta?.ugsci_expert_group).toEqual(
+        saved[0].meta?.ugsci_expert_group,
+      );
+      expect(saved[1].session_id).not.toBe(saved[0].session_id);
+      expect(saved.map((s) => s.name)).toEqual([
+        "Field review",
+        "Sensitivity run",
+      ]);
+      expect(
+        vi.mocked(chatApi.createChat).mock.calls.map((call) => call[1]),
+      ).toEqual(["default", "default"]);
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.createChat).mockReset();
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+  it("retries only the failed group member with its original turn and rejects duplicate or stale admission", async () => {
+    const chatId = "53322222-2222-4222-8222-222222222225";
+    const groupChat = {
+      id: chatId,
+      session_id: "retry-group",
+      channel: "console",
+      user_id: "test-user",
+      name: "Retry group",
+      created_at: null,
+      updated_at: null,
+      meta: {
+        ugsci_expert_group: {
+          id: "retry",
+          name: "Retry group",
+          members: ["qa", "geo"],
+        },
+      },
+    };
+    mockAgentList.mockReturnValue(
+      ["default", "qa", "geo"].map((id) => ({
+        id,
+        name: id,
+        enabled: true,
+        backend: "qwenpaw",
+      })),
+    );
+    vi.mocked(chatApi.listChats).mockResolvedValue([groupChat]);
+    mockGetSessionMessages.mockReturnValue([
+      {
+        role: "user",
+        id: "u",
+        cards: [
+          {
+            code: "AgentScopeRuntimeRequestCard",
+            data: {
+              input: [
+                { content: [{ type: "text", text: "Introduce yourselves" }] },
+              ],
+            },
+          },
+        ],
+      },
+      { role: "assistant", id: "resp", cards: [] },
+    ]);
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      const view = renderWithProviders(<ChatPage />, {
+        initialEntries: ["/chat/" + chatId],
+      });
+      await waitFor(() => expect(capturedExpertRetry).toBeTypeOf("function"));
+      const retry = () =>
+        capturedExpertRetry!("qa", "Explain your QA role", "resp:0");
+      await expect(
+        capturedExpertRetry!("foreign", "ping", "resp:0"),
+      ).rejects.toThrow();
+      mockGetChatStatus.mockResolvedValueOnce({ status: "running" });
+      await expect(retry()).rejects.toThrow();
+      expect(mockRuntimeSubmit).not.toHaveBeenCalled();
+      let resume!: () => void;
+      mockGetChatStatus.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resume = () => resolve({ status: "idle" });
+          }),
+      );
+      const first = retry();
+      await expect(retry()).rejects.toThrow();
+      resume();
+      await first;
+      expect(mockRuntimeSubmit).toHaveBeenCalledTimes(1);
+      const [input, route] = mockRuntimeSubmit.mock.calls[0];
+      const dispatch = getSubmittedAgentMention(input.context)!;
+      expect(input.query).toBe("Introduce yourselves");
+      expect(dispatch.requestText).toContain("总体任务：Introduce yourselves");
+      expect(dispatch.requestText).toContain("分工：Explain your QA role");
+      expect(dispatch.requestText).toContain("agent_id: qa");
+      expect(dispatch.requestText).not.toContain("agent_id: geo");
+      expect(route).toMatchObject({ sessionId: chatId, source: "direct" });
+      // A displayed card may contain a complete coordination prompt pasted by
+      // the user. Its assignment details identify its content as user text.
+      const pasted = getSubmittedAgentMention(withExpertGroupDispatch(
+        {}, "A pasted example", ["qa"], "",
+      ))!.requestText;
+      mockGetSessionMessages.mockReturnValue([
+        { role: "user", id: "pasted", cards: [{code: "AgentScopeRuntimeRequestCard",
+          data: { assignmentDetails: "1. @qa（agent_id: qa）", input: [
+            { content: [{type:"text", text:pasted}] },
+          ] },
+        }] },
+        { role: "assistant", id: "resp", cards: [] },
+      ]);
+      await retry();
+      expect(mockRuntimeSubmit.mock.calls[1][0].query).toBe(pasted);
+      mockGetChatStatus.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resume = () => resolve({ status: "idle" });
+          }),
+      );
+      const stale = retry();
+      view.unmount();
+      resume();
+      await expect(stale).rejects.toThrow();
+      expect(mockRuntimeSubmit).toHaveBeenCalledTimes(2);
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("continues the original group with available members after explicit admission", async () => {
+    const id = "53322222-2222-4222-8222-222222222223";
+    mockAgentList.mockReturnValue(["default", "qa"].map((agent) => ({
+      id: agent, name: agent, enabled: true, backend: "qwenpaw",
+    })));
+    vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
+      params?.agentId === "default" ? [{
+        id, name: "Missing peer", session_id: "missing-peer", channel: "console",
+        user_id: "test-user", created_at: null, updated_at: null,
+        meta: {ugsci_expert_group: {id: "group", name: "Missing peer", members: ["qa", "removed"]}},
+      }] : [],
+    );
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<ChatPage />, { initialEntries: ["/chat/" + id] });
+      const button = await screen.findByRole("button", {name: /Continue with available|仅与可用成员/});
+      expect(await capturedOptions!.sender.beforeSubmit({query: "test"})).toBe(false);
+      fireEvent.click(button);
+      const result = await capturedOptions!.sender.beforeSubmit({query: "test"});
+      if (typeof result !== "object" || !result.proceed) throw Error("Group stayed blocked");
+      const prompt = getSubmittedAgentMention(result.context)?.requestText;
+      expect(prompt).toContain("agent_id: qa");
+      expect(prompt).not.toContain("agent_id: removed");
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("routes a saved expert group through mounted chat admission and preserves explicit direct assignment", async () => {
+    const chatId = "53322222-2222-4222-8222-222222222222";
+    const groupChat = {
+      id: chatId,
+      session_id: "group-review",
+      user_id: "test-user",
+      channel: "console",
+      name: "Review of case B",
+      created_at: null,
+      updated_at: null,
+      meta: {
+        ugsci_expert_group: {
+          id: "field-review",
+          name: "Field review",
+          members: ["reviewer", "researcher"],
+        },
+      },
+    };
+    mockAgentList.mockReturnValue(
+      [
+        ["default", "Default"],
+        ["reviewer", "researcher"],
+        ["researcher", "Researcher"],
+      ].map(([id, name]) => ({ id, name, enabled: true, backend: "qwenpaw" })),
+    );
+    vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
+      params?.agentId === "default" ? [groupChat] : [],
+    );
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<ChatPage />, {
+        initialEntries: [`/chat/${chatId}`],
+      });
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
+      expect(
+        await nav.findByRole("button", { name: /Field review/ }),
+      ).toBeVisible();
+      async function send(query: string) {
+        let submission!: Exclude<
+          Awaited<ReturnType<CapturedChatOptions["sender"]["beforeSubmit"]>>,
+          boolean
+        >;
+        await act(async () => {
+          const result = await capturedOptions!.sender.beforeSubmit({
+            query,
+            context: {},
+          });
+          if (typeof result !== "object" || !result.proceed)
+            throw new Error("Expected group message admission");
+          submission = result;
+        });
+        await capturedOptions!.api.fetch({
+          context: submission.context,
+          input: [
+            {
+              role: "user",
+              content: [{ type: "text", text: submission.query }],
+            },
+          ],
+        });
+        const call = vi
+          .mocked(fetch)
+          .mock.calls.filter(
+            ([url, options]) =>
+              String(url).includes("/console/chat") &&
+              options?.method === "POST",
+          )
+          .pop();
+        expect(call).toBeDefined();
+        expect(call![1]!.headers).toMatchObject({ "X-Agent-Id": "default" });
+        return JSON.parse(call![1]!.body as string);
+      }
+      // The first member's display name equals the second member's ID.
+      // An implicit group must retain both IDs even with an active loop mode.
+      mockBeginLoopModeSubmission.mockImplementation((text) => "/goal " + text);
+      const group = await send("Compare case B");
+      expect(group.request_context.agent_coordination_requested).toBe(true);
+      expect(group.input[0].content[0].text).toMatch(/^\/goal /);
+      expect(group.input[0].content[0].text).toContain("agent_id: reviewer");
+      expect(group.input[0].content[0].text).toContain("agent_id: researcher");
+      const direct = await send("@reviewer inspect");
+      expect(direct.target_agent_id).toBe("reviewer");
+      expect(
+        direct.request_context?.agent_coordination_requested,
+      ).toBeUndefined();
+      const { prepareLoopModeMessage } = await import("@/stores/loopStore");
+      vi.mocked(prepareLoopModeMessage).mockImplementationOnce(
+        (text) => "/goal " + text,
+      );
+      act(() => {
+        const store = useMessageQueueStore.getState();
+        store.enqueue(chatId, { text: "waiting", agentId: "default" });
+        store.setRunState(chatId, "paused");
+      });
+      await act(async () => {
+        await capturedOptions!.sender.beforeSubmit({
+          query: "Queue sensitivity",
+        });
+      });
+      const queued = useMessageQueueStore
+        .getState()
+        .getQueue(chatId)
+        .find((item) => item.text.includes("Queue sensitivity"));
+      expect(queued?.text).toBe("/goal Queue sensitivity");
+      const { getSubmittedAgentMention } = await import(
+        "./agentMentionSubmission"
+      );
+      const frozen = getSubmittedAgentMention(queued?.requestContext);
+      expect(frozen).toMatchObject({
+        coordinationRequested: true,
+        autoLoopPrefix: "/goal ",
+      });
+      expect(frozen?.requestText).toContain("agent_id: researcher");
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
+  it("resizes the mounted conversation, remembers its width and restores the selected layout", async () => {
+    let available = 1280;
+    showWidthTestTranscript = true;
+    const measure = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+    measure.mockImplementation(function (this: HTMLElement) {
+      if (this.matches("[data-chat-wide], .qwenpaw-chat-anywhere-message-list"))
+        return available;
+      return 740;
+    });
+    const bounds = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+    bounds.mockImplementation(function (this: HTMLElement) {
+      const x = this.matches(
+        ".qwenpaw-chat-anywhere-message-list-bubble-scroll",
+      )
+        ? (available - 740) / 2
+        : 0;
+      return new DOMRect(x, 0, 740, 500);
+    });
+    localStorage.removeItem(CHAT_CONTENT_WIDTH_STORAGE_KEY);
+    try {
+      const renderChat = () =>
+        renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
+      const readWidth = () =>
+        document
+          .querySelector<HTMLElement>("[data-chat-wide]")
+          ?.style.getPropertyValue("--chat-content-width");
+      const handles = () =>
+        screen.findAllByRole("separator", { name: "Resize message width" });
+      const first = renderChat();
+      const [, right] = await handles();
+      expect(screen.getByTestId("width-test-transcript")).toContainElement(
+        right,
+      );
+      expect(right).toHaveStyle({ left: "1034px" });
+      const scrollport = screen.getByTestId("width-test-scrollport");
+      Object.defineProperties(scrollport, {
+        clientHeight: { value: 500 },
+        scrollHeight: { value: 1200 },
+      });
+      scrollport.scrollTop = -100;
+      fireEvent.wheel(right, { deltaY: 20, ctrlKey: true });
+      expect(scrollport.scrollTop).toBe(-100);
+      fireEvent.wheel(right, { deltaY: 20 });
+      expect(scrollport.scrollTop).toBe(-80);
+      right.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(right, { pointerId: 7, button: 0, clientX: 1000 });
+      fireEvent.pointerMove(right, {
+        pointerId: 7,
+        clientX: 1090,
+        clientY: 181,
+      });
+      expect(right.style.getPropertyValue("--chat-width-pointer-y")).toBe(
+        "181px",
+      );
+      expect(readWidth()).toBe("920px");
+      expect(localStorage.getItem(CHAT_CONTENT_WIDTH_STORAGE_KEY)).toBeNull();
+      fireEvent.pointerUp(right, { pointerId: 7, clientX: 1090 });
+      expect(localStorage.getItem(CHAT_CONTENT_WIDTH_STORAGE_KEY)).toBe("920");
+      first.unmount();
+
+      available = 900;
+      const narrow = renderChat();
+      const [left] = await handles();
+      expect(readWidth()).toBe("724px");
+      left.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(left, { pointerId: 8, button: 0, clientX: 300 });
+      fireEvent.pointerMove(left, { pointerId: 8, clientX: 320 });
+      expect(readWidth()).toBe("684px");
+      fireEvent.lostPointerCapture(left, { pointerId: 8 });
+      expect(readWidth()).toBe("724px");
+      expect(localStorage.getItem(CHAT_CONTENT_WIDTH_STORAGE_KEY)).toBe("920");
+      narrow.unmount();
+
+      available = 1280;
+      renderChat();
+      const [resizedLeft] = await handles();
+      expect(readWidth()).toBe("920px");
+      fireEvent.keyDown(resizedLeft, { key: "ArrowLeft" });
+      expect(readWidth()).toBe("944px");
+      fireEvent.doubleClick(resizedLeft);
+      expect(readWidth()).toBe("");
+      fireEvent.keyDown(resizedLeft, { key: "End" });
+      expect(readWidth()).toBe("1104px");
+      act(() => setChatWideModePreference(true));
+      expect(readWidth()).toBe("");
+      expect(document.querySelector("[data-chat-wide]")).toHaveAttribute(
+        "data-chat-wide",
+        "true",
+      );
+      expect(localStorage.getItem(CHAT_CONTENT_WIDTH_STORAGE_KEY)).toBeNull();
+    } finally {
+      act(() => setChatWideModePreference(false));
+      measure.mockRestore();
+      bounds.mockRestore();
+      showWidthTestTranscript = false;
+    }
   });
 
   it("does not inherit queue-only ownership or reload history when switching chats", async () => {
@@ -1594,6 +2746,94 @@ describe("ChatPage coverage", () => {
     await screen.findByTestId("chat-ui");
 
     expect(mockHydrateBackgroundTasksForSession).not.toHaveBeenCalled();
+  });
+
+  it("preserves the scoped search message when resolving another expert's topic", async () => {
+    const targetId = "7c77f8ee-7de7-4759-94d7-e64304053524";
+    const owner = "other-expert";
+    const messageId = "message:/#target";
+    const params = new URLSearchParams({
+      agent: owner,
+      searchMessage: messageId,
+      previewLayout: "experts",
+    });
+    vi.mocked(chatApi.resolveChat).mockResolvedValueOnce({
+      agent_id: owner,
+      chat: {
+        id: targetId,
+        session_id: "runtime-alias",
+        user_id: "default",
+        name: "Study",
+        channel: "console",
+        created_at: null,
+        updated_at: null,
+      },
+    });
+    mockSetSelectedAgent.mockImplementationOnce((id: string) => {
+      mockSelectedAgent.mockReturnValue(id);
+    });
+    function LocationProbe() {
+      const location = useLocation();
+      return (
+        <output data-testid="expert-deep-link">
+          {location.pathname + location.search}
+        </output>
+      );
+    }
+    renderWithProviders(
+      <>
+        <ChatPage />
+        <LocationProbe />
+      </>,
+      {
+        initialEntries: [`/chat/runtime-alias?${params}`],
+      },
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("expert-deep-link").textContent).toBe(
+        `/chat/${targetId}?${params}`,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          `[data-global-search-chat="${targetId}"][data-global-search-agent="${owner}"]`,
+        ),
+      ).not.toBeNull(),
+    );
+    await waitFor(() =>
+      expect(sessionApi.loadHistoryAtAnchor).toHaveBeenCalledWith(
+        targetId,
+        { messageId },
+        messageId,
+        expect.any(AbortSignal),
+        "replace",
+        false,
+      ),
+    );
+  });
+
+  it("admits the final route when another navigation supersedes an agent switch", async () => {
+    function CompetingNavigation({ jump }: { jump: boolean }) {
+      const navigate = useNavigate();
+      const location = useLocation();
+      const visited = useRef(false);
+      useEffect(() => {
+        if (jump && !visited.current) {
+          visited.current = true;
+          navigate("/chat/final-chat");
+        }
+      }, [jump, navigate]);
+      return <output data-testid="final-route">{location.pathname}</output>;
+    }
+    const page = (jump: boolean) => <><ChatPage /><CompetingNavigation jump={jump} /></>;
+    const view = renderWithProviders(page(false), { initialEntries: ["/chat/previous-chat"] });
+    await screen.findByTestId("chat-ui");
+    mockSelectedAgent.mockReturnValue("agent-b");
+    view.rerender(page(true));
+    await waitFor(() => expect(screen.getByTestId("final-route")).toHaveTextContent("/chat/final-chat"));
+    await screen.findByTestId("chat-ui");
+    expect(sessionApi.createSession).not.toHaveBeenCalled();
   });
 
   it("starts a blank session instead of restoring history after agent switch", async () => {
@@ -2531,6 +3771,148 @@ describe("ChatPage coverage", () => {
     expect(useMessageQueueStore.getState().getRunState(chatId)).toBe("paused");
   });
 
+  it.each(["live", "reloaded", "classic"])(
+    "preserves the single expert when editing a %s retry bubble in a group",
+    async (source) => {
+      const chatId = "ed170000-0000-4000-8000-000000000099";
+      const group = {
+        id: chatId,
+        session_id: "retry-edit",
+        user_id: "test-user",
+        channel: "console",
+        name: "Retry room",
+        created_at: null,
+        updated_at: null,
+        meta: {
+          ugsci_expert_group: {
+            id: "retry",
+            name: "Retry room",
+            members: ["qa", "geo"],
+          },
+        },
+      };
+      mockAgentList.mockReturnValue(
+        ["default", "qa", "geo"].map((id) => ({
+          id,
+          name: id,
+          enabled: true,
+          backend: "qwenpaw",
+        })),
+      );
+      vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
+        params?.agentId === "default" ? [group] : [],
+      );
+      const original = "Introduce yourselves";
+      const context = withExpertGroupDispatch(
+        {},
+        original,
+        ["qa"],
+        "",
+        "Explain QA",
+      );
+      const user = {
+        role: "user",
+        type: "message",
+        content: [{ type: "text", text: original }],
+        metadata: { qwenpaw_client_message_id: "edited-qa-id" },
+      };
+      const saved = applyAgentMentionSubmission({
+        input: [user],
+        request_context: context,
+      });
+      mockHistoryRequests.mockReturnValue([
+        source === "live"
+          ? { input: [user], qwenpaw_expert_retry_agent_id: "qa" }
+          : { input: saved.input },
+      ]);
+      mockGetChatStatus.mockResolvedValue({ status: "running" });
+      useMessageQueueStore.getState().setRunState(chatId, "paused");
+      act(() =>
+        expertChatModePreference.set(
+          source === "classic" ? "classic" : "experts",
+        ),
+      );
+      try {
+        renderWithProviders(<ChatPage />, {
+          initialEntries: ["/chat/" + chatId],
+        });
+        if (source !== "classic")
+          await within(
+            await screen.findByRole("navigation", {
+              name: /Expert chats|专家会话/i,
+            }),
+          ).findByRole("button", { name: /Retry room/ });
+        const bubble = await screen.findByTestId("historical-user-0");
+        await act(async () => {});
+        fireEvent.click(
+          within(bubble).getByRole("button", {
+            name: i18n.t("chat.editResend.action"),
+          }),
+        );
+        const editor = await within(bubble).findByRole("textbox");
+        expect(editor).toHaveValue(original);
+        const edit =
+          source === "reloaded"
+            ? original
+            : "Please clarify QA responsibilities";
+        fireEvent.change(editor, { target: { value: edit } });
+        fireEvent.click(
+          within(bubble).getByRole("button", {
+            name: i18n.t("chat.editResend.send"),
+          }),
+        );
+        const queued = useMessageQueueStore.getState().getQueue(chatId);
+        expect(queued).toHaveLength(1);
+        const dispatch = getSubmittedAgentMention(queued[0].requestContext)!;
+        expect(dispatch.modes).toEqual({ qa: "collaborate" });
+        expect(dispatch.requestText).toContain("用户原始请求：" + edit);
+        expect(dispatch.requestText).toContain(
+          "分工：" + (edit === original ? "Explain QA" : edit),
+        );
+        expect(dispatch.requestText).not.toContain("agent_id: geo");
+        const row = (await screen.findAllByText(queued[0].text))
+          .map((node) => node.closest("[draggable]"))
+          .find(Boolean) as HTMLElement;
+        fireEvent.mouseEnter(row);
+        fireEvent.click(
+          row.querySelector("svg.lucide-pencil")!.closest("button")!,
+        );
+        const queueEditor = within(row).getByRole("textbox");
+        fireEvent.change(queueEditor, {
+          target: { value: "Edited again in queue" },
+        });
+        fireEvent.keyDown(queueEditor, { key: "Enter", code: "Enter" });
+        const edited = useMessageQueueStore.getState().getQueue(chatId)[0];
+        expect(getSubmittedAgentMention(edited.requestContext)).toMatchObject({
+          modes: { qa: "collaborate" },
+          retryAgentId: "qa",
+          requestText: expect.stringContaining(
+            "用户原始请求：Edited again in queue",
+          ),
+        });
+        // Materialized replay may reach the native fetch without request context.
+        await capturedOptions!.api.fetch({
+          input: saved.input as (typeof user)[],
+        });
+        const post = vi
+          .mocked(fetch)
+          .mock.calls.filter(
+            ([url, options]) =>
+              String(url).includes("/console/chat") &&
+              options?.method === "POST",
+          )
+          .pop();
+        const body = JSON.parse(post![1]!.body as string);
+        expect(body.input[0].content[0].text).toContain("agent_id: qa");
+        expect(body.input[0].content[0].text).toContain("分工：Explain QA");
+        expect(body.input[0].content[0].text).not.toContain("agent_id: geo");
+      } finally {
+        act(() => expertChatModePreference.set("classic"));
+        vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+      }
+    },
+  );
+
   it("UGSci fork feature: historical edit resend isolates Agent mention modes from the main composer and snapshots its own collaboration choice", async () => {
     const chatId = "ed170000-0000-4000-8000-000000000006";
     const store = useMessageQueueStore.getState();
@@ -3404,7 +4786,7 @@ describe("ChatPage coverage", () => {
       expect(call).toBeDefined();
       const payload = JSON.parse(call![1]!.body as string);
       expect(call![1]!.headers).toMatchObject({
-        "X-Agent-Id": mode === "delegate" ? "reviewer" : "default",
+        "X-Agent-Id": "default",
       });
       expect(payload.target_agent_id).toBe(
         mode === "delegate" ? "reviewer" : undefined,
@@ -6224,6 +7606,44 @@ describe("ChatPage coverage", () => {
   });
 
   // ── welcome config ─────────────────────────────────────────────────────
+  it("distinguishes a saved empty conversation from the new-task welcome", async () => {
+    mockRenderWelcome.mockReturnValue(true);
+    mockRenderSender.mockReturnValue(true);
+    function Navigation() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button onClick={() => navigate("/chat/test-session")}>
+            Open saved conversation
+          </button>
+          <button onClick={() => navigate("/chat")}>New task</button>
+        </>
+      );
+    }
+    renderWithProviders(
+      <>
+        <Navigation />
+        <ChatPage />
+      </>,
+      { initialEntries: ["/chat"] },
+    );
+    const welcome = i18n.t("chat.home.title");
+    expect(await screen.findByRole("heading", { name: welcome })).toBeVisible();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open saved conversation" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: i18n.t("chat.history.empty") }),
+    ).toBeVisible();
+    expect(screen.queryByRole("heading", { name: welcome })).toBeNull();
+    expect(screen.getByTestId("mention-sender")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "New task" }));
+    expect(await screen.findByRole("heading", { name: welcome })).toBeVisible();
+    expect(mockRuntimeSubmit).not.toHaveBeenCalled();
+  });
+
   it("welcome config has nick and avatar", async () => {
     renderWithProviders(<ChatPage />, {
       initialEntries: ["/chat/test-session"],

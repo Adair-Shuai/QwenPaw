@@ -2,7 +2,7 @@
 name: officecli-xlsx
 description: "Use this skill any time a .xlsx file is involved. QwenPaw wraps common operations as office_* tools; this skill provides the deep XLSX schema knowledge (cells, formulas, charts, pivot tables, conditional formatting) that complements the tools."
 metadata:
-  builtin_skill_version: "1.0"
+  builtin_skill_version: "1.1"
   qwenpaw:
     emoji: "📄"
 ---
@@ -397,7 +397,7 @@ Your first workbook is almost never correct. Treat QA as a bug hunt, not a confi
    officecli query "$FILE" 'cell:contains("#N/A")'
    ```
 4. `officecli validate "$FILE"` — safe with a resident open; `validate` flushes pending edits to disk itself.
-5. **Visual pass — inspect every sheet with OfficeCLI.** Run `officecli view "$FILE" html` and Read the returned HTML path. Each sheet renders with charts inline. For vision-capable agents, also run `officecli view "$FILE" screenshot --page N -o sheet-N.png` for each populated sheet and inspect the PNGs. When using QwenPaw tools, call `office_view_screenshot` for each sheet instead. Scan for `###`, truncated titles, placeholder tokens (`$fy$24`, `{var}`, `<TODO>`), sliced charts, white-slice pie charts, empty chart anchors — **STOP and fix before declaring done**. If screenshots fail, report that the workbook was not visually verified; a PDF conversion is not an OfficeCLI screenshot. For human preview, run `officecli watch "$FILE"` (user opens the live preview at their own discretion) or have them open the `.xlsx` directly in Excel / WPS / Numbers.
+5. **Visual pass when the task depends on layout or requests screenshots.** Use `office_view_document` in HTML mode or `office_view_screenshot` for the affected sheets. Inspect display widths, chart clipping, and alignment. For routine cell and formula checks, use the structured checks above. If rendering fails, report which visual details remain unverified.
 6. **Print layout fix (wide tables / multi-chart sheets).** When a sheet holds a chart or a wide table and the user will print it, set per-sheet page layout — but match the fit mode to the sheet's height:
    ```bash
    # Short summary / chart sheet → fit to one page.

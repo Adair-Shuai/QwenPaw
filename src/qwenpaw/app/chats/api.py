@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+from threading import Event
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 from uuid import uuid4
@@ -17,6 +18,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -50,11 +52,13 @@ from .history_store import (
     TranscriptHistoryStore,
 )
 from .transcript_paging import TranscriptPageBudgetError
+from .user_display_text import visible_user_text
 from .utils import session_state_to_messages
 from .resolver import (
     ChatResolution,
     find_chat_matches,
     is_app_owned_chat as _is_app_owned_chat,
+    read_routed_console_state,
 )
 from ...config.utils import load_config
 from ...constant import QWENPAW_CLIENT_MESSAGE_ID_KEY
@@ -128,21 +132,21 @@ async def _read_history_page(
     store = _history_store(workspace)
     if store is None:
         return None
-    options = dict(
-        session_id=chat.session_id,
-        user_id=chat.user_id,
-        channel=chat.channel,
-        before=before,
+    options = {
+        "session_id": chat.session_id,
+        "user_id": chat.user_id,
+        "channel": chat.channel,
+        "before": before,
         **({"after_message_id": after_message_id} if after_message_id else {}),
         **(
             {"before_message_id": before_message_id}
             if before_message_id
             else {}
         ),
-        limit=limit,
-        max_bytes=max_bytes,
-        max_content_blocks=max_content_blocks,
-    )
+        "limit": limit,
+        "max_bytes": max_bytes,
+        "max_content_blocks": max_content_blocks,
+    }
     try:
         page = await asyncio.to_thread(store.get_page, **options)
         if page is None:
@@ -162,13 +166,13 @@ async def _read_history_page(
                 )
                 return await asyncio.to_thread(store.get_page, **options)
         return page
-    except ConversationHistoryError:
+    except ConversationHistoryError as exc:
         logger.warning(
             "Failed to read conversation history for session %s",
             chat.session_id,
             exc_info=True,
         )
-        raise HTTPException(503, "Conversation history unavailable")
+        raise HTTPException(503, "Conversation history unavailable") from exc
 
 
 async def _read_user_message_page(
@@ -191,13 +195,13 @@ async def _read_user_message_page(
             before=before,
             limit=limit,
         )
-    except ConversationHistoryError:
+    except ConversationHistoryError as exc:
         logger.warning(
             "Failed to read user-message index for session %s",
             chat.session_id,
             exc_info=True,
         )
-        raise HTTPException(503, "Conversation history unavailable")
+        raise HTTPException(503, "Conversation history unavailable") from exc
 
 
 async def _read_context_state(
@@ -267,7 +271,11 @@ def _legacy_user_messages(messages: list[Message]) -> list[ChatUserMessage]:
     for message in messages:
         if message.role != Role.USER:
             continue
-        text = _legacy_message_text(message)
+        text = "\n".join(
+            visible_user_text(part.text)
+            for part in message.content
+            if isinstance(part, TextContent) and part.text
+        )
         metadata = message.metadata or {}
         client_id = metadata.get(QWENPAW_CLIENT_MESSAGE_ID_KEY)
         nested = metadata.get("metadata")
@@ -362,167 +370,191 @@ async def _delete_chats(workspace, mgr, chat_ids: list[str]) -> bool:
                 for chat in data_targets
             ]
             async with workspace.task_tracker.stop_session_writers(identities):
-
-                async def complete_delete() -> bool:
-                    store = getattr(workspace, "transcript_store", None)
-                    staged = []
-                    operation_id = None
-                    try:
-                        if store is not None:
-                            operation_id = await run_sync_io(
-                                store.begin_deletion_operation,
-                                chat_ids,
-                                [
-                                    {
-                                        "session_id": chat.session_id,
-                                        "user_id": chat.user_id,
-                                        "channel": chat.channel,
-                                    }
-                                    for chat in data_targets
-                                ],
-                            )
-                            for chat in data_targets:
-                                deletion = await run_sync_io(
-                                    store.stage_session_deletion,
-                                    chat.session_id,
-                                    chat.user_id,
-                                    chat.channel,
-                                )
-                                if deletion is not None:
-                                    staged.append(deletion)
-                        try:
-                            deleted = await mgr.delete_chats(
-                                chat_ids=chat_ids,
-                            )
-                        except Exception:
-                            remaining = {
-                                chat.id
-                                for chat in await mgr.list_chats(
-                                    archived=None,
-                                )
-                            }
-                            target_ids = {chat.id for chat in targets}
-                            if not target_ids or target_ids & remaining:
-                                raise
-                            deleted = True
-                            logger.warning(
-                                "Chat mapping committed before cleanup failed",
-                                exc_info=True,
-                            )
-                        if not deleted:
-                            for deletion in reversed(staged):
-                                await run_sync_io(
-                                    store.restore_staged_session_deletion,
-                                    deletion,
-                                )
-                            if operation_id is not None:
-                                try:
-                                    await run_sync_io(
-                                        store.finish_deletion_operation,
-                                        operation_id,
-                                    )
-                                except Exception:
-                                    logger.error(
-                                        "Deletion rollback owner cleanup "
-                                        "failed",
-                                        exc_info=True,
-                                    )
-                            return False
-                    except Exception as exc:
-                        for deletion in reversed(staged):
-                            await run_sync_io(
-                                store.restore_staged_session_deletion,
-                                deletion,
-                            )
-                        if operation_id is not None:
-                            try:
-                                await run_sync_io(
-                                    store.finish_deletion_operation,
-                                    operation_id,
-                                )
-                            except Exception:
-                                logger.error(
-                                    "Deletion rollback owner cleanup failed",
-                                    exc_info=True,
-                                )
-                        logger.error(
-                            "Chat deletion did not commit",
-                            exc_info=True,
-                        )
-                        raise HTTPException(
-                            500,
-                            "Delete failed; please retry",
-                        ) from exc
-
-                    if operation_id is not None:
-                        try:
-                            await run_sync_io(
-                                store.mark_deletion_mapping_deleted,
-                                operation_id,
-                            )
-                        except Exception:
-                            logger.error(
-                                "Committed chat deletion phase update failed",
-                                exc_info=True,
-                            )
-                    cleanup_pending = False
-                    for deletion in staged:
-                        try:
-                            cleanup_complete = await run_sync_io(
-                                store.commit_staged_session_deletion,
-                                deletion,
-                            )
-                            if not cleanup_complete:
-                                cleanup_pending = True
-                        except Exception:
-                            cleanup_pending = True
-                            logger.error(
-                                "Committed chat deletion left staged data",
-                                exc_info=True,
-                            )
-                    if data_targets:
-                        try:
-                            await _delete_chat_data(
-                                workspace,
-                                data_targets,
-                                delete_transcripts=False,
-                                manager=mgr,
-                            )
-                        except HTTPException as exc:
-                            cleanup_pending = True
-                            logger.error(
-                                "Committed chat deletion needs cleanup retry",
-                                exc_info=True,
-                            )
-                            if operation_id is not None:
-                                try:
-                                    await run_sync_io(
-                                        store.record_deletion_cleanup_failure,
-                                        operation_id,
-                                        str(exc.detail),
-                                    )
-                                except Exception:
-                                    logger.error(
-                                        "Deletion cleanup diagnostic update "
-                                        "failed",
-                                        exc_info=True,
-                                    )
-                    if operation_id is not None and not cleanup_pending:
-                        try:
-                            await run_sync_io(
-                                store.finish_deletion_operation,
-                                operation_id,
-                            )
-                        except Exception:
-                            logger.error(
-                                "Deletion owner cleanup failed",
-                                exc_info=True,
-                            )
-                    return True
-
-                return await run_async_to_completion(complete_delete())
+                return await run_async_to_completion(
+                    _commit_chat_deletion(
+                        workspace,
+                        chat_ids,
+                        data_targets,
+                        mgr,
+                        targets,
+                    ),
+                )
     except RunUnavailableError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+async def _commit_chat_deletion(
+    workspace,
+    chat_ids,
+    data_targets,
+    mgr,
+    targets,
+) -> bool:
+    store = getattr(workspace, "transcript_store", None)
+    staged = []
+    operation_id = None
+    try:
+        if store is not None:
+            operation_id = await run_sync_io(
+                store.begin_deletion_operation,
+                chat_ids,
+                [
+                    {
+                        "session_id": chat.session_id,
+                        "user_id": chat.user_id,
+                        "channel": chat.channel,
+                    }
+                    for chat in data_targets
+                ],
+            )
+            for chat in data_targets:
+                deletion = await run_sync_io(
+                    store.stage_session_deletion,
+                    chat.session_id,
+                    chat.user_id,
+                    chat.channel,
+                )
+                if deletion is not None:
+                    staged.append(deletion)
+        deleted = await _delete_chat_records(mgr, chat_ids, targets)
+        if not deleted:
+            await _rollback_chat_deletion(store, staged, operation_id)
+            return False
+    except Exception as exc:
+        await _rollback_chat_deletion(store, staged, operation_id)
+        logger.error(
+            "Chat deletion did not commit",
+            exc_info=True,
+        )
+        raise HTTPException(
+            500,
+            "Delete failed; please retry",
+        ) from exc
+
+    if operation_id is not None:
+        try:
+            await run_sync_io(
+                store.mark_deletion_mapping_deleted,
+                operation_id,
+            )
+        except Exception:
+            logger.error(
+                "Committed chat deletion phase update failed",
+                exc_info=True,
+            )
+    await _finish_chat_data_deletion(
+        store,
+        staged,
+        data_targets,
+        workspace,
+        mgr,
+        operation_id,
+    )
+    return True
+
+
+async def _rollback_chat_deletion(store, staged, operation_id):
+    for deletion in reversed(staged):
+        await run_sync_io(
+            store.restore_staged_session_deletion,
+            deletion,
+        )
+    if operation_id is not None:
+        try:
+            await run_sync_io(
+                store.finish_deletion_operation,
+                operation_id,
+            )
+        except Exception:
+            logger.error(
+                "Deletion rollback owner cleanup failed",
+                exc_info=True,
+            )
+
+
+async def _delete_chat_records(mgr, chat_ids, targets):
+    try:
+        deleted = await mgr.delete_chats(
+            chat_ids=chat_ids,
+        )
+    except Exception:
+        remaining = {
+            chat.id
+            for chat in await mgr.list_chats(
+                archived=None,
+            )
+        }
+        target_ids = {chat.id for chat in targets}
+        if not target_ids or target_ids & remaining:
+            raise
+        deleted = True
+        logger.warning(
+            "Chat mapping committed before cleanup failed",
+            exc_info=True,
+        )
+    return deleted
+
+
+async def _finish_chat_data_deletion(
+    store,
+    staged,
+    data_targets,
+    workspace,
+    mgr,
+    operation_id,
+):
+    cleanup_pending = False
+    for deletion in staged:
+        try:
+            cleanup_complete = await run_sync_io(
+                store.commit_staged_session_deletion,
+                deletion,
+            )
+            if not cleanup_complete:
+                cleanup_pending = True
+        except Exception:
+            cleanup_pending = True
+            logger.error(
+                "Committed chat deletion left staged data",
+                exc_info=True,
+            )
+    if data_targets:
+        try:
+            await _delete_chat_data(
+                workspace,
+                data_targets,
+                delete_transcripts=False,
+                manager=mgr,
+            )
+        except HTTPException as exc:
+            cleanup_pending = True
+            logger.error(
+                "Committed chat deletion needs cleanup retry",
+                exc_info=True,
+            )
+            if operation_id is not None:
+                try:
+                    await run_sync_io(
+                        store.record_deletion_cleanup_failure,
+                        operation_id,
+                        str(exc.detail),
+                    )
+                except Exception:
+                    logger.error(
+                        "Deletion cleanup diagnostic update failed",
+                        exc_info=True,
+                    )
+    if operation_id is not None and not cleanup_pending:
+        try:
+            await run_sync_io(
+                store.finish_deletion_operation,
+                operation_id,
+            )
+        except Exception:
+            logger.error(
+                "Deletion owner cleanup failed",
+                exc_info=True,
+            )
 
 
 async def recover_pending_deletions(workspace, chat_id=None) -> None:
@@ -1043,6 +1075,7 @@ async def list_chats(
     ),
     mgr: ChatManager = Depends(get_chat_manager),
     workspace=Depends(get_workspace),
+    response: Response = None,
 ):
     """List all chats with optional filters.
 
@@ -1050,6 +1083,8 @@ async def list_chats(
     Pass ``archived=false`` for active only,
     ``archived=true`` for archived only.
     """
+    if response is not None:
+        response.headers["X-QwenPaw-Message-Search"] = "1"
     chats = await mgr.list_chats(
         user_id=user_id,
         channel=channel,
@@ -1063,6 +1098,91 @@ async def list_chats(
         status = await tracker.get_status(spec.id)
         result.append(spec.model_copy(update={"status": status}))
     return result
+
+
+class MessageSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=512)
+    chat_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+@router.post("/search/messages")
+async def search_chat_messages(
+    body: MessageSearchRequest,
+    request: Request,
+    mgr: ChatManager = Depends(get_chat_manager),
+    workspace=Depends(get_workspace),
+):
+    """
+    Search visible durable messages; older external histories use their reader.
+    """
+    query = body.query.strip().lower()
+    if not query:
+        raise HTTPException(422, "A search term is required")
+    allowed = {
+        chat.id: chat
+        for chat in await mgr.list_chats()
+        if not _is_app_owned_chat(chat)
+    }
+    hits = []
+    fallback_ids = []
+    failed = 0
+    scanned = 0
+    search = getattr(_history_store(workspace), "search_messages", None)
+    for chat_id in dict.fromkeys(body.chat_ids):
+        if await request.is_disconnected():
+            raise HTTPException(499, "Search cancelled")
+        chat = allowed.get(chat_id)
+        if chat is None:
+            continue
+        if search is None:
+            fallback_ids.append(chat_id)
+            continue
+        stop = Event()
+        reading = asyncio.create_task(
+            asyncio.to_thread(
+                search,
+                session_id=chat.session_id,
+                user_id=chat.user_id,
+                channel=chat.channel,
+                query=query,
+                limit=501 - len(hits),
+                stop=stop,
+            ),
+        )
+        try:
+            while not reading.done():
+                done, _ = await asyncio.wait({reading}, timeout=0.25)
+                if not done and await request.is_disconnected():
+                    stop.set()
+                    await asyncio.gather(reading, return_exceptions=True)
+                    raise HTTPException(499, "Search cancelled")
+            matches = reading.result()
+        except ConversationHistoryError:
+            scanned += 1
+            failed += 1
+            continue
+        finally:
+            stop.set()
+        if matches is None:
+            fallback_ids.append(chat_id)
+            continue
+        scanned += 1
+        hits.extend({"chat_id": chat_id, **match} for match in matches)
+        if len(hits) > 500:
+            return {
+                "hits": hits[:500],
+                "fallback_ids": fallback_ids,
+                "failed": failed,
+                "limited": True,
+                "scanned": scanned,
+            }
+    return {
+        "hits": hits,
+        "fallback_ids": fallback_ids,
+        "failed": failed,
+        "limited": False,
+        "scanned": scanned,
+    }
 
 
 @router.post("", response_model=ChatSpec)
@@ -1122,11 +1242,11 @@ async def _steer_chat(chat_id, mgr, workspace):
     chat = await mgr.get_chat(chat_id)
     if chat is None or _is_app_owned_chat(chat):
         raise HTTPException(404, "Chat not found")
-    identity = dict(
-        session_id=chat.session_id,
-        user_id=chat.user_id,
-        channel=chat.channel,
-    )
+    identity = {
+        "session_id": chat.session_id,
+        "user_id": chat.user_id,
+        "channel": chat.channel,
+    }
     key = session_storage_identity(**identity)
     control = getattr(workspace, "steer_runs", {}).get(key)
     return identity, control
@@ -1247,9 +1367,9 @@ async def _history_steer(messages, chat, mgr, workspace):
             ),
             "receipts_by_turn": receipts,
         }
-    except Exception:
+    except Exception as exc:
         logger.warning("History steer projection unavailable", exc_info=True)
-        raise HTTPException(503, "Conversation receipts unavailable")
+        raise HTTPException(503, "Conversation receipts unavailable") from exc
 
 
 async def _enriched_history_page(page, chat, mgr, workspace, **options):
@@ -1395,11 +1515,11 @@ async def _native_fork_turns(chat, workspace):
             await run_sync_io(
                 recover_qoder_boundaries,
                 workspace.transcript_store,
-                dict(
-                    session_id=chat.session_id,
-                    user_id=chat.user_id,
-                    channel=chat.channel,
-                ),
+                {
+                    "session_id": chat.session_id,
+                    "user_id": chat.user_id,
+                    "channel": chat.channel,
+                },
             )
         except (OSError, ValueError, ImportError):
             logger.warning("Cannot recover Qoder boundaries", exc_info=True)
@@ -1407,11 +1527,11 @@ async def _native_fork_turns(chat, workspace):
         try:
             await recover_codex_boundaries(
                 workspace.transcript_store,
-                dict(
-                    session_id=chat.session_id,
-                    user_id=chat.user_id,
-                    channel=chat.channel,
-                ),
+                {
+                    "session_id": chat.session_id,
+                    "user_id": chat.user_id,
+                    "channel": chat.channel,
+                },
                 backend_runtime=workspace.backend_runtime,
             )
         except (OSError, ValueError, RuntimeError):
@@ -1522,126 +1642,6 @@ async def _fork_chat_at_turn(chat_id, payload, mgr, workspace) -> ChatSpec:
         fork_turn_id=payload.turn_id,
     )
 
-    async def complete_fork() -> ChatSpec:
-        """Finish every durable fork side effect before cancellation."""
-        external_id = None
-        copied = False
-        try:
-            try:
-                turn_seq = await run_sync_io(
-                    store.fork_at_turn,
-                    source_session_id=parent.session_id,
-                    source_user_id=parent.user_id,
-                    source_channel=parent.channel,
-                    source_chat_id=parent.id,
-                    turn_id=payload.turn_id,
-                    target_session_id=child.session_id,
-                    target_user_id=child.user_id,
-                    target_channel=child.channel,
-                    target_storage_id=child.storage_id,
-                    native_context=boundary is not None,
-                )
-            except KeyError as exc:
-                raise HTTPException(404, str(exc)) from exc
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
-            copied = True
-            forked = child.model_copy(update={"fork_turn_seq": turn_seq})
-            if boundary is not None:
-                await run_sync_io(
-                    store.begin_pending_fork,
-                    forked,
-                    backend,
-                )
-                await run_sync_io(
-                    store.mark_pending_fork_calling,
-                    forked.id,
-                )
-                settings = dict(workspace.config.backend_settings)
-                try:
-                    external_id = await workspace.backend_runtime.call(
-                        backend,
-                        "fork_session",
-                        settings,
-                        session_id=parent.session_id,
-                        user_id=parent.user_id,
-                        channel=parent.channel,
-                        boundary=boundary,
-                    )
-                except BaseException:
-                    await run_sync_io(store.finish_pending_fork, forked.id)
-                    raise
-                try:
-                    await run_sync_io(
-                        store.mark_pending_fork_bound,
-                        forked.id,
-                        external_id,
-                    )
-                except BaseException:
-                    try:
-                        await run_sync_io(
-                            store.record_provider_fact,
-                            session_id=forked.session_id,
-                            user_id=forked.user_id,
-                            channel=forked.channel,
-                            kind="session_bound",
-                            data={
-                                "provider": backend,
-                                "external_session_id": external_id,
-                            },
-                        )
-                    except Exception:
-                        logger.error(
-                            "Native fork binding fallback failed",
-                            exc_info=True,
-                        )
-                    raise
-                await run_sync_io(
-                    store.record_provider_fact,
-                    session_id=forked.session_id,
-                    user_id=forked.user_id,
-                    channel=forked.channel,
-                    kind="session_bound",
-                    data={
-                        "provider": backend,
-                        "external_session_id": external_id,
-                    },
-                )
-            created = await mgr.create_chat(forked)
-            if boundary is not None:
-                try:
-                    await run_sync_io(store.finish_pending_fork, forked.id)
-                except Exception:
-                    logger.error(
-                        "Registered native fork %s left a pending owner",
-                        forked.id,
-                        exc_info=True,
-                    )
-            return created
-        except BaseException as exc:
-            if external_id:
-                logger.error(
-                    "Native %s fork %s could not be registered for chat %s; "
-                    "the provider branch is retained for recovery",
-                    backend,
-                    external_id,
-                    child.id,
-                    exc_info=True,
-                )
-            if copied and not external_id:
-                await run_sync_io(
-                    store.delete_session,
-                    child.session_id,
-                    child.user_id,
-                    child.channel,
-                )
-            if boundary is not None and isinstance(exc, Exception):
-                raise HTTPException(
-                    409,
-                    f"Native fork failed: {exc}",
-                ) from exc
-            raise
-
     async def can_start_fork() -> bool:
         return await mgr.get_chat(chat_id) is not None
 
@@ -1651,9 +1651,159 @@ async def _fork_chat_at_turn(chat_id, payload, mgr, workspace) -> ChatSpec:
             identity,
             can_start_fork,
         ):
-            return await run_async_to_completion(complete_fork())
+            return await run_async_to_completion(
+                _commit_chat_fork(
+                    store,
+                    parent,
+                    payload,
+                    child,
+                    boundary,
+                    backend,
+                    workspace,
+                    mgr,
+                ),
+            )
     except RunUnavailableError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+async def _commit_chat_fork(
+    store,
+    parent,
+    payload,
+    child,
+    boundary,
+    backend,
+    workspace,
+    mgr,
+) -> ChatSpec:
+    """Finish every durable fork side effect before cancellation."""
+    external_id = None
+    copied = False
+    try:
+        try:
+            turn_seq = await run_sync_io(
+                store.fork_at_turn,
+                source_session_id=parent.session_id,
+                source_user_id=parent.user_id,
+                source_channel=parent.channel,
+                source_chat_id=parent.id,
+                turn_id=payload.turn_id,
+                target_session_id=child.session_id,
+                target_user_id=child.user_id,
+                target_channel=child.channel,
+                target_storage_id=child.storage_id,
+                native_context=boundary is not None,
+            )
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        copied = True
+        forked = child.model_copy(update={"fork_turn_seq": turn_seq})
+        if boundary is not None:
+            await run_sync_io(
+                store.begin_pending_fork,
+                forked,
+                backend,
+            )
+            await run_sync_io(
+                store.mark_pending_fork_calling,
+                forked.id,
+            )
+            settings = dict(workspace.config.backend_settings)
+            try:
+                external_id = await workspace.backend_runtime.call(
+                    backend,
+                    "fork_session",
+                    settings,
+                    session_id=parent.session_id,
+                    user_id=parent.user_id,
+                    channel=parent.channel,
+                    boundary=boundary,
+                )
+            except BaseException:
+                await run_sync_io(store.finish_pending_fork, forked.id)
+                raise
+            await _record_native_fork_binding(
+                store,
+                forked,
+                external_id,
+                backend,
+            )
+        created = await mgr.create_chat(forked)
+        if boundary is not None:
+            try:
+                await run_sync_io(store.finish_pending_fork, forked.id)
+            except Exception:
+                logger.error(
+                    "Registered native fork %s left a pending owner",
+                    forked.id,
+                    exc_info=True,
+                )
+        return created
+    except BaseException as exc:
+        if external_id:
+            logger.error(
+                "Native %s fork %s could not be registered for chat %s; "
+                "the provider branch is retained for recovery",
+                backend,
+                external_id,
+                child.id,
+                exc_info=True,
+            )
+        if copied and not external_id:
+            await run_sync_io(
+                store.delete_session,
+                child.session_id,
+                child.user_id,
+                child.channel,
+            )
+        if boundary is not None and isinstance(exc, Exception):
+            raise HTTPException(
+                409,
+                f"Native fork failed: {exc}",
+            ) from exc
+        raise
+
+
+async def _record_native_fork_binding(store, forked, external_id, backend):
+    try:
+        await run_sync_io(
+            store.mark_pending_fork_bound,
+            forked.id,
+            external_id,
+        )
+    except BaseException:
+        try:
+            await run_sync_io(
+                store.record_provider_fact,
+                session_id=forked.session_id,
+                user_id=forked.user_id,
+                channel=forked.channel,
+                kind="session_bound",
+                data={
+                    "provider": backend,
+                    "external_session_id": external_id,
+                },
+            )
+        except Exception:
+            logger.error(
+                "Native fork binding fallback failed",
+                exc_info=True,
+            )
+        raise
+    await run_sync_io(
+        store.record_provider_fact,
+        session_id=forked.session_id,
+        user_id=forked.user_id,
+        channel=forked.channel,
+        kind="session_bound",
+        data={
+            "provider": backend,
+            "external_session_id": external_id,
+        },
+    )
 
 
 # ----- Chat group endpoints -----
@@ -2035,7 +2185,12 @@ async def set_chat_thinking(
     chat = await mgr.get_chat(chat_id)
     if chat is None:
         raise HTTPException(404, f"Chat not found")
-    view = await thinking_view(workspace, preference, session_model(chat.meta))
+    view = await thinking_view(
+        workspace,
+        preference,
+        session_model(chat.meta),
+        meta=chat.meta,
+    )
     if model_key is not None and model_key != view[f"model_key"]:
         raise HTTPException(409, f"Session model changed; reload its settings")
     if preference.level != f"inherit" and view[f"reason"] is not None:
@@ -2542,23 +2697,13 @@ async def get_chat(
             ),
             context_state=context_state,
         )
-    if backend == "qwenpaw":
-        if hasattr(session, "get_legacy_snapshot"):
-            snapshot = await _read_legacy_snapshot(session, chat_spec)
-            if snapshot is not None:
-                return ChatHistory(
-                    messages=snapshot.messages,
-                    status=status,
-                    history=ChatHistoryMetadata(migration_pending=True),
-                    context_state=None,
-                )
-            context_state = await _read_context_state(session, chat_spec)
-            return ChatHistory(
-                messages=[],
-                status=status,
-                history=ChatHistoryMetadata(),
-                context_state=context_state,
-            )
+    if backend == "qwenpaw" and hasattr(session, "get_legacy_snapshot"):
+        return await _read_native_chat_history(
+            session,
+            chat_spec,
+            status,
+            workspace,
+        )
 
     context_state = await _read_context_state(session, chat_spec)
     state = await session.get_session_state_dict(
@@ -2566,6 +2711,8 @@ async def get_chat(
         chat_spec.user_id,
         chat_spec.channel,
     )
+    if not state:
+        state = await read_routed_console_state(workspace.agent_id, chat_spec)
     context = ((state.get("agent") or {}).get("state") or {}).get("context")
     if not context and backend != "qwenpaw":
         try:
@@ -2597,6 +2744,33 @@ async def get_chat(
         )
 
     messages = await asyncio.to_thread(session_state_to_messages, state)
+    return ChatHistory(
+        messages=messages,
+        status=status,
+        history=ChatHistoryMetadata(),
+        context_state=context_state,
+    )
+
+
+async def _read_native_chat_history(session, chat_spec, status, workspace):
+    snapshot = await _read_legacy_snapshot(session, chat_spec)
+    if snapshot is not None:
+        return ChatHistory(
+            messages=snapshot.messages,
+            status=status,
+            history=ChatHistoryMetadata(migration_pending=True),
+            context_state=None,
+        )
+    routed = await read_routed_console_state(
+        workspace.agent_id,
+        chat_spec,
+    )
+    messages = (
+        await asyncio.to_thread(session_state_to_messages, routed)
+        if routed
+        else []
+    )
+    context_state = await _read_context_state(session, chat_spec)
     return ChatHistory(
         messages=messages,
         status=status,

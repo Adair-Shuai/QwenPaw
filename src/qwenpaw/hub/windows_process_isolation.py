@@ -44,6 +44,7 @@ class WindowsAppContainerIsolator(ProcessIsolator):
     def __init__(self) -> None:
         self._boundaries: dict[str, _WindowsRuntimeBoundary] = {}
         self._lock = threading.RLock()
+        self._acl_lock = threading.Lock()
 
     def prepare(
         self,
@@ -97,7 +98,10 @@ class WindowsAppContainerIsolator(ProcessIsolator):
         )
         loopback_enabled = False
         try:
-            asyncio.run(sandbox.__aenter__())
+            # Each SID is merged into the same Python and source ACLs. Keep
+            # the read/modify/write updates from two starts from racing.
+            with self._acl_lock:
+                asyncio.run(sandbox.__aenter__())
             self._set_loopback_exemption(sandbox.container_sid, enabled=True)
             loopback_enabled = True
             boundary = _WindowsRuntimeBoundary(
@@ -196,6 +200,8 @@ class WindowsAppContainerIsolator(ProcessIsolator):
             check=False,
             capture_output=True,
             text=True,
+            encoding="oem",
+            errors="replace",
         )
         if check and result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
@@ -258,7 +264,7 @@ class WindowsAppContainerIsolator(ProcessIsolator):
     ) -> None:
         allowed = record.working_dir / ".isolation-probe"
         forbidden = runtime_root.parent / (
-            f"qwenpaw-hub-forbidden-{os.getpid()}"
+            f"qwenpaw-hub-forbidden-{os.getpid()}-{record.runtime_id}"
         )
         written = record.working_dir / ".isolation-written"
         staging = record.working_dir / "tmp" / ".isolation-staging"

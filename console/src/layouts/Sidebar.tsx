@@ -40,7 +40,6 @@ import {
 import { useAppMessage } from "../hooks/useAppMessage";
 import AgentSelector from "../components/AgentSelector";
 import {
-  Bot as SparkAgentLine,
   SquarePen as SparkNewChatLine,
   PanelLeftClose,
   PanelLeftOpen,
@@ -100,6 +99,7 @@ import {
 import { hubApi } from "../api/modules/hub";
 import AppBrand from "./AppBrand";
 import { AgentStatusIndicator } from "../components/AgentStatusIndicator";
+import { AgentAvatar } from "../components/AgentAvatar";
 import { getAgentDisplayName } from "../utils/agentDisplayName";
 import { isAgentAvailableInChat } from "../utils/agentVisibility";
 import { PAGE_LAYOUTS } from "../utils/pageStyle";
@@ -145,6 +145,7 @@ const INBOX_BADGE_POLLING_MS = 15000;
 // ── Types ─────────────────────────────────────────────────────────────────
 
 interface SidebarProps {
+  expertTargetRef?: (element: HTMLDivElement | null) => void;
   /** Route id of the currently active page (e.g. "core.workspace"). */
   selectedKey: string;
   hubMode?: boolean;
@@ -154,6 +155,7 @@ interface SidebarProps {
 // ── Sidebar ───────────────────────────────────────────────────────────────
 
 export default function Sidebar({
+  expertTargetRef,
   selectedKey,
   hubMode = false,
   settingsActive = false,
@@ -947,7 +949,10 @@ export default function Sidebar({
     </div>
   );
 
-  const expandedWidth = PAGE_LAYOUTS[pageStyle].sidebarWidth;
+  const layoutWidth = PAGE_LAYOUTS[pageStyle].sidebarWidth;
+  const expandedWidth = dualSidebar && expertTargetRef && !isMobile
+    ? Math.max(layoutWidth, 344)
+    : layoutWidth;
   const mobileExpandedWidth = dualSidebar
     ? Math.min(expandedWidth, window.innerWidth - 12)
     : 240;
@@ -1137,7 +1142,7 @@ export default function Sidebar({
                               status={agent.startup_status}
                               enabled={agent.enabled}
                             />
-                            <SparkAgentLine size={18} />
+                            <AgentAvatar id={agent.id} agent={agent} size={24} />
                             <span className={styles.collapsedAgentName}>
                               {getAgentDisplayName(agent, t)}
                             </span>
@@ -1163,7 +1168,7 @@ export default function Sidebar({
                       aria-label={t("agent.selectAgent")}
                       aria-expanded={agentPopoverOpen}
                     >
-                      <SparkAgentLine size={18} />
+                      <AgentAvatar id={selectedAgent} size={24} />
                     </button>
                   </Tooltip>
                 </Popover>
@@ -1391,17 +1396,28 @@ export default function Sidebar({
             </div>
 
             {/* Session list — fills the primary space. */}
-            {(!collapsed || dualSidebar || fullWidthPage) && (
-              <div hidden={collapsed} className={styles.sessionArea}>
-                <SidebarSessionList
-                  defaultSearchOpen
-                  minimal={redesigned}
-                  hideNewTask
-                  onNewChat={handleNewChat}
-                  onSessionClick={handleSidebarSessionClick}
-                />
-              </div>
-            )}
+            {(!collapsed || dualSidebar || fullWidthPage) &&
+              (expertTargetRef && !collapsed && !isMobile ? (
+                <div
+                  ref={expertTargetRef}
+                  className={styles.sessionArea}
+                  data-expert-directory-slot
+                >
+                  <span role="status" className={styles.directoryLoading}>
+                    {t("common.loading")}
+                  </span>
+                </div>
+              ) : (
+                <div hidden={collapsed} className={styles.sessionArea}>
+                  <SidebarSessionList
+                    defaultSearchOpen
+                    minimal={redesigned}
+                    hideNewTask
+                    onNewChat={handleNewChat}
+                    onSessionClick={handleSidebarSessionClick}
+                  />
+                </div>
+              ))}
             <div className={skin.pluginSlot} data-sidebar-plugin="bottom">
               <Slot name="sider.bottom" kind="fill" />
             </div>

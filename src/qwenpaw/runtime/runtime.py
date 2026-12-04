@@ -26,7 +26,7 @@ from .._session_signals import (
     TRANSCRIPT_TURN_ID_CONTEXT_KEY,
     TURN_COMMIT_KEY,
 )
-from ..exceptions import ConfigurationException
+from ..exceptions import ConfigurationException, ProviderDisabledError
 from ..utils.daily_telemetry import record_agent_activity
 from ..utils.io_utils import run_async_to_completion
 from .builder import AgentBuilder
@@ -202,14 +202,20 @@ class Runtime:
                 from ..turn_files.lifecycle import begin_turn_files
 
                 if getattr(ctx, "workspace_dir", None) is not None:
+                    owner = getattr(request, "_conversation_workspace", None)
                     file_tracker = await begin_turn_files(
                         workspace_dir=ctx.workspace_dir,
                         request=request,
-                        agent_id=ctx.agent_id,
+                        agent_id=owner.agent_id if owner else ctx.agent_id,
                         response_id=envelope.response.id,
                         track_tools=True,
                         project_dirs=get_all_project_dir_paths()
                         or [get_tool_base_dir()],
+                        archive_workspace_dir=getattr(
+                            owner,
+                            "workspace_dir",
+                            None,
+                        ),
                     )
                 # --- [fixed 3] execute agent ---
                 async for ev in envelope.emit_response_created():
@@ -288,7 +294,7 @@ class Runtime:
             async for ev in envelope.cancel_envelope():
                 yield ev
             raise
-        except ConfigurationException as e:
+        except (ConfigurationException, ProviderDisabledError) as e:
             ctx.error = e
             logger.info(
                 "runtime: configuration required session=%s code=%s",
@@ -298,6 +304,11 @@ class Runtime:
             async for ev in envelope.error_envelope(
                 e.message or str(e),
                 e.error_code or "CONFIGURATION_REQUIRED",
+                provider_id=(
+                    e.provider_id
+                    if isinstance(e, ProviderDisabledError)
+                    else None
+                ),
             ):
                 yield ev
             raise
@@ -413,7 +424,11 @@ class Runtime:
         agent = getattr(ctx, "agent", None)
         if agent is None:
             return
-        workspace = getattr(ctx, "workspace", None)
+        workspace = getattr(ctx, "conversation_workspace", None) or getattr(
+            ctx,
+            "workspace",
+            None,
+        )
         session = getattr(workspace, "session", None) if workspace else None
         if session is None:
             return

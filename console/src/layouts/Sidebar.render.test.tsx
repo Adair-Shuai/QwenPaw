@@ -468,6 +468,25 @@ const modelsItem = {
 };
 
 describe("Sidebar", () => {
+  it("reuses the expanded history pane for the expert directory", () => {
+    mocks.pageStyle = "dual-sidebar";
+    const target = vi.fn();
+    const view = renderWithProviders(
+      <Sidebar selectedKey="core.chat" expertTargetRef={target} />,
+    );
+    expect(target).toHaveBeenCalledWith(
+      document.querySelector("[data-expert-directory-slot]"),
+    );
+    const slot = document.querySelector("[data-expert-directory-slot]") as HTMLElement;
+    expect(slot).toBeVisible();
+    expect(within(slot).getByRole("status")).toBeVisible();
+    expect(screen.queryByTestId("session-list")).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Feature navigation" })).toBeVisible();
+    view.rerender(<Sidebar selectedKey="core.chat" />);
+    expect(screen.getByTestId("session-list")).toBeVisible();
+    expect(document.querySelector("[data-expert-directory-slot]")).toBeNull();
+  });
+
   it("keeps the mounted feature navigation and account stable across docking and titlebar collapse", async () => {
     mocks.pageStyle = "dual-sidebar";
     renderWithProviders(

@@ -212,10 +212,10 @@ export function MarketplacePage({
   const [searchText, setSearchText] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [loading, setLoading] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
   const [providerPages, setProviderPages] = useState<Record<string, number>>(
     {},
   );
+  const hasMore = Object.keys(providerPages).length > 0;
   const [detailItem, setDetailItem] = useState<MarketResult | null>(null);
   const [installing, setInstalling] = useState<Record<string, string>>({});
 
@@ -291,7 +291,7 @@ export function MarketplacePage({
     DynamicCategory[]
   >([]);
 
-  const searchTimerRef = useRef<any>(null);
+  const searchGeneration = useRef(0);
   const catalogGeneration = useRef(0);
   const githubGeneration = useRef(0);
 
@@ -440,7 +440,20 @@ export function MarketplacePage({
   }, [expertSearchText, expertSelectedCategory]);
 
   const doSearch = useCallback(
-    async (query: string, category: string, pages: Record<string, number>) => {
+    async (
+      query: string,
+      category: string,
+      pages: Record<string, number>,
+      append = false,
+    ) => {
+      const generation = ++searchGeneration.current;
+      const current = () => generation === searchGeneration.current;
+      if (!append) setProviderPages({});
+      if (Object.keys(pages).length === 0) {
+        setResults([]);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
         const resp = await searchMarket(
@@ -450,19 +463,15 @@ export function MarketplacePage({
           "zh",
           category || undefined,
         );
-        if (pages === undefined || Object.keys(pages).length === 0) {
-          setResults(resp.results);
-        } else {
-          setResults((prev: MarketResult[]) => [...prev, ...resp.results]);
-        }
-        const anyHasMore = Object.values(resp.by_provider || {}).some(
-          (p: any) => p.has_more,
+        if (!current()) return;
+        setResults((prev: MarketResult[]) =>
+          append ? [...prev, ...resp.results] : resp.results,
         );
-        setHasMore(anyHasMore);
-        // Update provider pages for next load-more
         const newPages: Record<string, number> = {};
         for (const [key, info] of Object.entries(resp.by_provider || {})) {
-          newPages[key] = (pages[key] || 1) + 1;
+          if (info.has_more && pages[key] !== undefined) {
+            newPages[key] = pages[key] + 1;
+          }
         }
         setProviderPages(newPages);
         if (resp.errors.length > 0) {
@@ -473,28 +482,41 @@ export function MarketplacePage({
           }
         }
       } catch (err: any) {
+        if (!current()) return;
         antdMsg.error(err.message || "搜索市场失败");
-        setResults([]);
+        if (!append) setResults([]);
       } finally {
-        setLoading(false);
+        if (current()) setLoading(false);
       }
     },
     [],
   );
 
-  // Debounced search
+  const searchFirstPage = useCallback(() => {
+    const query = searchText.trim();
+    const pages: Record<string, number> = {};
+    for (const provider of providers) {
+      if (
+        provider.available &&
+        (query || selectedCategory || provider.supports_browse)
+      ) {
+        pages[provider.key] = 1;
+      }
+    }
+    void doSearch(query, selectedCategory, pages);
+  }, [doSearch, providers, searchText, selectedCategory]);
+
   useEffect(() => {
-    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = setTimeout(() => {
-      doSearch(searchText, selectedCategory, {});
-    }, 400);
+    setProviderPages({});
+    const timer = window.setTimeout(searchFirstPage, 400);
     return () => {
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      window.clearTimeout(timer);
+      searchGeneration.current += 1;
     };
-  }, [searchText, selectedCategory, doSearch]);
+  }, [searchFirstPage]);
 
   const handleLoadMore = () => {
-    doSearch(searchText, selectedCategory, providerPages);
+    void doSearch(searchText.trim(), selectedCategory, providerPages, true);
   };
 
   const handleInstallSkill = async (item: MarketResult) => {
@@ -701,6 +723,7 @@ export function MarketplacePage({
                 size: "small",
                 loading: ossSkillsLoading,
                 onClick: () => {
+                  searchFirstPage();
                   void loadOssMarketData(true);
                   void loadGithubSkills();
                 },
@@ -2273,7 +2296,7 @@ export function MarketplacePage({
                   ? React.createElement(ReloadOutlined)
                   : undefined,
                 onClick: () => {
-                  doSearch(searchText, selectedCategory, {});
+                  searchFirstPage();
                   loadGithubSkills();
                   loadOssMarketData(true);
                 },

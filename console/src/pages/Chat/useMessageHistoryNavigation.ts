@@ -3,6 +3,7 @@ import type { IAgentScopeRuntimeWebUIRef } from "@agentscope-ai/chat";
 import sessionApi from "./sessionApi";
 import { InputMessageRecall } from "./inputMessageRecall";
 import { getInputHistoryTexts } from "./inputMessageHistory";
+import { visibleUserText } from "./readOrchestrationPrompt";
 import { historyMessageWindow } from "./historyMessageWindowStore";
 import { getSenderTextareaFromTarget, setTextareaValue } from "./utils";
 
@@ -76,11 +77,9 @@ export function useMessageHistoryNavigation(
                 )
               : Promise.resolve({ items: [] }),
           (id) =>
-            sessionApi.loadUserMessageText(
-              sessionId!,
-              id,
-              current.abort.signal,
-            ),
+            sessionApi
+              .loadUserMessageText(sessionId!, id, current.abort.signal)
+              .then(visibleUserText),
           fallback,
         );
       }

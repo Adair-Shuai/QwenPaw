@@ -1,3 +1,6 @@
+export const MESSAGE_VIEWPORT_SELECTOR = ".qwenpaw-chat-anywhere-message-list";
+export const CHAT_WIDTH_HANDLE_SELECTOR = "[data-chat-width-handle]";
+
 const MESSAGE_SCROLL_SELECTOR =
   '[class*="chat-anywhere-message-list-bubble-scroll"]';
 const REVERSE_MESSAGE_SCROLL_SELECTOR = `${MESSAGE_SCROLL_SELECTOR}[class*="bubble-list-order-desc"]`;
@@ -272,9 +275,19 @@ export function scrollReverseMessageList(
 ): boolean {
   if (!(target instanceof Element) || deltaY === 0) return false;
 
-  const scroller = target.closest<HTMLElement>(REVERSE_MESSAGE_SCROLL_SELECTOR);
+  const widthHandle = target.closest(CHAT_WIDTH_HANDLE_SELECTOR);
+  const scroller = widthHandle
+    ? widthHandle
+        .closest(MESSAGE_VIEWPORT_SELECTOR)
+        ?.querySelector<HTMLElement>(REVERSE_MESSAGE_SCROLL_SELECTOR)
+    : target.closest<HTMLElement>(REVERSE_MESSAGE_SCROLL_SELECTOR);
   if (!scroller || !root.contains(scroller)) return false;
-  if (hasScrollableChildBeforeScroller(target, scroller, deltaY)) return false;
+  if (
+    !widthHandle &&
+    hasScrollableChildBeforeScroller(target, scroller, deltaY)
+  ) {
+    return false;
+  }
 
   const nextScrollTop = getNextReverseScrollTop(
     scroller.scrollTop,

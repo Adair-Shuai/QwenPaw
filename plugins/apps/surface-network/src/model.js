@@ -1,5 +1,6 @@
 import { sampleMeasurements, checkMeasurements } from "./measurements.js";
 import { equipment } from "./equipment.js";
+import { modelPorts } from "./networkKit.js";
 export const kinds = Object.fromEntries(
   Object.entries(equipment).map(([type, item]) => [type, item.name]),
 );
@@ -115,9 +116,10 @@ export function validate(model) {
   )
     fail("请填写版本、项目名、来源和气量标准状态");
   if (
-    ![model.nodes, model.pipes, model.cases].every(
-      (a) => Array.isArray(a) && a.length,
-    )
+    !Array.isArray(model.nodes) ||
+    !Array.isArray(model.cases) ||
+    !model.cases.length ||
+    !Array.isArray(model.pipes)
   )
     fail("缺少节点、管段或工况");
   const ids = new Set(),
@@ -137,10 +139,7 @@ export function validate(model) {
     )
       fail("节点编号重复或节点属性有误");
     if (
-      ![
-        [n.diagram, 2],
-        [n.enuM, 3],
-      ].every(
+      ![[n.diagram, 2], ...(n.enuM === null ? [] : [[n.enuM, 3]])].every(
         ([a, len]) => Array.isArray(a) && a.length === len && a.every(finite),
       )
     )
@@ -148,6 +147,8 @@ export function validate(model) {
     ids.add(n.id);
     nodeIds.add(n.id);
   }
+  const nodesById = new Map(model.nodes.map((n) => [n.id, n]));
+  const assignedPorts = new Set();
   for (const p of model.pipes) {
     if (
       !p ||
@@ -170,44 +171,81 @@ export function validate(model) {
     )
       fail(p.id + " 管段转折点坐标有误");
     ids.add(p.id);
+    for (const end of ["from", "to"]) {
+      const index = p[end + "Port"];
+      if (index == null) continue;
+      if (
+        !Number.isInteger(index) ||
+        !modelPorts(nodesById.get(p[end]).type)[index]
+      )
+        fail(p.id + " 设备接口无效");
+      const key = p[end] + ":" + index;
+      if (assignedPorts.has(key)) fail(p.id + " 设备接口已占用");
+      assignedPorts.add(key);
+    }
+    if (p.lengthM != null && (!finite(p.lengthM) || p.lengthM <= 0))
+      fail(p.id + " 管长须为正数");
+    if (p.roughnessMm != null && (!finite(p.roughnessMm) || p.roughnessMm < 0))
+      fail(p.id + " 粗糙度有误");
+    if (
+      p.diagramVia !== undefined &&
+      !(
+        Array.isArray(p.diagramVia) &&
+        p.diagramVia.every(
+          (v) => Array.isArray(v) && v.length === 2 && v.every(finite),
+        )
+      )
+    )
+      fail(p.id + " 图面折点有误");
   }
   for (const c of model.cases) {
     if (
       !c ||
       typeof c.name !== "string" ||
       !c.name.trim() ||
-      !model.nodes.every(
-        (n) => finite(c.pressureMPa?.[n.id]) && c.pressureMPa[n.id] > 0,
-      ) ||
-      !model.pipes.every((p) => finite(c.flow10kSm3d?.[p.id]))
+      !c.pressureMPa ||
+      !c.flow10kSm3d ||
+      !model.nodes.every((n) => {
+        const p = c.pressureMPa[n.id];
+        return p === null || (finite(p) && p > 0);
+      }) ||
+      !model.pipes.every((p) => {
+        const q = c.flow10kSm3d[p.id];
+        return q === null || finite(q);
+      })
     )
       fail("工况缺少有效绝压或有符号流量");
   }
   checkMeasurements(model);
   return model;
 }
-export function valueOf(p, c, metric) {
-  return metric === "pressure"
-    ? (c.pressureMPa[p.from] + c.pressureMPa[p.to]) / 2
-    : Math.abs(c.flow10kSm3d[p.id]);
+function valueOf(p, c, metric) {
+  if (metric === "flow") {
+    const q = c.flow10kSm3d[p.id];
+    return finite(q) ? Math.abs(q) : null;
+  }
+  const a = c.pressureMPa[p.from],
+    b = c.pressureMPa[p.to];
+  return finite(a) && finite(b) ? (a + b) / 2 : null;
 }
 export const palette = ["#3679ad", "#18899a", "#23967d", "#b38537"];
 export function scale(model, c, metric) {
-  const values = model.pipes.map((p) => valueOf(p, c, metric));
-  const lo = Math.min(...values),
-    hi = Math.max(...values);
+  const values = model.pipes.map((p) => valueOf(p, c, metric)).filter(finite);
+  const lo = values.length ? Math.min(...values) : null,
+    hi = values.length ? Math.max(...values) : null;
   return {
     lo,
     hi,
-    color: (p) =>
-      palette[
-        hi === lo
-          ? 0
-          : Math.min(
-              3,
-              Math.floor((4 * (valueOf(p, c, metric) - lo)) / (hi - lo)),
-            )
-      ],
+    color: (p) => {
+      const value = valueOf(p, c, metric);
+      return value === null
+        ? "#808b94"
+        : palette[
+            hi === lo
+              ? 0
+              : Math.min(3, Math.floor((4 * (value - lo)) / (hi - lo)))
+          ];
+    },
   };
 }
 export function bounds(points) {
@@ -216,13 +254,20 @@ export function bounds(points) {
     return [Math.min(...v), Math.max(...v)];
   });
 }
+export function pipeDiagramCenter(pipe, from, to) {
+  const points = [from, ...(pipe.diagramVia ?? []), to];
+  const index = (points.length - 1) / 2;
+  return points[Math.floor(index)].map(
+    (v, k) => (v + points[Math.ceil(index)][k]) / 2,
+  );
+}
 export function flowEnds(pipe, c) {
   return c.flow10kSm3d[pipe.id] < 0
     ? [pipe.to, pipe.from]
     : [pipe.from, pipe.to];
 }
 export function csv(model, c) {
-  const quote = (v) => '"' + String(v).replaceAll('"', '""') + '"';
+  const quote = (v) => '"' + String(v ?? "").replaceAll('"', '""') + '"';
   const rows = [
     [
       "工况",

@@ -704,6 +704,7 @@ async def test_default_failure_skips_custom_agent_phase(monkeypatch) -> None:
     )
 
     assert result == {"default": False, "custom": False}
+    assert manager.default_startup_error == "RuntimeError"
     manager.get_agent.assert_awaited_once_with("default")
     startup_display.start_custom_agents.assert_not_called()
     startup_display.advance.assert_not_called()

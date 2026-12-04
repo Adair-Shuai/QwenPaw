@@ -110,6 +110,15 @@ export default defineConfig(({ command, mode }) => {
     server: {
       host: "0.0.0.0",
       port: 5173,
+      // 花生壳公网穿透域名必须显式放行，否则 Vite 的 DNS rebinding 防护
+      // 会以 403 拦掉外部 Host。免费域名可能更换，届时同步修改此处。
+      allowedHosts: ["35dh5877hv55.vicp.fun"],
+      // HTTPS 隧道下热更新走 wss://<公网域名>:443，而不是本机 5173。
+      hmr: {
+        protocol: "wss",
+        host: "35dh5877hv55.vicp.fun",
+        clientPort: 443,
+      },
       watch: {
         // Desktop build output and audit checkouts contain large file trees.
         // Watching them can starve the development server during startup.

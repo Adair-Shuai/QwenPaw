@@ -1,0 +1,15 @@
+{
+  "core": [
+    "tests/core/test_io.py",
+    "tests/core/test_text_edit.py",
+    "tests/core/test_agent.py",
+    "tests/core/test_dependencies.py",
+    "tests/core/test_deckcheck_protocol.py"
+  ],
+  "grid": ["tests/integration/test_xtgeo.py"],
+  "arrow": ["tests/integration/test_arrow.py"],
+  "cmg": ["tests/integration/test_rsimpy.py"],
+  "summary": ["tests/integration/test_resdata.py"],
+  "eclipse": ["tests/integration/test_res2df.py"],
+  "deckcheck": ["tests/integration/test_deckcheck.py"]
+}

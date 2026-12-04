@@ -19,8 +19,11 @@ export function fetchExpertPresentation(id: string, refresh = false) {
   );
 }
 
-export function saveExpertPresentation(id: string, value: ExpertPresentation) {
-  return apiFetch<ExpertPresentation>(
+export async function saveExpertPresentation(
+  id: string,
+  value: ExpertPresentation,
+) {
+  const saved = await apiFetch<ExpertPresentation>(
     `/ugsci/experts/${encodeURIComponent(id)}/presentation`,
     {
       method: "PUT",
@@ -28,6 +31,10 @@ export function saveExpertPresentation(id: string, value: ExpertPresentation) {
       body: JSON.stringify(value),
     },
   );
+  window.dispatchEvent(
+    new CustomEvent("ugsci:expert-presentation-saved", { detail: id }),
+  );
+  return saved;
 }
 
 export async function initializeExpertAvatar(

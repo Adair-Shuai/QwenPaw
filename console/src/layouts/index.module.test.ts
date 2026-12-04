@@ -264,7 +264,7 @@ describe("Sidebar overflow layout", () => {
     expect(pinnedRegion).toContain("<SidebarSessionList");
     expect(pinnedRegion).toContain("<History size={18} />");
     expect(pinnedRegion).toContain("open={agentPopoverOpen}");
-    expect(pinnedRegion).toContain("<SparkAgentLine size={18} />");
+    expect(pinnedRegion).toContain("<AgentAvatar id={selectedAgent} size={24} />");
   });
 
   it("removes the standalone chat navigation entry", () => {

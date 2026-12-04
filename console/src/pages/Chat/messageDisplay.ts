@@ -43,7 +43,11 @@ function isEmptyTextMessage(message: IAgentScopeRuntimeMessage): boolean {
 
 export type ResponseMessageBlock =
   | { kind: "message"; message: IAgentScopeRuntimeMessage }
-  | { kind: "steps"; messages: IAgentScopeRuntimeMessage[] };
+  | {
+      kind: "steps";
+      messages: IAgentScopeRuntimeMessage[];
+      expertCount?: number;
+    };
 
 export interface CollapsedStepPresentation {
   status: "finished" | "interrupted" | "generating" | "error";
@@ -144,10 +148,38 @@ export function countCollapsedSteps(
   ).length;
 }
 
-/** Group collapsed runs in their original position between visible messages. */
+/** Count distinct actual delegation targets, including persisted JSON arguments. */
+function countExpertCalls(messages: IAgentScopeRuntimeMessage[]): number {
+  const targets = new Set<string>();
+  for (const message of messages) {
+    const content = message.content?.[0];
+    const data = content && "data" in content ? content.data : null;
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !("name" in data) ||
+      data.name !== "chat_with_agent" ||
+      !("arguments" in data)
+    )
+      continue;
+    try {
+      const args =
+        typeof data.arguments === "string"
+          ? JSON.parse(data.arguments)
+          : data.arguments;
+      if (typeof args?.to_agent === "string" && args.to_agent.trim())
+        targets.add(args.to_agent.trim());
+    } catch {
+      /* A partially recorded call has no identifiable expert. */
+    }
+  }
+  return targets.size;
+}
+
 export function groupResponseMessages(
   messages: IAgentScopeRuntimeMessage[],
   mode: ResponseMessageDisplayMode,
+  expertResultFirst = false,
 ): ResponseMessageBlock[] {
   const displayMessages = messages.filter(
     (message) => !isEmptyTextMessage(message),
@@ -197,5 +229,17 @@ export function groupResponseMessages(
     }
   });
   flushCollapsedRun();
+  const [steps, result] = blocks;
+  if (
+    expertResultFirst &&
+    mode === "result-only" &&
+    blocks.length === 2 &&
+    steps.kind === "steps" &&
+    result.kind === "message" &&
+    result.message.type === AgentScopeRuntimeMessageType.MESSAGE
+  ) {
+    const expertCount = countExpertCalls(steps.messages);
+    if (expertCount) return [result, { ...steps, expertCount }];
+  }
   return blocks;
 }

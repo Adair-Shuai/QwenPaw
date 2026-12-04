@@ -11,13 +11,22 @@ import {
   type ProjectDirEntry,
 } from "../../api/modules/chatProjectDirectory";
 import { projectDirectoryApi } from "../../api/modules/projectDirectory";
+import { getApiToken, getApiUrl } from "../../api/config";
+import { consoleHost } from "../platform-web/context";
 import { getPendingProjectDirs } from "./pendingProjectDirectory";
+import { getProjectDirectoryRevision } from "./projectDirectoryChangeEvent";
 
 export interface SessionProjectDirsSnapshot {
   /** Effective list, primary first. Never empty. */
   dirs: ProjectDirEntry[];
   source: ChatProjectDirSource;
   agentProjectDir: string | null;
+}
+
+const pendingReads = new Map<string, Promise<SessionProjectDirsSnapshot>>();
+
+function currentDirectoryAccount() {
+  return JSON.stringify([getApiUrl("/chats"), getApiToken(), consoleHost?.account.id]);
 }
 
 /** A directory the client picked but the server has not confirmed yet. */
@@ -45,6 +54,7 @@ export async function loadSessionProjectDirs(
   agentId: string,
   sessionId: string,
   chatId?: string,
+  options: { confirm?: boolean } = {},
 ): Promise<SessionProjectDirsSnapshot> {
   const pending = getPendingProjectDirs(agentId, sessionId);
   if (pending) {
@@ -56,33 +66,28 @@ export async function loadSessionProjectDirs(
   }
 
   if (chatId) {
-    const next = await chatProjectDirectoryApi.getProjectDirs(chatId, agentId);
-    if (next.project_dirs.length > 0) {
-      return {
-        dirs: next.project_dirs,
-        source: next.source,
-        agentProjectDir: next.agent_project_dir,
-      };
+    const account = currentDirectoryAccount();
+    // A persistence confirmation must read the binding independently of
+    // display requests, including a file tree refreshing at the same time.
+    if (options.confirm) return readChatProjectDirs(agentId, chatId, account);
+    // The composer and file navigator often open together. Share only an
+    // overlapping read; a later open must revalidate the actual binding.
+    const key = JSON.stringify([
+      account,
+      agentId,
+      sessionId,
+      chatId,
+      getProjectDirectoryRevision(),
+    ]);
+    const existing = pendingReads.get(key);
+    if (existing) return existing;
+    const request = readChatProjectDirs(agentId, chatId, account);
+    pendingReads.set(key, request);
+    try {
+      return await request;
+    } finally {
+      pendingReads.delete(key);
     }
-    // Nothing bound (workspace fallback): the plural endpoint reports an empty
-    // list, so fall back to the singular view for the directory to display.
-    const single = await chatProjectDirectoryApi.get(chatId, agentId);
-    return {
-      dirs: [
-        {
-          path: single.project_dir,
-          label: null,
-          exists: single.exists,
-          nested_with: null,
-          // The plural endpoint reported nothing bound, which means the
-          // primary *is* the workspace — that is what the fallback resolves
-          // to, so the flag is known here without asking again.
-          is_workspace: true,
-        },
-      ],
-      source: next.source,
-      agentProjectDir: next.agent_project_dir,
-    };
   }
 
   // Nothing pending: the agent default is the starting point.
@@ -106,5 +111,46 @@ export async function loadSessionProjectDirs(
     ],
     source: "workspace_fallback",
     agentProjectDir: null,
+  };
+}
+
+async function readChatProjectDirs(
+  agentId: string,
+  chatId: string,
+  account: string,
+): Promise<SessionProjectDirsSnapshot> {
+  const checkAccount = () => {
+    if (account !== currentDirectoryAccount()) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+  };
+  const next = await chatProjectDirectoryApi.getProjectDirs(chatId, agentId);
+  checkAccount();
+  if (next.project_dirs.length > 0) {
+    return {
+      dirs: next.project_dirs,
+      source: next.source,
+      agentProjectDir: next.agent_project_dir,
+    };
+  }
+  // Nothing bound (workspace fallback): the plural endpoint reports an empty
+  // list, so fall back to the singular view for the directory to display.
+  const single = await chatProjectDirectoryApi.get(chatId, agentId);
+  checkAccount();
+  return {
+    dirs: [
+      {
+        path: single.project_dir,
+        label: null,
+        exists: single.exists,
+        nested_with: null,
+        // The plural endpoint reported nothing bound, which means the
+        // primary *is* the workspace — that is what the fallback resolves
+        // to, so the flag is known here without asking again.
+        is_workspace: true,
+      },
+    ],
+    source: next.source,
+    agentProjectDir: next.agent_project_dir,
   };
 }

@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from contextlib import (
     AsyncExitStack,
     ExitStack,
@@ -28,15 +29,12 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 from packaging.requirements import Requirement
 
 from ..memory.registry import memory_registry
-from ..utils.io_utils import run_async_to_completion, run_sync_io
+from ..utils import io_utils
 from ..utils.runtime_environment import CERTIFI_REQUIREMENT, require_pip
 
 from .architecture import PluginManifest, PluginRecord, PluginType
-from .dependency_process import (
-    install_cancel,
-    install_timeout,
-    run_install_command,
-)
+from . import dependency_process
+from .dependency_process import run_install_command
 from .discovery import (
     PAWPORT_MARKER as _PAWPORT_MARKER,
     discover_plugins,
@@ -500,10 +498,10 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
             from .channel_bootstrap import resolve_default_channel_runtime
 
             cancel = threading.Event()
-            token = install_cancel.set(cancel)
+            token = dependency_process.install_cancel.set(cancel)
             try:
                 worker = asyncio.create_task(
-                    run_sync_io(
+                    io_utils.run_sync_io(
                         resolve_default_channel_runtime,
                         load_send_policy=False,
                     ),
@@ -512,16 +510,17 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
             except asyncio.CancelledError:
                 # Wake the install lock before waiting for the worker to exit.
                 cancel.set()
-                await run_async_to_completion(
+                await io_utils.run_async_to_completion(
                     asyncio.gather(worker, return_exceptions=True),
                 )
                 raise
             except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-                # Doctor can still inspect descriptors and report a missing runtime.
+                # Doctor can still inspect descriptors and report a missing
+                # runtime.
                 if not include_channel_descriptors:
                     raise
             finally:
-                install_cancel.reset(token)
+                dependency_process.install_cancel.reset(token)
         return await cls.create(plugin_dirs, channel_runtime=runtime)
 
     async def _publish_dependency_site(self, target, *, validate=None):
@@ -542,9 +541,11 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         from .execution.environment import shared_dependency_paths
 
         # TODO: Install dependency updates into a new directory. New processes
-        # use it; running processes keep using the old directory. Delete the old
+        # use it; running processes keep using the old directory. Delete the
+        # old
         # directory only after its last process exits. Define when the App must
-        # restart to use an update, and preserve desktop builds and user-managed
+        # restart to use an update, and preserve desktop builds and user-
+        # managed
         # Python environments when changing this installation policy.
         if _is_frozen():
             from .channel_bootstrap import resolve_default_channel_runtime
@@ -837,10 +838,10 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
 
     async def _run_dependency_install_command(self, command, plugin_id):
         """Run a command within the owning dependency transaction's policy."""
-        cancel = install_cancel.get()
-        timeout = install_timeout.get()
+        cancel = dependency_process.install_cancel.get()
+        timeout = dependency_process.install_timeout.get()
         worker = asyncio.create_task(
-            run_sync_io(
+            io_utils.run_sync_io(
                 self._run_subprocess_with_streaming_log,
                 command,
                 timeout=timeout,
@@ -852,7 +853,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
             return await asyncio.shield(worker)
         except asyncio.CancelledError:
             cancel.set()
-            await run_async_to_completion(
+            await io_utils.run_async_to_completion(
                 asyncio.gather(worker, return_exceptions=True),
             )
             raise
@@ -954,7 +955,8 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 )
                 await self._admit_dependencies(registration, token, snapshot)
             except RuntimeError as exc:
-                # Install and repair retain the entry that requested a replacement.
+                # Install and repair retain the entry that requested a
+                # replacement.
                 exc.dependency_entry = "backend"
                 raise
 
@@ -1033,11 +1035,12 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 requirements_file = await run_sync_io(
                     cleanup.enter_context,
                     combined_requirements(
-                        source_path, additional=additional_requirements
+                        source_path,
+                        additional=additional_requirements,
                     )
                     if requirements is None
                     else materialize(
-                        (*requirements, *additional_requirements)
+                        (*requirements, *additional_requirements),
                     ),
                 )
             except ValueError as exc:
@@ -1684,7 +1687,8 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
 
         async def run(command):
             return await self._run_dependency_install_command(
-                command, plugin_id
+                command,
+                plugin_id,
             )
 
         runtime = getattr(self.registry, "channel_runtime", None)
@@ -1704,36 +1708,12 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
             if dependency_context is not None
             else {}
         )
-        if immutable:
-            from .dependency_gate import parse_requirements_file
-            from .execution.dependencies import _dependency_closure
-
-            parsed = await run_sync_io(
-                parse_requirements_file,
-                requirements_file,
-            )
-            for name, requirement in _dependency_closure(
-                [
-                    *(str(item) for item in parsed.requirements),
-                    CERTIFI_REQUIREMENT,
-                ],
-                {**immutable, **snapshot.distributions},
-                snapshot.marker_environment,
-            ):
-                provider = snapshot.distributions.get(name) or immutable.get(
-                    name,
-                )
-                if name in immutable and (
-                    name not in snapshot.distributions
-                    or not requirement.specifier.contains(
-                        provider["version"],
-                        prereleases=True,
-                    )
-                ):
-                    dependency_context.refuse_immutable_provider(
-                        name,
-                        provider,
-                    )
+        await _check_immutable_requirements(
+            immutable,
+            snapshot,
+            requirements_file,
+            dependency_context,
+        )
         cleanup = ExitStack()
         try:
             temporary = await run_sync_io(
@@ -1763,49 +1743,14 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
 
             await run_sync_io(prepare_requirements)
 
-            if not await run_sync_io(
-                require_pip,
-                spec.python_executable,
-                isolated=True,
-            ):
-                if _is_frozen() or (
-                    dependency_context is not None
-                    and dependency_context.runtime_identity is not None
-                ):
-                    logger.info(
-                        "Dependency installer unavailable: plugin=%s "
-                        "code=DEPENDENCY_INSTALLER_UNAVAILABLE",
-                        ascii(str(plugin_id))[1:-1][:160],
-                    )
-                    raise RuntimeError(
-                        "DEPENDENCY_INSTALLER_UNAVAILABLE: bundled pip is "
-                        "missing; update QwenPaw Desktop.",
-                    )
-                # ensurepip uses bundled wheels, without upgrading installed
-                # packages. Only a missing installer authorizes this retry.
-                bootstrap = await run(
-                    [spec.python_executable, "-I", "-m", "ensurepip"],
-                )
-                if not bootstrap.returncode:
-                    snapshot = (await process.audit(spec)).snapshot
-                if bootstrap.returncode or not await run_sync_io(
-                    require_pip,
-                    spec.python_executable,
-                    isolated=True,
-                ):
-                    logger.info(
-                        "Dependency installer unavailable: plugin=%s "
-                        "code=DEPENDENCY_INSTALLER_UNAVAILABLE",
-                        ascii(str(plugin_id))[1:-1][:160],
-                    )
-                    raise SharedDependencyError(
-                        GateDecision(
-                            False,
-                            False,
-                            reason="DEPENDENCY_INSTALLER_UNAVAILABLE",
-                            reason_code="DEPENDENCY_INSTALLER_UNAVAILABLE",
-                        ),
-                    )
+            snapshot = await _ensure_dependency_installer(
+                spec,
+                dependency_context,
+                plugin_id,
+                run,
+                process,
+                snapshot,
+            )
             from .dependency_upgrade import (
                 DependencyUpgradeRequired,
                 PreparedResolution,
@@ -1834,15 +1779,19 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     DependencyEnvironmentContext.from_snapshot(snapshot),
                     install_target=Path(target),
                 )
+            # Use the same internal resolution policy as upgrade maintenance.
             manager, candidates, binding = dependency_upgrades(self), [], None
             origin = Path(source_path or spec.code_root)
             if await run_sync_io((origin / "plugin.json").is_file):
+                # pylint: disable-next=protected-access
                 binding = await manager._binding(origin, entry)
+                # pylint: disable-next=protected-access
                 candidates = await manager._consumer_candidates(
                     binding,
                     snapshot,
                 )
             if binding is not None and dependency_context is None:
+                # pylint: disable-next=protected-access
                 context = await manager._environment(binding, snapshot)
             protected = (
                 await run_sync_io(
@@ -1854,6 +1803,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 if isinstance(snapshot, DependencySnapshot)
                 else set()
             )
+            # pylint: disable-next=protected-access
             preferences = manager._soft_preferences(candidates, snapshot)
 
             def constrain(prefer_installed):
@@ -2123,7 +2073,9 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         manifest_dict,
         dependency_token=None,
     ):
-        """Register definitions under one plugin instance and rollback ledger."""
+        """
+        Register definitions under one plugin instance and rollback ledger.
+        """
         from .settings import runtime_config
 
         if isinstance(definition, PluginDefinition):
@@ -2985,7 +2937,8 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
 
         await self._recover_startup_transactions()
         discovered = await run_sync_io(
-            self.discover_plugins, include_uninstalled=True
+            self.discover_plugins,
+            include_uninstalled=True,
         )
         # Excluded phases still advertise optional Harnesses without loading
         # their code. Retain failed records across repeated boot scans.
@@ -3018,7 +2971,11 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 )
             except (OSError, ValueError):
                 missing = True
-            return missing, item[0].plugin_type == "app", item[0].id
+            # Keep both primary navigation plugins at FlowForge's existing
+            # position. Activation follows this order after registration.
+            plugin_id = item[0].id
+            group = "flowforge" if plugin_id == "ugsci" else plugin_id
+            return missing, item[0].plugin_type == "app", group, plugin_id
 
         # Requirement and distribution metadata reads can be slow on Windows.
         # Ranking is only a hint; load_plugin still performs fresh admission.
@@ -4229,7 +4186,9 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
 
     @asynccontextmanager
     async def _source_mutation(self, plugin_id, install_dir=None):
-        """Protect the installed source and any distinct installation target."""
+        """
+        Protect the installed source and any distinct installation target.
+        """
         from ..utils.io_utils import run_sync_io
 
         record = self.get_loaded_plugin(plugin_id)
@@ -4555,7 +4514,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     return record
                 except BaseException:
                     already_committed = self._install_already_committed(
-                        plugin_id
+                        plugin_id,
                     )
                     if (
                         record is not None
@@ -5072,7 +5031,9 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 else:
                     source_path = self._find_installed_plugin_dir(plugin_id)
                     if source_path is None:
-                        raise KeyError(f"Plugin '{plugin_id}' is not installed")
+                        raise KeyError(
+                            f"Plugin '{plugin_id}' is not installed",
+                        )
                     _path, manifest = await asyncio.to_thread(
                         self._read_source_manifest,
                         source_path,
@@ -5080,8 +5041,10 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     del _path
                 if record is not None:
                     previous_binding = await self._binding_for_record(record)
-                    # Repair explicitly inspects current disk contents, while the
-                    # retained source keeps its backend and custody until stopped.
+                    # Repair explicitly inspects current disk contents, while
+                    # the
+                    # retained source keeps its backend and custody until
+                    # stopped.
                     binding = await run_sync_io(
                         previous_binding.refresh,
                         source_path,
@@ -6280,7 +6243,11 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         if cancelled:
             raise asyncio.CancelledError
 
-    async def activate_all_loaded(self) -> None:
+    async def activate_all_loaded(
+        self,
+        *,
+        on_settled: Callable[[str], None] | None = None,
+    ) -> None:
         """Activate every registered plugin that has not been activated yet."""
         for plugin_id in list(self._loaded_plugins):
             try:
@@ -6306,6 +6273,9 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     exc,
                     exc_info=True,
                 )
+            finally:
+                if on_settled is not None:
+                    on_settled(plugin_id)
 
     async def _commit_plugin_transaction(
         self,
@@ -6377,7 +6347,9 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         plugin_id: str,
         persist_migrations: bool = True,
     ) -> None:
-        """Publish provider definitions without startup hooks or connections."""
+        """
+        Publish provider definitions without startup hooks or connections.
+        """
         providers = [
             (pid, reg)
             for pid, reg in self.registry.get_all_providers().items()
@@ -6631,6 +6603,103 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
             allow_install=False,
             activate=True,
         )
+
+
+async def _check_immutable_requirements(
+    immutable,
+    snapshot,
+    requirements_file,
+    dependency_context,
+):
+    from ..utils.io_utils import run_sync_io
+
+    if immutable:
+        from .dependency_gate import parse_requirements_file
+        from .execution.dependencies import _dependency_closure
+
+        parsed = await run_sync_io(
+            parse_requirements_file,
+            requirements_file,
+        )
+        for name, requirement in _dependency_closure(
+            [
+                *(str(item) for item in parsed.requirements),
+                CERTIFI_REQUIREMENT,
+            ],
+            {**immutable, **snapshot.distributions},
+            snapshot.marker_environment,
+        ):
+            provider = snapshot.distributions.get(name) or immutable.get(
+                name,
+            )
+            if name in immutable and (
+                name not in snapshot.distributions
+                or not requirement.specifier.contains(
+                    provider["version"],
+                    prereleases=True,
+                )
+            ):
+                dependency_context.refuse_immutable_provider(
+                    name,
+                    provider,
+                )
+
+
+async def _ensure_dependency_installer(
+    spec,
+    dependency_context,
+    plugin_id,
+    run,
+    process,
+    snapshot,
+):
+    from ..utils.io_utils import run_sync_io
+    from .dependency_gate import SharedDependencyError
+
+    if not await run_sync_io(
+        require_pip,
+        spec.python_executable,
+        isolated=True,
+    ):
+        if _is_frozen() or (
+            dependency_context is not None
+            and dependency_context.runtime_identity is not None
+        ):
+            logger.info(
+                "Dependency installer unavailable: plugin=%s "
+                "code=DEPENDENCY_INSTALLER_UNAVAILABLE",
+                ascii(str(plugin_id))[1:-1][:160],
+            )
+            raise RuntimeError(
+                "DEPENDENCY_INSTALLER_UNAVAILABLE: bundled pip is "
+                "missing; update QwenPaw Desktop.",
+            )
+        # ensurepip uses bundled wheels, without upgrading installed
+        # packages. Only a missing installer authorizes this retry.
+        bootstrap = await run(
+            [spec.python_executable, "-I", "-m", "ensurepip"],
+        )
+        if not bootstrap.returncode:
+            snapshot = (await process.audit(spec)).snapshot
+        if bootstrap.returncode or not await run_sync_io(
+            require_pip,
+            spec.python_executable,
+            isolated=True,
+        ):
+            logger.info(
+                "Dependency installer unavailable: plugin=%s "
+                "code=DEPENDENCY_INSTALLER_UNAVAILABLE",
+                ascii(str(plugin_id))[1:-1][:160],
+            )
+            raise SharedDependencyError(
+                GateDecision(
+                    False,
+                    False,
+                    reason="DEPENDENCY_INSTALLER_UNAVAILABLE",
+                    reason_code="DEPENDENCY_INSTALLER_UNAVAILABLE",
+                ),
+            )
+    return snapshot
 
 
 async def _invoke_after_unload(

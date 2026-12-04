@@ -15,6 +15,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -427,6 +428,21 @@ function AppInner({
   }, [effectiveFontSize]);
   const selectedTheme = isDark ? bailianDarkTheme : bailianTheme;
   const sparkTheme = (selectedTheme as { theme?: AntThemeConfig }).theme;
+  const designTheme = useMemo(
+    () => ({
+      ...sparkTheme,
+      algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+      token: getAppThemeToken(
+        userTheme,
+        isDark,
+        effectiveFontSize,
+        interfaceStyle,
+        pageStyle,
+      ),
+      components: getAppComponentTokens(sparkTheme?.components, effectiveFontSize),
+    }),
+    [sparkTheme, userTheme, isDark, effectiveFontSize, interfaceStyle, pageStyle],
+  );
   const lang = i18n.resolvedLanguage || i18n.language || "en";
   const antdLocale = useUiLocale(lang);
 
@@ -542,23 +558,7 @@ function AppInner({
         // Spark keys its App by locale. Keep that boundary stable and update
         // Ant Design's context below it so unsent attachments survive.
         locale={enUS}
-        theme={{
-          ...sparkTheme,
-          algorithm: isDark
-            ? antdTheme.darkAlgorithm
-            : antdTheme.defaultAlgorithm,
-          token: getAppThemeToken(
-            userTheme,
-            isDark,
-            effectiveFontSize,
-            interfaceStyle,
-            pageStyle,
-          ),
-          components: getAppComponentTokens(
-            sparkTheme?.components,
-            effectiveFontSize,
-          ),
-        }}
+        theme={designTheme}
       >
         <AntdConfigProvider locale={antdLocale} spin={contentSpin}>
           <AntdApp>
@@ -583,8 +583,10 @@ function AppInner({
 
 function App({
   loadingFallback = <UgsciLoading variant="startup" label="UGSci" />,
+  initialBackendInfo,
 }: {
   loadingFallback?: React.ReactNode;
+  initialBackendInfo?: Promise<BackendInfo>;
 }) {
   const [backendInfo, setBackendInfo] = useState<
     "loading" | "error" | BackendInfo
@@ -596,7 +598,7 @@ function App({
     let cancelled = false;
     setBackendInfo("loading");
     setErrorMessage("");
-    resolveBackendInfo()
+    (retryKey === 0 && initialBackendInfo ? initialBackendInfo : resolveBackendInfo())
       .then((nextInfo) => {
         if (!cancelled) setBackendInfo(nextInfo);
       })
@@ -610,11 +612,8 @@ function App({
     return () => {
       cancelled = true;
     };
-  }, [retryKey]);
+  }, [retryKey, initialBackendInfo]);
 
-  if (backendInfo === "loading") {
-    return <>{loadingFallback}</>;
-  }
   if (backendInfo === "error") {
     return (
       <BackendLoadingPage
@@ -627,8 +626,12 @@ function App({
     );
   }
   return (
-    <PluginProvider>
-      <AppInner backendInfo={backendInfo} loadingFallback={loadingFallback} />
+    <PluginProvider startupFallback={loadingFallback}>
+      {backendInfo === "loading" ? (
+        loadingFallback
+      ) : (
+        <AppInner backendInfo={backendInfo} loadingFallback={loadingFallback} />
+      )}
     </PluginProvider>
   );
 }

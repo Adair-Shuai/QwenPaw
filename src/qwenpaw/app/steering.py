@@ -211,11 +211,13 @@ class SteeringController:
         from ..runtime.console_turn_state import is_console_history_replacement
 
         request = ctx.request
+        dispatch_owner = getattr(request, "_conversation_workspace", None)
         if (
             is_console_history_replacement(request)
-            or ctx.workspace is not self.workspace
+            or (dispatch_owner or ctx.workspace) is not self.workspace
             or (self.ctx is not None and self.ctx is not ctx)
-            or str(ctx.agent_id) != self.store.agent_id
+            or str(dispatch_owner.agent_id if dispatch_owner else ctx.agent_id)
+            != self.store.agent_id
             or str(ctx.session_id) != str(self.chat.session_id)
             or str(getattr(request, "user_id", "") or ctx.session_id)
             != str(self.chat.user_id)

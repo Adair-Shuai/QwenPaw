@@ -3,7 +3,7 @@ name: office-documents
 description: "使用 officecli 工具创建、读取、修改 Word/Excel/PowerPoint 文档。当需要创建 .docx/.xlsx/.pptx 文件、编辑文档内容、查看文档截图、验证格式或合并模板时触发。包括：从零创建演示文稿/报告/表格；修改现有文档的元素属性；截图查看渲染效果；验证文档格式正确性。"
 license: Proprietary. LICENSE.txt has complete terms
 metadata:
-  builtin_skill_version: "1.0"
+  builtin_skill_version: "1.1"
   qwenpaw:
     emoji: "📄"
 ---
@@ -18,6 +18,8 @@ metadata:
 
 ## 工具清单
 
+本地 Office 文件优先使用已启用的 `office_*` 函数。所需函数暂未显示时，用 `search_tools` 按函数名查找。仅在内置工具缺少所需操作时，再考虑通过 Shell 调用 OfficeCLI。
+
 ### 默认工具（默认启用）
 
 | 工具 | 用途 | 写权限 |
@@ -28,8 +30,8 @@ metadata:
 | `office_get_element` | 获取元素详情 | 否 |
 | `office_query_elements` | 查询元素（CSS 选择器） | 否 |
 | `office_remove_element` | 删除元素 | 是 |
-| `office_view_document` | 查看文档（outline/html/issues） | 否 |
-| `office_view_screenshot` | 截图查看渲染效果 | 否 |
+| `office_view_document` | 读回正文、单元格或结构（text/outline/html/issues/forms） | 否 |
+| `office_view_screenshot` | 检查视觉版式，默认用 HTML 渲染 | 否 |
 | `office_validate_document` | 验证文档格式 | 否 |
 | `office_merge_template` | 合并模板数据 | 是 |
 | `office_batch_operations` | 批量操作 | 是 |
@@ -59,9 +61,8 @@ metadata:
 1. office_create_document("report.pptx")
 2. office_add_element("report.pptx", "/", "slide", {"title": "标题页"})
 3. office_add_element("report.pptx", "/slide[1]", "shape", {"type": "text", "content": "内容"})
-4. office_view_screenshot("report.pptx", 1)  → 查看渲染效果
-5. 如果有问题 → office_set_properties 修正 → 再次截图确认
-6. office_validate_document("report.pptx")  → 验证格式
+4. office_view_document("report.pptx", "text")  → 读回内容
+5. office_validate_document("report.pptx")  → 校验文档结构
 ```
 
 ### 修改现有文档
@@ -70,14 +71,16 @@ metadata:
 1. office_view_document("existing.docx", "outline")  → 查看结构
 2. office_get_element("existing.docx", "/", 2)  → 查看根元素及子元素
 3. office_set_properties("existing.docx", "/paragraph[3]", {"text": "新内容"})
-4. office_view_screenshot("existing.docx", 1)  → 确认修改效果
+4. office_view_document("existing.docx", "text")  → 确认修改已保存
+5. office_validate_document("existing.docx")  → 校验文档结构
 ```
 
 ### 模板合并
 
 ```
 1. office_merge_template("template.docx", "output.docx", {"name": "张三", "date": "2024-01-01"})
-2. office_view_screenshot("output.docx", 1)  → 查看合并结果
+2. office_view_document("output.docx", "text")  → 核对合并结果
+3. office_validate_document("output.docx")  → 校验文档结构
 ```
 
 ## 属性格式
@@ -283,9 +286,9 @@ office_batch_operations("论文.docx", [
 | `/sheet[1]/row[3]/cell[2]` | 第 1 个工作表第 3 行第 2 列 |
 | `/paragraph[1]` | 第 1 个段落 |
 
-## 视觉检查（重要）
+## 核对内容与版式
 
-**创建或修改文档后，务必使用 `office_view_screenshot` 截图检查渲染效果。**
+日常核对先用 `office_view_document` 或 `office_query_elements` 读回修改，再用 `office_validate_document` 检查结构。用户要求截图或需要检查分页、重叠、对齐等视觉效果时，使用 `office_view_screenshot`。默认的 `render="html"` 可在后台完成渲染。只有需要核对 Word 或 PowerPoint 的原生版式时，才指定 `render="native"`，此模式会使用相应的桌面应用。
 
 检查要点：
 - 元素是否重叠

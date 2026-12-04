@@ -18,10 +18,8 @@ from qwenpaw.expert_packages.service import ExpertInstallService
 from qwenpaw.expert_packages.source import Channel
 from qwenpaw.expert_packages.runtime import host_python
 from scripts.build_expert_release import build
-from tests.integration.driver_mcp_fakes import (
-    mcp_runtime_host,  # noqa: F401
-    sdk_mcp_manager,
-)
+
+pytest_plugins = ("tests.integration.driver_mcp_fakes",)
 
 SERVER = """import json, sys
 from example_method import answer
@@ -330,6 +328,8 @@ async def test_installed_expert_runs_through_host_drivers_and_checks_prerequisit
             assert context.driver_name == "expert-methods"
 
     gate = Gate()
+    from tests.integration.driver_mcp_fakes import sdk_mcp_manager
+
     drivers = await sdk_mcp_manager(
         mcp_runtime_host,
         workspace,
@@ -659,3 +659,92 @@ def test_secret_scan_preserves_scientific_data_and_public_certificates(
     with pytest.raises(ValueError, match="Possible credential") as error:
         inspect_payload(tmp_path)
     assert secret not in str(error.value)
+
+
+@pytest.mark.asyncio
+async def test_expert_command_stops_running_process_on_cancel_marker(tmp_path):
+    from qwenpaw.expert_packages.runtime import command
+
+    marker, ready = tmp_path / "cancel.json", tmp_path / "ready"
+    program = (
+        "import pathlib,sys,time; pathlib.Path(sys.argv[1]).touch(); "
+        "time.sleep(60)"
+    )
+    task = asyncio.create_task(
+        command(
+            [sys.executable, "-c", program, str(ready)],
+            cancel_file=marker,
+        ),
+    )
+    async with asyncio.timeout(10):
+        while not ready.exists():
+            await asyncio.sleep(0.05)
+        marker.touch()
+        with pytest.raises(InterruptedError):
+            await task
+
+
+@pytest.mark.parametrize("desktop", [True, False])
+def test_expert_channel_trust_follows_deployment_mode(
+    tmp_path,
+    monkeypatch,
+    desktop,
+):
+    from types import SimpleNamespace
+    from qwenpaw.app.routers import expert_packages
+    from qwenpaw.distribution import COMPONENT_PUBLIC_KEY
+
+    monkeypatch.setattr(expert_packages, "WORKING_DIR", tmp_path)
+    monkeypatch.setenv(
+        "UGSCI_EXPERT_CHANNEL_URL",
+        "https://development.example",
+    )
+    monkeypatch.setenv("UGSCI_EXPERT_PUBLIC_KEY", "development-key")
+    if desktop:
+        monkeypatch.setenv("QWENPAW_DESKTOP_APP", "1")
+    else:
+        monkeypatch.delenv("QWENPAW_DESKTOP_APP", raising=False)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    channel = expert_packages.service(request).channel
+    if desktop:
+        assert channel.key == COMPONENT_PUBLIC_KEY
+        assert (
+            channel.base
+            == "https://ugsci-awesome-tools.oss-cn-beijing.aliyuncs.com"
+        )
+    else:
+        assert channel.key == "development-key"
+        assert channel.base == "https://development.example"
+
+
+@pytest.mark.asyncio
+async def test_expert_shutdown_bounds_wait_for_inflight_commit(
+    tmp_path,
+    monkeypatch,
+):
+    from qwenpaw.expert_packages import service as jobs
+
+    service = ExpertInstallService(tmp_path, None, "1.0.0")
+    job_id = "a" * 64
+    service.path(job_id).mkdir(parents=True)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def outstanding_commit():
+        started.set()
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            await release.wait()
+
+    task = asyncio.create_task(outstanding_commit())
+    service.tasks[job_id] = task
+    await started.wait()
+    monkeypatch.setattr(jobs, "_CANCEL_GRACE_SECONDS", 0.02)
+    monkeypatch.setattr(jobs, "_SHUTDOWN_CLEANUP_SECONDS", 0.02)
+    try:
+        await asyncio.wait_for(service.close(), timeout=2)
+        assert (service.path(job_id) / "cancel.json").is_file()
+        assert service.closing and not task.done()
+    finally:
+        release.set()
+        await task

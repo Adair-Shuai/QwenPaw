@@ -1,0 +1,20 @@
+{
+  "client_key": "reservoir-expert",
+  "client": {
+    "name": "数模专家工具",
+    "description": "数模库、版本化手册检索、历史拟合和方案评价",
+    "enabled": true,
+    "transport": "stdio",
+    "command": "C:\\Users\\shuai\\Documents\\QwenPaw\\packages\\ugsci-reservoir-io\\.venv\\Scripts\\python.exe",
+    "args": [
+      "C:\\Users\\shuai\\Documents\\QwenPaw\\packages\\ugsci-reservoir-expert\\server.py",
+      "--workspace",
+      "C:\\Users\\shuai\\.qwenpaw\\workspaces\\reservoir-simulation-expert",
+      "--index",
+      "C:\\Users\\shuai\\.qwenpaw\\ugsci\\reservoir-expert\\knowledge.sqlite",
+      "--deckcheck",
+      "C:\\Users\\shuai\\Documents\\deepseek-harness\\default-workspace\\tools\\deckcheck"
+    ],
+    "cwd": "C:\\Users\\shuai\\Documents\\QwenPaw\\packages\\ugsci-reservoir-expert"
+  }
+}

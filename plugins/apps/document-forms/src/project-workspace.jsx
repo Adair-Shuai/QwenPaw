@@ -9,7 +9,7 @@ import ApprovalDocuments, { splitMaterials } from "./approval-documents.jsx";
 
 const Q = window.QwenPaw;
 const React = Q.host.React;
-const { useState, useEffect, useRef } = React;
+const { useState, useEffect, useLayoutEffect, useRef } = React;
 // Artwork from UGSci-Mono/icons/apps/document-forms.svg.
 const AppBrandIcon = () =>
   React.createElement(
@@ -34,9 +34,6 @@ const AppBrandIcon = () =>
       d: "M8 17.2c1.4-2.25 2.2-3.5 3.1-3.15 1.1.42-.05 3.28 1.05 3.28.8 0 1.2-1.03 1.8-1.03.63 0 1.02.56 2.15.56",
     }),
   );
-
-
-
 
 const STATUS = {
   pending: "未开始",
@@ -238,7 +235,9 @@ function deadline(stage, today) {
     return {
       kind: "done",
       text: stage.approval_date
-        ? `批复日期 ${stage.approval_date}`
+        ? `${stage.id === "selection" ? "审批日期" : "批复日期"} ${
+            stage.approval_date
+          }`
         : stage.due_date
         ? `计划日期 ${stage.due_date} · 已办结`
         : "已办结",
@@ -284,6 +283,7 @@ export default function ProjectWorkspace({ Editor, services }) {
   const [editorBusy, setEditorBusy] = useState("");
   const [editRequest, setEditRequest] = useState(0);
   const [nodeTab, setNodeTab] = useState("form");
+  const [profileFocus, setProfileFocus] = useState("");
   const [toolbarTarget, setToolbarTarget] = useState(null);
   const [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
@@ -460,10 +460,10 @@ export default function ProjectWorkspace({ Editor, services }) {
       setTab("overview");
     });
   }
-  async function changeTab(id) {
+  async function changeTab(id, targetNodeTab = "form", initialFormTab, reference) {
     if (!canLeave()) return;
     setTab(id);
-    setNodeTab("form");
+    setNodeTab(targetNodeTab);
     setEditor(null);
     setEditorDirty(false);
     setProfileDirty(false);
@@ -481,6 +481,10 @@ export default function ProjectWorkspace({ Editor, services }) {
           view: "edit",
           revision: result.revision,
           initialDraft: result,
+          initialFormTab,
+          initialFocusKey: reference?.key ?? (reference?.name
+            ? result.fields.find((field) => /^selection\.partner\d+_name$/.test(field.key) && field.value.trim() === reference.name)?.key
+            : undefined),
         });
       });
     }
@@ -560,21 +564,45 @@ export default function ProjectWorkspace({ Editor, services }) {
       setNotice(
         updatedStage?.status === "completed" &&
           updatedStage.completion_file_id === uploaded?.id
-          ? `审批文件已保存，本阶段已自动标记为已完成，批复日期 ${updatedStage.approval_date}。`
-          : uploaded?.approval_review?.status === "ready"
+          ? `审批文件已保存，本阶段已自动标记为已完成，${
+              deadline(updatedStage, today).text
+            }。`
+          : uploaded?.approval_review?.status === "ready" &&
+            uploaded.approval_review.fields?.length
           ? `审批文件已保存，并识别出 ${uploaded.approval_review.fields.length} 项审批结果。`
+          : tab === "selection" && uploaded?.approval_review?.message
+          ? `审批文件已保存。${uploaded.approval_review.message}`
           : "材料已保存，原有版本继续保留。请核对后更新材料状态。",
       );
     });
   }
   const base = project ? `/projects/${project.id}` : "";
+  const attachmentsInMenu =
+    stage?.id === "negotiation" &&
+    project.single_form &&
+    editor &&
+    toolbarTarget &&
+    Q.host.ReactDOM?.createPortal &&
+    !otherMaterials.some(
+      (material) =>
+        material.files.length ||
+        material.required ||
+        material.note?.trim() ||
+        material.status !== "pending",
+    );
   const nodeTabs = [
     { id: "form", label: "内容填写" },
+    ...(project?.single_form ? [{ id: "generate", label: "文件生成" }] : []),
     ...(stage?.id === "negotiation"
-      ? [{ id: "response", label: "响应文件核查" }]
+      ? [
+          { id: "response", label: "响应文件核查" },
+          { id: "post-meeting", label: "会后材料" },
+        ]
       : []),
     { id: "materials", label: "审批资料" },
-    { id: "attachments", label: "其他附件" },
+    ...(!attachmentsInMenu || nodeTab === "attachments"
+      ? [{ id: "attachments", label: "其他附件" }]
+      : []),
   ];
   const saveMaterial = (e) => {
     e.preventDefault();
@@ -647,7 +675,13 @@ export default function ProjectWorkspace({ Editor, services }) {
           <span aria-hidden="true">{leftCollapsed ? "›" : "‹"}</span>
           <span>{leftCollapsed ? "项目" : "收起"}</span>
         </button>
-        <div className="df-brand" style={{ display: "flex", alignItems: "center", gap: 10 }}><AppBrandIcon />外协助手</div>
+        <div
+          className="df-brand"
+          style={{ display: "flex", alignItems: "center", gap: 10 }}
+        >
+          <AppBrandIcon />
+          外协助手
+        </div>
         <button
           className="df-primary df-new"
           disabled={!!busy || !!editorBusy}
@@ -945,6 +979,7 @@ export default function ProjectWorkspace({ Editor, services }) {
               )}
               {tab === "profile" && (
                 <ProjectProfile
+                  focusKey={profileFocus}
                   onDirtyChange={setProfileDirty}
                   key={project.id + ":" + project.revision}
                   project={project}
@@ -1117,10 +1152,23 @@ export default function ProjectWorkspace({ Editor, services }) {
                     </section>
                   )}
                   <div
-                    id="df-node-panel-form"
-                    role="tabpanel"
-                    aria-labelledby="df-node-tab-form"
-                    hidden={nodeTab !== "form"}
+                    id={
+                      project.single_form && editor
+                        ? undefined
+                        : "df-node-panel-form"
+                    }
+                    role={
+                      project.single_form && editor ? undefined : "tabpanel"
+                    }
+                    aria-labelledby={
+                      project.single_form && editor
+                        ? undefined
+                        : "df-node-tab-form"
+                    }
+                    hidden={
+                      nodeTab !== "form" &&
+                      !(project.single_form && editor && ["generate", "post-meeting"].includes(nodeTab))
+                    }
                   >
                     <div id="df-node-form">
                       {editor && (
@@ -1140,6 +1188,8 @@ export default function ProjectWorkspace({ Editor, services }) {
                           initialView={editor.view}
                           editRequest={editRequest}
                           initialDraft={editor.initialDraft}
+                          initialFormTab={editor.initialFormTab}
+                          initialFocusKey={editor.initialFocusKey}
                           onDirtyChange={setEditorDirty}
                           onBusyChange={setEditorBusy}
                           onViewChange={() =>
@@ -1154,12 +1204,35 @@ export default function ProjectWorkspace({ Editor, services }) {
                           }}
                           onChanged={() => reload()}
                           docked={project.single_form}
+                          nodeTab={nodeTab}
+                          selectedOutput={selection?.reference}
+                          onAskAboutOutput={() => {
+                            setRightCollapsed(false);
+                            setDockMode("assistant");
+                          }}
                           toolbarTarget={toolbarTarget}
                           onShowForm={() => setNodeTab("form")}
+                          onOpenApproval={(id) => changeTab(id, "materials")}
+                          onOpenSelection={(name) => changeTab("selection", "form", "候选单位", { name })}
+                          onOpenStageReference={(id, key) => changeTab(id, "form", undefined, { key })}
                           onDownloadStageMaterials={() =>
                             bundledDownload(stage.id)
                           }
-                          onEditBasics={() => {
+                          onOpenAttachments={
+                            attachmentsInMenu
+                              ? () => {
+                                  setNodeTab("attachments");
+                                  window.requestAnimationFrame(() =>
+                                    document
+                                      .getElementById("df-node-tab-attachments")
+                                      ?.focus(),
+                                  );
+                                }
+                              : undefined
+                          }
+                          onEditBasics={(key) => {
+                            if (!canLeave()) return;
+                            setProfileFocus(typeof key === "string" ? key : "");
                             setEditor(null);
                             setEditorDirty(false);
                             setEditorBusy("");
@@ -1171,6 +1244,7 @@ export default function ProjectWorkspace({ Editor, services }) {
                           onPreview={(item) => {
                             setSelection(item);
                             setPreview(null);
+                            setRightCollapsed(false);
                             setDockMode("preview");
                           }}
                         />
@@ -1206,7 +1280,7 @@ export default function ProjectWorkspace({ Editor, services }) {
                         </div>
                         {project.single_form ? (
                           <p className="df-muted">
-                            每个项目共用一份表单，七个阶段各办理一次。已有文书与历史底稿可在右侧查看。
+                            每个项目共用一份表单，七个阶段各办理一次。
                           </p>
                         ) : forms.length ? (
                           <div className="df-project-forms">
@@ -1255,6 +1329,21 @@ export default function ProjectWorkspace({ Editor, services }) {
                       </section>
                     )}
                   </div>
+                  {project.single_form && !editor && ["generate", "post-meeting"].includes(nodeTab) && (
+                    <section
+                      className="df-paper df-stage-forms"
+                      id={"df-node-panel-" + nodeTab}
+                      role="tabpanel"
+                      aria-labelledby={"df-node-tab-" + nodeTab}
+                    >
+                      <button
+                        className="df-primary"
+                        onClick={() => createForm()}
+                      >
+                        打开项目表单
+                      </button>
+                    </section>
+                  )}
                   {stage.id === "negotiation" && (
                     <section
                       className="df-paper df-review-entry"
@@ -1426,7 +1515,10 @@ export default function ProjectWorkspace({ Editor, services }) {
                                 </span>
                                 {generated > 0 && (
                                   <small>
-                                    已有 {generated} 份生成稿 · 在上方表单查看
+                                    已有 {generated} 份生成稿 ·{" "}
+                                    {project.single_form
+                                      ? "在文件生成中查看"
+                                      : "在上方表单查看"}
                                   </small>
                                 )}
                                 {m.note && <p>{m.note}</p>}
@@ -2023,7 +2115,7 @@ export default function ProjectWorkspace({ Editor, services }) {
   );
 }
 
-function ProjectProfile({ project, Field, request, onSave, onDirtyChange }) {
+function ProjectProfile({ project, Field, request, onSave, onDirtyChange, focusKey }) {
   const [fields, setFields] = useState(project.fields);
   const picker = useRef(null),
     importToken = useRef(0);
@@ -2032,6 +2124,12 @@ function ProjectProfile({ project, Field, request, onSave, onDirtyChange }) {
   const [imported, setImported] = useState(null);
   const [selected, setSelected] = useState([]);
   const [importNotice, setImportNotice] = useState("");
+  useLayoutEffect(() => {
+    if (!focusKey) return;
+    const input = document.getElementById("df-input-" + focusKey);
+    input?.scrollIntoView?.({ block: "center" });
+    input?.focus({ preventScroll: true });
+  }, [focusKey]);
   useEffect(
     () => () => {
       importToken.current++;
@@ -2111,6 +2209,7 @@ function ProjectProfile({ project, Field, request, onSave, onDirtyChange }) {
   return (
     <form
       className="df-paper df-project-profile"
+      id="df-project-profile"
       onSubmit={(e) => {
         e.preventDefault();
         onSave({
@@ -2167,6 +2266,7 @@ function ProjectProfile({ project, Field, request, onSave, onDirtyChange }) {
           <span>项目名称</span>
           <input
             aria-label="项目名称"
+            id="df-input-project.name"
             required
             value={info.name}
             maxLength={120}
@@ -2177,6 +2277,7 @@ function ProjectProfile({ project, Field, request, onSave, onDirtyChange }) {
           <span>项目编号</span>
           <input
             aria-label="项目编号"
+            id="df-input-project.code"
             value={info.code}
             maxLength={100}
             onChange={(e) => setInfo({ ...info, code: e.target.value })}

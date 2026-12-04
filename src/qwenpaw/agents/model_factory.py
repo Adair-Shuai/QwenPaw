@@ -45,7 +45,11 @@ from .utils.message_request_normalizer import (
     normalize_messages_for_model_request_async,
 )
 from .utils.image_freezing import MAX_SNAPSHOT_IMAGE_BYTES
-from ..exceptions import ProviderError, ModelFormatterError
+from ..exceptions import (
+    ModelFormatterError,
+    ProviderDisabledError,
+    ProviderError,
+)
 from ..providers import ProviderManager
 from ..providers.provider import ModelInfo, agent_thinking_level
 from ..providers.hub_managed import (
@@ -2795,7 +2799,7 @@ def create_model_and_formatter(
             message=f"Provider '{model_slot.provider_id}' not found.",
         )
     if not provider.enabled:
-        raise ProviderError(message=f"Provider is disabled")
+        raise ProviderDisabledError(provider)
     with agent_thinking_level(
         settings.thinking_level,
         settings.thinking_budget,

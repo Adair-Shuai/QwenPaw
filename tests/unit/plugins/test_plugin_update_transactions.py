@@ -5,6 +5,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import shutil
 import sys
 import zipfile
@@ -1354,3 +1355,175 @@ async def test_signed_plugin_hot_update_ignores_unrelated_runtime_updates(
         service.client.cache_root.rglob("python-packages-*-full.zip"),
     )
     service.client.close()
+
+
+@pytest.mark.asyncio
+async def test_market_replace_preserves_user_data_without_defer_flag(
+    tmp_path,
+    update_environment,
+):
+    loader, request, plugins = update_environment
+    installed = _source(plugins / PLUGIN_ID, "1.0.0")
+    await loader.load_plugin_from_path(installed, install_dir=plugins)
+    (installed / "state").mkdir()
+    (installed / "state" / "saved.txt").write_text("user setting")
+    body = _archive(_source(tmp_path / "v2", "2.0.0"), tmp_path / "v2.zip")
+    assert not body.defer_if_needed
+    result = await router.replace_installed_plugin(body, request)
+    assert result["version"] == "2.0.0"
+    assert (installed / "state" / "saved.txt").read_text() == "user setting"
+
+
+@pytest.mark.asyncio
+async def test_catalog_auto_update_installs_only_highest_compatible_entry(
+    tmp_path,
+    update_environment,
+    monkeypatch,
+):
+    from qwenpaw.plugins.automatic_updates import AutomaticPluginUpdates
+
+    loader, request, plugins = update_environment
+    installed = _source(plugins / PLUGIN_ID, "1.0.0")
+    await loader.load_plugin_from_path(installed, install_dir=plugins)
+    entries = []
+    for version in ("2.0.0", "4.0.0", "3.0.0"):
+        body = _archive(
+            _source(tmp_path / version, version),
+            tmp_path / (version + ".zip"),
+        )
+        entries.append(
+            {
+                "version": version,
+                "install_url": body.source,
+                "plugin_id": PLUGIN_ID,
+                "sha256": body.sha256,
+            },
+        )
+
+    # An incomplete row must not prevent valid upgrades in this run.
+    entries.insert(
+        1,
+        {"plugin_id": PLUGIN_ID, "install_url": entries[0]["install_url"]},
+    )
+
+    async def catalog():
+        return {"plugins": entries}
+
+    monkeypatch.setattr(
+        "qwenpaw.plugins.download_catalog.fetch_plugin_catalog_async",
+        catalog,
+    )
+    await AutomaticPluginUpdates(request.app)._update_catalog(
+        {PLUGIN_ID: {"id": PLUGIN_ID, "version": "1.0.0"}},
+        set(),
+        True,
+    )
+    assert loader.get_loaded_plugin(PLUGIN_ID).manifest.version == "4.0.0"
+    assert (
+        len(list((plugins.parent / "plugin-upgrades/backups").iterdir())) == 1
+    )
+
+
+def test_backup_retention_is_scoped_to_exact_plugin(tmp_path):
+    for idx in range(6):
+        folder = tmp_path / f"sample-{idx:032x}"
+        folder.mkdir()
+        os.utime(folder, (100 + idx, 100 + idx))
+    other = tmp_path / ("sample-extra-" + "a" * 32)
+    other.mkdir()
+    router._prune_upgrade_backups(folder, "sample")
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        *(f"sample-{idx:032x}" for idx in (3, 4, 5)),
+        other.name,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_market_background_update_uses_catalog_version_and_digest(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+    from qwenpaw.plugins.automatic_updates import AutomaticPluginUpdates
+
+    updater = AutomaticPluginUpdates(SimpleNamespace())
+    replace = AsyncMock()
+    monkeypatch.setattr(updater, "_replace", replace)
+    row = {"id": "@owner/fixture", "version": "2.4.1", "sha256": "a" * 64}
+    plugin = {"id": "fixture", "market_id": row["id"], "version": "1.0.0"}
+    monkeypatch.setattr(
+        router,
+        "search_market_plugins",
+        AsyncMock(return_value={"data": {"plugins": [row]}}),
+    )
+    await updater._update_market({"fixture": plugin}, set())
+    replace.assert_awaited_once_with(
+        plugin,
+        "https://platform.agentscope.io/plugins/owner/fixture/"
+        "archive/zip/2.4.1",
+        "2.4.1",
+        row["sha256"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_replace_ack_error_preserves_committed_success(
+    tmp_path,
+    update_environment,
+    monkeypatch,
+):
+    from qwenpaw.plugins import downloaded_updates
+
+    loader, request, plugins = update_environment
+    installed = _source(plugins / PLUGIN_ID, "1.0.0")
+    await loader.load_plugin_from_path(installed, install_dir=plugins)
+    body = _archive(_source(tmp_path / "v2", "2.0.0"), tmp_path / "v2.zip")
+
+    def fail_ack(*_args):
+        raise PermissionError("queue is unavailable")
+
+    monkeypatch.setattr(
+        downloaded_updates,
+        "acknowledge_downloaded_plugin",
+        fail_ack,
+    )
+    result = await router.replace_installed_plugin(body, request)
+    assert (
+        result["version"]
+        == json.loads((installed / "plugin.json").read_bytes())["version"]
+        == "2.0.0"
+    )
+
+
+@pytest.mark.asyncio
+async def test_replace_older_deferred_request_preserves_newer_queue(
+    tmp_path,
+    update_environment,
+    monkeypatch,
+):
+    from qwenpaw.plugins import downloaded_updates
+    from qwenpaw.plugins.errors import SDKRestartRequiredError
+
+    loader, request, plugins = update_environment
+    installed = _source(plugins / PLUGIN_ID, "1.0.0")
+    await loader.load_plugin_from_path(installed, install_dir=plugins)
+    monkeypatch.setattr(downloaded_updates, "_ROOT", tmp_path / "downloaded")
+    newer = _archive(_source(tmp_path / "v3", "3.0.0"), tmp_path / "v3.zip")
+    assert downloaded_updates.queue_downloaded_plugin(
+        newer,
+        tmp_path / "v3.zip",
+    )
+    pending = downloaded_updates._records()
+    body = _archive(
+        _source(tmp_path / "v2", "2.0.0"),
+        tmp_path / "v2.zip",
+    ).model_copy(update={"defer_if_needed": True})
+
+    async def require_restart(*_args, **_kwargs):
+        raise SDKRestartRequiredError("fresh process required")
+
+    monkeypatch.setattr(loader, "load_plugin_from_path", require_restart)
+    with pytest.raises(HTTPException) as caught:
+        await router.replace_installed_plugin(body, request)
+    assert caught.value.status_code == 409
+    assert downloaded_updates._records() == pending
+    assert downloaded_updates.cached_archive(newer).is_file()

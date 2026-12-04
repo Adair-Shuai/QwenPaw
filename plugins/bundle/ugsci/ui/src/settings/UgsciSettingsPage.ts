@@ -65,9 +65,48 @@ function SidebarDensitySettingsSection({
   );
 }
 
+function ChatNavigationSettings({
+  preference,
+}: {
+  preference: NonNullable<QwenPawHost["expertChatMode"]>;
+}) {
+  const { React, antd } = getHost();
+  const value = React.useSyncExternalStore(
+    preference.subscribe,
+    preference.get,
+  );
+  return React.createElement(
+    "section",
+    { "aria-labelledby": "ugsci-chat-mode", style: { marginBottom: 28 } },
+    React.createElement(
+      antd.Typography.Title,
+      { level: 3, id: "ugsci-chat-mode" },
+      "聊天导航",
+    ),
+    React.createElement(
+      antd.Card,
+      null,
+      React.createElement(
+        antd.Typography.Paragraph,
+        null,
+        "专家会话在聊天页显示会话、历史和联系人，可从联系人发起私聊或创建专家群聊。",
+      ),
+      React.createElement(antd.Segmented, {
+        "aria-label": "聊天导航模式",
+        value,
+        options: [
+          { value: "classic", label: "经典布局" },
+          { value: "experts", label: "专家会话" },
+        ],
+        onChange: preference.set,
+      }),
+    ),
+  );
+}
+
 /** UGSci preferences live here so new settings share the same entry point. */
 export function UgsciSettingsPage() {
-  const { React, antd, sidebarDensity } = getHost();
+  const { React, antd, sidebarDensity, expertChatMode } = getHost();
   return React.createElement(
     "div",
     { style: { width: "100%" } },
@@ -77,6 +116,10 @@ export function UgsciSettingsPage() {
       { type: "secondary", style: { marginBottom: 28 } },
       "集中管理 UGSci 的功能与偏好设置。",
     ),
+    expertChatMode &&
+      React.createElement(ChatNavigationSettings, {
+        preference: expertChatMode,
+      }),
     sidebarDensity &&
       React.createElement(SidebarDensitySettingsSection, {
         preference: sidebarDensity,

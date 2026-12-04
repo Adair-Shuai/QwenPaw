@@ -4,6 +4,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 import uuid
@@ -44,6 +45,8 @@ async def repair_environment(service, job_id: str):
         if (folder / "cancel.json").exists():
             raise InterruptedError("修复已取消，原专家配置和运行环境保持不变")
 
+    candidate = None
+    commit_started = False
     try:
         state.update(service.status(job_id))
         previous_candidate = state.get("candidate")
@@ -92,7 +95,10 @@ async def repair_environment(service, job_id: str):
             previous_candidate == old_environment.name
             and service.environment_current(folder)
         ):
-            update("repaired", error=None, problem=None)
+            receipt = json.loads(
+                identity_file(folder, old_environment).read_bytes(),
+            )["verification"]
+            update("repaired", verification=receipt, error=None, problem=None)
             return
         store = AsyncDriverCardStore(workspace / "drivers")
         card, revision = await store.load_snapshot(
@@ -114,6 +120,26 @@ async def repair_environment(service, job_id: str):
             raise ValueError(
                 "方法服务启动参数已自定义，不能自动覆盖，请检查专家配置",
             )
+        # A previous process may have exited during preparation. Only its
+        # recorded, installer-named candidate is eligible for reclamation.
+        if (
+            isinstance(previous_candidate, str)
+            and re.fullmatch(r"env-[0-9a-f]{12}", previous_candidate)
+            and previous_candidate != old_environment.name
+            and state.get("status")
+            in {
+                "repairing",
+                "repair_verifying",
+                "repair_failed",
+                "cancelled",
+                "interrupted",
+            }
+        ):
+            await run_sync_io(
+                service.remove_incomplete,
+                folder / previous_candidate,
+                python_environment=True,
+            )
         candidate = folder / ("env-" + uuid.uuid4().hex[:12])
         update("repairing", candidate=candidate.name)
         cancelled()
@@ -126,7 +152,7 @@ async def repair_environment(service, job_id: str):
             receipt = await runtime.verify(package, candidate, probe, release)
         finally:
             # pylint: disable-next=protected-access
-            service._remove_incomplete(
+            service.remove_incomplete(
                 probe,
             )  # pylint: disable=protected-access
         write_json_atomic(
@@ -158,9 +184,11 @@ async def repair_environment(service, job_id: str):
             # finishes,
             # even when host shutdown cancels this task during the atomic
             # write.
+            commit_started = True
             if not await run_async_to_completion(
                 store.save_if_unchanged(card, revision),
             ):
+                commit_started = False
                 raise ValueError(
                     "修复期间方法配置已改变，未覆盖您的设置，请重试",
                 )
@@ -181,6 +209,14 @@ async def repair_environment(service, job_id: str):
             },
         )
     finally:
-        # Old environments and candidates remain available for diagnosis. Never
-        # remove an interpreter which a committed card may already reference.
-        lock.release()
+        try:
+            # Once publication begins, an interrupted caller cannot tell if
+            # the card already references this interpreter.
+            if candidate is not None and not commit_started:
+                await run_sync_io(
+                    service.remove_incomplete,
+                    candidate,
+                    python_environment=True,
+                )
+        finally:
+            lock.release()

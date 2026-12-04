@@ -205,6 +205,7 @@ export interface BundledPluginStatus {
   installed: string[];
   error?: string | null;
   loaded_count?: number;
+  active_frontend_count?: number;
 }
 
 /** Entry from ``GET /api/plugins/catalog`` (official CDN manifest). */

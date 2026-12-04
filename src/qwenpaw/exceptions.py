@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """QwenPaw exception definitions and converters."""
 
+import re
 from typing import Any, Dict, Optional
 
 
@@ -253,12 +254,42 @@ class AgentException(AppBaseException):
 class ProviderError(AgentRuntimeErrorException):
     """Exception raised when there's an error with a model provider."""
 
+    ERROR_CODE = "PROVIDER_ERROR"
+
     def __init__(
         self,
         message: str,
         details: Optional[Dict[str, Any]] = None,
     ) -> None:
-        super().__init__("PROVIDER_ERROR", message, details)
+        super().__init__(self.ERROR_CODE, message, details)
+
+
+class ProviderDisabledError(ProviderError):
+    """The selected provider is explicitly disabled in local settings."""
+
+    ERROR_CODE = "MODEL_PROVIDER_DISABLED"
+
+    def __init__(self, provider: Any) -> None:
+        super().__init__("Provider is disabled")
+        self.provider_id = self.public_id(provider)
+
+    @staticmethod
+    def is_public_slug(value: object) -> bool:
+        return isinstance(value, str) and bool(
+            re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", value),
+        )
+
+    @classmethod
+    def public_id(cls, provider: Any) -> str | None:
+        """Only expose the ID of the matched local provider."""
+        value = getattr(provider, "id", None)
+        if cls.is_public_slug(value) and value != getattr(
+            provider,
+            "api_key",
+            None,
+        ):
+            return value
+        return None
 
 
 class ModelAdditionError(ProviderError):

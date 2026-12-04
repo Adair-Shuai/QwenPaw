@@ -1,61 +1,61 @@
-function z() {
+function $() {
   var t;
   const e = (t = window.QwenPaw) == null ? void 0 : t.host;
   if (!e) throw new Error("[ugsci] QwenPaw.host not available");
   return e;
 }
-function bo() {
+function Eo() {
   try {
-    return z().getApiToken() || "";
+    return $().getApiToken() || "";
   } catch {
     return "";
   }
 }
-function Ai(e) {
-  return z().getApiUrl(e);
+function $i(e) {
+  return $().getApiUrl(e);
 }
-function vo(e) {
-  const t = bo();
+function wo(e) {
+  const t = Eo();
   return {
     "Content-Type": "application/json",
     ...t ? { Authorization: `Bearer ${t}` } : {},
     ...e
   };
 }
-function Eo(e) {
+function xo(e) {
   const t = new Headers(e), n = {};
   return t.forEach((r, a) => {
     n[a] = r;
   }), n;
 }
 function ct(e, t) {
-  const n = z(), r = Eo(t == null ? void 0 : t.headers);
+  const n = $(), r = xo(t == null ? void 0 : t.headers);
   return n.fetch ? n.fetch(e, { ...t, headers: r }) : fetch(n.getApiUrl(e), {
     ...t,
-    headers: { ...vo(), ...r }
+    headers: { ...wo(), ...r }
   });
 }
-const mn = /* @__PURE__ */ new Map(), wo = 15e3;
-function xo(e) {
+const mn = /* @__PURE__ */ new Map(), So = 15e3;
+function ko(e) {
   return e ? e instanceof Headers ? e.get("X-Agent-Id") || e.get("x-agent-id") || "" : e["X-Agent-Id"] || e["x-agent-id"] || "" : "";
 }
-function So(e, t, n) {
+function _o(e, t, n) {
   return `${e}:${t}:${n}`;
 }
-function Ct() {
+function Tt() {
   mn.clear();
 }
 function Vn(e) {
   for (const [t, n] of mn)
     (e ? n.agentId === e : n.agentId) && mn.delete(t);
 }
-async function he(e, t) {
-  const n = ((t == null ? void 0 : t.method) || "GET").toUpperCase(), { bypassCache: r, ...a } = t || {}, i = xo(
+async function ye(e, t) {
+  const n = ((t == null ? void 0 : t.method) || "GET").toUpperCase(), { bypassCache: r, ...a } = t || {}, i = ko(
     a.headers
-  ), s = So(n, e, i);
-  if (n !== "GET" && (i ? Vn(i) : Ct()), n === "GET" && !r) {
+  ), s = _o(n, e, i);
+  if (n !== "GET" && (i ? Vn(i) : Tt()), n === "GET" && !r) {
     const d = mn.get(s);
-    if (d && Date.now() - d.ts < wo)
+    if (d && Date.now() - d.ts < So)
       return d.data;
   }
   const l = await ct(e, a);
@@ -71,10 +71,10 @@ async function he(e, t) {
     agentId: i || void 0
   }), o;
 }
-function ko({
+function Co({
   size: e = 16
 }) {
-  const t = z().React;
+  const t = $().React;
   return t.createElement(
     "svg",
     {
@@ -98,8 +98,8 @@ function ko({
     })
   );
 }
-function _o({ size: e = 16 }) {
-  const t = z().React;
+function To({ size: e = 16 }) {
+  const t = $().React;
   return t.createElement(
     "svg",
     {
@@ -122,10 +122,10 @@ function _o({ size: e = 16 }) {
     })
   );
 }
-function Co({
+function Mo({
   size: e = 16
 }) {
-  const t = z().React;
+  const t = $().React;
   return t.createElement(
     "svg",
     {
@@ -150,8 +150,8 @@ function Co({
     t.createElement("circle", { cx: "18.7", cy: "19.0", r: "2.05" })
   );
 }
-function To({ size: e = 16 }) {
-  const t = z().React;
+function Io({ size: e = 16 }) {
+  const t = $().React;
   return t.createElement(
     "svg",
     {
@@ -175,8 +175,8 @@ function To({ size: e = 16 }) {
     })
   );
 }
-function Mo({ size: e = 16 }) {
-  const t = z().React;
+function Ao({ size: e = 16 }) {
+  const t = $().React;
   return t.createElement(
     "svg",
     {
@@ -200,8 +200,8 @@ function Mo({ size: e = 16 }) {
     })
   );
 }
-function Io({ size: e = 16 }) {
-  const t = z().React;
+function $o({ size: e = 16 }) {
+  const t = $().React;
   return t.createElement(
     "svg",
     {
@@ -236,7 +236,7 @@ function Io({ size: e = 16 }) {
     })
   );
 }
-const $i = `
+const zi = `
 .ugsci-expert-page>div:first-child{border-color:var(--app-border)!important;gap:12px;flex-wrap:wrap;}
 .ugsci-expert-library button[class*="-btn-link"],.ugsci-expert-settings button[class*="-btn-link"]{color:var(--expert-primary)!important;}
 @media(max-width:680px){.ugsci-expert-page{padding:16px!important;}}
@@ -303,7 +303,7 @@ const $i = `
 .ugsci-expert-settings [class*="-list-item-action"]{margin-inline-start:0;}
 @media(max-width:680px){.ugsci-expert-settings .ugsci-settings-tabs [class*="-tabs-ink-bar"]{display:none;}.ugsci-expert-settings .ugsci-settings-tabs :is(.ant-tabs-tab-active,.qwenpaw-tabs-tab-active){box-shadow:inset 0 0 0 1px var(--expert-primary);background:color-mix(in srgb,var(--expert-primary) 12%,var(--expert-surface));}.ugsci-expert-settings .ugsci-settings-tabs>[class*="-tabs-nav"]{width:100%;padding:8px;}.ugsci-expert-settings .ugsci-settings-tabs>[class*="-tabs-nav"] [class*="-tabs-nav-list"]{flex-wrap:wrap;transform:none!important;width:100%;}.ugsci-expert-settings .ugsci-settings-tabs>[class*="-tabs-nav"] :is(.ant-tabs-tab,.qwenpaw-tabs-tab){margin:0!important;padding:8px 10px!important;}.ugsci-expert-settings .ugsci-settings-tabs [class*="-tabs-tabpane"]{padding:18px!important;min-height:0;}.ugsci-expert-settings-grid,.ugsci-config-pair{grid-template-columns:1fr!important;}.ugsci-expert-settings-identity{padding:16px 18px;}.ugsci-expert-settings [class*="-modal-header"]{padding-inline:18px;}.ugsci-expert-settings{max-width:calc(100vw - 16px)!important;}.ugsci-expert-settings .ugsci-settings-footer{padding-inline:18px;}}
 @media(max-height:600px){.ugsci-expert-settings [class*="-modal-header"]{padding-block:12px;}.ugsci-expert-settings-identity{padding-block:10px;}.ugsci-expert-settings .ugsci-settings-footer{padding-block:8px;}}
-`, Ia = {
+`, Aa = {
   computer_use: "电脑操作",
   mailbox: "收件箱",
   "omp-roles": "油气专家角色",
@@ -472,11 +472,11 @@ const $i = `
   xlsx: "电子表格处理",
   "zarr-python": "分块数组存储"
 };
-function Oe(e) {
-  const t = Ia[e] || Ia[e.replace(/-(?:zh|en)$/, "")];
+function Ne(e) {
+  const t = Aa[e] || Aa[e.replace(/-(?:zh|en)$/, "")];
   return typeof t == "string" ? t : e;
 }
-const Ao = {
+const zo = {
   "Default Agent": "默认智能体",
   "QwenPaw-Data": "数据分析专家",
   "QA Agent": "质量审核专家",
@@ -484,23 +484,23 @@ const Ao = {
   "CloudPaw-Executor": "云端执行专家",
   "CloudPaw-Verifier": "云端验证专家"
 };
-function Lr(e) {
-  const t = Ao[e];
+function Pr(e) {
+  const t = zo[e];
   return typeof t == "string" ? t : e;
 }
 const Fn = {};
 (function(e) {
   const t = (f) => '<path fill-rule="evenodd" d="' + f + '"/>', n = (f, h = 5) => '<path d="' + f + '" fill="none" stroke="currentColor" stroke-width="' + h + '" stroke-linecap="round" stroke-linejoin="round"/>', r = (f, h, y, E, v = 0) => '<rect x="' + f + '" y="' + h + '" width="' + y + '" height="' + E + '" rx="' + v + '"/>', a = (f, h, y) => '<circle cx="' + f + '" cy="' + h + '" r="' + y + '"/>', i = (f, h, y, E = 5) => '<circle cx="' + f + '" cy="' + h + '" r="' + y + '" fill="none" stroke="currentColor" stroke-width="' + E + '"/>', s = (f, h, y, E) => ({ id: f, label: h, detail: y, art: E });
-  function l(f, h, y, E, v, S) {
-    const B = new Map(S.map((N) => [N.id, N.art]));
+  function l(f, h, y, E, v, k) {
+    const B = new Map(k.map((N) => [N.id, N.art]));
     return {
       id: f,
       label: h,
       code: y,
       cradle: E,
       motif: v,
-      roles: S.map(({ id: N, label: w, detail: x }) => ({ id: N, label: w, detail: x })),
-      crown: (N) => B.get(N) || S[0].art
+      roles: k.map(({ id: N, label: w, detail: x }) => ({ id: N, label: w, detail: x })),
+      crown: (N) => B.get(N) || k[0].art
     };
   }
   const o = l(
@@ -1149,7 +1149,7 @@ const Fn = {};
     const { id: I, label: L, code: M, motif: P, roles: W, crown: G, cradle: U } = C;
     n.push({ id: I, label: L, code: M, motif: P, roles: W }), E[I] = G, o[I] = o[U] || o.storage;
   }
-  const v = new Map(n.map((C) => [C.id, C])), S = [
+  const v = new Map(n.map((C) => [C.id, C])), k = [
     { id: "auto", label: "跟随领域" },
     { id: "round", label: "圆弧" },
     { id: "faceted", label: "切角" },
@@ -1237,29 +1237,29 @@ const Fn = {};
     };
     return L.replace(/[&<>"']/g, (P) => M[P]) || I;
   }
-  function $(C) {
-    const I = C && typeof C == "object" ? C : {}, L = v.get(I.domain) || n[0], M = L.roles.find((xe) => xe.id === I.role) || L.roles[0], P = Object.prototype.hasOwnProperty.call(H, I.expression) ? I.expression : "focused", W = I.polarity === "dark", G = I.foreground === "currentColor" ? "currentColor" : W ? "#ffffff" : "#171717", U = W ? "#171717" : "#ffffff", Q = I.colors && typeof I.colors == "object" ? I.colors : {}, D = (xe, Ie) => {
-      const _e = Q[xe];
-      return typeof _e == "string" && /^#[0-9a-f]{6}$/i.test(_e) ? _e : (xe === "eyes" || xe === "background") && _e === "transparent" ? "transparent" : Ie;
-    }, Y = (xe, Ie, _e = G) => {
-      const oe = D(xe, _e);
-      return '<g data-avatar-part="' + xe + '" fill="' + oe + '" color="' + oe + '">' + Ie + "</g>";
-    }, ne = Number.isFinite(Number(I.size)) && Number(I.size) > 0 ? Math.max(16, Math.min(4096, Math.round(Number(I.size)))) : 512, re = Object.prototype.hasOwnProperty.call(_, I.visor) ? _[I.visor] : _.classic, se = T(I.name, M.label), X = v.get(I.crownDomain) || L, pe = X.roles.find((xe) => xe.id === I.crownRole) || (X === L ? M : X.roles[0]), ye = Object.prototype.hasOwnProperty.call(
+  function z(C) {
+    const I = C && typeof C == "object" ? C : {}, L = v.get(I.domain) || n[0], M = L.roles.find((xe) => xe.id === I.role) || L.roles[0], P = Object.prototype.hasOwnProperty.call(H, I.expression) ? I.expression : "focused", W = I.polarity === "dark", G = I.foreground === "currentColor" ? "currentColor" : W ? "#ffffff" : "#171717", U = W ? "#171717" : "#ffffff", Q = I.colors && typeof I.colors == "object" ? I.colors : {}, D = (xe, Me) => {
+      const Ee = Q[xe];
+      return typeof Ee == "string" && /^#[0-9a-f]{6}$/i.test(Ee) ? Ee : (xe === "eyes" || xe === "background") && Ee === "transparent" ? "transparent" : Me;
+    }, ee = (xe, Me, Ee = G) => {
+      const ge = D(xe, Ee);
+      return '<g data-avatar-part="' + xe + '" fill="' + ge + '" color="' + ge + '">' + Me + "</g>";
+    }, te = Number.isFinite(Number(I.size)) && Number(I.size) > 0 ? Math.max(16, Math.min(4096, Math.round(Number(I.size)))) : 512, ae = Object.prototype.hasOwnProperty.call(_, I.visor) ? _[I.visor] : _.classic, oe = T(I.name, M.label), X = v.get(I.crownDomain) || L, me = X.roles.find((xe) => xe.id === I.crownRole) || (X === L ? M : X.roles[0]), fe = Object.prototype.hasOwnProperty.call(
       B,
       I.shell
-    ), q = ye ? B[I.shell] : r(o[L.id]), j = !ye && L.id === "gas" ? i(15, 52, 18, 4.8, 1) + i(95, 52, 18, 4.8, 1) : "", ge = D(
+    ), q = fe ? B[I.shell] : r(o[L.id]), j = !fe && L.id === "gas" ? i(15, 52, 18, 4.8, 1) + i(95, 52, 18, 4.8, 1) : "", pe = D(
       "background",
       I.background === "transparent" ? "transparent" : U
-    ), we = ge === "transparent" ? "" : '<rect data-avatar-part="background" width="128" height="128" fill="' + ge + '"/>';
-    let ve = Y("crown", E[X.id](pe.id)) + Y("shell", q + j) + Y("visor", r(re + H[P])) + Y("eyes", r(H[P]), "transparent");
-    Object.prototype.hasOwnProperty.call(w, I.badge) && (ve = R(ve, I.badge, Y, I.clipId));
-    const ue = T(I.categoryLabel, ""), Se = ue ? "<desc>所属领域 · " + ue + "</desc>" : "";
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + ne + '" height="' + ne + '" viewBox="0 0 128 128" role="img" aria-label="' + se + '"><title>UGSci · ' + se + "</title>" + Se + we + '<g fill="' + G + '" color="' + G + '">' + ve + "</g></svg>";
+    ), we = pe === "transparent" ? "" : '<rect data-avatar-part="background" width="128" height="128" fill="' + pe + '"/>';
+    let ve = ee("crown", E[X.id](me.id)) + ee("shell", q + j) + ee("visor", r(ae + H[P])) + ee("eyes", r(H[P]), "transparent");
+    Object.prototype.hasOwnProperty.call(w, I.badge) && (ve = R(ve, I.badge, ee, I.clipId));
+    const de = T(I.categoryLabel, ""), ke = de ? "<desc>所属领域 · " + de + "</desc>" : "";
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + te + '" height="' + te + '" viewBox="0 0 128 128" role="img" aria-label="' + oe + '"><title>UGSci · ' + oe + "</title>" + ke + we + '<g fill="' + G + '" color="' + G + '">' + ve + "</g></svg>";
   }
-  const F = { domains: n, shells: S, badges: N, render: $ };
+  const F = { domains: n, shells: k, badges: N, render: z };
   e.AvatarKit = F;
 })(Fn);
-const at = Fn.AvatarKit, Rn = [
+const ot = Fn.AvatarKit, Rn = [
   { id: "shell", label: "外壳", fallback: "#171717" },
   { id: "visor", label: "面罩", fallback: "#171717" },
   { id: "eyes", label: "眼睛", fallback: "#ffffff", transparent: !0 },
@@ -1267,7 +1267,7 @@ const at = Fn.AvatarKit, Rn = [
   { id: "badge", label: "徽记", fallback: "#171717" },
   { id: "badge_ring", label: "徽记边框", fallback: "#171717" },
   { id: "background", label: "背景", fallback: "#f3f0e8", transparent: !0 }
-], $o = [
+], Ro = [
   ["storage", "cycling", /注采|配注|采气|生产动态|库井动态|气年度/i],
   ["storage", "seal", /动态密封|盖层|封闭性|密封性/i],
   [
@@ -1302,7 +1302,7 @@ const at = Fn.AvatarKit, Rn = [
   ["software", "architecture", /架构|系统设计|architecture/i],
   ["software", "testing", /测试|质量保障|\bQA\b|testing/i],
   ["software", "development", /软件|开发|编程|代码|coding|developer/i]
-], zo = [
+], Lo = [
   ["health", /医疗|医学|医师|医生|护理|健康|康复|medical|clinical/i],
   ["life", /生命科学|生物|基因|细胞|实验室|genom|biolog/i],
   ["education", /教育|教学|教师|老师|培训|课程|education|teaching/i],
@@ -1318,29 +1318,29 @@ const at = Fn.AvatarKit, Rn = [
   ["agriculture", /农业|农作物|育种|灌溉|果园|agricultur/i],
   ["logistics", /物流|仓储|运输|配送|logistic/i],
   ["aerospace", /航空|航天|飞机|卫星|推进|aerospace|aircraft/i]
-], Ro = at.domains.flatMap(
+], Po = ot.domains.flatMap(
   (e) => e.roles.map((t) => ({
     domain: e.id,
     role: t.id,
     label: t.label.replace(/专家$/, "")
   }))
 );
-function Pr(e, t = "") {
+function Or(e, t = "") {
   let n;
   for (const r of [e, t.split(/\s+\|\s+/)[0]]) {
-    const a = Ro.find(({ label: o }) => r.includes(o));
+    const a = Po.find(({ label: o }) => r.includes(o));
     if (a) {
       n = { domain: a.domain, role: a.role };
       break;
     }
-    const i = $o.find(([, , o]) => o.test(r));
+    const i = Ro.find(([, , o]) => o.test(r));
     if (i) {
       n = { domain: i[0], role: i[1] };
       break;
     }
-    const s = zo.find(
+    const s = Lo.find(
       ([, o]) => o.test(r)
-    ), l = at.domains.find(
+    ), l = ot.domains.find(
       (o) => o.id === (s == null ? void 0 : s[0]) || r.includes(o.label)
     );
     if (l) {
@@ -1360,9 +1360,9 @@ function Pr(e, t = "") {
     category_label: ""
   };
 }
-function kt(e) {
+function _t(e) {
   var t, n, r, a, i;
-  return ((t = e.presentation) == null ? void 0 : t.avatar) || Pr(
+  return ((t = e.presentation) == null ? void 0 : t.avatar) || Or(
     ((n = e.presentation) == null ? void 0 : n.display_name) || e.agent.name,
     [
       e.agent.name,
@@ -1373,9 +1373,9 @@ function kt(e) {
     ].filter(Boolean).join(" ")
   );
 }
-const Lo = 64, Aa = 128 * 1024, ir = "ugsci-avatar-template", gt = /* @__PURE__ */ new Map();
-let sr = 0, Po = 0;
-function Oo(e, t, n, r) {
+const Oo = 64, $a = 128 * 1024, sr = "ugsci-avatar-template", gt = /* @__PURE__ */ new Map();
+let or = 0, No = 0;
+function Bo(e, t, n, r) {
   const a = JSON.stringify([
     e.domain,
     e.role,
@@ -1397,45 +1397,45 @@ function Oo(e, t, n, r) {
   if (i !== void 0)
     gt.delete(a), gt.set(a, i);
   else {
-    i = at.render({
+    i = ot.render({
       ...e,
       crownDomain: e.crown_domain,
       crownRole: e.crown_role,
       categoryLabel: e.category_label,
       name: t,
       size: n,
-      clipId: ir,
+      clipId: sr,
       polarity: "light",
       background: "transparent",
       foreground: "currentColor"
     });
     const o = (a.length + i.length) * 2;
-    if (o <= Aa) {
-      for (; gt.size >= Lo || sr + o > Aa; ) {
+    if (o <= $a) {
+      for (; gt.size >= Oo || or + o > $a; ) {
         const d = gt.keys().next().value;
-        sr -= (d.length + gt.get(d).length) * 2, gt.delete(d);
+        or -= (d.length + gt.get(d).length) * 2, gt.delete(d);
       }
-      gt.set(a, i), sr += o;
+      gt.set(a, i), or += o;
     }
   }
-  const l = "ugsci-avatar-" + (r === void 0 ? "generated-" + (++Po).toString(36) : "instance-" + r.replace(
+  const l = "ugsci-avatar-" + (r === void 0 ? "generated-" + (++No).toString(36) : "instance-" + r.replace(
     /[^a-zA-Z0-9-]/g,
     (o) => "_" + o.charCodeAt(0).toString(16) + "_"
   ));
-  return i.replace('id="' + ir + '"', 'id="' + l + '"').replace(
-    'clip-path="url(#' + ir + ')"',
+  return i.replace('id="' + sr + '"', 'id="' + l + '"').replace(
+    'clip-path="url(#' + sr + ')"',
     'clip-path="url(#' + l + ')"'
   );
 }
-const No = `<title>专家团</title>
+const Ho = `<title>专家团</title>
   <g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="32" r="29.8" stroke-opacity=".38"/></g><g transform="translate(7.0 9.5) scale(0.5)"><path d="M6 18.5L10 14.5H14.5V32.6C14.5 38.4 18 42 23.7 42H40.3C46 42 49.5 38.4 49.5 32.6V14.5H54L58 18.5V32.6C58 43.1 51.3 50.2 40.8 50.2H23.2C12.7 50.2 6 43.1 6 32.6Z"/><path fill-rule="evenodd" d="M22.8 20.1H40.1L46.5 25.0V33.5C46.5 36.6 44.2 39 41 39H23C19.9 39 17.5 36.6 17.5 33.5V25.4C17.5 22.4 19.8 20.1 22.8 20.1ZM24.25 26.9a1.9 1.9 0 0 1 3.8 0v4.2a1.9 1.9 0 0 1 -3.8 0ZM35.95 26.9a1.9 1.9 0 0 1 3.8 0v4.2a1.9 1.9 0 0 1 -3.8 0Z"/></g><g transform="translate(20.0 22.4) scale(0.63)"><path d="M6 18.5L10 14.5H14.5V32.6C14.5 38.4 18 42 23.7 42H40.3C46 42 49.5 38.4 49.5 32.6V14.5H54L58 18.5V32.6C58 43.1 51.3 50.2 40.8 50.2H23.2C12.7 50.2 6 43.1 6 32.6Z"/><path fill-rule="evenodd" d="M22.8 20.1H40.1L46.5 25.0V33.5C46.5 36.6 44.2 39 41 39H23C19.9 39 17.5 36.6 17.5 33.5V25.4C17.5 22.4 19.8 20.1 22.8 20.1ZM24.25 26.9a1.9 1.9 0 0 1 3.8 0v4.2a1.9 1.9 0 0 1 -3.8 0ZM35.95 26.9a1.9 1.9 0 0 1 3.8 0v4.2a1.9 1.9 0 0 1 -3.8 0Z"/></g>`;
-function Bo({
+function Uo({
   markup: e,
   label: t,
   size: n,
   borderRadius: r
 }) {
-  const a = z().React, i = a.useId().replace(/:/g, "");
+  const a = $().React, i = a.useId().replace(/:/g, "");
   return a.createElement("svg", {
     viewBox: "0 0 64 64",
     fill: "currentColor",
@@ -1456,8 +1456,8 @@ function rt({
   recipe: r,
   description: a = ""
 }) {
-  const i = z().React, s = i.useId(), l = i.useMemo(
-    () => r || Pr(e, a),
+  const i = $().React, s = i.useId(), l = i.useMemo(
+    () => r || Or(e, a),
     [r, e, a]
   );
   return i.createElement("span", {
@@ -1472,23 +1472,23 @@ function rt({
       flexShrink: 0
     },
     dangerouslySetInnerHTML: {
-      __html: Oo(l, e, t, s)
+      __html: Bo(l, e, t, s)
     }
   });
 }
-function Or({
+function Nr({
   members: e,
   size: t = 32,
   borderRadius: n = "50%"
 }) {
-  return z().React.createElement(Bo, {
-    markup: No,
+  return $().React.createElement(Uo, {
+    markup: Ho,
     label: e.join(", ") || "team",
     size: t,
     borderRadius: n
   });
 }
-const zi = [
+const Ri = [
   {
     id: "storage-production-analyst",
     name: "储气库生产动态分析师",
@@ -1775,7 +1775,7 @@ const zi = [
     memory_seeds: [],
     approval_level: "AUTO"
   }
-], Ho = zi, Ri = [
+], jo = Ri, Li = [
   "全部专家",
   "油气工程",
   "数据与研究",
@@ -1783,13 +1783,13 @@ const zi = [
   "应用专家"
 ];
 function Gn(e, t = !1) {
-  return he(
+  return ye(
     `/ugsci/experts/${encodeURIComponent(e)}/presentation`,
     { headers: { "X-Agent-Id": e }, bypassCache: t }
   );
 }
-function Nr(e, t) {
-  return he(
+async function Br(e, t) {
+  const n = await ye(
     `/ugsci/experts/${encodeURIComponent(e)}/presentation`,
     {
       method: "PUT",
@@ -1797,15 +1797,16 @@ function Nr(e, t) {
       body: JSON.stringify(t)
     }
   );
+  return window.dispatchEvent(new CustomEvent("ugsci:expert-presentation-saved", { detail: e })), n;
 }
-async function $a(e, t, n) {
+async function za(e, t, n) {
   const r = await Gn(e, !0);
-  return r.avatar ? r : Nr(e, {
+  return r.avatar ? r : Br(e, {
     ...r,
-    avatar: Pr(t, n)
+    avatar: Or(t, n)
   });
 }
-function Uo(e) {
+function Do(e) {
   var i;
   const t = (s) => s.replace(/\*\*|`|^#+\s*/gm, "").replace(/^\s*[-*•]\s*/gm, "").replace(/\s+/g, " ").replace(/\s*[-•|]+\s*$/, "").trim(), n = ((i = e.split(/\s+\|\s+|\n/)[0]) == null ? void 0 : i.trim()) || "", r = /(?:定位|职责)[：:]\s*([\s\S]*?)(?=\s*(?:[-•]\s*)?(?:风格|Agent ID|上游|输出)[：:]|$)/i.exec(
     e
@@ -1813,19 +1814,19 @@ function Uo(e) {
   let a = t(n);
   return (!a || /^(?:名字|Agent ID)[：:]|^Default QwenPaw agent/i.test(a)) && (a = t((r == null ? void 0 : r[1]) || "")), /挑个你喜欢|机器里的幽灵|AI？机器人/.test(a) && (a = ""), a.length > 110 ? `${a.slice(0, 109).replace(/[，、；：\s]+$/, "")}…` : a;
 }
-function _t(e) {
+function Ct(e) {
   var c, u;
-  const { agent: t, presentation: n } = e, r = zi.find(
+  const { agent: t, presentation: n } = e, r = Ri.find(
     (m) => m.id === t.id || m.name === t.name
   ), a = `${t.name} ${(r == null ? void 0 : r.category) || ""} ${t.description || ""}`, i = t.managed_by_app ? "应用专家" : /资料审核|数据诊断|数值模拟分析|数据分析|科研|研究方法/.test(a) ? "数据与研究" : /油气|储气|气藏|油藏|地质|钻井|钻完井|物性|PVT|库存|注采|采油|测井|储层/i.test(
     a
-  ) ? "油气工程" : "通用助手", s = t.managed_by_app ? "应用专家" : (n == null ? void 0 : n.category) || i, l = (n == null ? void 0 : n.summary) || Uo(((c = e.config) == null ? void 0 : c.description) || t.description || "") || (t.id === "default" ? "处理日常问答、信息整理和电脑操作任务。" : "尚未填写简介，可在设置中补充职责说明。"), o = e.skills.filter((m) => m.enabled !== !1), d = [
+  ) ? "油气工程" : "通用助手", s = t.managed_by_app ? "应用专家" : (n == null ? void 0 : n.category) || i, l = (n == null ? void 0 : n.summary) || Do(((c = e.config) == null ? void 0 : c.description) || t.description || "") || (t.id === "default" ? "处理日常问答、信息整理和电脑操作任务。" : "尚未填写简介，可在设置中补充职责说明。"), o = e.skills.filter((m) => m.enabled !== !1), d = [
     ...new Set(
       (u = r == null ? void 0 : r.tags) != null && u.length ? r.tags : o.flatMap((m) => m.tags || [])
     )
   ].slice(0, 2);
   return {
-    name: (n == null ? void 0 : n.display_name) || Lr(t.name),
+    name: (n == null ? void 0 : n.display_name) || Pr(t.name),
     specialty: t.managed_by_app ? "应用专属专家" : (n == null ? void 0 : n.specialty) || (r == null ? void 0 : r.category) || s,
     category: s,
     summary: l,
@@ -1840,8 +1841,8 @@ const Xe = {
   border: "none",
   borderRadius: 8
 };
-function St(e, t) {
-  const n = z();
+function kt(e, t) {
+  const n = $();
   return n.ReactMarkdown && n.remarkGfm ? t.createElement(
     n.ReactMarkdown,
     { remarkPlugins: [n.remarkGfm] },
@@ -1853,7 +1854,7 @@ function Wn({
   subtitle: t,
   extra: n
 }) {
-  const r = z().React, { Space: a } = z().antd;
+  const r = $().React, { Space: a } = $().antd;
   return r.createElement(
     "div",
     {
@@ -1890,28 +1891,28 @@ function Wn({
   );
 }
 async function En() {
-  const e = await he("/agents");
+  const e = await ye("/agents");
   return (e == null ? void 0 : e.agents) || [];
 }
-async function Br(e) {
-  return he(`/agents/${encodeURIComponent(e)}`);
+async function Hr(e) {
+  return ye(`/agents/${encodeURIComponent(e)}`);
 }
 async function Zn(e) {
-  return await he(
+  return await ye(
     `/agents/${encodeURIComponent(e)}/skills`
   ) || [];
 }
-async function Hr(e = !1) {
-  return await he(`/skills/pool${e ? "?summary=true" : ""}`) || [];
+async function Ur(e = !1) {
+  return await ye(`/skills/pool${e ? "?summary=true" : ""}`) || [];
 }
-async function jo(e) {
-  const t = await he(
+async function qo(e) {
+  const t = await ye(
     `/skills/pool/${encodeURIComponent(e)}/content`
   );
   return (t == null ? void 0 : t.content) || "";
 }
-async function Do() {
-  return (await he("/skills/workspaces") || []).map((t) => ({
+async function Vo() {
+  return (await ye("/skills/workspaces") || []).map((t) => ({
     agent_id: t.agent_id,
     agent_name: t.agent_name || "",
     // Current hosts return skill_names. Keep the legacy fallback so the
@@ -1919,42 +1920,42 @@ async function Do() {
     skill_names: Array.isArray(t.skill_names) ? t.skill_names : Array.isArray(t.skills) ? t.skills.map((n) => n.name) : []
   }));
 }
-function Dt(e, t = "") {
+function Vt(e, t = "") {
   return `/agents/${encodeURIComponent(e)}/skills${t}`;
 }
-function qo(e) {
+function Fo(e) {
   var n;
   const t = [];
   for (const r of e) {
     if (r.enabled === !1) continue;
     const a = (n = r.description) == null ? void 0 : n.trim();
     if (!a) continue;
-    const i = (Oe(r.name) || a).length > 20 ? (Oe(r.name) || a).substring(0, 18) + "…" : Oe(r.name) || a;
+    const i = (Ne(r.name) || a).length > 20 ? (Ne(r.name) || a).substring(0, 18) + "…" : Ne(r.name) || a;
     let s = a;
     if (s = s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/\*(.+?)\*/g, "$1").replace(/`(.+?)`/g, "$1").replace(/^#+\s*/gm, "").trim(), /^(用于|帮助|提供|支持|实现|完成|分析|计算|生成|创建|检查)/.test(s) ? s = `请${s}` : /^(a |an |the )/i.test(s) ? s = `Help me with ${s}` : /[。？！.?!]$/.test(s) || (s = `帮我${s}`), s.length > 80 && (s = s.substring(0, 77) + "..."), t.push({ label: i, value: s }), t.length >= 4) break;
   }
   return t;
 }
-async function Vo(e) {
-  return await he("/workspace/files", {
+async function Go(e) {
+  return await ye("/workspace/files", {
     headers: { "X-Agent-Id": e }
   }) || [];
 }
-async function Ot(e, t, n) {
-  return he(`/workspace/files/${encodeURIComponent(t)}`, {
+async function Bt(e, t, n) {
+  return ye(`/workspace/files/${encodeURIComponent(t)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "X-Agent-Id": e },
     body: JSON.stringify({ content: n })
   });
 }
-async function Fo(e, t, n, r) {
-  return he("/workspace/prompt-files", {
+async function Wo(e, t, n, r) {
+  return ye("/workspace/prompt-files", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Agent-Id": e },
     body: JSON.stringify({ filename: t, content: n, enable: r })
   });
 }
-const Go = /* @__PURE__ */ new Set([
+const Zo = /* @__PURE__ */ new Set([
   "CON",
   "PRN",
   "AUX",
@@ -1962,7 +1963,7 @@ const Go = /* @__PURE__ */ new Set([
   ...Array.from({ length: 9 }, (e, t) => `COM${t + 1}`),
   ...Array.from({ length: 9 }, (e, t) => `LPT${t + 1}`)
 ]);
-function Wo(e) {
+function Jo(e) {
   let t = e.trim();
   if (!t) throw new Error("请输入文件名");
   if (/[\\/]/.test(t)) throw new Error("文件名不能包含路径分隔符");
@@ -1972,22 +1973,22 @@ function Wo(e) {
   t.toLowerCase().endsWith(".md") ? t = `${t.slice(0, -3)}.md` : t += ".md";
   const n = t.split(".", 1)[0].toUpperCase();
   if (!t.slice(0, -3)) throw new Error("文件名不能为空");
-  if (Go.has(n))
+  if (Zo.has(n))
     throw new Error("该文件名是系统保留名称，请更换");
   if (new TextEncoder().encode(t).length > 255)
     throw new Error("文件名过长");
   return t;
 }
-async function Zo(e, t) {
-  const n = await Br(e);
-  n.system_prompt_files = t, await he(`/agents/${encodeURIComponent(e)}`, {
+async function Qo(e, t) {
+  const n = await Hr(e);
+  n.system_prompt_files = t, await ye(`/agents/${encodeURIComponent(e)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(n)
   });
 }
-async function Li(e, t) {
-  await he("/skills/pool/download", {
+async function Pi(e, t) {
+  await ye("/skills/pool/download", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -1997,32 +1998,32 @@ async function Li(e, t) {
     })
   });
 }
-async function Pi(e, t) {
-  await he(
-    Dt(e, `/${encodeURIComponent(t)}/enable`),
+async function Oi(e, t) {
+  await ye(
+    Vt(e, `/${encodeURIComponent(t)}/enable`),
     {
       method: "POST"
     }
   );
 }
-async function Oi(e, t) {
-  await he(
-    Dt(e, `/${encodeURIComponent(t)}`),
+async function Ni(e, t) {
+  await ye(
+    Vt(e, `/${encodeURIComponent(t)}`),
     {
       method: "DELETE"
     }
   );
 }
-async function Jo(e, t) {
-  return he(Dt(e, "/batch-enable"), {
+async function Ko(e, t) {
+  return ye(Vt(e, "/batch-enable"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(t)
   });
 }
-async function Qo(e, t) {
-  return he(
-    Dt(e, "/batch-disable"),
+async function Xo(e, t) {
+  return ye(
+    Vt(e, "/batch-disable"),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2030,33 +2031,33 @@ async function Qo(e, t) {
     }
   );
 }
-async function Ko(e, t) {
-  return he(Dt(e, "/batch-delete"), {
+async function Yo(e, t) {
+  return ye(Vt(e, "/batch-delete"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(t)
   });
 }
-async function Ur(e) {
-  return await he("/mcp", {
+async function jr(e) {
+  return await ye("/mcp", {
     headers: { "X-Agent-Id": e }
   }) || [];
 }
-async function Xo(e, t) {
-  await he(`/mcp/${encodeURIComponent(t)}`, {
+async function el(e, t) {
+  await ye(`/mcp/${encodeURIComponent(t)}`, {
     method: "DELETE",
     headers: { "X-Agent-Id": e }
   });
 }
-async function jr(e, t) {
-  return he("/mcp", {
+async function Dr(e, t) {
+  return ye("/mcp", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Agent-Id": e },
     body: JSON.stringify(t)
   });
 }
-async function Yo(e, t) {
-  return he(
+async function tl(e, t) {
+  return ye(
     `/mcp/toggle/${encodeURIComponent(t)}`,
     {
       method: "PATCH",
@@ -2064,20 +2065,20 @@ async function Yo(e, t) {
     }
   );
 }
-async function Ni(e, t) {
-  await he(
-    Dt(e, `/${encodeURIComponent(t)}/disable`),
+async function Bi(e, t) {
+  await ye(
+    Vt(e, `/${encodeURIComponent(t)}/disable`),
     {
       method: "POST"
     }
   );
 }
-async function el(e) {
-  await he(`/skills/pool/${encodeURIComponent(e)}`, {
+async function nl(e) {
+  await ye(`/skills/pool/${encodeURIComponent(e)}`, {
     method: "DELETE"
   });
 }
-function tl(e) {
+function rl(e) {
   const t = (e || "").trim();
   if (!t) return { number: 6, unit: "h" };
   const n = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
@@ -2085,67 +2086,67 @@ function tl(e) {
   const r = parseInt(n[1] || "0", 10), a = parseInt(n[2] || "0", 10), i = parseInt(n[3] || "0", 10), s = r * 60 + a + Math.round(i / 60);
   return s <= 0 ? { number: 6, unit: "h" } : s >= 60 && s % 60 === 0 ? { number: s / 60, unit: "h" } : { number: s, unit: "m" };
 }
-function nl(e) {
+function al(e) {
   return e.unit === "h" ? `${e.number}h` : `${e.number}m`;
 }
-async function rl(e) {
-  return he("/config/heartbeat", {
+async function il(e) {
+  return ye("/config/heartbeat", {
     headers: { "X-Agent-Id": e }
   });
 }
-async function al(e, t) {
-  return he("/config/heartbeat", {
+async function sl(e, t) {
+  return ye("/config/heartbeat", {
     method: "PUT",
     headers: { "Content-Type": "application/json", "X-Agent-Id": e },
     body: JSON.stringify(t)
   });
 }
-async function il(e) {
-  await he("/config/heartbeat/run", {
+async function ol(e) {
+  await ye("/config/heartbeat/run", {
     method: "POST",
     headers: { "X-Agent-Id": e }
   });
 }
-async function sl(e) {
-  return he("/workspace/running-config", {
+async function ll(e) {
+  return ye("/workspace/running-config", {
     headers: { "X-Agent-Id": e }
   });
 }
-async function ol(e, t) {
-  return he("/workspace/running-config", {
+async function cl(e, t) {
+  return ye("/workspace/running-config", {
     method: "PUT",
     headers: { "Content-Type": "application/json", "X-Agent-Id": e },
     body: JSON.stringify(t)
   });
 }
-async function ll(e) {
-  return (await he("/workspace/language", {
+async function dl(e) {
+  return (await ye("/workspace/language", {
     headers: { "X-Agent-Id": e }
   })).language || "zh";
 }
-async function cl(e, t) {
-  await he("/workspace/language", {
+async function ul(e, t) {
+  await ye("/workspace/language", {
     method: "PUT",
     headers: { "Content-Type": "application/json", "X-Agent-Id": e },
     body: JSON.stringify({ language: t })
   });
 }
-async function dl() {
-  return (await he("/config/user-timezone")).timezone || "UTC";
+async function ml() {
+  return (await ye("/config/user-timezone")).timezone || "UTC";
 }
-async function ul(e) {
-  await he("/config/user-timezone", {
+async function pl(e) {
+  await ye("/config/user-timezone", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ timezone: e })
   });
 }
-async function ml(e) {
-  return await he("/workspace/system-prompt-files", {
+async function gl(e) {
+  return await ye("/workspace/system-prompt-files", {
     headers: { "X-Agent-Id": e }
   }) || [];
 }
-const pl = `
+const fl = `
 .ugsci-avatar-editor,.ugsci-avatar-color-panel{color:var(--app-text,var(--app-card-text));font-size:13px;}
 .ugsci-avatar-editor{display:grid;grid-template-columns:210px minmax(0,1fr);background:var(--app-surface);}
 .ugsci-avatar-editor *,.ugsci-avatar-color-panel *{box-sizing:border-box;}
@@ -2205,38 +2206,38 @@ const pl = `
 .ugsci-avatar-color-error{font-size:11px;color:var(--app-error);}
 @media(max-width:620px){.ugsci-avatar-editor{grid-template-columns:minmax(0,1fr);}.ugsci-avatar-preview{padding:14px 22px;border-right:0;border-bottom:1px solid var(--app-border);}.ugsci-avatar-preview-content{position:static;display:grid;grid-template-columns:96px minmax(0,1fr);column-gap:18px;}.ugsci-avatar-artboard{grid-row:1/3;height:96px;}.ugsci-avatar-artboard>span{width:92px!important;height:92px!important;}.ugsci-avatar-artboard svg{width:92px;height:92px;}.ugsci-avatar-identity{text-align:start;align-content:center;}.ugsci-avatar-sizes{justify-content:start;gap:22px;margin:9px 0 0;}.ugsci-avatar-size-art{height:32px;}.ugsci-avatar-size-art>span{max-width:32px;max-height:32px;}.ugsci-avatar-size-art svg{max-width:32px;max-height:32px;}.ugsci-avatar-option{grid-template-columns:78px minmax(0,1fr);gap:7px;}.ugsci-avatar-crown-selects{grid-template-columns:minmax(0,1fr);}.ugsci-avatar-editor .ugsci-avatar-category{grid-template-columns:78px minmax(0,1fr);gap:7px;padding-right:41px;}}
 @media(pointer:coarse){.ugsci-avatar-editor :is(button,select,input){min-height:44px;}.ugsci-avatar-editor :is(select,input){font-size:16px;}.ugsci-avatar-swatch{flex-basis:40px;width:40px;height:40px;}.ugsci-avatar-editor .ugsci-avatar-category{padding-right:49px;}}
-`, za = {
+`, Ra = {
   shell: ["shell"],
   visor: ["visor"],
   expression: ["eyes"],
   badge: ["badge", "badge_ring"]
 };
-function or({
+function lr({
   parts: e,
   value: t,
   onChange: n,
   disabled: r
 }) {
   var E, v;
-  const a = z().React, { Popover: i } = z().antd, [s, l] = a.useState(!1), [o, d] = a.useState(e[0]), c = a.useRef(null), u = a.useRef(null), m = a.useId(), p = Rn.find((S) => S.id === e[0]), b = (E = t.colors) == null ? void 0 : E[p.id], g = !!b && /^#[0-9a-f]{6}$/i.test(b), f = b === "transparent" || !g && "transparent" in p, h = `${p.label}配色`, y = () => {
-    var S;
-    l(!1), (S = c.current) == null || S.focus();
+  const a = $().React, { Popover: i } = $().antd, [s, l] = a.useState(!1), [o, d] = a.useState(e[0]), c = a.useRef(null), u = a.useRef(null), m = a.useId(), p = Rn.find((k) => k.id === e[0]), b = (E = t.colors) == null ? void 0 : E[p.id], g = !!b && /^#[0-9a-f]{6}$/i.test(b), f = b === "transparent" || !g && "transparent" in p, h = `${p.label}配色`, y = () => {
+    var k;
+    l(!1), (k = c.current) == null || k.focus();
   };
   return a.useEffect(() => {
     if (!s) return;
-    const S = requestAnimationFrame(
+    const k = requestAnimationFrame(
       () => {
         var B, N;
         return (N = (B = u.current) == null ? void 0 : B.querySelector("select")) == null ? void 0 : N.focus({ preventScroll: !0 });
       }
     );
-    return () => cancelAnimationFrame(S);
+    return () => cancelAnimationFrame(k);
   }, [s]), a.createElement(
     i,
     {
       open: s && !r,
-      onOpenChange: (S) => {
-        S && d(e[0]), l(S);
+      onOpenChange: (k) => {
+        k && d(e[0]), l(k);
       },
       trigger: "click",
       placement: "bottom",
@@ -2251,8 +2252,8 @@ function or({
           role: "dialog",
           "aria-label": h,
           className: "ugsci-avatar-color-panel",
-          onKeyDown: (S) => {
-            S.key === "Escape" && (S.preventDefault(), S.stopPropagation(), y());
+          onKeyDown: (k) => {
+            k.key === "Escape" && (k.preventDefault(), k.stopPropagation(), y());
           }
         },
         e.length > 1 && a.createElement(
@@ -2264,25 +2265,25 @@ function or({
             {
               value: o,
               disabled: r,
-              onChange: (S) => d(S.target.value)
+              onChange: (k) => d(k.target.value)
             },
             e.map(
-              (S) => a.createElement(
+              (k) => a.createElement(
                 "option",
-                { key: S, value: S },
-                Rn.find((B) => B.id === S).label
+                { key: k, value: k },
+                Rn.find((B) => B.id === k).label
               )
             )
           )
         ),
-        a.createElement(gl, {
+        a.createElement(yl, {
           key: o,
-          part: Rn.find((S) => S.id === o),
+          part: Rn.find((k) => k.id === o),
           value: (v = t.colors) == null ? void 0 : v[o],
           disabled: r,
-          onChange: (S) => n({
+          onChange: (k) => n({
             ...t,
-            colors: { ...t.colors, [o]: S }
+            colors: { ...t.colors, [o]: k }
           })
         }),
         a.createElement(
@@ -2314,13 +2315,13 @@ function or({
     )
   );
 }
-function gl({
+function yl({
   part: e,
   value: t,
   onChange: n,
   disabled: r
 }) {
-  const a = z().React, i = (m) => /^#[0-9a-f]{6}$/i.test(m), s = t && i(t) ? t : e.fallback, [l, o] = a.useState(s);
+  const a = $().React, i = (m) => /^#[0-9a-f]{6}$/i.test(m), s = t && i(t) ? t : e.fallback, [l, o] = a.useState(s);
   a.useEffect(() => o(s), [s]);
   const d = "transparent" in e, c = t === "transparent" && d ? "transparent" : t && i(t) ? "custom" : "auto", u = r || c !== "custom";
   return a.createElement(
@@ -2382,11 +2383,11 @@ function gl({
     )
   );
 }
-function Bi({
+function Hi({
   disabled: e,
   onClick: t
 }) {
-  const n = z().React;
+  const n = $().React;
   return n.createElement(
     "button",
     {
@@ -2413,7 +2414,7 @@ function Bi({
     "重置配色"
   );
 }
-function Hi({
+function Ui({
   name: e,
   value: t,
   suggested: n,
@@ -2422,14 +2423,14 @@ function Hi({
   showResetColors: i = !0
 }) {
   var f, h, y;
-  const s = z().React, [l, o] = s.useState(""), d = s.useId(), c = at.domains.find((E) => E.id === t.domain), u = at.domains.find(
+  const s = $().React, [l, o] = s.useState(""), d = s.useId(), c = ot.domains.find((E) => E.id === t.domain), u = ot.domains.find(
     (E) => E.id === t.crown_domain
   ), m = s.useMemo(() => {
     const E = l.trim().toLowerCase();
-    return E ? at.domains.flatMap((v) => v.roles.map((S) => ({ domain: v, role: S }))).filter(
+    return E ? ot.domains.flatMap((v) => v.roles.map((k) => ({ domain: v, role: k }))).filter(
       (v) => `${v.domain.label} ${v.role.label} ${v.role.detail}`.toLowerCase().includes(E)
     ) : c.roles.map((v) => ({ domain: c, role: v }));
-  }, [c, l]), p = (E) => r({ ...t, ...E }), b = (E, v, S, B, N = !1) => s.createElement(
+  }, [c, l]), p = (E) => r({ ...t, ...E }), b = (E, v, k, B, N = !1) => s.createElement(
     "select",
     {
       "aria-label": E,
@@ -2438,23 +2439,23 @@ function Hi({
       disabled: a || N,
       onChange: (w) => B ? B(w.target.value) : p({ [v]: w.target.value })
     },
-    S.map(
+    k.map(
       (w) => s.createElement(
         "option",
         { key: w.id, value: w.id },
         w.label
       )
     )
-  ), g = (E, v, S) => s.createElement(
+  ), g = (E, v, k) => s.createElement(
     "div",
     { key: v, className: "ugsci-avatar-option" },
     s.createElement("label", { htmlFor: `${d}-${v}` }, E),
     s.createElement(
       "div",
       { className: "ugsci-avatar-option-row" },
-      b(E, v, S),
-      za[v] && s.createElement(or, {
-        parts: za[v],
+      b(E, v, k),
+      Ra[v] && s.createElement(lr, {
+        parts: Ra[v],
         value: t,
         onChange: r,
         disabled: a
@@ -2464,7 +2465,7 @@ function Hi({
   return s.createElement(
     "section",
     { className: "ugsci-avatar-editor", "aria-label": "专家头像工坊" },
-    s.createElement("style", null, pl),
+    s.createElement("style", null, fl),
     s.createElement(
       "aside",
       { className: "ugsci-avatar-preview" },
@@ -2562,8 +2563,8 @@ function Hi({
             "label",
             null,
             "行业",
-            b("行业领域", "domain", at.domains, (E) => {
-              const v = at.domains.find((S) => S.id === E);
+            b("行业领域", "domain", ot.domains, (E) => {
+              const v = ot.domains.find((k) => k.id === E);
               p({ domain: E, role: v.roles[0].id }), o("");
             })
           ),
@@ -2612,7 +2613,7 @@ function Hi({
         s.createElement(
           "div",
           { className: "ugsci-avatar-options" },
-          g("头像外壳", "shell", at.shells),
+          g("头像外壳", "shell", ot.shells),
           g("面罩造型", "visor", [
             { id: "classic", label: "经典" },
             { id: "soft", label: "柔和" },
@@ -2623,7 +2624,7 @@ function Hi({
             { id: "friendly", label: "友好" },
             { id: "thinking", label: "思考" }
           ]),
-          g("副专长徽记", "badge", at.badges),
+          g("副专长徽记", "badge", ot.badges),
           s.createElement(
             "div",
             { className: "ugsci-avatar-option ugsci-avatar-crown" },
@@ -2641,7 +2642,7 @@ function Hi({
                 b(
                   "头饰领域",
                   "crown_domain",
-                  [{ id: "auto", label: "跟随当前岗位" }, ...at.domains],
+                  [{ id: "auto", label: "跟随当前岗位" }, ...ot.domains],
                   (E) => p({ crown_domain: E, crown_role: "auto" })
                 ),
                 b(
@@ -2652,7 +2653,7 @@ function Hi({
                   !u
                 )
               ),
-              s.createElement(or, {
+              s.createElement(lr, {
                 parts: ["crown"],
                 value: t,
                 onChange: r,
@@ -2672,7 +2673,7 @@ function Hi({
                 { className: "ugsci-avatar-background-value" },
                 (y = (h = t.colors) == null ? void 0 : h.background) != null && y.startsWith("#") ? t.colors.background : "透明"
               ),
-              s.createElement(or, {
+              s.createElement(lr, {
                 parts: ["background"],
                 value: t,
                 onChange: r,
@@ -2698,7 +2699,7 @@ function Hi({
       i && s.createElement(
         "div",
         { className: "ugsci-avatar-editor-footer" },
-        s.createElement(Bi, {
+        s.createElement(Hi, {
           disabled: a,
           onClick: () => p({ colors: {} })
         })
@@ -2706,12 +2707,12 @@ function Hi({
     )
   );
 }
-function fl({
+function hl({
   expert: e,
   onRefresh: t,
   onDirtyChange: n
 }) {
-  const r = z().React, { useState: a, useEffect: i } = r, { Input: s, Select: l, Button: o, Alert: d, message: c } = z().antd, [u, m] = a(null), [p, b] = a(""), [g, f] = a(""), [h, y] = a(!1), [E, v] = a(!1), S = _t(e);
+  const r = $().React, { useState: a, useEffect: i } = r, { Input: s, Select: l, Button: o, Alert: d, message: c } = $().antd, [u, m] = a(null), [p, b] = a(""), [g, f] = a(""), [h, y] = a(!1), [E, v] = a(!1), k = Ct(e);
   i(() => {
     let x = !0;
     return Gn(e.agent.id, !0).then((R) => {
@@ -2730,8 +2731,8 @@ function fl({
     if (u) {
       y(!0);
       try {
-        const x = await Nr(e.agent.id, u);
-        m(x), b(JSON.stringify(x)), Ct(), t(), c.success("专家显示信息已保存");
+        const x = await Br(e.agent.id, u);
+        m(x), b(JSON.stringify(x)), Tt(), t(), c.success("专家显示信息已保存");
       } catch (x) {
         c.error(x.message || "保存失败，修改内容已保留");
       } finally {
@@ -2760,10 +2761,10 @@ function fl({
         },
         "专家头像工坊"
       ),
-      E && r.createElement(Hi, {
+      E && r.createElement(Ui, {
         name: u.display_name || e.agent.name,
-        value: kt({ ...e, presentation: u }),
-        suggested: kt({
+        value: _t({ ...e, presentation: u }),
+        suggested: _t({
           ...e,
           presentation: { ...u, avatar: null }
         }),
@@ -2803,8 +2804,8 @@ function fl({
           disabled: !!e.agent.managed_by_app,
           onChange: (x) => N("category", x === "auto" ? null : x),
           options: [
-            { value: "auto", label: `自动分类 · ${S.category}` },
-            ...Ri.slice(1).map((x) => ({
+            { value: "auto", label: `自动分类 · ${k.category}` },
+            ...Li.slice(1).map((x) => ({
               value: x,
               label: x
             }))
@@ -2819,7 +2820,7 @@ function fl({
           "aria-label": "专业方向",
           value: u.specialty,
           disabled: !!e.agent.managed_by_app,
-          placeholder: S.specialty,
+          placeholder: k.specialty,
           maxLength: 50,
           onChange: (x) => N("specialty", x.target.value)
         })
@@ -2831,7 +2832,7 @@ function fl({
         r.createElement(s.TextArea, {
           "aria-label": "卡片简介",
           value: u.summary,
-          placeholder: S.summary,
+          placeholder: k.summary,
           rows: 3,
           maxLength: 180,
           showCount: !0,
@@ -2855,16 +2856,16 @@ function fl({
     )
   ) : r.createElement("p", null, "正在读取显示配置…");
 }
-function Ui(e, t, n) {
-  const { useRef: r, useEffect: a } = z().React, i = r(null), s = JSON.stringify(t);
+function ji(e, t, n) {
+  const { useRef: r, useEffect: a } = $().React, i = r(null), s = JSON.stringify(t);
   return a(() => {
     e || (i.current === null && (i.current = s), n == null || n(i.current !== s));
   }, [e, s, n]), () => {
     i.current = s, n == null || n(!1);
   };
 }
-const yl = ["AGENTS.md", "SOUL.md", "PROFILE.md"];
-function hl({
+const bl = ["AGENTS.md", "SOUL.md", "PROFILE.md"];
+function vl({
   open: e,
   onClose: t,
   poolSkills: n,
@@ -2872,7 +2873,7 @@ function hl({
   loading: a,
   onInstall: i
 }) {
-  const s = z().React, { useState: l, useEffect: o, useMemo: d } = s, { Modal: c, Button: u, Empty: m, Spin: p, Input: b, Tag: g, Tooltip: f, Typography: h } = z().antd, { CheckOutlined: y, SearchOutlined: E } = z().antdIcons || {}, { Text: v } = h, [S, B] = l([]), [N, w] = l("");
+  const s = $().React, { useState: l, useEffect: o, useMemo: d } = s, { Modal: c, Button: u, Empty: m, Spin: p, Input: b, Tag: g, Tooltip: f, Typography: h } = $().antd, { CheckOutlined: y, SearchOutlined: E } = $().antdIcons || {}, { Text: v } = h, [k, B] = l([]), [N, w] = l("");
   o(() => {
     e && (B([]), w(""));
   }, [e]);
@@ -2880,19 +2881,19 @@ function hl({
     if (!N.trim()) return n;
     const T = N.toLowerCase();
     return n.filter(
-      ($) => {
+      (z) => {
         var F, C;
-        return $.name.toLowerCase().includes(T) || Oe($.name).toLowerCase().includes(T) || ((F = $.description) == null ? void 0 : F.toLowerCase().includes(T)) || ((C = $.tags) == null ? void 0 : C.some((I) => I.toLowerCase().includes(T)));
+        return z.name.toLowerCase().includes(T) || Ne(z.name).toLowerCase().includes(T) || ((F = z.description) == null ? void 0 : F.toLowerCase().includes(T)) || ((C = z.tags) == null ? void 0 : C.some((I) => I.toLowerCase().includes(T)));
       }
     );
   }, [n, N]), R = x.filter(
     (T) => !r.includes(T.name)
   ), H = (T) => {
     B(
-      ($) => $.includes(T) ? $.filter((F) => F !== T) : [...$, T]
+      (z) => z.includes(T) ? z.filter((F) => F !== T) : [...z, T]
     );
   }, _ = async () => {
-    S.length !== 0 && (await i(S), B([]));
+    k.length !== 0 && (await i(k), B([]));
   };
   return s.createElement(
     c,
@@ -2913,7 +2914,7 @@ function hl({
         s.createElement(
           v,
           { type: "secondary", style: { fontSize: 13 } },
-          `已选择 ${S.length} 个技能`
+          `已选择 ${k.length} 个技能`
         ),
         s.createElement(
           "div",
@@ -2924,9 +2925,9 @@ function hl({
             {
               type: "primary",
               onClick: _,
-              disabled: S.length === 0
+              disabled: k.length === 0
             },
-            S.length > 0 ? `添加 (${S.length})` : "添加"
+            k.length > 0 ? `添加 (${k.length})` : "添加"
           )
         )
       )
@@ -2989,7 +2990,7 @@ function hl({
         }
       },
       ...x.map((T) => {
-        const $ = S.includes(T.name), F = r.includes(T.name);
+        const z = k.includes(T.name), F = r.includes(T.name);
         return s.createElement(
           "div",
           {
@@ -2998,16 +2999,16 @@ function hl({
             style: {
               position: "relative",
               padding: "10px 12px",
-              border: `1px solid ${$ ? "#0072f5" : "var(--ant-color-border-secondary, #e8e8e8)"}`,
+              border: `1px solid ${z ? "#0072f5" : "var(--ant-color-border-secondary, #e8e8e8)"}`,
               borderRadius: 6,
               cursor: F ? "not-allowed" : "pointer",
               transition: "all 0.15s ease",
-              background: $ ? "rgba(0, 114, 245, 0.06)" : F ? "var(--ant-color-fill-quaternary, #fafafa)" : "var(--ant-color-bg-container, #fff)",
+              background: z ? "rgba(0, 114, 245, 0.06)" : F ? "var(--ant-color-fill-quaternary, #fafafa)" : "var(--ant-color-bg-container, #fff)",
               opacity: F ? 0.5 : 1,
               minHeight: 64
             }
           },
-          $ ? s.createElement(
+          z ? s.createElement(
             "span",
             {
               style: {
@@ -3048,7 +3049,7 @@ function hl({
                 alignItems: "center",
                 gap: 6,
                 marginBottom: 4,
-                paddingRight: F || $ ? 24 : 0
+                paddingRight: F || z ? 24 : 0
               }
             },
             s.createElement(
@@ -3058,7 +3059,7 @@ function hl({
             ),
             s.createElement(
               f,
-              { title: Oe(T.name) },
+              { title: Ne(T.name) },
               s.createElement(
                 v,
                 {
@@ -3070,7 +3071,7 @@ function hl({
                     whiteSpace: "nowrap"
                   }
                 },
-                Oe(T.name)
+                Ne(T.name)
               )
             )
           ),
@@ -3117,7 +3118,7 @@ function hl({
     )
   );
 }
-const Ra = `
+const La = `
 .ugsci-file-list-toolbar,.ugsci-file-list-toolbar>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;}
 .ugsci-file-list-toolbar{margin-bottom:16px;font-size:13px;}
 .ugsci-expert-files small{color:var(--expert-muted);font-size:12px;}
@@ -3175,7 +3176,7 @@ const Ra = `
 .ugsci-file-feedback{display:flex;flex:1;min-height:0;align-items:center;justify-content:center;padding:24px;}
 @media(max-width:900px){.ugsci-file-workbench-body{grid-template-columns:190px minmax(0,1fr);}.ugsci-file-document-heading{padding:18px;}.ugsci-file-viewbar,.ugsci-file-name{padding:0 18px 14px;}.ugsci-file-source textarea,.ugsci-file-preview{padding:18px;}}
 @media(max-width:680px){.ugsci-files-expanded [class*="-modal-content"]{height:calc(100dvh - 24px);}.ugsci-files-expanded .ugsci-expert-settings-identity{padding:10px 14px;}.ugsci-file-workbench-toolbar{padding:10px 14px;gap:8px;}.ugsci-file-workbench-title{display:none;}.ugsci-file-workbench-toolbar>button:last-child{margin-left:auto;}.ugsci-file-workbench-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);}.ugsci-file-nav{padding:8px;border-right:0;border-bottom:1px solid var(--expert-line);}.ugsci-file-nav-heading,.ugsci-file-nav>p{display:none;}.ugsci-file-nav nav{display:flex;gap:6px;max-height:80px;}.ugsci-file-nav-item{width:auto;min-width:155px;flex-shrink:0;padding:8px;margin:0;}.ugsci-file-nav-item>small{display:none;}.ugsci-file-nav-item[aria-current=page]{box-shadow:inset 0 -2px var(--expert-primary);}.ugsci-file-document-heading{padding:12px 14px;}.ugsci-file-document-heading h3{font-size:16px;}.ugsci-file-viewbar{padding:0 14px 12px;}.ugsci-file-view-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(90px,1fr) minmax(90px,1fr);}.ugsci-file-view-split .ugsci-file-preview{border-left:0;border-top:1px solid var(--expert-line);}.ugsci-file-document-footer{padding:10px 14px;flex-wrap:wrap;}.ugsci-file-name{padding:0 14px 12px;}.ugsci-file-name input{width:100%;}.ugsci-file-source textarea,.ugsci-file-preview{padding:14px;}.ugsci-file-workbench :is(button,[class*="-segmented-item"]){min-height:36px;}.ugsci-file-workbench button[role=switch]{min-height:16px;}}
-`, Jt = "__new_markdown__", lr = {
+`, Jt = "__new_markdown__", cr = {
   "AGENTS.md": "行为规则与工作约定",
   "SOUL.md": "角色定位与表达风格",
   "PROFILE.md": "身份与背景资料",
@@ -3186,7 +3187,7 @@ const Ra = `
 function Qt(e) {
   return e.isNew ? !!(e.name || e.content) : e.content !== e.baseline;
 }
-function bl({
+function El({
   agentId: e,
   systemPromptFiles: t,
   onRefresh: n,
@@ -3194,7 +3195,7 @@ function bl({
   onEditorOpenChange: a,
   onSavingChange: i
 }) {
-  const s = z().React, { useState: l, useEffect: o, useRef: d } = s, {
+  const s = $().React, { useState: l, useEffect: o, useRef: d } = s, {
     Button: c,
     Input: u,
     List: m,
@@ -3206,37 +3207,37 @@ function bl({
     Alert: y,
     Modal: E,
     message: v
-  } = z().antd, [S, B] = E.useModal(), [N, w] = l([]), [x, R] = l(!0), [H, _] = l(""), [T, $] = l(t), [F, C] = l(!1), [I, L] = l({}), [M, P] = l(null), [W, G] = l("split"), [U, Q] = l(!1), [D, Y] = l(""), ne = d(!0), re = d(0), se = d(/* @__PURE__ */ new Map()), X = d(0), pe = d(!1), ye = Object.values(I).some(Qt), q = M ? I[M] : void 0;
-  o(() => (ne.current = !0, () => {
-    ne.current = !1;
+  } = $().antd, [k, B] = E.useModal(), [N, w] = l([]), [x, R] = l(!0), [H, _] = l(""), [T, z] = l(t), [F, C] = l(!1), [I, L] = l({}), [M, P] = l(null), [W, G] = l("split"), [U, Q] = l(!1), [D, ee] = l(""), te = d(!0), ae = d(0), oe = d(/* @__PURE__ */ new Map()), X = d(0), me = d(!1), fe = Object.values(I).some(Qt), q = M ? I[M] : void 0;
+  o(() => (te.current = !0, () => {
+    te.current = !1;
   }), []), o(() => {
-    r == null || r(ye);
-  }, [ye, r]), o(() => {
+    r == null || r(fe);
+  }, [fe, r]), o(() => {
     i == null || i(U || F);
   }, [U, F, i]), o(() => {
-    pe.current || $(t);
+    me.current || z(t);
   }, [t]);
   async function j() {
-    const Z = ++re.current;
+    const J = ++ae.current;
     R(!0), _(""), Vn(e);
     try {
-      const A = await Vo(e);
-      ne.current && Z === re.current && w(A);
+      const A = await Go(e);
+      te.current && J === ae.current && w(A);
     } catch (A) {
-      ne.current && Z === re.current && _(A.message || "加载工作区文档失败");
+      te.current && J === ae.current && _(A.message || "加载工作区文档失败");
     } finally {
-      ne.current && Z === re.current && R(!1);
+      te.current && J === ae.current && R(!1);
     }
   }
   o(() => {
     j();
   }, [e]);
-  async function ge(Z) {
+  async function pe(J) {
     const A = ++X.current;
-    se.current.set(Z, A), L((O) => ({
+    oe.current.set(J, A), L((O) => ({
       ...O,
-      [Z]: {
-        name: Z,
+      [J]: {
+        name: J,
         content: "",
         baseline: "",
         isNew: !1,
@@ -3245,44 +3246,44 @@ function bl({
       }
     }));
     try {
-      const O = await he(
-        `/workspace/files/${encodeURIComponent(Z)}`,
+      const O = await ye(
+        `/workspace/files/${encodeURIComponent(J)}`,
         {
           headers: { "X-Agent-Id": e },
           bypassCache: !0
         }
       );
-      if (!ne.current || se.current.get(Z) !== A)
+      if (!te.current || oe.current.get(J) !== A)
         return;
       L((K) => ({
         ...K,
-        [Z]: {
-          ...K[Z],
+        [J]: {
+          ...K[J],
           content: O.content || "",
           baseline: O.content || "",
           loading: !1
         }
       }));
     } catch (O) {
-      if (!ne.current || se.current.get(Z) !== A)
+      if (!te.current || oe.current.get(J) !== A)
         return;
       L((K) => ({
         ...K,
-        [Z]: {
-          ...K[Z],
+        [J]: {
+          ...K[J],
           loading: !1,
           error: O.message || "读取文件失败"
         }
       }));
     }
   }
-  function we(Z) {
-    a == null || a(!0), P(Z), Y(""), I[Z] || ge(Z);
+  function we(J) {
+    a == null || a(!0), P(J), ee(""), I[J] || pe(J);
   }
   function ve() {
     a == null || a(!0), L(
-      (Z) => Z[Jt] ? Z : {
-        ...Z,
+      (J) => J[Jt] ? J : {
+        ...J,
         [Jt]: {
           name: "",
           content: "",
@@ -3292,53 +3293,53 @@ function bl({
           error: ""
         }
       }
-    ), P(Jt), Y("");
+    ), P(Jt), ee("");
   }
-  function ue(Z) {
+  function de(J) {
     M && (L((A) => ({
       ...A,
-      [M]: { ...A[M], ...Z }
-    })), Y(""));
+      [M]: { ...A[M], ...J }
+    })), ee(""));
   }
-  function Se() {
-    if (pe.current) return;
-    const Z = () => {
-      se.current.clear(), a == null || a(!1), L({}), P(null), Y("");
+  function ke() {
+    if (me.current) return;
+    const J = () => {
+      oe.current.clear(), a == null || a(!1), L({}), P(null), ee("");
     };
-    if (!ye) return Z();
-    S.confirm({
+    if (!fe) return J();
+    k.confirm({
       title: "还有未保存的文档修改",
       content: "返回将放弃所有文档草稿，已保存的文件会保留。",
       okText: "放弃修改并返回",
       cancelText: "继续编辑",
-      onOk: Z
+      onOk: J
     });
   }
-  async function xe(Z, A) {
-    if (pe.current) return;
-    if (!A && Z === "AGENTS.md") {
+  async function xe(J, A) {
+    if (me.current) return;
+    if (!A && J === "AGENTS.md") {
       v.warning("AGENTS.md 是核心配置文件，不能取消挂载");
       return;
     }
-    const O = T, K = A ? [.../* @__PURE__ */ new Set([...O, Z])] : O.filter((V) => V !== Z);
-    pe.current = !0, C(!0), $(K);
+    const O = T, K = A ? [.../* @__PURE__ */ new Set([...O, J])] : O.filter((V) => V !== J);
+    me.current = !0, C(!0), z(K);
     try {
-      if (await Zo(e, K), !ne.current) return;
+      if (await Qo(e, K), !te.current) return;
       v.success(A ? "已挂载到系统提示" : "已取消挂载"), n();
     } catch (V) {
-      if (!ne.current) return;
-      $(O), v.error(V.message || "更新挂载失败");
+      if (!te.current) return;
+      z(O), v.error(V.message || "更新挂载失败");
     } finally {
-      pe.current = !1, ne.current && C(!1);
+      me.current = !1, te.current && C(!1);
     }
   }
-  async function Ie() {
-    if (!M || !q || q.loading || q.error || !Qt(q) || pe.current)
+  async function Me() {
+    if (!M || !q || q.loading || q.error || !Qt(q) || me.current)
       return;
-    const Z = M, A = q;
+    const J = M, A = q;
     let O;
     try {
-      if (O = Wo(A.name), A.isNew && N.some(
+      if (O = Jo(A.name), A.isNew && N.some(
         (K) => K.filename.toLowerCase() === O.toLowerCase()
       ))
         throw new Error("同名文件已存在，请更换文件名");
@@ -3346,47 +3347,47 @@ function bl({
       if (new TextEncoder().encode(A.content).length > 1024 * 1024)
         throw new Error("文档内容不能超过 1 MB");
     } catch (K) {
-      Y(K.message);
+      ee(K.message);
       return;
     }
-    pe.current = !0, Q(!0), Y("");
+    me.current = !0, Q(!0), ee("");
     try {
       if (A.isNew) {
-        const K = await Fo(
+        const K = await Wo(
           e,
           O,
           A.content,
           !0
         );
-        if (!ne.current) return;
-        $(K.system_prompt_files);
-      } else await Ot(e, O, A.content);
-      if (!ne.current) return;
+        if (!te.current) return;
+        z(K.system_prompt_files);
+      } else await Bt(e, O, A.content);
+      if (!te.current) return;
       L((K) => {
         const V = { ...K };
         return V[O] = {
-          ...K[Z],
+          ...K[J],
           name: O,
           baseline: A.content,
           isNew: !1
-        }, Z !== O && delete V[Z], V;
-      }), P((K) => K === Z ? O : K), v.success("文档已保存"), j(), n();
+        }, J !== O && delete V[J], V;
+      }), P((K) => K === J ? O : K), v.success("文档已保存"), j(), n();
     } catch (K) {
-      ne.current && Y(K.message || "保存失败，请重试");
+      te.current && ee(K.message || "保存失败，请重试");
     } finally {
-      pe.current = !1, ne.current && Q(!1);
+      me.current = !1, te.current && Q(!1);
     }
   }
-  const _e = (Z) => /* @__PURE__ */ s.createElement(
+  const Ee = (J) => /* @__PURE__ */ s.createElement(
     p,
     {
-      "aria-label": `挂载 ${Z}`,
+      "aria-label": `挂载 ${J}`,
       size: "small",
-      checked: T.includes(Z),
-      disabled: U || F || Z === "AGENTS.md",
-      onChange: (A) => void xe(Z, A)
+      checked: T.includes(J),
+      disabled: U || F || J === "AGENTS.md",
+      onChange: (A) => void xe(J, A)
     }
-  ), oe = /* @__PURE__ */ s.createElement(c, { onClick: ve, disabled: U || F }, "新建 Markdown 文档"), te = H ? /* @__PURE__ */ s.createElement(
+  ), ge = /* @__PURE__ */ s.createElement(c, { onClick: ve, disabled: U || F }, "新建 Markdown 文档"), ne = H ? /* @__PURE__ */ s.createElement(
     y,
     {
       type: "error",
@@ -3396,7 +3397,7 @@ function bl({
     }
   ) : null;
   if (M === null)
-    return /* @__PURE__ */ s.createElement("div", { className: "ugsci-expert-files" }, /* @__PURE__ */ s.createElement("style", null, Ra), B, /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-list-toolbar" }, /* @__PURE__ */ s.createElement("span", null, "工作区文档 (", N.length, ")", " ", /* @__PURE__ */ s.createElement("small", null, "· ", T.length, " 个已挂载")), /* @__PURE__ */ s.createElement("div", null, /* @__PURE__ */ s.createElement(c, { onClick: () => void j(), loading: x }, "刷新"), oe)), te, /* @__PURE__ */ s.createElement(g, { spinning: x }, /* @__PURE__ */ s.createElement(
+    return /* @__PURE__ */ s.createElement("div", { className: "ugsci-expert-files" }, /* @__PURE__ */ s.createElement("style", null, La), B, /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-list-toolbar" }, /* @__PURE__ */ s.createElement("span", null, "工作区文档 (", N.length, ")", " ", /* @__PURE__ */ s.createElement("small", null, "· ", T.length, " 个已挂载")), /* @__PURE__ */ s.createElement("div", null, /* @__PURE__ */ s.createElement(c, { onClick: () => void j(), loading: x }, "刷新"), ge)), ne, /* @__PURE__ */ s.createElement(g, { spinning: x }, /* @__PURE__ */ s.createElement(
       m,
       {
         dataSource: N,
@@ -3409,7 +3410,7 @@ function bl({
             }
           )
         },
-        renderItem: (Z) => /* @__PURE__ */ s.createElement(
+        renderItem: (J) => /* @__PURE__ */ s.createElement(
           m.Item,
           {
             actions: [
@@ -3418,8 +3419,8 @@ function bl({
                 {
                   key: "edit",
                   type: "link",
-                  "aria-label": `编辑 ${Z.filename}`,
-                  onClick: () => we(Z.filename)
+                  "aria-label": `编辑 ${J.filename}`,
+                  onClick: () => we(J.filename)
                 },
                 "编辑"
               )
@@ -3428,20 +3429,20 @@ function bl({
           /* @__PURE__ */ s.createElement(
             m.Item.Meta,
             {
-              title: /* @__PURE__ */ s.createElement("span", null, Z.filename, " ", /* @__PURE__ */ s.createElement(b, null, yl.includes(Z.filename) ? "内置" : "工作文档")),
-              description: `${lr[Z.filename] || "自定义参考文档"} · ${(Z.size / 1024).toFixed(1)} KB · 修改于 ${new Date(
-                Z.modified_time
+              title: /* @__PURE__ */ s.createElement("span", null, J.filename, " ", /* @__PURE__ */ s.createElement(b, null, bl.includes(J.filename) ? "内置" : "工作文档")),
+              description: `${cr[J.filename] || "自定义参考文档"} · ${(J.size / 1024).toFixed(1)} KB · 修改于 ${new Date(
+                J.modified_time
               ).toLocaleString()}`
             }
           ),
-          _e(Z.filename)
+          Ee(J.filename)
         )
       }
     )));
-  const le = [
-    ...N.map((Z) => Z.filename),
+  const re = [
+    ...N.map((J) => J.filename),
     ...Object.keys(I).filter(
-      (Z) => !N.some((A) => A.filename === Z)
+      (J) => !N.some((A) => A.filename === J)
     )
   ];
   return /* @__PURE__ */ s.createElement(
@@ -3451,9 +3452,9 @@ function bl({
       role: "region",
       "aria-label": "专家文档工作台"
     },
-    /* @__PURE__ */ s.createElement("style", null, Ra),
+    /* @__PURE__ */ s.createElement("style", null, La),
     B,
-    /* @__PURE__ */ s.createElement("header", { className: "ugsci-file-workbench-toolbar" }, /* @__PURE__ */ s.createElement(c, { onClick: Se, disabled: U || F }, "返回专家设置"), /* @__PURE__ */ s.createElement("span", { className: "ugsci-file-workbench-title" }, "文件与提示词"), oe),
+    /* @__PURE__ */ s.createElement("header", { className: "ugsci-file-workbench-toolbar" }, /* @__PURE__ */ s.createElement(c, { onClick: ke, disabled: U || F }, "返回专家设置"), /* @__PURE__ */ s.createElement("span", { className: "ugsci-file-workbench-title" }, "文件与提示词"), ge),
     /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-workbench-body" }, /* @__PURE__ */ s.createElement("aside", { className: "ugsci-file-nav", "aria-label": "工作区文档" }, /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-nav-heading" }, /* @__PURE__ */ s.createElement("strong", null, "工作区文档"), /* @__PURE__ */ s.createElement(
       c,
       {
@@ -3462,29 +3463,29 @@ function bl({
         loading: x
       },
       "刷新"
-    )), te, /* @__PURE__ */ s.createElement("nav", null, le.map((Z) => {
-      const A = I[Z], O = (A == null ? void 0 : A.name) || (Z === Jt ? "未命名文档" : Z);
+    )), ne, /* @__PURE__ */ s.createElement("nav", null, re.map((J) => {
+      const A = I[J], O = (A == null ? void 0 : A.name) || (J === Jt ? "未命名文档" : J);
       return /* @__PURE__ */ s.createElement(
         "button",
         {
-          key: Z,
+          key: J,
           type: "button",
           className: "ugsci-file-nav-item",
           disabled: U || F,
-          "aria-current": M === Z ? "page" : void 0,
-          onClick: () => we(Z)
+          "aria-current": M === J ? "page" : void 0,
+          onClick: () => we(J)
         },
-        /* @__PURE__ */ s.createElement("span", null, O, /* @__PURE__ */ s.createElement("small", null, A && Qt(A) ? "未保存" : T.includes(Z) ? "已挂载" : "未挂载")),
-        /* @__PURE__ */ s.createElement("small", null, lr[Z] || (Z === Jt ? "保存后自动挂载" : "自定义参考文档"))
+        /* @__PURE__ */ s.createElement("span", null, O, /* @__PURE__ */ s.createElement("small", null, A && Qt(A) ? "未保存" : T.includes(J) ? "已挂载" : "未挂载")),
+        /* @__PURE__ */ s.createElement("small", null, cr[J] || (J === Jt ? "保存后自动挂载" : "自定义参考文档"))
       );
-    })), /* @__PURE__ */ s.createElement("p", null, "已挂载的文件会加入专家的系统提示。")), /* @__PURE__ */ s.createElement("main", { className: "ugsci-file-document" }, /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-document-heading" }, /* @__PURE__ */ s.createElement("div", null, /* @__PURE__ */ s.createElement("h3", null, q != null && q.isNew ? "新建文档" : M), /* @__PURE__ */ s.createElement("p", null, lr[M] || "自定义参考文档")), q && !q.isNew && /* @__PURE__ */ s.createElement("label", { className: "ugsci-file-mount" }, "加入系统提示 ", _e(M))), (q == null ? void 0 : q.isNew) && /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-name" }, /* @__PURE__ */ s.createElement("label", { htmlFor: "ugsci-new-document-name" }, "文件名"), /* @__PURE__ */ s.createElement(
+    })), /* @__PURE__ */ s.createElement("p", null, "已挂载的文件会加入专家的系统提示。")), /* @__PURE__ */ s.createElement("main", { className: "ugsci-file-document" }, /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-document-heading" }, /* @__PURE__ */ s.createElement("div", null, /* @__PURE__ */ s.createElement("h3", null, q != null && q.isNew ? "新建文档" : M), /* @__PURE__ */ s.createElement("p", null, cr[M] || "自定义参考文档")), q && !q.isNew && /* @__PURE__ */ s.createElement("label", { className: "ugsci-file-mount" }, "加入系统提示 ", Ee(M))), (q == null ? void 0 : q.isNew) && /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-name" }, /* @__PURE__ */ s.createElement("label", { htmlFor: "ugsci-new-document-name" }, "文件名"), /* @__PURE__ */ s.createElement(
       u,
       {
         id: "ugsci-new-document-name",
         value: q.name,
         disabled: U,
         placeholder: "例如 REFERENCE.md",
-        onChange: (Z) => ue({ name: Z.target.value })
+        onChange: (J) => de({ name: J.target.value })
       }
     ), /* @__PURE__ */ s.createElement("small", null, "保存后自动挂载到系统提示")), /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-viewbar" }, /* @__PURE__ */ s.createElement(
       h,
@@ -3496,7 +3497,7 @@ function bl({
           { label: "预览", value: "preview" }
         ],
         value: W,
-        onChange: (Z) => G(Z)
+        onChange: (J) => G(J)
       }
     ), /* @__PURE__ */ s.createElement("small", null, "Markdown")), D && /* @__PURE__ */ s.createElement(y, { type: "error", showIcon: !0, message: D }), q != null && q.loading ? /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-feedback" }, /* @__PURE__ */ s.createElement(g, null), /* @__PURE__ */ s.createElement("span", { role: "status" }, "正在读取文档")) : q != null && q.error ? /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-feedback" }, /* @__PURE__ */ s.createElement(
       y,
@@ -3504,7 +3505,7 @@ function bl({
         type: "error",
         showIcon: !0,
         message: q.error,
-        action: /* @__PURE__ */ s.createElement(c, { onClick: () => void ge(M) }, "重新读取")
+        action: /* @__PURE__ */ s.createElement(c, { onClick: () => void pe(M) }, "重新读取")
       }
     )) : q && /* @__PURE__ */ s.createElement("div", { className: `ugsci-file-editors ugsci-file-view-${W}` }, W !== "preview" && /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-source" }, /* @__PURE__ */ s.createElement(
       u.TextArea,
@@ -3512,9 +3513,9 @@ function bl({
         "aria-label": "Markdown 源码",
         spellCheck: !1,
         value: q.content,
-        onChange: (Z) => ue({ content: Z.target.value }),
-        onKeyDown: (Z) => {
-          (Z.ctrlKey || Z.metaKey) && Z.key.toLowerCase() === "s" && (Z.preventDefault(), Ie());
+        onChange: (J) => de({ content: J.target.value }),
+        onKeyDown: (J) => {
+          (J.ctrlKey || J.metaKey) && J.key.toLowerCase() === "s" && (J.preventDefault(), Me());
         }
       }
     )), W !== "source" && /* @__PURE__ */ s.createElement(
@@ -3523,10 +3524,10 @@ function bl({
         className: "ugsci-file-preview",
         "aria-label": "Markdown 预览",
         style: {
-          whiteSpace: z().ReactMarkdown && z().remarkGfm ? "normal" : "pre-wrap"
+          whiteSpace: $().ReactMarkdown && $().remarkGfm ? "normal" : "pre-wrap"
         }
       },
-      q.content ? St(q.content, s) : /* @__PURE__ */ s.createElement(
+      q.content ? kt(q.content, s) : /* @__PURE__ */ s.createElement(
         f,
         {
           description: "输入 Markdown 后在这里预览",
@@ -3540,7 +3541,7 @@ function bl({
       {
         type: "primary",
         style: Xe,
-        onClick: () => void Ie(),
+        onClick: () => void Me(),
         loading: U,
         disabled: !q || q.loading || !!q.error || F || !Qt(q)
       },
@@ -3548,7 +3549,7 @@ function bl({
     ))))
   );
 }
-const Bt = {
+const Ut = {
   marginBottom: 4,
   fontSize: 13,
   fontWeight: 500,
@@ -3556,28 +3557,28 @@ const Bt = {
   display: "flex",
   alignItems: "center",
   gap: 4
-}, ji = { marginBottom: 16 }, Di = {
+}, Di = { marginBottom: 16 }, qi = {
   display: "grid",
   gridTemplateColumns: "1fr 1fr",
   gap: "0 16px",
   marginBottom: 16
-}, La = {
+}, Pa = {
   fontSize: 13,
   fontWeight: 600,
   color: "var(--app-text, var(--ant-color-text))",
   marginBottom: 12,
   paddingBottom: 8,
   borderBottom: "1px solid var(--app-border, var(--ant-color-border-secondary))"
-}, qi = {
+}, Vi = {
   fontSize: 12,
   color: "var(--app-text-secondary, var(--ant-color-text-secondary))",
   marginLeft: 8
 };
-function vl({
+function wl({
   agentId: e,
   onDirtyChange: t
 }) {
-  const n = z().React, { useState: r, useEffect: a, useCallback: i } = n, {
+  const n = $().React, { useState: r, useEffect: a, useCallback: i } = n, {
     Switch: s,
     InputNumber: l,
     Select: o,
@@ -3586,7 +3587,7 @@ function vl({
     Space: u,
     Typography: m,
     message: p
-  } = z().antd, { PlayCircleOutlined: b, SaveOutlined: g } = z().antdIcons || {}, { Text: f } = m, [h, y] = r(!0), [E, v] = r(!1), [S, B] = r(!1), [N, w] = r(!1), [x, R] = r(6), [H, _] = r("h"), [T, $] = r("main"), [F, C] = r(300), [I, L] = r(!1), [M, P] = r("08:00"), [W, G] = r("22:00"), U = Ui(
+  } = $().antd, { PlayCircleOutlined: b, SaveOutlined: g } = $().antdIcons || {}, { Text: f } = m, [h, y] = r(!0), [E, v] = r(!1), [k, B] = r(!1), [N, w] = r(!1), [x, R] = r(6), [H, _] = r("h"), [T, z] = r("main"), [F, C] = r(300), [I, L] = r(!1), [M, P] = r("08:00"), [W, G] = r("22:00"), U = ji(
     h,
     {
       enabled: N,
@@ -3600,13 +3601,13 @@ function vl({
     },
     t
   ), Q = i(async () => {
-    var X, pe;
+    var X, me;
     y(!0);
     try {
-      const ye = await rl(e), q = tl(ye.every ?? "6h");
-      w(ye.enabled ?? !1), R(q.number), _(q.unit), $(ye.target ?? "main"), C(ye.timeoutSeconds ?? 300), L(!!ye.activeHours), P(((X = ye.activeHours) == null ? void 0 : X.start) ?? "08:00"), G(((pe = ye.activeHours) == null ? void 0 : pe.end) ?? "22:00");
-    } catch (ye) {
-      p.error(ye.message || "加载心跳配置失败");
+      const fe = await il(e), q = rl(fe.every ?? "6h");
+      w(fe.enabled ?? !1), R(q.number), _(q.unit), z(fe.target ?? "main"), C(fe.timeoutSeconds ?? 300), L(!!fe.activeHours), P(((X = fe.activeHours) == null ? void 0 : X.start) ?? "08:00"), G(((me = fe.activeHours) == null ? void 0 : me.end) ?? "22:00");
+    } catch (fe) {
+      p.error(fe.message || "加载心跳配置失败");
     } finally {
       y(!1);
     }
@@ -3617,9 +3618,9 @@ function vl({
   const D = async () => {
     v(!0);
     try {
-      await al(e, {
+      await sl(e, {
         enabled: N,
-        every: nl({ number: x, unit: H }),
+        every: al({ number: x, unit: H }),
         target: T,
         timeoutSeconds: F,
         activeHours: I && M && W ? { start: M, end: W } : void 0
@@ -3629,10 +3630,10 @@ function vl({
     } finally {
       v(!1);
     }
-  }, Y = async () => {
+  }, ee = async () => {
     B(!0);
     try {
-      await il(e), p.success("已触发心跳检查");
+      await ol(e), p.success("已触发心跳检查");
     } catch (X) {
       p.error(X.message || "触发心跳失败");
     } finally {
@@ -3645,38 +3646,38 @@ function vl({
       { style: { textAlign: "center", padding: 40 } },
       n.createElement(c, { size: "large" })
     );
-  const ne = (X, pe, ye) => n.createElement(
+  const te = (X, me, fe) => n.createElement(
     "div",
-    { style: ji },
-    n.createElement("div", { style: Bt }, X),
-    pe,
-    ye ? n.createElement(
+    { style: Di },
+    n.createElement("div", { style: Ut }, X),
+    me,
+    fe ? n.createElement(
       f,
-      { type: "secondary", style: qi },
-      ye
+      { type: "secondary", style: Vi },
+      fe
     ) : null
-  ), re = (X, pe, ye, q) => n.createElement(
+  ), ae = (X, me, fe, q) => n.createElement(
     "div",
-    { className: "ugsci-config-pair", style: Di },
+    { className: "ugsci-config-pair", style: qi },
     n.createElement(
       "div",
       null,
-      n.createElement("div", { style: Bt }, X),
-      pe
+      n.createElement("div", { style: Ut }, X),
+      me
     ),
     n.createElement(
       "div",
       null,
-      n.createElement("div", { style: Bt }, ye),
+      n.createElement("div", { style: Ut }, fe),
       q
     )
-  ), { Divider: se } = z().antd;
+  ), { Divider: oe } = $().antd;
   return n.createElement(
     "div",
     { style: { paddingBottom: 8 } },
     // ── Section: 基本设置 ──
-    n.createElement("div", { style: La }, "基本设置"),
-    ne(
+    n.createElement("div", { style: Pa }, "基本设置"),
+    te(
       "启用心跳",
       n.createElement(s, {
         checked: N,
@@ -3684,7 +3685,7 @@ function vl({
       }),
       N ? "已启用，专家将定期自检" : "已停用"
     ),
-    re(
+    ae(
       "检查频率",
       n.createElement(
         u,
@@ -3708,7 +3709,7 @@ function vl({
       "心跳目标",
       n.createElement(o, {
         value: T,
-        onChange: (X) => $(X),
+        onChange: (X) => z(X),
         style: { width: "100%" },
         options: [
           { value: "main", label: "主会话 (main)" },
@@ -3717,7 +3718,7 @@ function vl({
         ]
       })
     ),
-    ne(
+    te(
       "超时时间 (秒)",
       n.createElement(l, {
         min: 1,
@@ -3728,9 +3729,9 @@ function vl({
       })
     ),
     // ── Section: 活跃时段 ──
-    n.createElement(se, { style: { margin: "8px 0 16px" } }),
-    n.createElement("div", { style: La }, "活跃时段"),
-    ne(
+    n.createElement(oe, { style: { margin: "8px 0 16px" } }),
+    n.createElement("div", { style: Pa }, "活跃时段"),
+    te(
       "启用活跃时段限制",
       n.createElement(s, {
         checked: I,
@@ -3738,7 +3739,7 @@ function vl({
       }),
       "仅在指定时段内触发心跳"
     ),
-    I ? re(
+    I ? ae(
       "开始时间",
       n.createElement("input", {
         type: "time",
@@ -3792,19 +3793,19 @@ function vl({
         d,
         {
           icon: b ? n.createElement(b) : void 0,
-          loading: S,
-          onClick: Y
+          loading: k,
+          onClick: ee
         },
         "立即执行"
       )
     )
   );
 }
-function El({
+function xl({
   agentId: e,
   onRefresh: t
 }) {
-  const n = z().React, { useState: r, useEffect: a, useCallback: i } = n, {
+  const n = $().React, { useState: r, useEffect: a, useCallback: i } = n, {
     List: s,
     Tag: l,
     Switch: o,
@@ -3813,7 +3814,7 @@ function El({
     Spin: u,
     Typography: m,
     message: p
-  } = z().antd, { PlusOutlined: b, ReloadOutlined: g, DeleteOutlined: f } = z().antdIcons || {}, { Text: h, Paragraph: y } = m, [E, v] = r([]), [S, B] = r(!0), [N, w] = r(!1), [x, R] = r([]), [H, _] = r(!1), T = i(async () => {
+  } = $().antd, { PlusOutlined: b, ReloadOutlined: g, DeleteOutlined: f } = $().antdIcons || {}, { Text: h, Paragraph: y } = m, [E, v] = r([]), [k, B] = r(!0), [N, w] = r(!1), [x, R] = r([]), [H, _] = r(!1), T = i(async () => {
     B(!0);
     try {
       const M = await Zn(e);
@@ -3827,10 +3828,10 @@ function El({
   a(() => {
     T();
   }, [T]);
-  const $ = async () => {
+  const z = async () => {
     w(!0), _(!0);
     try {
-      const M = await Hr(!0);
+      const M = await Ur(!0);
       R(M);
     } catch (M) {
       p.error(M.message || "加载技能池失败");
@@ -3841,7 +3842,7 @@ function El({
     let P = 0, W = 0;
     for (const G of M)
       try {
-        await Li(e, G), P++;
+        await Pi(e, G), P++;
       } catch {
         W++;
       }
@@ -3850,18 +3851,18 @@ function El({
     ), T(), t()) : W > 0 && p.error("添加技能失败"), w(!1);
   }, C = async (M, P) => {
     try {
-      P ? await Pi(e, M.name) : await Ni(e, M.name), p.success(P ? "已启用" : "已停用"), T(), t();
+      P ? await Oi(e, M.name) : await Bi(e, M.name), p.success(P ? "已启用" : "已停用"), T(), t();
     } catch (W) {
       p.error(W.message || "操作失败");
     }
   }, I = async (M) => {
     try {
-      await Oi(e, M), p.success(`技能「${M}」已移除`), T(), t();
+      await Ni(e, M), p.success(`技能「${M}」已移除`), T(), t();
     } catch (P) {
       p.error(P.message || "移除技能失败");
     }
   };
-  if (S)
+  if (k)
     return n.createElement(
       "div",
       { style: { textAlign: "center", padding: 40 } },
@@ -3895,7 +3896,7 @@ function El({
             size: "small",
             icon: g ? n.createElement(g) : void 0,
             onClick: () => {
-              Ct(), T();
+              Tt(), T();
             }
           },
           "刷新"
@@ -3906,7 +3907,7 @@ function El({
             type: "primary",
             size: "small",
             icon: b ? n.createElement(b) : void 0,
-            onClick: $,
+            onClick: z,
             style: Xe
           },
           "从技能池添加"
@@ -3963,7 +3964,7 @@ function El({
             n.createElement(
               h,
               { strong: !0 },
-              Oe(M.name)
+              Ne(M.name)
             ),
             M.version_text ? n.createElement(
               l,
@@ -3983,7 +3984,7 @@ function El({
         )
       )
     }),
-    n.createElement(hl, {
+    n.createElement(vl, {
       open: N,
       onClose: () => w(!1),
       poolSkills: x,
@@ -3993,12 +3994,12 @@ function El({
     })
   );
 }
-function wl({
+function Sl({
   agentId: e,
   onRefresh: t,
   isActive: n
 }) {
-  const r = z().React, { useState: a, useEffect: i, useCallback: s } = r, {
+  const r = $().React, { useState: a, useEffect: i, useCallback: s } = r, {
     List: l,
     Tag: o,
     Button: d,
@@ -4008,7 +4009,7 @@ function wl({
     Input: p,
     Typography: b,
     message: g
-  } = z().antd, { PlusOutlined: f, ReloadOutlined: h, DeleteOutlined: y } = z().antdIcons || {}, { Text: E, Paragraph: v } = b, { TextArea: S } = p, [B, N] = a([]), [w, x] = a(!0), [R, H] = a(!1), [_, T] = a(`{
+  } = $().antd, { PlusOutlined: f, ReloadOutlined: h, DeleteOutlined: y } = $().antdIcons || {}, { Text: E, Paragraph: v } = b, { TextArea: k } = p, [B, N] = a([]), [w, x] = a(!0), [R, H] = a(!1), [_, T] = a(`{
   "mcpServers": {
     "example-client": {
       "command": "npx",
@@ -4016,10 +4017,10 @@ function wl({
       "env": {}
     }
   }
-}`), [$, F] = a(!1), C = s(async () => {
+}`), [z, F] = a(!1), C = s(async () => {
     x(!0);
     try {
-      const P = await Ur(e);
+      const P = await jr(e);
       N(P);
     } catch (P) {
       g.error(P.message || "加载 MCP 失败"), N([]);
@@ -4034,13 +4035,13 @@ function wl({
   }, [n, C]);
   const I = async (P) => {
     try {
-      await Yo(e, P), g.success("已切换 MCP 状态"), C(), t();
+      await tl(e, P), g.success("已切换 MCP 状态"), C(), t();
     } catch (W) {
       g.error(W.message || "切换失败");
     }
   }, L = async (P) => {
     try {
-      await Xo(e, P), g.success(`MCP「${P}」已移除`), C(), t();
+      await el(e, P), g.success(`MCP「${P}」已移除`), C(), t();
     } catch (W) {
       g.error(W.message || "移除 MCP 失败");
     }
@@ -4053,14 +4054,14 @@ function wl({
         return;
       }
       for (const [U, Q] of G) {
-        const D = Q, Y = D.url ? "streamable_http" : "stdio";
-        await jr(e, {
+        const D = Q, ee = D.url ? "streamable_http" : "stdio";
+        await Dr(e, {
           client_key: U,
           client: {
             name: D.name || U,
             description: D.description || "",
             enabled: !0,
-            transport: Y,
+            transport: ee,
             url: D.url || "",
             command: D.command || "",
             args: D.args || [],
@@ -4108,7 +4109,7 @@ function wl({
             size: "small",
             icon: h ? r.createElement(h) : void 0,
             onClick: () => {
-              Ct(), C();
+              Tt(), C();
             }
           },
           "刷新"
@@ -4226,7 +4227,7 @@ function wl({
         title: "添加 MCP 客户端 (JSON)",
         onCancel: () => H(!1),
         onOk: M,
-        confirmLoading: $,
+        confirmLoading: z,
         okText: "创建",
         width: 560
       },
@@ -4241,7 +4242,7 @@ function wl({
         },
         "粘贴 MCP 配置 JSON（支持 mcpServers 格式），将创建到当前专家工作区："
       ),
-      r.createElement(S, {
+      r.createElement(k, {
         value: _,
         onChange: (P) => T(P.target.value),
         rows: 12,
@@ -4250,11 +4251,11 @@ function wl({
     )
   );
 }
-function xl({
+function kl({
   agentId: e,
   onDirtyChange: t
 }) {
-  const n = z().React, { useState: r, useEffect: a, useCallback: i, useRef: s } = n, {
+  const n = $().React, { useState: r, useEffect: a, useCallback: i, useRef: s } = n, {
     Card: l,
     InputNumber: o,
     Input: d,
@@ -4266,7 +4267,7 @@ function xl({
     Typography: g,
     Divider: f,
     message: h
-  } = z().antd, { SaveOutlined: y } = z().antdIcons || {}, { Text: E } = g, [v, S] = r(!0), [B, N] = r(!1), w = s(null), [x, R] = r(60), [H, _] = r(""), [T, $] = r(!0), [F, C] = r(30), [I, L] = r("zh"), [M, P] = r("UTC"), [W, G] = r(!0), [U, Q] = r(100), [D, Y] = r(!0), [ne, re] = r(3), [se, X] = r(1), [pe, ye] = r(!0), [q, j] = r(3), [ge, we] = r(2), [ve, ue] = r(60), [Se, xe] = r(1), [Ie, _e] = r(0), [oe, te] = r(1), [le, Z] = r(0), [A, O] = r(30), [K, V] = r(50), [fe, ee] = r("light"), [be, ke] = r("scroll"), [Ae, qe] = r("remelight"), [We, dt] = r("AUTO"), qt = Ui(
+  } = $().antd, { SaveOutlined: y } = $().antdIcons || {}, { Text: E } = g, [v, k] = r(!0), [B, N] = r(!1), w = s(null), [x, R] = r(60), [H, _] = r(""), [T, z] = r(!0), [F, C] = r(30), [I, L] = r("zh"), [M, P] = r("UTC"), [W, G] = r(!0), [U, Q] = r(100), [D, ee] = r(!0), [te, ae] = r(3), [oe, X] = r(1), [me, fe] = r(!0), [q, j] = r(3), [pe, we] = r(2), [ve, de] = r(60), [ke, xe] = r(1), [Me, Ee] = r(0), [ge, ne] = r(1), [re, J] = r(0), [A, O] = r(30), [K, V] = r(50), [he, Y] = r("light"), [be, Se] = r("scroll"), [Re, He] = r("remelight"), [We, Mt] = r("AUTO"), bt = ji(
     v,
     {
       shellTimeout: x,
@@ -4278,67 +4279,67 @@ function xl({
       iterEnabled: W,
       maxIters: U,
       doomLoopEnabled: D,
-      doomWindowSize: ne,
-      doomSimilarity: se,
-      llmRetryEnabled: pe,
+      doomWindowSize: te,
+      doomSimilarity: oe,
+      llmRetryEnabled: me,
       llmMaxRetries: q,
-      llmBackoffBase: ge,
+      llmBackoffBase: pe,
       llmBackoffCap: ve,
-      llmMaxConcurrent: Se,
-      llmMaxQpm: Ie,
-      llmRateLimitPause: oe,
-      llmRateLimitJitter: le,
+      llmMaxConcurrent: ke,
+      llmMaxQpm: Me,
+      llmRateLimitPause: ge,
+      llmRateLimitJitter: re,
       llmAcquireTimeout: A,
       historyMaxLength: K,
-      contextBackend: fe,
+      contextBackend: he,
       contextStrategy: be,
-      memoryBackend: Ae,
+      memoryBackend: Re,
       approvalLevel: We
     },
     t
-  ), J = i(async () => {
-    var me, Be, Ue, Ge, st, Ze;
-    S(!0);
+  ), Z = i(async () => {
+    var ue, qe, Be, Ge, dt, Ze;
+    k(!0);
     try {
-      const [$e, ut, ot] = await Promise.all([
-        sl(e),
-        ll(e).catch(() => "zh"),
-        dl().catch(() => "UTC")
+      const [Ae, ut, at] = await Promise.all([
+        ll(e),
+        dl(e).catch(() => "zh"),
+        ml().catch(() => "UTC")
       ]);
-      w.current = $e, R($e.shell_command_timeout ?? 60), _($e.shell_command_executable ?? "");
-      const De = $e.auto_title_config ?? {
+      w.current = Ae, R(Ae.shell_command_timeout ?? 60), _(Ae.shell_command_executable ?? "");
+      const Ue = Ae.auto_title_config ?? {
         enabled: !0,
         timeout_seconds: 30
       };
-      $(De.enabled ?? !0), C(De.timeout_seconds ?? 30), L(ut), P(ot);
-      const Le = $e.loop ?? {};
-      G(((me = Le.iteration) == null ? void 0 : me.enabled) ?? !0), Q(((Be = Le.iteration) == null ? void 0 : Be.max_iterations) ?? $e.max_iters ?? 100), Y(((Ue = Le.doom_loop) == null ? void 0 : Ue.enabled) ?? !0), re(((Ge = Le.doom_loop) == null ? void 0 : Ge.window_size) ?? 3), X(((st = Le.doom_loop) == null ? void 0 : st.similarity_threshold) ?? 1), ye($e.llm_retry_enabled ?? !0), j($e.llm_max_retries ?? 3), we($e.llm_backoff_base ?? 2), ue($e.llm_backoff_cap ?? 60), xe($e.llm_max_concurrent ?? 1), _e($e.llm_max_qpm ?? 0), te($e.llm_rate_limit_pause ?? 1), Z($e.llm_rate_limit_jitter ?? 0), O($e.llm_acquire_timeout ?? 30), V($e.history_max_length ?? 50), ee($e.context_manager_backend ?? "light"), ke(((Ze = $e.light_context_config) == null ? void 0 : Ze.strategy) ?? "scroll"), qe($e.memory_manager_backend ?? "remelight"), dt($e.approval_level ?? "AUTO");
-    } catch ($e) {
-      h.error($e.message || "加载运行配置失败");
+      z(Ue.enabled ?? !0), C(Ue.timeout_seconds ?? 30), L(ut), P(at);
+      const Pe = Ae.loop ?? {};
+      G(((ue = Pe.iteration) == null ? void 0 : ue.enabled) ?? !0), Q(((qe = Pe.iteration) == null ? void 0 : qe.max_iterations) ?? Ae.max_iters ?? 100), ee(((Be = Pe.doom_loop) == null ? void 0 : Be.enabled) ?? !0), ae(((Ge = Pe.doom_loop) == null ? void 0 : Ge.window_size) ?? 3), X(((dt = Pe.doom_loop) == null ? void 0 : dt.similarity_threshold) ?? 1), fe(Ae.llm_retry_enabled ?? !0), j(Ae.llm_max_retries ?? 3), we(Ae.llm_backoff_base ?? 2), de(Ae.llm_backoff_cap ?? 60), xe(Ae.llm_max_concurrent ?? 1), Ee(Ae.llm_max_qpm ?? 0), ne(Ae.llm_rate_limit_pause ?? 1), J(Ae.llm_rate_limit_jitter ?? 0), O(Ae.llm_acquire_timeout ?? 30), V(Ae.history_max_length ?? 50), Y(Ae.context_manager_backend ?? "light"), Se(((Ze = Ae.light_context_config) == null ? void 0 : Ze.strategy) ?? "scroll"), He(Ae.memory_manager_backend ?? "remelight"), Mt(Ae.approval_level ?? "AUTO");
+    } catch (Ae) {
+      h.error(Ae.message || "加载运行配置失败");
     } finally {
-      S(!1);
+      k(!1);
     }
   }, [e]);
   a(() => {
-    J();
-  }, [J]);
-  const Ee = async () => {
-    var Be, Ue;
-    const me = w.current;
-    if (me) {
+    Z();
+  }, [Z]);
+  const _e = async () => {
+    var qe, Be;
+    const ue = w.current;
+    if (ue) {
       N(!0);
       try {
         const Ge = {
-          ...me,
+          ...ue,
           max_iters: U,
           loop: {
-            ...me.loop ?? {},
+            ...ue.loop ?? {},
             iteration: { enabled: W, max_iterations: U },
             doom_loop: {
               enabled: D,
-              window_size: ne,
-              similarity_threshold: se,
-              stages: ((Ue = (Be = me.loop) == null ? void 0 : Be.doom_loop) == null ? void 0 : Ue.stages) ?? []
+              window_size: te,
+              similarity_threshold: oe,
+              stages: ((Be = (qe = ue.loop) == null ? void 0 : qe.doom_loop) == null ? void 0 : Be.stages) ?? []
             }
           },
           shell_command_timeout: x,
@@ -4347,25 +4348,25 @@ function xl({
             enabled: T,
             timeout_seconds: F
           },
-          llm_retry_enabled: pe,
+          llm_retry_enabled: me,
           llm_max_retries: q,
-          llm_backoff_base: ge,
+          llm_backoff_base: pe,
           llm_backoff_cap: ve,
-          llm_max_concurrent: Se,
-          llm_max_qpm: Ie,
-          llm_rate_limit_pause: oe,
-          llm_rate_limit_jitter: le,
+          llm_max_concurrent: ke,
+          llm_max_qpm: Me,
+          llm_rate_limit_pause: ge,
+          llm_rate_limit_jitter: re,
           llm_acquire_timeout: A,
           history_max_length: K,
-          context_manager_backend: fe,
+          context_manager_backend: he,
           light_context_config: {
-            ...me.light_context_config ?? {},
+            ...ue.light_context_config ?? {},
             strategy: be
           },
-          memory_manager_backend: Ae,
+          memory_manager_backend: Re,
           approval_level: We
         };
-        await ol(e, Ge), w.current = Ge, I && await cl(e, I), M && await ul(M), qt(), h.success("运行配置已保存");
+        await cl(e, Ge), w.current = Ge, I && await ul(e, I), M && await pl(M), bt(), h.success("运行配置已保存");
       } catch (Ge) {
         h.error(Ge.message || "保存运行配置失败");
       } finally {
@@ -4379,29 +4380,29 @@ function xl({
       { style: { textAlign: "center", padding: 40 } },
       n.createElement(p, { size: "large" })
     );
-  const Re = (me, Be, Ue) => n.createElement(
+  const $e = (ue, qe, Be) => n.createElement(
     "div",
-    { style: ji },
-    n.createElement("div", { style: Bt }, me),
-    Be,
-    Ue ? n.createElement(
+    { style: Di },
+    n.createElement("div", { style: Ut }, ue),
+    qe,
+    Be ? n.createElement(
       E,
-      { type: "secondary", style: qi },
-      Ue
+      { type: "secondary", style: Vi },
+      Be
     ) : null
-  ), Ve = (me, Be, Ue, Ge) => n.createElement(
+  ), Ve = (ue, qe, Be, Ge) => n.createElement(
     "div",
-    { className: "ugsci-config-pair", style: Di },
+    { className: "ugsci-config-pair", style: qi },
     n.createElement(
       "div",
       null,
-      n.createElement("div", { style: Bt }, me),
-      Be
+      n.createElement("div", { style: Ut }, ue),
+      qe
     ),
     n.createElement(
       "div",
       null,
-      n.createElement("div", { style: Bt }, Ue),
+      n.createElement("div", { style: Ut }, Be),
       Ge
     )
   );
@@ -4418,13 +4419,13 @@ function xl({
         n.createElement(o, {
           min: 1,
           value: x,
-          onChange: (me) => R(me ?? 60),
+          onChange: (ue) => R(ue ?? 60),
           style: { width: "100%" }
         }),
         "Shell 可执行文件",
         n.createElement(d, {
           value: H,
-          onChange: (me) => _(me.target.value),
+          onChange: (ue) => _(ue.target.value),
           placeholder: "留空使用系统默认",
           style: { width: "100%" }
         })
@@ -4433,7 +4434,7 @@ function xl({
         "语言",
         n.createElement(c, {
           value: I,
-          onChange: (me) => L(me),
+          onChange: (ue) => L(ue),
           style: { width: "100%" },
           options: [
             { value: "zh", label: "中文" },
@@ -4445,12 +4446,12 @@ function xl({
         "时区",
         n.createElement(c, {
           value: M,
-          onChange: (me) => P(me),
+          onChange: (ue) => P(ue),
           style: { width: "100%" },
           showSearch: !0,
-          filterOption: (me, Be) => {
-            var Ue;
-            return (((Ue = Be == null ? void 0 : Be.label) == null ? void 0 : Ue.toString()) || "").toLowerCase().includes(me.toLowerCase());
+          filterOption: (ue, qe) => {
+            var Be;
+            return (((Be = qe == null ? void 0 : qe.label) == null ? void 0 : Be.toString()) || "").toLowerCase().includes(ue.toLowerCase());
           },
           options: [
             "UTC",
@@ -4464,7 +4465,7 @@ function xl({
             "America/Los_Angeles",
             "America/Chicago",
             "Australia/Sydney"
-          ].map((me) => ({ value: me, label: me }))
+          ].map((ue) => ({ value: ue, label: ue }))
         })
       ),
       Ve(
@@ -4474,14 +4475,14 @@ function xl({
           null,
           n.createElement(u, {
             checked: T,
-            onChange: (me) => $(me)
+            onChange: (ue) => z(ue)
           })
         ),
         "标题生成超时 (秒)",
         n.createElement(o, {
           min: 5,
           value: F,
-          onChange: (me) => C(me ?? 30),
+          onChange: (ue) => C(ue ?? 30),
           style: { width: "100%" },
           disabled: !T
         })
@@ -4492,11 +4493,11 @@ function xl({
       "details",
       { className: "ugsci-config-section", open: void 0 },
       n.createElement("summary", null, "审批级别"),
-      Re(
+      $e(
         "工具执行审批",
         n.createElement(c, {
           value: We,
-          onChange: (me) => dt(me),
+          onChange: (ue) => Mt(ue),
           style: { width: "100%" },
           options: [
             { value: "STRICT", label: "严格 (STRICT) — 每次工具调用需审批" },
@@ -4512,29 +4513,29 @@ function xl({
       "details",
       { className: "ugsci-config-section", open: void 0 },
       n.createElement("summary", null, "迭代与循环"),
-      Re(
+      $e(
         "启用迭代限制",
         n.createElement(u, {
           checked: W,
-          onChange: (me) => G(me)
+          onChange: (ue) => G(ue)
         }),
         "停止 Agent 前的最大循环轮次"
       ),
-      W ? Re(
+      W ? $e(
         "最大迭代次数",
         n.createElement(o, {
           min: 1,
           max: 500,
           value: U,
-          onChange: (me) => Q(me ?? 100),
+          onChange: (ue) => Q(ue ?? 100),
           style: { width: "100%" }
         })
       ) : null,
-      Re(
+      $e(
         "启用重复循环保护",
         n.createElement(u, {
           checked: D,
-          onChange: (me) => Y(me)
+          onChange: (ue) => ee(ue)
         }),
         "检测并阻止重复操作循环"
       ),
@@ -4543,8 +4544,8 @@ function xl({
         n.createElement(o, {
           min: 2,
           max: 20,
-          value: ne,
-          onChange: (me) => re(me ?? 3),
+          value: te,
+          onChange: (ue) => ae(ue ?? 3),
           style: { width: "100%" }
         }),
         "相似度阈值",
@@ -4552,8 +4553,8 @@ function xl({
           min: 0,
           max: 1,
           step: 0.05,
-          value: se,
-          onChange: (me) => X(me ?? 1),
+          value: oe,
+          onChange: (ue) => X(ue ?? 1),
           style: { width: "100%" }
         })
       ) : null
@@ -4563,11 +4564,11 @@ function xl({
       "details",
       { className: "ugsci-config-section", open: void 0 },
       n.createElement("summary", null, "LLM 重试"),
-      Re(
+      $e(
         "启用 LLM 重试",
         n.createElement(u, {
-          checked: pe,
-          onChange: (me) => ye(me)
+          checked: me,
+          onChange: (ue) => fe(ue)
         })
       ),
       Ve(
@@ -4575,29 +4576,29 @@ function xl({
         n.createElement(o, {
           min: 1,
           value: q,
-          onChange: (me) => j(me ?? 3),
+          onChange: (ue) => j(ue ?? 3),
           style: { width: "100%" },
-          disabled: !pe
+          disabled: !me
         }),
         "退避基数 (秒)",
         n.createElement(o, {
           min: 0.1,
           step: 0.1,
-          value: ge,
-          onChange: (me) => we(me ?? 2),
+          value: pe,
+          onChange: (ue) => we(ue ?? 2),
           style: { width: "100%" },
-          disabled: !pe
+          disabled: !me
         })
       ),
-      Re(
+      $e(
         "退避上限 (秒)",
         n.createElement(o, {
           min: 0.5,
           step: 0.5,
           value: ve,
-          onChange: (me) => ue(me ?? 60),
+          onChange: (ue) => de(ue ?? 60),
           style: { width: 200 },
-          disabled: !pe
+          disabled: !me
         })
       )
       // ── Section: LLM 限流 ──
@@ -4610,16 +4611,16 @@ function xl({
         "最大并发数",
         n.createElement(o, {
           min: 1,
-          value: Se,
-          onChange: (me) => xe(me ?? 1),
+          value: ke,
+          onChange: (ue) => xe(ue ?? 1),
           style: { width: "100%" }
         }),
         "最大 QPM (0=不限)",
         n.createElement(o, {
           min: 0,
           step: 10,
-          value: Ie,
-          onChange: (me) => _e(me ?? 0),
+          value: Me,
+          onChange: (ue) => Ee(ue ?? 0),
           style: { width: "100%" }
         })
       ),
@@ -4628,26 +4629,26 @@ function xl({
         n.createElement(o, {
           min: 1,
           step: 0.5,
-          value: oe,
-          onChange: (me) => te(me ?? 1),
+          value: ge,
+          onChange: (ue) => ne(ue ?? 1),
           style: { width: "100%" }
         }),
         "限流抖动 (秒)",
         n.createElement(o, {
           min: 0,
           step: 0.5,
-          value: le,
-          onChange: (me) => Z(me ?? 0),
+          value: re,
+          onChange: (ue) => J(ue ?? 0),
           style: { width: "100%" }
         })
       ),
-      Re(
+      $e(
         "获取超时 (秒)",
         n.createElement(o, {
           min: 10,
           step: 10,
           value: A,
-          onChange: (me) => O(me ?? 30),
+          onChange: (ue) => O(ue ?? 30),
           style: { width: 200 }
         }),
         "应大于 限流暂停 + 抖动"
@@ -4661,15 +4662,15 @@ function xl({
       Ve(
         "上下文管理后端",
         n.createElement(c, {
-          value: fe,
-          onChange: (me) => ee(me),
+          value: he,
+          onChange: (ue) => Y(ue),
           style: { width: "100%" },
           options: [{ value: "light", label: "light" }]
         }),
         "上下文策略",
         n.createElement(c, {
           value: be,
-          onChange: (me) => ke(me),
+          onChange: (ue) => Se(ue),
           style: { width: "100%" },
           options: [
             { value: "scroll", label: "scroll (滚动窗口)" },
@@ -4680,8 +4681,8 @@ function xl({
       Ve(
         "记忆管理后端",
         n.createElement(c, {
-          value: Ae,
-          onChange: (me) => qe(me),
+          value: Re,
+          onChange: (ue) => He(ue),
           style: { width: "100%" },
           options: [
             { value: "remelight", label: "remelight" },
@@ -4693,7 +4694,7 @@ function xl({
         n.createElement(o, {
           min: 1,
           value: K,
-          onChange: (me) => V(me ?? 50),
+          onChange: (ue) => V(ue ?? 50),
           style: { width: "100%" }
         })
       )
@@ -4708,7 +4709,7 @@ function xl({
           type: "primary",
           icon: y ? n.createElement(y) : void 0,
           loading: B,
-          onClick: Ee,
+          onClick: _e,
           style: Xe
         },
         "保存运行配置"
@@ -4716,13 +4717,13 @@ function xl({
     )
   );
 }
-function Sl({
+function _l({
   expert: e,
   open: t,
   onClose: n,
   onRefresh: r
 }) {
-  const a = z().React, { useState: i, useEffect: s, useMemo: l, useRef: o } = a, { Modal: d, Tabs: c, Button: u } = z().antd, [m, p] = d.useModal(), [b, g] = i("basic"), [f, h] = i(!1), [y, E] = i(!1), [v, S] = i([]), [B, N] = i(
+  const a = $().React, { useState: i, useEffect: s, useMemo: l, useRef: o } = a, { Modal: d, Tabs: c, Button: u } = $().antd, [m, p] = d.useModal(), [b, g] = i("basic"), [f, h] = i(!1), [y, E] = i(!1), [v, k] = i([]), [B, N] = i(
     () => window.matchMedia("(max-width: 680px)").matches
   ), w = o({}), x = l(
     () => Object.fromEntries(
@@ -4739,16 +4740,16 @@ function Sl({
     if (!R) return;
     const L = ++H.current;
     try {
-      const P = await ml(R);
-      L === H.current && S(P);
+      const P = await gl(R);
+      L === H.current && k(P);
     } catch {
-      L === H.current && S(((M = e == null ? void 0 : e.config) == null ? void 0 : M.system_prompt_files) || []);
+      L === H.current && k(((M = e == null ? void 0 : e.config) == null ? void 0 : M.system_prompt_files) || []);
     }
   };
   if (s(() => {
     const L = window.matchMedia("(max-width: 680px)"), M = () => N(L.matches);
     return L.addEventListener("change", M), () => L.removeEventListener("change", M);
-  }, []), s(() => (w.current = {}, g("basic"), h(!1), E(!1), S([]), t && _(), () => {
+  }, []), s(() => (w.current = {}, g("basic"), h(!1), E(!1), k([]), t && _(), () => {
     H.current++;
   }), [R, t]), s(() => {
     const L = (M) => {
@@ -4756,7 +4757,7 @@ function Sl({
     };
     return window.addEventListener("beforeunload", L), () => window.removeEventListener("beforeunload", L);
   }, [t]), !e) return null;
-  const T = e.agent, $ = _t(e), F = () => {
+  const T = e.agent, z = Ct(e), F = () => {
     y || (Object.values(w.current).some(Boolean) ? m.confirm({
       title: "还有未保存的修改",
       content: "关闭后将放弃未保存的内容。已保存的配置不受影响。",
@@ -4776,7 +4777,7 @@ function Sl({
     {
       key: "basic",
       label: "基本信息",
-      children: a.createElement(fl, {
+      children: a.createElement(hl, {
         key: T.id,
         expert: e,
         onRefresh: r,
@@ -4789,7 +4790,7 @@ function Sl({
       children: C(
         "技能",
         "管理专家可用的技能，启用、停用与安装操作即时生效。",
-        a.createElement(El, { agentId: T.id, onRefresh: r })
+        a.createElement(xl, { agentId: T.id, onRefresh: r })
       )
     },
     {
@@ -4801,7 +4802,7 @@ function Sl({
         C(
           "文件与提示词",
           "编辑专家的工作区文档，管理加入系统提示的文件。",
-          a.createElement(bl, {
+          a.createElement(El, {
             agentId: T.id,
             systemPromptFiles: v,
             onRefresh: () => {
@@ -4820,7 +4821,7 @@ function Sl({
       children: C(
         "MCP 服务",
         "配置、连接和工具权限沿用当前专家的独立设置。",
-        a.createElement(wl, {
+        a.createElement(Sl, {
           agentId: T.id,
           onRefresh: r,
           isActive: b === "mcp"
@@ -4833,7 +4834,7 @@ function Sl({
       children: C(
         "自动检查",
         "按固定间隔唤醒专家执行心跳任务。",
-        a.createElement(vl, {
+        a.createElement(wl, {
           agentId: T.id,
           onDirtyChange: x.heartbeat
         })
@@ -4845,7 +4846,7 @@ function Sl({
       children: C(
         "高级运行",
         "按需展开参数组，修改后保存运行配置。",
-        a.createElement(xl, {
+        a.createElement(kl, {
           agentId: T.id,
           onDirtyChange: x.running
         })
@@ -4856,7 +4857,7 @@ function Sl({
     a.Fragment,
     null,
     p,
-    a.createElement("style", null, $i),
+    a.createElement("style", null, zi),
     a.createElement(
       d,
       {
@@ -4894,18 +4895,18 @@ function Sl({
           "div",
           { className: "ugsci-expert-settings-identity" },
           a.createElement(rt, {
-            name: $.name,
-            recipe: kt(e),
+            name: z.name,
+            recipe: _t(e),
             size: 36
           }),
           a.createElement(
             "div",
             null,
-            a.createElement("strong", null, $.name),
+            a.createElement("strong", null, z.name),
             a.createElement(
               "small",
               null,
-              `${T.id} · ${$.category}`
+              `${T.id} · ${z.category}`
             )
           )
         ),
@@ -4922,9 +4923,9 @@ function Sl({
     )
   );
 }
-async function Pa(e) {
+async function Oa(e) {
   var n;
-  const t = z();
+  const t = $();
   if (t.refreshAgents)
     try {
       await t.refreshAgents({ force: !0 });
@@ -4934,14 +4935,14 @@ async function Pa(e) {
     }
   (n = t.setSelectedAgent) == null || n.call(t, e);
 }
-function kl({
+function Cl({
   expert: e,
   onClick: t,
   onSummon: n,
   onConfigure: r,
   onEditAvatar: a
 }) {
-  const i = z().React, { Card: s, Badge: l, Button: o } = z().antd, { SettingOutlined: d } = z().antdIcons || {}, { agent: c } = e, u = _t(e);
+  const i = $().React, { Card: s, Badge: l, Button: o } = $().antd, { SettingOutlined: d } = $().antdIcons || {}, { agent: c } = e, u = Ct(e);
   return i.createElement(
     s,
     {
@@ -4972,7 +4973,7 @@ function kl({
         },
         i.createElement(rt, {
           name: u.name,
-          recipe: kt(e),
+          recipe: _t(e),
           size: 40
         })
       ),
@@ -5047,20 +5048,20 @@ function kl({
     )
   );
 }
-function _l({
+function Tl({
   expert: e,
   open: t,
   onClose: n,
   onSummon: r
 }) {
   var y, E;
-  const a = z().React, { Drawer: i, Badge: s, Button: l, Empty: o } = z().antd;
+  const a = $().React, { Drawer: i, Badge: s, Button: l, Empty: o } = $().antd;
   if (!e) return null;
-  const { agent: d, config: c, skills: u, mcps: m } = e, p = _t(e), b = ((y = c == null ? void 0 : c.description) == null ? void 0 : y.trim()) || ((E = d.description) == null ? void 0 : E.trim()) || p.summary, g = u.filter((v) => v.enabled !== !1), f = m.filter((v) => v.enabled !== !1), h = (v, S) => a.createElement(
+  const { agent: d, config: c, skills: u, mcps: m } = e, p = Ct(e), b = ((y = c == null ? void 0 : c.description) == null ? void 0 : y.trim()) || ((E = d.description) == null ? void 0 : E.trim()) || p.summary, g = u.filter((v) => v.enabled !== !1), f = m.filter((v) => v.enabled !== !1), h = (v, k) => a.createElement(
     "section",
     { className: "ugsci-expert-introduction-section" },
     a.createElement("h3", null, v),
-    S
+    k
   );
   return a.createElement(
     i,
@@ -5088,7 +5089,7 @@ function _l({
       { className: "ugsci-expert-introduction-identity" },
       a.createElement(rt, {
         name: p.name,
-        recipe: kt(e),
+        recipe: _t(e),
         size: 64
       }),
       a.createElement(
@@ -5102,8 +5103,8 @@ function _l({
         })
       )
     ),
-    h("专家简介", St(p.summary, a)),
-    b !== p.summary && h("职责与工作方式", St(b, a)),
+    h("专家简介", kt(p.summary, a)),
+    b !== p.summary && h("职责与工作方式", kt(b, a)),
     h(
       `已启用技能 · ${g.length}`,
       g.length ? a.createElement(
@@ -5119,9 +5120,9 @@ function _l({
               a.createElement(
                 "summary",
                 null,
-                Oe(v.name)
+                Ne(v.name)
               ),
-              St(v.description || "暂无技能说明", a)
+              kt(v.description || "暂无技能说明", a)
             )
           )
         )
@@ -5140,19 +5141,19 @@ function _l({
             "li",
             { key: v.key },
             a.createElement("h4", null, v.name || v.key),
-            v.description && St(v.description, a)
+            v.description && kt(v.description, a)
           )
         )
       )
     )
   );
 }
-function Cl({
+function Ml({
   open: e,
   onClose: t,
   onCreated: n
 }) {
-  const r = z().React, { useState: a } = r, {
+  const r = $().React, { useState: a } = r, {
     Modal: i,
     Card: s,
     Tag: l,
@@ -5162,10 +5163,10 @@ function Cl({
     Spin: u,
     message: m,
     Typography: p
-  } = z().antd, { Text: b } = p, { FileAddOutlined: g } = z().antdIcons || {}, [f, h] = a(!1), [y, E] = a(""), [v, S] = a(!1), B = async (x) => {
+  } = $().antd, { Text: b } = p, { FileAddOutlined: g } = $().antdIcons || {}, [f, h] = a(!1), [y, E] = a(""), [v, k] = a(!1), B = async (x) => {
     h(!0);
     try {
-      const R = await he("/agents", {
+      const R = await ye("/agents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -5180,20 +5181,20 @@ function Cl({
 
 职责：${x.description}` : ""}
 `, T = (await Promise.allSettled([
-        $a(R.id, x.name, x.description),
-        Ot(R.id, "AGENTS.md", H),
+        za(R.id, x.name, x.description),
+        Bt(R.id, "AGENTS.md", H),
         ...x.mcpClients.map(
-          ({ clientKey: $, client: F }) => jr(R.id, {
-            client_key: $,
+          ({ clientKey: z, client: F }) => Dr(R.id, {
+            client_key: z,
             client: F
           })
         )
       ])).filter(
-        ($) => $.status === "rejected"
+        (z) => z.status === "rejected"
       ).length;
       T > 0 ? m.warning(
         `专家「${x.name}」已创建，${T} 项初始配置失败，可在专家配置中重试`
-      ) : m.success(`专家「${x.name}」创建成功`), await Pa(R.id), S(!1), setTimeout(() => {
+      ) : m.success(`专家「${x.name}」创建成功`), await Oa(R.id), k(!1), setTimeout(() => {
         t(), n();
       }, 0);
     } catch (R) {
@@ -5201,14 +5202,14 @@ function Cl({
     } finally {
       h(!1);
     }
-  }, N = Ho.filter((x) => {
+  }, N = jo.filter((x) => {
     if (!y.trim()) return !0;
     const R = y.toLowerCase();
     return x.name.toLowerCase().includes(R) || x.description.toLowerCase().includes(R) || x.category.toLowerCase().includes(R);
   }), w = async (x) => {
     h(!0);
     try {
-      const R = await he("/agents", {
+      const R = await ye("/agents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -5217,15 +5218,15 @@ function Cl({
           skill_names: x.recommended_skills
         })
       });
-      await Ot(
+      await Bt(
         R.id,
         "AGENTS.md",
         x.system_prompt
-      ), x.profile_prompt && (await Ot(
+      ), x.profile_prompt && (await Bt(
         R.id,
         "PROFILE.md",
         x.profile_prompt
-      ), await Ot(
+      ), await Bt(
         R.id,
         "BOOTSTRAP.md",
         `# 初始化已完成
@@ -5233,18 +5234,18 @@ function Cl({
 此专家已按 UGSci 模板设置身份、风格与领域技能。直接执行 AGENTS.md 的领域工作流程，无需再次询问称呼、风格或初始化设置。
 `
       ));
-      const H = await Br(R.id);
-      H.approval_level = x.approval_level, await he(`/agents/${encodeURIComponent(R.id)}`, {
+      const H = await Hr(R.id);
+      H.approval_level = x.approval_level, await ye(`/agents/${encodeURIComponent(R.id)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(H)
       });
-      const _ = await $a(
+      const _ = await za(
         R.id,
         x.name,
         x.description
       ).then(() => !0).catch(() => !1);
-      await Pa(R.id), _ ? m.success(`专家「${x.name}」创建成功`) : m.warning(
+      await Oa(R.id), _ ? m.success(`专家「${x.name}」创建成功`) : m.warning(
         `专家「${x.name}」已创建，头像配置保存失败，可在专家卡片中重试`
       ), t(), n();
     } catch (R) {
@@ -5303,7 +5304,7 @@ function Cl({
             {
               hoverable: !0,
               size: "small",
-              onClick: () => S(!0),
+              onClick: () => k(!0),
               style: {
                 cursor: "pointer",
                 height: "100%",
@@ -5422,7 +5423,7 @@ function Cl({
                     lineHeight: 1.5
                   }
                 },
-                St(x.description, r)
+                kt(x.description, r)
               )
             )
           )
@@ -5430,9 +5431,9 @@ function Cl({
       )
     ),
     // ── Blank template creation modal (sibling, not nested inside Modal) ──
-    r.createElement(Ml, {
+    r.createElement(Al, {
       open: v,
-      onCancel: () => S(!1),
+      onCancel: () => k(!1),
       onCreate: B
     })
   );
@@ -5440,7 +5441,7 @@ function Cl({
 function Kt(e) {
   return typeof e == "object" && e !== null && !Array.isArray(e);
 }
-function Tl(e) {
+function Il(e) {
   const t = e.trim();
   if (!t) return [];
   const n = JSON.parse(t);
@@ -5474,12 +5475,12 @@ function Tl(e) {
     };
   });
 }
-function Ml({
+function Al({
   open: e,
   onCancel: t,
   onCreate: n
 }) {
-  const r = z().React, { useState: a, useEffect: i, useMemo: s } = r, {
+  const r = $().React, { useState: a, useEffect: i, useMemo: s } = r, {
     Modal: l,
     Input: o,
     Select: d,
@@ -5490,24 +5491,24 @@ function Ml({
     Tag: b,
     Typography: g,
     message: f
-  } = z().antd, { CheckCircleOutlined: h } = z().antdIcons || {}, { Text: y } = g, [E, v] = a(""), [S, B] = a(""), [N, w] = a(""), [x, R] = a(""), [H, _] = a([]), [T, $] = a([]), [F, C] = a(!1), [I, L] = a(""), [M, P] = a(!1);
+  } = $().antd, { CheckCircleOutlined: h } = $().antdIcons || {}, { Text: y } = g, [E, v] = a(""), [k, B] = a(""), [N, w] = a(""), [x, R] = a(""), [H, _] = a([]), [T, z] = a([]), [F, C] = a(!1), [I, L] = a(""), [M, P] = a(!1);
   i(() => {
-    e && (v(""), B(""), w(""), R(""), $([]), L(""), P(!1), C(!0), Hr(!0).then(_).catch((ne) => {
-      _([]), f.error(ne.message || "加载技能池失败");
+    e && (v(""), B(""), w(""), R(""), z([]), L(""), P(!1), C(!0), Ur(!0).then(_).catch((te) => {
+      _([]), f.error(te.message || "加载技能池失败");
     }).finally(() => C(!1)));
   }, [e]);
-  const W = S.trim(), G = s(() => W ? W.length < 2 || W.length > 64 ? "ID 长度需为 2-64 个字符" : /^[a-zA-Z0-9][a-zA-Z0-9_-]*[a-zA-Z0-9]$/.test(W) ? W === "default" ? "default 是系统保留 ID" : "" : "仅允许字母、数字、连字符和下划线，且不能以符号开头或结尾" : "", [W]), U = s(() => {
+  const W = k.trim(), G = s(() => W ? W.length < 2 || W.length > 64 ? "ID 长度需为 2-64 个字符" : /^[a-zA-Z0-9][a-zA-Z0-9_-]*[a-zA-Z0-9]$/.test(W) ? W === "default" ? "default 是系统保留 ID" : "" : "仅允许字母、数字、连字符和下划线，且不能以符号开头或结尾" : "", [W]), U = s(() => {
     try {
-      return { clients: Tl(I), error: "" };
-    } catch (ne) {
+      return { clients: Il(I), error: "" };
+    } catch (te) {
       return {
         clients: [],
-        error: ne.message || "MCP 配置无效"
+        error: te.message || "MCP 配置无效"
       };
     }
   }, [I]), Q = () => {
-    const ne = E.trim();
-    if (!ne) {
+    const te = E.trim();
+    if (!te) {
       f.warning("请输入专家名称");
       return;
     }
@@ -5522,7 +5523,7 @@ function Ml({
     P(!0), Promise.resolve(
       n({
         id: W,
-        name: ne,
+        name: te,
         description: N.trim(),
         systemPrompt: x,
         skillNames: T,
@@ -5530,10 +5531,10 @@ function Ml({
       })
     ).finally(() => P(!1));
   }, D = () => {
-    $(
-      H.filter((ne) => ne.source === "builtin").map((ne) => ne.name)
+    z(
+      H.filter((te) => te.source === "builtin").map((te) => te.name)
     );
-  }, Y = (ne, re) => r.createElement(
+  }, ee = (te, ae) => r.createElement(
     "div",
     {
       style: {
@@ -5547,12 +5548,12 @@ function Ml({
     r.createElement(
       y,
       { strong: !0, style: { fontSize: 15 } },
-      ne
+      te
     ),
-    re ? r.createElement(
+    ae ? r.createElement(
       y,
       { type: "secondary", style: { fontSize: 12 } },
-      re
+      ae
     ) : null
   );
   return r.createElement(
@@ -5573,7 +5574,7 @@ function Ml({
     r.createElement(
       "div",
       { style: { paddingBottom: 20 } },
-      Y("基本信息", "ID 留空时自动生成"),
+      ee("基本信息", "ID 留空时自动生成"),
       r.createElement(
         u,
         { gutter: [16, 12] },
@@ -5593,7 +5594,7 @@ function Ml({
           r.createElement(o, {
             placeholder: "例如：合同审查专家",
             value: E,
-            onChange: (ne) => v(ne.target.value),
+            onChange: (te) => v(te.target.value),
             maxLength: 50
           })
         ),
@@ -5607,8 +5608,8 @@ function Ml({
           ),
           r.createElement(o, {
             placeholder: "例如：contract-reviewer",
-            value: S,
-            onChange: (ne) => B(ne.target.value),
+            value: k,
+            onChange: (te) => B(te.target.value),
             maxLength: 64,
             status: G ? "error" : void 0
           }),
@@ -5629,7 +5630,7 @@ function Ml({
           r.createElement(o.TextArea, {
             placeholder: "简要描述该专家的职责和能力",
             value: N,
-            onChange: (ne) => w(ne.target.value),
+            onChange: (te) => w(te.target.value),
             rows: 2,
             maxLength: 200,
             showCount: !0
@@ -5642,11 +5643,11 @@ function Ml({
       {
         style: { borderTop: "1px solid var(--app-border)", padding: "20px 0" }
       },
-      Y("角色指令", "保存为 AGENTS.md"),
+      ee("角色指令", "保存为 AGENTS.md"),
       r.createElement(o.TextArea, {
         placeholder: "定义专家的角色、目标、工作方式和输出要求；留空时将根据名称与描述生成基础指令",
         value: x,
-        onChange: (ne) => R(ne.target.value),
+        onChange: (te) => R(te.target.value),
         rows: 6,
         style: {
           fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
@@ -5657,7 +5658,7 @@ function Ml({
     r.createElement(
       "div",
       { style: { borderTop: "1px solid var(--app-border)", paddingTop: 20 } },
-      Y("初始能力"),
+      ee("初始能力"),
       r.createElement(
         u,
         { gutter: [20, 16], align: "top" },
@@ -5691,7 +5692,7 @@ function Ml({
                 c,
                 {
                   size: "small",
-                  onClick: () => $([]),
+                  onClick: () => z([]),
                   disabled: T.length === 0
                 },
                 "清空"
@@ -5705,16 +5706,16 @@ function Ml({
           ) : r.createElement(d, {
             mode: "multiple",
             value: T,
-            onChange: $,
+            onChange: z,
             placeholder: "搜索并选择技能",
             showSearch: !0,
             allowClear: !0,
             optionFilterProp: "label",
             maxTagCount: "responsive",
             style: { width: "100%" },
-            options: H.map((ne) => ({
-              value: ne.name,
-              label: Oe(ne.name)
+            options: H.map((te) => ({
+              value: te.name,
+              label: Ne(te.name)
             })),
             notFoundContent: "暂无可用技能"
           }),
@@ -5750,7 +5751,7 @@ function Ml({
   }
 }`,
             value: I,
-            onChange: (ne) => L(ne.target.value),
+            onChange: (te) => L(te.target.value),
             rows: 8,
             status: U.error ? "error" : void 0,
             style: {
@@ -5783,29 +5784,29 @@ function Ml({
     )
   );
 }
-const Vi = "ugsci_custom_teams";
-function Il(e) {
+const Fi = "ugsci_custom_teams";
+function $l(e) {
   if (!e || typeof e != "object") return !1;
   const t = e;
   return typeof t.id == "string" && typeof t.name == "string" && typeof t.taskTemplate == "string" && typeof t.orchestrationPrompt == "string" && Array.isArray(t.members);
 }
-function Al() {
+function zl() {
   try {
     const e = JSON.parse(
-      localStorage.getItem(Vi) || "[]"
+      localStorage.getItem(Fi) || "[]"
     );
-    return Array.isArray(e) ? e.filter(Il) : [];
+    return Array.isArray(e) ? e.filter($l) : [];
   } catch {
     return [];
   }
 }
-function $l(e) {
+function Rl(e) {
   try {
-    localStorage.setItem(Vi, JSON.stringify(e));
+    localStorage.setItem(Fi, JSON.stringify(e));
   } catch {
   }
 }
-function zl(e) {
+function Ll(e) {
   const t = {
     id: e.id,
     name: e.name,
@@ -5824,7 +5825,7 @@ function zl(e) {
   };
   return e.updatedAt && (t.expectedUpdatedAt = e.updatedAt / 1e3), e.version && (t.expectedVersion = e.version), t;
 }
-function Rl(e) {
+function Pl(e) {
   return {
     id: e.team_id,
     name: e.name,
@@ -5847,20 +5848,20 @@ function Rl(e) {
     custom: !0
   };
 }
-async function br(e = !0) {
+async function vr(e = !0) {
   const t = await ct("/ugsci/team/custom");
   if (!t.ok) {
     const a = await t.text().catch(() => "");
     throw new Error(a || `HTTP ${t.status}`);
   }
-  const r = (await t.json()).map(Rl);
-  return e && $l(r), r;
+  const r = (await t.json()).map(Pl);
+  return e && Rl(r), r;
 }
-async function Fi(e) {
+async function Gi(e) {
   const t = await ct("/ugsci/team/custom", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(zl(e))
+    body: JSON.stringify(Ll(e))
   });
   if (!t.ok) {
     const r = await t.text().catch(() => "");
@@ -5869,7 +5870,7 @@ async function Fi(e) {
   const n = await t.json();
   return { ...e, id: n.team_id };
 }
-async function Ll(e) {
+async function Ol(e) {
   const t = await ct(
     `/ugsci/team/custom/${encodeURIComponent(e)}`,
     { method: "DELETE" }
@@ -5879,15 +5880,15 @@ async function Ll(e) {
     throw new Error(n || `HTTP ${t.status}`);
   }
 }
-async function Pl() {
-  const e = Al();
+async function Nl() {
+  const e = zl();
   if (e.length === 0) return;
-  const t = await br(!1), n = new Set(t.map((r) => r.id));
+  const t = await vr(!1), n = new Set(t.map((r) => r.id));
   await Promise.all(
-    e.filter((r) => !n.has(r.id)).map((r) => Fi(r))
+    e.filter((r) => !n.has(r.id)).map((r) => Gi(r))
   );
 }
-async function Ol(e) {
+async function Bl(e) {
   var a, i;
   const t = (a = e.body) == null ? void 0 : a.getReader();
   if (!t) return;
@@ -5935,7 +5936,7 @@ async function Ol(e) {
     t.releaseLock();
   }
 }
-async function Nl(e, t, n) {
+async function Hl(e, t, n) {
   const r = `console:default:team-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, a = await ct("/chats", {
     method: "POST",
     headers: {
@@ -5976,9 +5977,9 @@ async function Nl(e, t, n) {
     const o = await l.text().catch(() => "");
     throw new Error(o || `HTTP ${l.status}`);
   }
-  return await Ol(l), s;
+  return await Bl(l), s;
 }
-function Gi(e, t) {
+function Wi(e, t) {
   var a;
   const n = t.replace(/\s+/g, ""), r = e.find(
     (i) => i.name === t || i.name.replace(/\s+/g, "") === n
@@ -5987,13 +5988,13 @@ function Gi(e, t) {
     (i) => i.name.includes(t) || t.includes(i.name) || i.name.replace(/\s+/g, "").includes(n)
   )) == null ? void 0 : a.id) || null;
 }
-function Wi() {
+function Zi() {
   var t;
   const e = (t = window.QwenPaw) == null ? void 0 : t.host;
   if (!e) throw new Error("[ugsci] QwenPaw.host not available");
   return e;
 }
-async function Zi(e, t) {
+async function Ji(e, t) {
   const n = await e.text().catch(() => "");
   if (!n) return t;
   try {
@@ -6003,40 +6004,40 @@ async function Zi(e, t) {
   }
   return n;
 }
-async function Dr(e, t, n) {
+async function qr(e, t, n) {
   const r = await ct(e, {
     headers: t ? { "X-Agent-Id": t } : void 0,
     signal: n
   });
   if (!r.ok)
     throw new Error(
-      await Zi(r, `HTTP ${r.status}`)
+      await Ji(r, `HTTP ${r.status}`)
     );
   return await r.json();
 }
-function Bl(e, t) {
-  return Dr("/ugsci/team/state", e, t);
+function Ul(e, t) {
+  return qr("/ugsci/team/state", e, t);
 }
-async function Hl(e, t) {
+async function jl(e, t) {
   const n = await ct("/ugsci/team/runs", {
     headers: { "X-Agent-Id": e },
     signal: t
   });
   if (!n.ok)
     throw new Error(
-      await Zi(
+      await Ji(
         n,
         `Failed to load team runs: ${n.status}`
       )
     );
   return await n.json();
 }
-const Ul = 5e3;
-function Oa({
+const Dl = 5e3;
+function Na({
   activeOnly: e = !1,
   enabled: t = !0
 }) {
-  const n = Wi(), r = n.React, { useCallback: a, useEffect: i, useRef: s, useState: l } = r, { Alert: o, Button: d, Card: c, Empty: u, Spin: m, Tag: p, Typography: b } = n.antd, { Text: g, Paragraph: f } = b, h = n.useSelectedAgent ? n.useSelectedAgent() : { id: "default" }, y = (h == null ? void 0 : h.id) || "default", [E, v] = l([]), [S, B] = l(!0), [N, w] = l(null), [x, R] = l(!1), H = s(null), _ = s(0), T = s(!1), $ = s(y), F = a(
+  const n = Zi(), r = n.React, { useCallback: a, useEffect: i, useRef: s, useState: l } = r, { Alert: o, Button: d, Card: c, Empty: u, Spin: m, Tag: p, Typography: b } = n.antd, { Text: g, Paragraph: f } = b, h = n.useSelectedAgent ? n.useSelectedAgent() : { id: "default" }, y = (h == null ? void 0 : h.id) || "default", [E, v] = l([]), [k, B] = l(!0), [N, w] = l(null), [x, R] = l(!1), H = s(null), _ = s(0), T = s(!1), z = s(y), F = a(
     async (L = !0, M = !0) => {
       var G;
       if (!t || !M && T.current) return;
@@ -6046,7 +6047,7 @@ function Oa({
       const W = ++_.current;
       T.current = !0, L && B(!0);
       try {
-        const U = await Hl(y, P.signal);
+        const U = await jl(y, P.signal);
         if (P.signal.aborted || W !== _.current)
           return;
         v(U), R(!0), w(null);
@@ -6068,15 +6069,15 @@ function Oa({
       (M = H.current) == null || M.abort(), H.current = null, T.current = !1, _.current += 1;
       return;
     }
-    $.current !== y && ($.current = y, v([]), w(null), R(!1)), F(!0, !0);
+    z.current !== y && (z.current = y, v([]), w(null), R(!1)), F(!0, !0);
     const L = e ? window.setInterval(() => {
       F(!1, !1);
-    }, Ul) : null;
+    }, Dl) : null;
     return () => {
       var P;
       L !== null && window.clearInterval(L), (P = H.current) == null || P.abort(), H.current = null, T.current = !1, _.current += 1;
     };
-  }, [e, y, t, F]), S && !x) return r.createElement(m);
+  }, [e, y, t, F]), k && !x) return r.createElement(m);
   if (N && !x)
     return r.createElement(o, {
       type: "warning",
@@ -6084,7 +6085,7 @@ function Oa({
       description: N,
       action: r.createElement(
         d,
-        { size: "small", onClick: () => void F(!0, !0), loading: S },
+        { size: "small", onClick: () => void F(!0, !0), loading: k },
         "重试"
       )
     });
@@ -6102,7 +6103,7 @@ function Oa({
         {
           size: "small",
           onClick: () => void F(!0, !0),
-          loading: S
+          loading: k
         },
         "重试"
       )
@@ -6117,7 +6118,7 @@ function Oa({
       },
       r.createElement(
         d,
-        { size: "small", onClick: () => void F(!0, !0), loading: S },
+        { size: "small", onClick: () => void F(!0, !0), loading: k },
         "刷新"
       )
     )
@@ -6136,7 +6137,7 @@ function Oa({
         },
         r.createElement(
           d,
-          { size: "small", onClick: () => void F(!0, !0), loading: S },
+          { size: "small", onClick: () => void F(!0, !0), loading: k },
           "刷新"
         )
       ),
@@ -6180,80 +6181,80 @@ function Oa({
     )
   );
 }
-async function jl() {
+async function ql() {
   try {
-    return (await Dr(
+    return (await qr(
       "/ugsci/team/preset-teams"
     )).teams;
   } catch {
     return null;
   }
 }
-async function Dl() {
+async function Vl() {
   try {
-    return (await Dr(
+    return (await qr(
       "/ugsci/team/roles"
     )).roles;
   } catch {
     return null;
   }
 }
-const ql = {
+const Fl = {
   plan: { label: "规划", color: "#1677ff", icon: "📋" },
   dispatch: { label: "分派", color: "#13c2c2", icon: "🚀" },
   verify: { label: "验证", color: "#fa8c16", icon: "🔍" },
   synthesize: { label: "综合", color: "#722ed1", icon: "📊" },
   completed: { label: "完成", color: "#52c41a", icon: "✅" }
-}, Na = [
+}, Ba = [
   "plan",
   "dispatch",
   "verify",
   "synthesize",
   "completed"
-], Ba = 5e3, Vl = 3e4;
-function Fl({ enabled: e = !0 }) {
-  const t = Wi(), n = t.React, { useState: r, useEffect: a, useCallback: i, useRef: s } = n, { Card: l, Tag: o, Typography: d, Button: c, Steps: u, Empty: m, Alert: p, Spin: b } = t.antd, { ReloadOutlined: g } = t.antdIcons || {}, { Text: f, Paragraph: h } = d, y = t.useSelectedAgent ? t.useSelectedAgent() : { id: "default" }, E = (y == null ? void 0 : y.id) || "default", [v, S] = r(null), [B, N] = r(!1), [w, x] = r(null), R = s(null), H = s(0), _ = s(0), T = s(0), $ = s(null), F = s(!1), C = i(
-    async (re, se = !0) => {
-      var ye;
-      if (!e || !se && F.current) return;
-      (ye = $.current) == null || ye.abort();
+], Ha = 5e3, Gl = 3e4;
+function Wl({ enabled: e = !0 }) {
+  const t = Zi(), n = t.React, { useState: r, useEffect: a, useCallback: i, useRef: s } = n, { Card: l, Tag: o, Typography: d, Button: c, Steps: u, Empty: m, Alert: p, Spin: b } = t.antd, { ReloadOutlined: g } = t.antdIcons || {}, { Text: f, Paragraph: h } = d, y = t.useSelectedAgent ? t.useSelectedAgent() : { id: "default" }, E = (y == null ? void 0 : y.id) || "default", [v, k] = r(null), [B, N] = r(!1), [w, x] = r(null), R = s(null), H = s(0), _ = s(0), T = s(0), z = s(null), F = s(!1), C = i(
+    async (ae, oe = !0) => {
+      var fe;
+      if (!e || !oe && F.current) return;
+      (fe = z.current) == null || fe.abort();
       const X = new AbortController();
-      $.current = X;
-      const pe = ++T.current;
-      F.current = !0, re && N(!0);
+      z.current = X;
+      const me = ++T.current;
+      F.current = !0, ae && N(!0);
       try {
-        const q = await Bl(E, X.signal);
-        if (X.signal.aborted || pe !== T.current)
+        const q = await Ul(E, X.signal);
+        if (X.signal.aborted || me !== T.current)
           return;
-        H.current = 0, _.current = 0, R.current = q, S(q), x(null);
+        H.current = 0, _.current = 0, R.current = q, k(q), x(null);
       } catch (q) {
-        if (X.signal.aborted || pe !== T.current)
+        if (X.signal.aborted || me !== T.current)
           return;
         H.current += 1;
         const j = Math.min(
-          Vl,
-          Ba * 2 ** (H.current - 1)
+          Gl,
+          Ha * 2 ** (H.current - 1)
         );
         _.current = Date.now() + j, x(
           q instanceof Error ? q.message : "专家团状态加载失败"
         );
       } finally {
-        !X.signal.aborted && pe === T.current && ($.current = null, F.current = !1, N(!1));
+        !X.signal.aborted && me === T.current && (z.current = null, F.current = !1, N(!1));
       }
     },
     [E, e]
   ), I = i(() => (H.current = 0, _.current = 0, C(!0)), [C]);
   if (a(() => {
-    var se;
-    if ((se = $.current) == null || se.abort(), $.current = null, F.current = !1, T.current += 1, H.current = 0, _.current = 0, R.current = null, S(null), x(null), !e) return;
+    var oe;
+    if ((oe = z.current) == null || oe.abort(), z.current = null, F.current = !1, T.current += 1, H.current = 0, _.current = 0, R.current = null, k(null), x(null), !e) return;
     I();
-    const re = window.setInterval(() => {
-      var X, pe;
-      Date.now() < _.current || ((X = R.current) == null ? void 0 : X.status) === "completed" || ((pe = R.current) == null ? void 0 : pe.status) === "terminated" || C(!1, !1);
-    }, Ba);
+    const ae = window.setInterval(() => {
+      var X, me;
+      Date.now() < _.current || ((X = R.current) == null ? void 0 : X.status) === "completed" || ((me = R.current) == null ? void 0 : me.status) === "terminated" || C(!1, !1);
+    }, Ha);
     return () => {
       var X;
-      window.clearInterval(re), (X = $.current) == null || X.abort(), $.current = null, F.current = !1, T.current += 1;
+      window.clearInterval(ae), (X = z.current) == null || X.abort(), z.current = null, F.current = !1, T.current += 1;
     };
   }, [E, e, C, I]), B && !v && !w)
     return n.createElement(b);
@@ -6270,7 +6271,7 @@ function Fl({ enabled: e = !0 }) {
         "重试"
       )
     });
-  const L = (re) => w ? n.createElement(
+  const L = (ae) => w ? n.createElement(
     n.Fragment,
     null,
     n.createElement(p, {
@@ -6285,8 +6286,8 @@ function Fl({ enabled: e = !0 }) {
         "重试"
       )
     }),
-    re
-  ) : re;
+    ae
+  ) : ae;
   if ((v == null ? void 0 : v.status) === "unreadable")
     return L(
       n.createElement(p, {
@@ -6304,13 +6305,13 @@ function Fl({ enabled: e = !0 }) {
     );
   if (!v || !v.active) {
     if ((v == null ? void 0 : v.status) === "completed" || (v == null ? void 0 : v.status) === "terminated") {
-      const re = v.status === "completed";
+      const ae = v.status === "completed";
       return L(
         n.createElement(p, {
-          type: re ? "success" : "info",
+          type: ae ? "success" : "info",
           showIcon: !0,
-          message: re ? "专家团工作流已完成" : "专家团工作流已终止",
-          description: re ? `实例 ${v.instance_id || "未知"} 已完成，结果文件保留在工作区。` : `原因：${v.state.termination_reason || "未知"}`,
+          message: ae ? "专家团工作流已完成" : "专家团工作流已终止",
+          description: ae ? `实例 ${v.instance_id || "未知"} 已完成，结果文件保留在工作区。` : `原因：${v.state.termination_reason || "未知"}`,
           style: { marginBottom: 16 }
         })
       );
@@ -6322,7 +6323,7 @@ function Fl({ enabled: e = !0 }) {
       })
     );
   }
-  const M = v.state, P = M.current_phase || "plan", W = Na.indexOf(P), G = M.team_name || "未知团队", U = M.team_mode || "pipeline", Q = M.iteration || 0, D = M.members || [], Y = M.verify_retries || 0, ne = {
+  const M = v.state, P = M.current_phase || "plan", W = Ba.indexOf(P), G = M.team_name || "未知团队", U = M.team_mode || "pipeline", Q = M.iteration || 0, D = M.members || [], ee = M.verify_retries || 0, te = {
     pipeline: "顺序交接",
     coordinator: "主管协作",
     roundtable: "并行汇聚",
@@ -6348,17 +6349,17 @@ function Fl({ enabled: e = !0 }) {
           n.createElement(
             o,
             { color: "blue", style: { fontSize: 10 } },
-            ne[U] || U
+            te[U] || U
           ),
           n.createElement(
             o,
             { style: { fontSize: 10 } },
             `迭代 ${Q}`
           ),
-          Y > 0 ? n.createElement(
+          ee > 0 ? n.createElement(
             o,
             { color: "orange", style: { fontSize: 10 } },
-            `验证重试 ${Y}`
+            `验证重试 ${ee}`
           ) : null
         ),
         extra: n.createElement(
@@ -6376,11 +6377,11 @@ function Fl({ enabled: e = !0 }) {
       n.createElement(u, {
         current: W,
         size: "small",
-        items: Na.map((re) => {
-          const se = ql[re];
+        items: Ba.map((ae) => {
+          const oe = Fl[ae];
           return {
-            title: `${se.icon} ${se.label}`,
-            description: re === "plan" ? "分析任务，创建任务分解" : re === "dispatch" ? "分派专家执行任务" : re === "verify" ? "交叉验证专家结果" : re === "synthesize" ? "综合形成最终报告" : "工作流完成"
+            title: `${oe.icon} ${oe.label}`,
+            description: ae === "plan" ? "分析任务，创建任务分解" : ae === "dispatch" ? "分派专家执行任务" : ae === "verify" ? "交叉验证专家结果" : ae === "synthesize" ? "综合形成最终报告" : "工作流完成"
           };
         })
       }),
@@ -6395,10 +6396,10 @@ function Fl({ enabled: e = !0 }) {
           }
         },
         ...D.map(
-          (re, se) => n.createElement(
+          (ae, oe) => n.createElement(
             o,
-            { key: `${re.name}-${se}`, style: { fontSize: 11 } },
-            `${re.emoji || ""} ${re.name}（${re.role}）`
+            { key: `${ae.name}-${oe}`, style: { fontSize: 11 } },
+            `${ae.emoji || ""} ${ae.name}（${ae.role}）`
           )
         )
       ),
@@ -6418,8 +6419,8 @@ function Fl({ enabled: e = !0 }) {
     )
   );
 }
-function Gl({ team: e }) {
-  const t = z().React, { Typography: n, Tag: r } = z().antd, { Text: a } = n, i = {
+function Zl({ team: e }) {
+  const t = $().React, { Typography: n, Tag: r } = $().antd, { Text: a } = n, i = {
     pipeline: "→",
     roundtable: "⇄",
     coordinator: "⊙",
@@ -6593,7 +6594,7 @@ function Sn(e) {
   const t = e.replace(/\s+/g, "").toLowerCase();
   return t.includes("测井") ? "log-analyst" : t.includes("地球物理") ? "geophysicist" : t.includes("油藏") ? "reservoir-engineer" : t.includes("钻井") ? "drilling-engineer" : t.includes("采油") || t.includes("生产") ? "production-engineer" : t.includes("pvt") || t.includes("物性") ? "pvt-analyst" : t.includes("审核") || t.includes("verifier") ? "domain-reviewer" : t.includes("master") || t.includes("planner") ? "planner" : "analyst";
 }
-const Wl = [
+const Jl = [
   {
     key: "analyst",
     display_name: "需求分析师",
@@ -6665,14 +6666,14 @@ const Wl = [
     prompt: ""
   }
 ];
-function Zl({
+function Ql({
   open: e,
   onClose: t,
   agents: n,
   editingTeam: r,
   onSaved: a
 }) {
-  const i = z().React, { useState: s, useEffect: l, useCallback: o } = i, {
+  const i = $().React, { useState: s, useEffect: l, useCallback: o } = i, {
     Modal: d,
     Input: c,
     Button: u,
@@ -6684,10 +6685,10 @@ function Zl({
     message: h,
     Divider: y,
     Steps: E
-  } = z().antd, { PlusOutlined: v, DeleteOutlined: S, SaveOutlined: B, ArrowRightOutlined: N } = z().antdIcons || {}, { Text: w, Paragraph: x } = b, [R, H] = s(""), [_, T] = s("🤝"), [$, F] = s(""), [C, I] = s("pipeline"), [L, M] = s(""), [P, W] = s(""), [G, U] = s([]), [Q, D] = s([]), [Y, ne] = s(!1), [re, se] = s(2), [X, pe] = s(""), [ye, q] = s(""), [j, ge] = s({}), [we, ve] = s(
+  } = $().antd, { PlusOutlined: v, DeleteOutlined: k, SaveOutlined: B, ArrowRightOutlined: N } = $().antdIcons || {}, { Text: w, Paragraph: x } = b, [R, H] = s(""), [_, T] = s("🤝"), [z, F] = s(""), [C, I] = s("pipeline"), [L, M] = s(""), [P, W] = s(""), [G, U] = s([]), [Q, D] = s([]), [ee, te] = s(!1), [ae, oe] = s(2), [X, me] = s(""), [fe, q] = s(""), [j, pe] = s({}), [we, ve] = s(
     {}
-  ), [ue, Se] = s(
-    Wl
+  ), [de, ke] = s(
+    Jl
   ), xe = [
     {
       value: "pipeline",
@@ -6739,7 +6740,7 @@ function Zl({
     }
   ];
   l(() => {
-    e && (r ? (H(r.name), T(r.emoji), F(r.description), I(r.mode), M(r.coordinatorName || ""), W(r.taskTemplate), U(r.steps || []), D(r.members.map((A) => A.name)), se(r.maxReviewRounds || 2), pe(r.successCriteria || ""), q(r.routingInstruction || ""), ge(
+    e && (r ? (H(r.name), T(r.emoji), F(r.description), I(r.mode), M(r.coordinatorName || ""), W(r.taskTemplate), U(r.steps || []), D(r.members.map((A) => A.name)), oe(r.maxReviewRounds || 2), me(r.successCriteria || ""), q(r.routingInstruction || ""), pe(
       Object.fromEntries(
         r.members.map((A) => [
           A.name,
@@ -6754,13 +6755,13 @@ function Zl({
         ])
       )
     )) : (H(""), T("🤝"), F(""), I("pipeline"), M(""), W(`请执行以下任务：
-任务描述：{任务描述}`), U([]), D([]), se(2), pe(""), q(""), ge({}), ve({})));
+任务描述：{任务描述}`), U([]), D([]), oe(2), me(""), q(""), pe({}), ve({})));
   }, [e, r]), l(() => {
-    e && Dl().then((A) => {
-      A != null && A.length && Se(A);
+    e && Vl().then((A) => {
+      A != null && A.length && ke(A);
     });
   }, [e]);
-  const Ie = o(() => {
+  const Me = o(() => {
     if (C === "roundtable" || C === "debate" || C === "router") {
       const A = Q.map((O) => ({
         agentName: O,
@@ -6776,22 +6777,22 @@ function Zl({
       });
       U(O);
     }
-  }, [C, Q, G]), _e = (A) => {
-    Q.includes(A) || (D([...Q, A]), ge({ ...j, [A]: "fixed" }), ve({
+  }, [C, Q, G]), Ee = (A) => {
+    Q.includes(A) || (D([...Q, A]), pe({ ...j, [A]: "fixed" }), ve({
       ...we,
       [A]: Sn(A)
     }), (C === "coordinator" || C === "debate") && !L && M(A));
-  }, oe = (A) => {
-    const O = Q.filter((fe) => fe !== A);
-    D(O), U(G.filter((fe) => fe.agentName !== A));
+  }, ge = (A) => {
+    const O = Q.filter((he) => he !== A);
+    D(O), U(G.filter((he) => he.agentName !== A));
     const K = { ...j };
-    delete K[A], ge(K);
+    delete K[A], pe(K);
     const V = { ...we };
     delete V[A], ve(V), L === A && M(O[0] || "");
-  }, te = (A, O, K) => {
+  }, ne = (A, O, K) => {
     const V = [...G];
     V[A] = { ...V[A], [O]: K }, U(V);
-  }, le = async () => {
+  }, re = async () => {
     if (!R.trim()) {
       h.warning("请输入团队名称");
       return;
@@ -6808,31 +6809,31 @@ function Zl({
       h.warning(C === "debate" ? "请选择裁决者" : "请选择主控专家");
       return;
     }
-    ne(!0);
+    te(!0);
     try {
       let A = [...Q];
       C === "coordinator" && L ? A = [
         L,
-        ...A.filter((fe) => fe !== L)
+        ...A.filter((he) => he !== L)
       ] : C === "debate" && L && (A = [
-        ...A.filter((fe) => fe !== L),
+        ...A.filter((he) => he !== L),
         L
       ]);
-      const O = A.map((fe) => {
-        var qe;
-        const ee = n.find((We) => We.name === fe), be = j[fe] || "fixed", ke = we[fe] || Sn(fe), Ae = ue.find((We) => We.key === ke);
+      const O = A.map((he) => {
+        var He;
+        const Y = n.find((We) => We.name === he), be = j[he] || "fixed", Se = we[he] || Sn(he), Re = de.find((We) => We.key === Se);
         return {
-          name: fe,
-          role: (Ae == null ? void 0 : Ae.display_name) || ((qe = ee == null ? void 0 : ee.description) == null ? void 0 : qe.slice(0, 30)) || "需求分析师",
+          name: he,
+          role: (Re == null ? void 0 : Re.display_name) || ((He = Y == null ? void 0 : Y.description) == null ? void 0 : He.slice(0, 30)) || "需求分析师",
           emoji: "",
-          agentId: be === "temporary" || ee == null ? void 0 : ee.id,
-          roleKey: ke,
+          agentId: be === "temporary" || Y == null ? void 0 : Y.id,
+          roleKey: Se,
           bindingMode: be
         };
       });
       let K = G;
-      (G.length === 0 || G.length !== Q.length) && (K = Q.map((fe) => ({
-        agentName: fe,
+      (G.length === 0 || G.length !== Q.length) && (K = Q.map((he) => ({
+        agentName: he,
         instruction: "请完成你的专业部分",
         passContext: C === "pipeline"
       })));
@@ -6841,7 +6842,7 @@ function Zl({
         name: R.trim(),
         emoji: _,
         category: "自定义",
-        description: $.trim() || `${R.trim()}（${Q.length}人团队）`,
+        description: z.trim() || `${R.trim()}（${Q.length}人团队）`,
         mode: C,
         members: O,
         coordinatorName: C === "coordinator" || C === "debate" ? L : void 0,
@@ -6853,17 +6854,17 @@ function Zl({
         createdAt: (r == null ? void 0 : r.createdAt) || Date.now(),
         updatedAt: r == null ? void 0 : r.updatedAt,
         version: r == null ? void 0 : r.version,
-        maxReviewRounds: re,
+        maxReviewRounds: ae,
         successCriteria: X.trim(),
-        routingInstruction: ye.trim()
+        routingInstruction: fe.trim()
       };
-      await Fi(V), h.success(r ? "团队已更新" : "团队已创建"), a(), t();
+      await Gi(V), h.success(r ? "团队已更新" : "团队已创建"), a(), t();
     } catch (A) {
       h.error(A.message || "保存失败");
     } finally {
-      ne(!1);
+      te(!1);
     }
-  }, Z = n.filter(
+  }, J = n.filter(
     (A) => !Q.includes(A.name)
   );
   return i.createElement(
@@ -6886,9 +6887,9 @@ function Zl({
         )
       ),
       width: 860,
-      onOk: le,
+      onOk: re,
       okText: "保存专家团",
-      confirmLoading: Y,
+      confirmLoading: ee,
       okButtonProps: {
         icon: B ? i.createElement(B) : void 0
       }
@@ -6915,7 +6916,7 @@ function Zl({
             alignItems: "center"
           }
         },
-        Q.length > 0 ? i.createElement(Or, {
+        Q.length > 0 ? i.createElement(Nr, {
           members: Q,
           size: 36
         }) : null,
@@ -6928,7 +6929,7 @@ function Zl({
       ),
       i.createElement(c.TextArea, {
         placeholder: "说明这个工作流解决什么问题、适用于什么场景",
-        value: $,
+        value: z,
         onChange: (A) => F(A.target.value),
         rows: 2,
         style: { marginBottom: 8 }
@@ -7030,7 +7031,7 @@ function Zl({
         "2. 配置专家角色"
       ),
       // Available agents
-      Z.length > 0 ? i.createElement(
+      J.length > 0 ? i.createElement(
         "div",
         {
           style: {
@@ -7043,14 +7044,14 @@ function Zl({
             borderRadius: 6
           }
         },
-        ...Z.map(
+        ...J.map(
           (A) => i.createElement(
             u,
             {
               key: A.id,
               size: "small",
               icon: v ? i.createElement(v) : void 0,
-              onClick: () => _e(A.name)
+              onClick: () => Ee(A.name)
             },
             A.name
           )
@@ -7107,7 +7108,7 @@ function Zl({
                   ...we,
                   [A]: O
                 }),
-                options: ue.map((O) => ({
+                options: de.map((O) => ({
                   value: O.key,
                   label: O.display_name
                 }))
@@ -7116,7 +7117,7 @@ function Zl({
                 size: "small",
                 value: j[A] || "fixed",
                 style: { width: 118 },
-                onChange: (O) => ge({
+                onChange: (O) => pe({
                   ...j,
                   [A]: O
                 }),
@@ -7141,8 +7142,8 @@ function Zl({
                   size: "small",
                   type: "link",
                   danger: !0,
-                  icon: S ? i.createElement(S) : void 0,
-                  onClick: () => oe(A)
+                  icon: k ? i.createElement(k) : void 0,
+                  onClick: () => ge(A)
                 },
                 "移除"
               )
@@ -7172,8 +7173,8 @@ function Zl({
           }
         },
         i.createElement(m, {
-          value: re,
-          onChange: (A) => se(A),
+          value: ae,
+          onChange: (A) => oe(A),
           options: [1, 2, 3, 4, 5].map((A) => ({
             value: A,
             label: `最多 ${A} 轮`
@@ -7181,11 +7182,11 @@ function Zl({
         }),
         i.createElement(c, {
           value: X,
-          onChange: (A) => pe(A.target.value),
+          onChange: (A) => me(A.target.value),
           placeholder: "验收标准，例如：关键结论均有数据依据，且无高风险缺陷"
         })
       ) : i.createElement(c, {
-        value: ye,
+        value: fe,
         onChange: (A) => q(A.target.value),
         placeholder: "路由偏好，例如：仅调用任务必需的专家；涉及模拟时优先油藏工程师"
       })
@@ -7209,7 +7210,7 @@ function Zl({
         {
           size: "small",
           type: "dashed",
-          onClick: Ie,
+          onClick: Me,
           style: { marginBottom: 8 }
         },
         "自动生成步骤"
@@ -7277,7 +7278,7 @@ function Zl({
                 i.createElement(c, {
                   placeholder: "请输入该步骤的指令...",
                   value: A.instruction,
-                  onChange: (K) => te(O, "instruction", K.target.value),
+                  onChange: (K) => ne(O, "instruction", K.target.value),
                   size: "small"
                 })
               )
@@ -7295,7 +7296,7 @@ function Zl({
               i.createElement(g, {
                 size: "small",
                 checked: A.passContext,
-                onChange: (K) => te(O, "passContext", K)
+                onChange: (K) => ne(O, "passContext", K)
               }),
               i.createElement(
                 w,
@@ -7341,7 +7342,7 @@ function Zl({
     )
   );
 }
-function Ha({
+function Ua({
   team: e,
   agents: t,
   onLaunch: n,
@@ -7349,7 +7350,7 @@ function Ha({
   onDelete: a
 }) {
   var T;
-  const i = z().React, { useState: s } = i, { Card: l, Tag: o, Typography: d, Button: c, Tooltip: u, Popconfirm: m } = z().antd, {
+  const i = $().React, { useState: s } = i, { Card: l, Tag: o, Typography: d, Button: c, Tooltip: u, Popconfirm: m } = $().antd, {
     TeamOutlined: p,
     RocketOutlined: b,
     UserOutlined: g,
@@ -7357,17 +7358,17 @@ function Ha({
     DeleteOutlined: h,
     DownOutlined: y,
     UpOutlined: E
-  } = z().antdIcons || {}, { Text: v, Paragraph: S } = d, [B, N] = s(!1), w = {
+  } = $().antdIcons || {}, { Text: v, Paragraph: k } = d, [B, N] = s(!1), w = {
     coordinator: { label: "主管协作", color: "blue" },
     pipeline: { label: "顺序交接", color: "cyan" },
     roundtable: { label: "并行汇聚", color: "purple" },
     router: { label: "智能路由", color: "orange" },
     review_loop: { label: "评审迭代", color: "green" },
     debate: { label: "多方论证", color: "magenta" }
-  }, x = w[e.mode] || w.coordinator, R = e.members.map(($) => {
-    const F = $.bindingMode === "temporary", C = F ? null : ($.agentId && t.some((I) => I.id === $.agentId) ? $.agentId : null) || Gi(t, $.name);
-    return { ...$, found: !!C, agentId: C, temporary: F };
-  }), H = R.filter(($) => $.found).length, _ = e.coordinatorName || ((T = e.members[0]) == null ? void 0 : T.name);
+  }, x = w[e.mode] || w.coordinator, R = e.members.map((z) => {
+    const F = z.bindingMode === "temporary", C = F ? null : (z.agentId && t.some((I) => I.id === z.agentId) ? z.agentId : null) || Wi(t, z.name);
+    return { ...z, found: !!C, agentId: C, temporary: F };
+  }), H = R.filter((z) => z.found).length, _ = e.coordinatorName || ((T = e.members[0]) == null ? void 0 : T.name);
   return i.createElement(
     l,
     {
@@ -7386,8 +7387,8 @@ function Ha({
           marginBottom: 10
         }
       },
-      i.createElement(Or, {
-        members: e.members.map(($) => $.name),
+      i.createElement(Nr, {
+        members: e.members.map((z) => z.name),
         size: 36
       }),
       i.createElement(
@@ -7449,8 +7450,8 @@ function Ha({
             type: "text",
             size: "small",
             icon: f ? i.createElement(f) : void 0,
-            onClick: ($) => {
-              $.stopPropagation(), r(e);
+            onClick: (z) => {
+              z.stopPropagation(), r(e);
             }
           })
         ) : null,
@@ -7472,7 +7473,7 @@ function Ha({
               size: "small",
               danger: !0,
               icon: h ? i.createElement(h) : void 0,
-              onClick: ($) => $.stopPropagation()
+              onClick: (z) => z.stopPropagation()
             })
           )
         ) : null
@@ -7480,7 +7481,7 @@ function Ha({
     ),
     // Description
     i.createElement(
-      S,
+      k,
       {
         type: "secondary",
         style: { fontSize: 12, margin: 0, marginBottom: 10, lineHeight: 1.5 },
@@ -7500,11 +7501,11 @@ function Ha({
         }
       },
       ...R.map(
-        ($) => i.createElement(
+        (z) => i.createElement(
           u,
           {
-            key: $.name,
-            title: `${$.name}（${$.role}）${$.temporary ? " - OMP 临时派生" : $.found ? " - 已绑定实例" : " - OMP 按角色派发"}`
+            key: z.name,
+            title: `${z.name}（${z.role}）${z.temporary ? " - OMP 临时派生" : z.found ? " - 已绑定实例" : " - OMP 按角色派发"}`
           },
           i.createElement(
             "div",
@@ -7515,20 +7516,20 @@ function Ha({
                 gap: 4,
                 padding: "2px 8px",
                 borderRadius: 12,
-                background: $.found ? "#f0f5ff" : "#f0f0ff",
-                border: `1px solid ${$.found ? "#d6e4ff" : "#d3adf7"}`,
+                background: z.found ? "#f0f5ff" : "#f0f0ff",
+                border: `1px solid ${z.found ? "#d6e4ff" : "#d3adf7"}`,
                 fontSize: 11
               }
             },
-            i.createElement(rt, { name: $.name, size: 18 }),
+            i.createElement(rt, { name: z.name, size: 18 }),
             i.createElement(
               v,
               {
-                style: { fontSize: 11, color: $.found ? "#1f4e8c" : "#531dab" }
+                style: { fontSize: 11, color: z.found ? "#1f4e8c" : "#531dab" }
               },
-              $.name
+              z.name
             ),
-            $.temporary ? i.createElement(
+            z.temporary ? i.createElement(
               o,
               {
                 color: "purple",
@@ -7547,14 +7548,14 @@ function Ha({
         type: "link",
         size: "small",
         style: { padding: "0 0 4px 0", fontSize: 11, height: "auto" },
-        onClick: ($) => {
-          $.stopPropagation(), N(!B);
+        onClick: (z) => {
+          z.stopPropagation(), N(!B);
         },
         icon: B ? E ? i.createElement(E) : "▲" : y ? i.createElement(y) : "▼"
       },
       B ? "收起流程" : "查看执行流程"
     ),
-    B ? i.createElement(Gl, { team: e }) : null,
+    B ? i.createElement(Zl, { team: e }) : null,
     // Footer: launch button
     i.createElement(
       "div",
@@ -7588,11 +7589,11 @@ function Ha({
     )
   );
 }
-function Jl({
+function Kl({
   agents: e,
   onLaunch: t
 }) {
-  const n = z().React, { useMemo: r, useState: a, useCallback: i, useEffect: s } = n, {
+  const n = $().React, { useMemo: r, useState: a, useCallback: i, useEffect: s } = n, {
     Row: l,
     Col: o,
     Input: d,
@@ -7603,45 +7604,45 @@ function Jl({
     Divider: b,
     Tabs: g,
     message: f
-  } = z().antd, { SearchOutlined: h, PlusOutlined: y, RocketOutlined: E } = z().antdIcons || {}, { Text: v } = u, [S, B] = a(""), [N, w] = a([]), [x, R] = a([]), [H, _] = a(!1), [T, $] = a(null), [F, C] = a("preset");
+  } = $().antd, { SearchOutlined: h, PlusOutlined: y, RocketOutlined: E } = $().antdIcons || {}, { Text: v } = u, [k, B] = a(""), [N, w] = a([]), [x, R] = a([]), [H, _] = a(!1), [T, z] = a(null), [F, C] = a("preset");
   s(() => {
     let D = !0;
     return (async () => {
       try {
-        await Pl();
-        const Y = await br();
-        D && w(Y);
-      } catch (Y) {
-        console.warn("[ugsci] Failed to load backend expert teams:", Y), D && (w([]), f.warning("专家团后端加载失败，请检查服务后重试"));
+        await Nl();
+        const ee = await vr();
+        D && w(ee);
+      } catch (ee) {
+        console.warn("[ugsci] Failed to load backend expert teams:", ee), D && (w([]), f.warning("专家团后端加载失败，请检查服务后重试"));
       }
-    })(), jl().then((Y) => {
-      D && Y && R(Y);
+    })(), ql().then((ee) => {
+      D && ee && R(ee);
     }), () => {
       D = !1;
     };
   }, []);
   const I = i(() => {
-    br().then(w).catch((D) => {
+    vr().then(w).catch((D) => {
       console.warn("[ugsci] Failed to refresh expert teams:", D), w([]), f.warning("专家团后端加载失败，请检查服务后重试");
     });
   }, [f]), L = i(
     (D) => {
-      Ll(D.id).then(() => {
+      Ol(D.id).then(() => {
         I(), f.success(`团队「${D.name}」已删除`);
-      }).catch((Y) => f.error(Y.message || "删除专家团失败"));
+      }).catch((ee) => f.error(ee.message || "删除专家团失败"));
     },
     [f, I]
   ), M = i((D) => {
-    $(D), _(!0);
+    z(D), _(!0);
   }, []), P = i(() => {
-    $(null), _(!0);
+    z(null), _(!0);
   }, []), W = r(() => [...N, ...x], [N, x]), G = r(() => {
-    if (!S.trim()) return W;
-    const D = S.toLowerCase();
+    if (!k.trim()) return W;
+    const D = k.toLowerCase();
     return W.filter(
-      (Y) => Y.name.toLowerCase().includes(D) || Y.description.toLowerCase().includes(D) || Y.category.toLowerCase().includes(D)
+      (ee) => ee.name.toLowerCase().includes(D) || ee.description.toLowerCase().includes(D) || ee.category.toLowerCase().includes(D)
     );
-  }, [W, S]), U = G.filter((D) => D.custom), Q = G.filter((D) => !D.custom);
+  }, [W, k]), U = G.filter((D) => D.custom), Q = G.filter((D) => !D.custom);
   return n.createElement(
     "div",
     null,
@@ -7661,7 +7662,7 @@ function Jl({
       n.createElement(d, {
         placeholder: "搜索团队名称、描述或类别...",
         prefix: h ? n.createElement(h) : void 0,
-        value: S,
+        value: k,
         onChange: (D) => B(D.target.value),
         allowClear: !0,
         style: { flex: "1 1 280px", maxWidth: 400 }
@@ -7696,7 +7697,7 @@ function Jl({
                 (D) => n.createElement(
                   o,
                   { key: D.id, xs: 24, sm: 12, md: 8 },
-                  n.createElement(Ha, {
+                  n.createElement(Ua, {
                     team: D,
                     agents: e,
                     onLaunch: t
@@ -7722,7 +7723,7 @@ function Jl({
                 (D) => n.createElement(
                   o,
                   { key: D.id, xs: 24, sm: 12, md: 8 },
-                  n.createElement(Ha, {
+                  n.createElement(Ua, {
                     team: D,
                     agents: e,
                     onLaunch: t,
@@ -7743,10 +7744,10 @@ function Jl({
           children: n.createElement(
             n.Fragment,
             null,
-            n.createElement(Fl, {
+            n.createElement(Wl, {
               enabled: F === "active"
             }),
-            n.createElement(Oa, {
+            n.createElement(Na, {
               activeOnly: !0,
               enabled: F === "active"
             })
@@ -7755,17 +7756,17 @@ function Jl({
         {
           key: "history",
           label: "讨论历史",
-          children: n.createElement(Oa, {
+          children: n.createElement(Na, {
             enabled: F === "history"
           })
         }
       ]
     }),
     // Team Builder Modal
-    n.createElement(Zl, {
+    n.createElement(Ql, {
       open: H,
       onClose: () => {
-        _(!1), $(null);
+        _(!1), z(null);
       },
       agents: e,
       editingTeam: T,
@@ -7773,22 +7774,22 @@ function Jl({
     })
   );
 }
-function Ql({
+function Xl({
   expert: e,
   onClose: t,
   onSaved: n
 }) {
-  const r = z().React, { Modal: a, Alert: i, Spin: s, Button: l, message: o } = z().antd, [d, c] = r.useState(
+  const r = $().React, { Modal: a, Alert: i, Spin: s, Button: l, message: o } = $().antd, [d, c] = r.useState(
     null
-  ), [u, m] = r.useState(null), [p, b] = r.useState(""), [g, f] = r.useState(!1), [h, y] = r.useState(0), E = kt({
+  ), [u, m] = r.useState(null), [p, b] = r.useState(""), [g, f] = r.useState(!1), [h, y] = r.useState(0), E = _t({
     ...e,
     presentation: e.presentation ? { ...e.presentation, avatar: null } : null
-  }), v = _t(e);
+  }), v = Ct(e);
   r.useEffect(() => {
     let B = !0;
     return c(null), m(null), b(""), Gn(e.agent.id, !0).then((N) => {
       B && (c(N), m(
-        N.avatar || kt({ ...e, presentation: N })
+        N.avatar || _t({ ...e, presentation: N })
       ));
     }).catch((N) => {
       B && b(N.message || "无法读取头像配置");
@@ -7796,14 +7797,14 @@ function Ql({
       B = !1;
     };
   }, [e.agent.id, h]);
-  const S = async () => {
+  const k = async () => {
     if (!(!d || !u)) {
       f(!0), b("");
       try {
-        await Nr(e.agent.id, {
+        await Br(e.agent.id, {
           ...d,
           avatar: u
-        }), Ct(), n(), o.success("专家头像已保存"), t();
+        }), Tt(), n(), o.success("专家头像已保存"), t();
       } catch (B) {
         b(B.message || "头像保存失败，修改内容已保留");
       } finally {
@@ -7828,7 +7829,7 @@ function Ql({
       closable: !g,
       maskClosable: !g,
       keyboard: !g,
-      onOk: S,
+      onOk: k,
       okText: "保存头像",
       cancelText: "取消",
       okButtonProps: { disabled: !u, loading: g },
@@ -7865,7 +7866,7 @@ function Ql({
       footer: r.createElement(
         "div",
         { className: "ugsci-avatar-modal-footer" },
-        r.createElement(Bi, {
+        r.createElement(Hi, {
           disabled: g || !u,
           onClick: () => m(
             (B) => B && { ...B, colors: {} }
@@ -7885,7 +7886,7 @@ function Ql({
               type: "primary",
               disabled: !u,
               loading: g,
-              onClick: S
+              onClick: k
             },
             "保存头像"
           )
@@ -7906,7 +7907,7 @@ function Ql({
         "重新加载配置"
       )
     }),
-    u ? r.createElement(Hi, {
+    u ? r.createElement(Ui, {
       name: v.name,
       value: u,
       suggested: E,
@@ -7916,7 +7917,7 @@ function Ql({
     }) : !p && r.createElement(s, { size: "small" })
   );
 }
-const Kl = [
+const Yl = [
   {
     key: "ugs-cycle-review",
     icon: "🏭",
@@ -7985,7 +7986,7 @@ const Kl = [
       "analyst"
     ]
   }
-], Xl = 5e3, cr = {
+], ec = 5e3, dr = {
   completed: "green",
   success: "green",
   failed: "red",
@@ -7997,14 +7998,14 @@ const Kl = [
   waiting_human: "gold",
   timeout: "volcano"
 };
-function Yl(e) {
+function tc(e) {
   window.history.pushState({}, "", e), window.dispatchEvent(new PopStateEvent("popstate"));
 }
 function Xt(e, t) {
   const n = new URLSearchParams();
-  e && n.set("flow", e), t && n.set("run", t), Yl(`/flowforge${n.size ? `?${n.toString()}` : ""}`);
+  e && n.set("flow", e), t && n.set("run", t), tc(`/flowforge${n.size ? `?${n.toString()}` : ""}`);
 }
-function ec(e) {
+function nc(e) {
   return e ? new Date(e * 1e3).toLocaleString("zh-CN", {
     month: "2-digit",
     day: "2-digit",
@@ -8013,7 +8014,7 @@ function ec(e) {
     second: "2-digit"
   }) : "—";
 }
-function tc(e) {
+function rc(e) {
   if (!e || e <= 0) return "—";
   if (e < 1e3) return `${e}ms`;
   const t = Math.floor(e / 1e3);
@@ -8021,7 +8022,7 @@ function tc(e) {
   const n = Math.floor(t / 60), r = t % 60;
   return `${n}m${r}s`;
 }
-function nc(e) {
+function ac(e) {
   if (!e) return "";
   const t = Object.keys(e).length;
   if (t === 0) return "";
@@ -8032,7 +8033,7 @@ function nc(e) {
   ).length;
   return r > 0 ? `${n}/${t} 节点完成 (${r} 失败)` : `${n}/${t} 节点完成`;
 }
-function Ji(e) {
+function Qi(e) {
   return {
     success: "已完成",
     completed: "已完成",
@@ -8050,12 +8051,12 @@ function Ji(e) {
 function Yt(e) {
   return ["success", "completed", "skipped", "cached"].includes(e) ? "green" : ["error", "failed"].includes(e) ? "red" : ["running"].includes(e) ? "blue" : ["queued", "pending"].includes(e) ? "cyan" : "gold";
 }
-function rc(e, t) {
+function ic(e, t) {
   const n = typeof e.type == "string" ? e.type : "事件", r = typeof e.node_id == "string" ? ` · ${e.node_id}` : "", a = e.state && typeof e.state == "object" ? e.state : {}, i = e.data && typeof e.data == "object" ? e.data : {}, s = [e.message, a.message, a.error, i.message, i.error].find(
     (d) => typeof d == "string" && d.length > 0
   ) || "";
   if (s) return `${n}${r}: ${s}`;
-  const l = typeof e.status == "string" ? e.status : typeof a.status == "string" ? a.status : "", o = l ? ` · ${Ji(l)}` : "";
+  const l = typeof e.status == "string" ? e.status : typeof a.status == "string" ? a.status : "", o = l ? ` · ${Qi(l)}` : "";
   if (o) return `${n}${r}${o}`;
   try {
     const d = JSON.stringify(Object.keys(i).length > 0 ? i : e) || "{}", c = d.length > 240 ? `${d.slice(0, 237)}...` : d;
@@ -8064,17 +8065,17 @@ function rc(e, t) {
     return `${n}${r} #${t + 1}`;
   }
 }
-const ac = /* @__PURE__ */ new Set([
+const sc = /* @__PURE__ */ new Set([
   "running",
   "queued",
   "paused",
   "waiting_human"
 ]);
 function kn(e) {
-  return !e.resumed_by_run_id && ac.has(e.status);
+  return !e.resumed_by_run_id && sc.has(e.status);
 }
-function ic() {
-  const e = z().React, { useCallback: t, useEffect: n, useRef: r, useState: a } = e, {
+function oc() {
+  const e = $().React, { useCallback: t, useEffect: n, useRef: r, useState: a } = e, {
     Alert: i,
     Button: s,
     Card: l,
@@ -8091,169 +8092,169 @@ function ic() {
     Tag: y,
     Tooltip: E,
     Typography: v,
-    message: S
-  } = z().antd, {
+    message: k
+  } = $().antd, {
     ApartmentOutlined: B,
     DeleteOutlined: N,
     ReloadOutlined: w,
     RocketOutlined: x,
     PlayCircleOutlined: R,
     StopOutlined: H
-  } = z().antdIcons || {}, { Text: _, Paragraph: T, Title: $ } = v, F = z().useSelectedAgent, C = F ? F() : { id: "default" }, I = (C == null ? void 0 : C.id) || "default", [L, M] = a([]), [P, W] = a([]), [G, U] = a([]), [Q, D] = a(!0), [Y, ne] = a(!0), [re, se] = a(null), [X, pe] = a(null), [ye, q] = a(""), j = r(0), ge = r(I);
-  ge.current = I;
-  const [we, ve] = a(""), [ue, Se] = a(""), [xe, Ie] = a("templates"), [_e, oe] = a(/* @__PURE__ */ new Set()), [te, le] = a(/* @__PURE__ */ new Set()), Z = r(null), A = P.some(kn), O = e.useMemo(() => {
-    const J = {};
-    return L.forEach((Ee) => {
-      J[Ee.id] = Ee.name;
-    }), J;
+  } = $().antdIcons || {}, { Text: _, Paragraph: T, Title: z } = v, F = $().useSelectedAgent, C = F ? F() : { id: "default" }, I = (C == null ? void 0 : C.id) || "default", [L, M] = a([]), [P, W] = a([]), [G, U] = a([]), [Q, D] = a(!0), [ee, te] = a(!0), [ae, oe] = a(null), [X, me] = a(null), [fe, q] = a(""), j = r(0), pe = r(I);
+  pe.current = I;
+  const [we, ve] = a(""), [de, ke] = a(""), [xe, Me] = a("templates"), [Ee, ge] = a(/* @__PURE__ */ new Set()), [ne, re] = a(/* @__PURE__ */ new Set()), J = r(null), A = P.some(kn), O = e.useMemo(() => {
+    const Z = {};
+    return L.forEach((_e) => {
+      Z[_e.id] = _e.name;
+    }), Z;
   }, [L]), K = e.useMemo(() => {
-    const J = {};
-    return P.forEach((Ee) => {
-      kn(Ee) && (J[Ee.flow_id] = (J[Ee.flow_id] || 0) + 1);
-    }), J;
-  }, [P]), V = t(async (J = !1) => {
-    J || D(!0);
+    const Z = {};
+    return P.forEach((_e) => {
+      kn(_e) && (Z[_e.flow_id] = (Z[_e.flow_id] || 0) + 1);
+    }), Z;
+  }, [P]), V = t(async (Z = !1) => {
+    Z || D(!0);
     try {
-      const [Ee, Re, Ve] = await Promise.all([
-        he("/flowforge/flows", { bypassCache: !0 }),
-        he("/flowforge/runs", { bypassCache: !0 }),
+      const [_e, $e, Ve] = await Promise.all([
+        ye("/flowforge/flows", { bypassCache: !0 }),
+        ye("/flowforge/runs", { bypassCache: !0 }),
         En().catch(() => [])
       ]);
-      M(Ee), W(Re), U(Ve), ne(!0);
-    } catch (Ee) {
-      console.warn("[ugsci] FlowForge is unavailable:", Ee), J || ne(!1);
+      M(_e), W($e), U(Ve), te(!0);
+    } catch (_e) {
+      console.warn("[ugsci] FlowForge is unavailable:", _e), Z || te(!1);
     } finally {
-      J || D(!1);
+      Z || D(!1);
     }
   }, []);
   n(() => {
     V();
   }, [V]), n(() => {
-    if (!Y || !A) {
-      Z.current && (clearInterval(Z.current), Z.current = null);
+    if (!ee || !A) {
+      J.current && (clearInterval(J.current), J.current = null);
       return;
     }
-    let J = !1;
-    return Z.current = setInterval(async () => {
-      if (!J) {
-        J = !0;
+    let Z = !1;
+    return J.current = setInterval(async () => {
+      if (!Z) {
+        Z = !0;
         try {
           await V(!0);
         } finally {
-          J = !1;
+          Z = !1;
         }
       }
-    }, Xl), () => {
-      Z.current && (clearInterval(Z.current), Z.current = null);
+    }, ec), () => {
+      J.current && (clearInterval(J.current), J.current = null);
     };
-  }, [A, Y, V]);
-  const fe = t(
-    async (J) => {
-      if (!re) {
-        se(J.key);
+  }, [A, ee, V]);
+  const he = t(
+    async (Z) => {
+      if (!ae) {
+        oe(Z.key);
         try {
-          const Ee = await he(
+          const _e = await ye(
             "/flowforge/generate",
             {
               method: "POST",
               body: JSON.stringify({
-                prompt: J.sop,
-                name: J.name,
+                prompt: Z.sop,
+                name: Z.name,
                 agent_id: I
               })
             }
-          ), Re = {
-            ...Ee.nodes || {}
-          }, Ve = Object.entries(Re).filter(([Ze]) => /^step_\d+$/.test(Ze)).sort(
-            ([Ze], [$e]) => Number(Ze.slice(5)) - Number($e.slice(5))
-          ), me = {};
-          let Be = 0, Ue = 0;
-          Ve.forEach(([Ze, $e], ut) => {
-            const ot = J.roleHints[ut] || "", De = J.roleKeys[ut] || "analyst", Le = G.find(
-              (Vt) => `${Vt.name} ${Vt.id}`.toLowerCase().includes(ot.toLowerCase())
+          ), $e = {
+            ..._e.nodes || {}
+          }, Ve = Object.entries($e).filter(([Ze]) => /^step_\d+$/.test(Ze)).sort(
+            ([Ze], [Ae]) => Number(Ze.slice(5)) - Number(Ae.slice(5))
+          ), ue = {};
+          let qe = 0, Be = 0;
+          Ve.forEach(([Ze, Ae], ut) => {
+            const at = Z.roleHints[ut] || "", Ue = Z.roleKeys[ut] || "analyst", Pe = G.find(
+              (It) => `${It.name} ${It.id}`.toLowerCase().includes(at.toLowerCase())
             );
-            Le ? Be++ : Ue++;
-            const lt = (Le == null ? void 0 : Le.id) || I, Tt = {
-              ...$e.inputs || {}
+            Pe ? qe++ : Be++;
+            const it = (Pe == null ? void 0 : Pe.id) || I, Ft = {
+              ...Ae.inputs || {}
             };
-            Tt.agent_id = lt, Re[Ze] = {
-              ...$e,
-              inputs: Tt,
+            Ft.agent_id = it, $e[Ze] = {
+              ...Ae,
+              inputs: Ft,
               metadata: {
-                ...$e.metadata || {},
+                ...Ae.metadata || {},
                 binding_policy: "fixed_instance",
-                role_hint: ot,
-                role_key: De,
-                agent_id: lt
+                role_hint: at,
+                role_key: Ue,
+                agent_id: it
               }
-            }, me[Ze] = {
+            }, ue[Ze] = {
               binding_policy: "fixed_instance",
-              role_hint: ot,
-              role_key: De,
-              agent_id: lt
+              role_hint: at,
+              role_key: Ue,
+              agent_id: it
             };
           });
           const Ge = {
-            ...Ee,
-            nodes: Re,
-            id: `${J.key}-${Date.now()}`,
-            name: J.name,
-            description: J.description,
+            ..._e,
+            nodes: $e,
+            id: `${Z.key}-${Date.now()}`,
+            name: Z.name,
+            description: Z.description,
             metadata: {
-              ...Ee.metadata || {},
+              ..._e.metadata || {},
               domain: "oil-gas",
-              template_key: J.key,
+              template_key: Z.key,
               expert_binding_policy: "fixed_instance",
               controller_agent_id: I,
-              node_bindings: me
+              node_bindings: ue
             }
           };
-          await he("/flowforge/flows", {
+          await ye("/flowforge/flows", {
             method: "POST",
             body: JSON.stringify(Ge)
           });
-          const st = Ve.length > 0 ? `（${Be} 个专家已匹配，${Ue} 个回退到控制器）` : "";
-          S.success(`已创建工作流草稿「${J.name}」${st}`), await V();
-        } catch (Ee) {
-          S.error(Ee.message || "创建工作流失败");
+          const dt = Ve.length > 0 ? `（${qe} 个专家已匹配，${Be} 个回退到控制器）` : "";
+          k.success(`已创建工作流草稿「${Z.name}」${dt}`), await V();
+        } catch (_e) {
+          k.error(_e.message || "创建工作流失败");
         } finally {
-          se(null);
+          oe(null);
         }
       }
     },
-    [G, I, re, V, S]
+    [G, I, ae, V, k]
   );
   n(() => {
-    j.current++, pe(null), q(""), se(null);
+    j.current++, me(null), q(""), oe(null);
   }, [I]);
-  const ee = t(async () => {
-    if (re || !ue.trim()) return;
-    const J = ++j.current;
-    se("natural-language"), q("");
+  const Y = t(async () => {
+    if (ae || !de.trim()) return;
+    const Z = ++j.current;
+    oe("natural-language"), q("");
     try {
-      const Ee = await he(
+      const _e = await ye(
         "/flowforge/authoring/proposals",
         {
           method: "POST",
           body: JSON.stringify({
-            prompt: ue.trim(),
+            prompt: de.trim(),
             name: we.trim(),
             agent_id: I
           })
         }
       );
-      J === j.current && pe(Ee);
-    } catch (Ee) {
-      J === j.current && q(Ee.message || "生成失败，请检查模型配置后重试");
+      Z === j.current && me(_e);
+    } catch (_e) {
+      Z === j.current && q(_e.message || "生成失败，请检查模型配置后重试");
     } finally {
-      J === j.current && se(null);
+      Z === j.current && oe(null);
     }
-  }, [I, re, we, ue]), be = t(async () => {
-    if (!(X != null && X.validation.ok) || re) return;
-    const J = I;
-    se("apply"), q("");
+  }, [I, ae, we, de]), be = t(async () => {
+    if (!(X != null && X.validation.ok) || ae) return;
+    const Z = I;
+    oe("apply"), q("");
     try {
-      const Ee = await he(
+      const _e = await ye(
         `/flowforge/authoring/proposals/${encodeURIComponent(
           X.proposal_id
         )}/apply`,
@@ -8262,45 +8263,45 @@ function ic() {
           body: JSON.stringify({ expected_revision: X.base_revision })
         }
       );
-      if (ge.current !== J) return;
-      pe(null), ve(""), Se(""), S.success("方案已应用并保存"), Xt(Ee.id);
-    } catch (Ee) {
-      ge.current === J && q(Ee.message || "应用失败，请重新生成方案");
+      if (pe.current !== Z) return;
+      me(null), ve(""), ke(""), k.success("方案已应用并保存"), Xt(_e.id);
+    } catch (_e) {
+      pe.current === Z && q(_e.message || "应用失败，请重新生成方案");
     } finally {
-      ge.current === J && se(null);
+      pe.current === Z && oe(null);
     }
-  }, [X, re, I, S]), ke = t(
-    async (J, Ee) => {
+  }, [X, ae, I, k]), Se = t(
+    async (Z, _e) => {
       try {
-        await he(`/flowforge/flows/${encodeURIComponent(J)}`, {
+        await ye(`/flowforge/flows/${encodeURIComponent(Z)}`, {
           method: "DELETE"
-        }), S.success(`已删除工作流「${Ee}」`), await V();
-      } catch (Re) {
-        S.error(Re.message || "删除工作流失败");
+        }), k.success(`已删除工作流「${_e}」`), await V();
+      } catch ($e) {
+        k.error($e.message || "删除工作流失败");
       }
     },
-    [V, S]
-  ), Ae = t(
-    async (J) => {
-      oe((Ee) => {
-        const Re = new Set(Ee);
-        return Re.add(J), Re;
+    [V, k]
+  ), Re = t(
+    async (Z) => {
+      ge((_e) => {
+        const $e = new Set(_e);
+        return $e.add(Z), $e;
       });
       try {
-        await he(`/flowforge/runs/${encodeURIComponent(J)}/cancel`, {
+        await ye(`/flowforge/runs/${encodeURIComponent(Z)}/cancel`, {
           method: "POST"
-        }), S.success("已请求取消运行"), await V(!0);
-      } catch (Ee) {
-        S.error(Ee.message || "取消运行失败");
+        }), k.success("已请求取消运行"), await V(!0);
+      } catch (_e) {
+        k.error(_e.message || "取消运行失败");
       } finally {
-        oe((Ee) => {
-          const Re = new Set(Ee);
-          return Re.delete(J), Re;
+        ge((_e) => {
+          const $e = new Set(_e);
+          return $e.delete(Z), $e;
         });
       }
     },
-    [V, S]
-  ), qe = e.createElement(
+    [V, k]
+  ), He = e.createElement(
     "div",
     null,
     e.createElement(
@@ -8316,14 +8317,14 @@ function ic() {
         e.createElement(c, {
           "aria-label": "工作流名称",
           value: we,
-          onChange: (J) => ve(J.target.value),
+          onChange: (Z) => ve(Z.target.value),
           placeholder: "工作流名称（可选）",
           maxLength: 80
         }),
         e.createElement(c.TextArea, {
           "aria-label": "工作流需求描述",
-          value: ue,
-          onChange: (J) => Se(J.target.value),
+          value: de,
+          onChange: (Z) => ke(Z.target.value),
           placeholder: "例如：先检查某储气库本周期压力和注采量数据，再由油藏工程师预测下周期能力，由独立完整性专家复核风险，最后形成带证据和不确定性的建议。",
           autoSize: { minRows: 3, maxRows: 8 }
         }),
@@ -8331,9 +8332,9 @@ function ic() {
           s,
           {
             type: "primary",
-            onClick: () => void ee(),
-            loading: re === "natural-language",
-            disabled: !Y || !!re || !ue.trim(),
+            onClick: () => void Y(),
+            loading: ae === "natural-language",
+            disabled: !ee || !!ae || !de.trim(),
             style: Xe
           },
           "生成并预览方案"
@@ -8343,10 +8344,10 @@ function ic() {
     e.createElement(
       p,
       { gutter: [12, 12] },
-      ...Kl.map(
-        (J) => e.createElement(
+      ...Yl.map(
+        (Z) => e.createElement(
           o,
-          { key: J.key, xs: 24, md: 8 },
+          { key: Z.key, xs: 24, md: 8 },
           e.createElement(
             l,
             { style: { height: "100%" } },
@@ -8356,33 +8357,33 @@ function ic() {
               e.createElement(
                 "span",
                 { style: { fontSize: 28 } },
-                J.icon
+                Z.icon
               ),
               e.createElement(
                 "div",
                 { style: { flex: 1 } },
                 e.createElement(
-                  $,
+                  z,
                   { level: 5, style: { margin: 0 } },
-                  J.name
+                  Z.name
                 ),
                 e.createElement(
                   y,
                   { color: "blue", style: { marginTop: 6 } },
-                  J.category
+                  Z.category
                 ),
                 e.createElement(
                   T,
                   { type: "secondary", style: { margin: "10px 0 14px" } },
-                  J.description
+                  Z.description
                 ),
                 e.createElement(
                   s,
                   {
                     type: "primary",
-                    loading: re === J.key,
-                    disabled: !Y || !!re,
-                    onClick: () => void fe(J),
+                    loading: ae === Z.key,
+                    disabled: !ee || !!ae,
+                    onClick: () => void he(Z),
                     style: Xe
                   },
                   "创建草稿"
@@ -8405,17 +8406,17 @@ function ic() {
           ["模板派生", "由 OMP 控制节点按角色模板临时创建隔离角色", "规划中"],
           ["动态路由", "按能力、健康、权限和成本选择实例", "规划中"]
         ].map(
-          ([J, Ee, Re]) => e.createElement(
+          ([Z, _e, $e]) => e.createElement(
             o,
-            { key: J, xs: 24, sm: 12, lg: 6 },
-            e.createElement(_, { strong: !0 }, J),
+            { key: Z, xs: 24, sm: 12, lg: 6 },
+            e.createElement(_, { strong: !0 }, Z),
             e.createElement(
               y,
               {
-                color: Re === "当前可执行" ? "green" : "default",
+                color: $e === "当前可执行" ? "green" : "default",
                 style: { marginLeft: 6, fontSize: 10 }
               },
-              Re
+              $e
             ),
             e.createElement(
               "div",
@@ -8426,7 +8427,7 @@ function ic() {
                   marginTop: 4
                 }
               },
-              Ee
+              _e
             )
           )
         )
@@ -8435,11 +8436,11 @@ function ic() {
   ), We = Q ? e.createElement(g) : L.length === 0 ? e.createElement(d, { description: "暂无工作流，可从模板创建" }) : e.createElement(
     p,
     { gutter: [12, 12] },
-    ...L.map((J) => {
-      const Ee = K[J.id] || 0;
+    ...L.map((Z) => {
+      const _e = K[Z.id] || 0;
       return e.createElement(
         o,
-        { key: J.id, xs: 24, md: 12, xl: 8 },
+        { key: Z.id, xs: 24, md: 12, xl: 8 },
         e.createElement(
           l,
           {
@@ -8447,19 +8448,19 @@ function ic() {
             title: e.createElement(
               b,
               { size: 6 },
-              e.createElement("span", null, J.name),
-              Ee > 0 ? e.createElement(
+              e.createElement("span", null, Z.name),
+              _e > 0 ? e.createElement(
                 y,
                 { color: "blue" },
-                `${Ee} 个运行中`
+                `${_e} 个运行中`
               ) : null
             ),
-            extra: e.createElement(y, null, `v${J.version}`)
+            extra: e.createElement(y, null, `v${Z.version}`)
           },
           e.createElement(
             T,
             { ellipsis: { rows: 2 } },
-            J.description || "暂无描述"
+            Z.description || "暂无描述"
           ),
           e.createElement(
             b,
@@ -8467,7 +8468,7 @@ function ic() {
             e.createElement(
               y,
               { color: "geekblue" },
-              `${J.node_count} 个节点`
+              `${Z.node_count} 个节点`
             ),
             e.createElement(
               s,
@@ -8475,8 +8476,8 @@ function ic() {
                 size: "small",
                 type: "primary",
                 icon: R ? e.createElement(R) : void 0,
-                disabled: !Y,
-                onClick: () => Xt(J.id)
+                disabled: !ee,
+                onClick: () => Xt(Z.id)
               },
               "配置并运行"
             ),
@@ -8484,7 +8485,7 @@ function ic() {
               s,
               {
                 size: "small",
-                onClick: () => Xt(J.id)
+                onClick: () => Xt(Z.id)
               },
               "编辑"
             ),
@@ -8492,8 +8493,8 @@ function ic() {
               u,
               {
                 title: "确认删除",
-                description: `确定要删除工作流「${J.name}」吗？此操作不可撤销。`,
-                onConfirm: () => void ke(J.id, J.name),
+                description: `确定要删除工作流「${Z.name}」吗？此操作不可撤销。`,
+                onConfirm: () => void Se(Z.id, Z.name),
                 okText: "删除",
                 cancelText: "取消",
                 okButtonProps: { danger: !0 }
@@ -8512,24 +8513,24 @@ function ic() {
         )
       );
     })
-  ), dt = Q ? e.createElement(g) : P.length === 0 ? e.createElement(d, { description: "暂无工作流运行记录" }) : e.createElement(
+  ), Mt = Q ? e.createElement(g) : P.length === 0 ? e.createElement(d, { description: "暂无工作流运行记录" }) : e.createElement(
     "div",
     { style: { display: "flex", flexDirection: "column", gap: 8 } },
-    ...P.map((J) => {
-      const Ee = O[J.flow_id] || J.flow_id, Re = kn(J), Ve = nc(J.node_statuses), me = Object.entries(J.node_statuses || {}), Be = me.filter(
-        ([, De]) => ["success", "completed", "skipped", "cached"].includes(De)
-      ).length, Ue = me.filter(
-        ([, De]) => ["error", "failed"].includes(De)
-      ).length, Ge = me.length > 0, st = J.status === "completed" || J.status === "success", Ze = Ge ? Math.round(Be / me.length * 100) : Re ? 18 : st ? 100 : 0, $e = Array.isArray(J.events) ? J.events.filter(
-        (De) => !!De && typeof De == "object"
-      ).slice(-100) : [], ut = te.has(J.run_id), ot = J.duration_ms && J.duration_ms > 0 ? J.duration_ms : J.finished_at && J.started_at ? (J.finished_at - J.started_at) * 1e3 : Re && J.started_at ? (Date.now() / 1e3 - J.started_at) * 1e3 : 0;
+    ...P.map((Z) => {
+      const _e = O[Z.flow_id] || Z.flow_id, $e = kn(Z), Ve = ac(Z.node_statuses), ue = Object.entries(Z.node_statuses || {}), qe = ue.filter(
+        ([, Ue]) => ["success", "completed", "skipped", "cached"].includes(Ue)
+      ).length, Be = ue.filter(
+        ([, Ue]) => ["error", "failed"].includes(Ue)
+      ).length, Ge = ue.length > 0, dt = Z.status === "completed" || Z.status === "success", Ze = Ge ? Math.round(qe / ue.length * 100) : $e ? 18 : dt ? 100 : 0, Ae = Array.isArray(Z.events) ? Z.events.filter(
+        (Ue) => !!Ue && typeof Ue == "object"
+      ).slice(-100) : [], ut = ne.has(Z.run_id), at = Z.duration_ms && Z.duration_ms > 0 ? Z.duration_ms : Z.finished_at && Z.started_at ? (Z.finished_at - Z.started_at) * 1e3 : $e && Z.started_at ? (Date.now() / 1e3 - Z.started_at) * 1e3 : 0;
       return e.createElement(
         l,
         {
-          key: J.run_id,
+          key: Z.run_id,
           size: "small",
           style: {
-            borderLeft: `3px solid ${cr[J.status] === "green" ? "#52c41a" : cr[J.status] === "red" ? "#ff4d4f" : "#1677ff"}`,
+            borderLeft: `3px solid ${dr[Z.status] === "green" ? "#52c41a" : dr[Z.status] === "red" ? "#ff4d4f" : "#1677ff"}`,
             transition: "box-shadow .2s ease"
           }
         },
@@ -8545,40 +8546,40 @@ function ic() {
           },
           e.createElement(
             y,
-            { color: cr[J.status] || "default" },
-            J.resumed_by_run_id ? "已恢复" : J.status
+            { color: dr[Z.status] || "default" },
+            Z.resumed_by_run_id ? "已恢复" : Z.status
           ),
-          e.createElement(_, { strong: !0 }, Ee),
+          e.createElement(_, { strong: !0 }, _e),
           e.createElement(
             E,
-            { title: J.run_id },
+            { title: Z.run_id },
             e.createElement(
               _,
               {
                 type: "secondary",
                 style: { fontFamily: "monospace", fontSize: 11 }
               },
-              J.run_id.slice(0, 8) + "…"
+              Z.run_id.slice(0, 8) + "…"
             )
           ),
           e.createElement(
             _,
             { type: "secondary", style: { fontSize: 12 } },
-            ec(J.started_at)
+            nc(Z.started_at)
           ),
-          ot > 0 ? e.createElement(
+          at > 0 ? e.createElement(
             _,
             { type: "secondary", style: { fontSize: 12 } },
-            `耗时 ${tc(ot)}`
+            `耗时 ${rc(at)}`
           ) : null,
           Ve ? e.createElement(
             y,
             { color: "geekblue", style: { fontSize: 11 } },
             Ve
           ) : null,
-          J.error ? e.createElement(
+          Z.error ? e.createElement(
             E,
-            { title: J.error },
+            { title: Z.error },
             e.createElement(
               _,
               { type: "danger", style: { fontSize: 12 } },
@@ -8588,11 +8589,11 @@ function ic() {
           e.createElement(
             "div",
             { style: { marginLeft: "auto", display: "flex", gap: 6 } },
-            Re ? e.createElement(
+            $e ? e.createElement(
               u,
               {
                 title: "确认取消运行？",
-                onConfirm: () => void Ae(J.run_id),
+                onConfirm: () => void Re(Z.run_id),
                 okText: "取消运行",
                 cancelText: "保留",
                 okButtonProps: { danger: !0 }
@@ -8602,7 +8603,7 @@ function ic() {
                 {
                   size: "small",
                   danger: !0,
-                  loading: _e.has(J.run_id),
+                  loading: Ee.has(Z.run_id),
                   icon: H ? e.createElement(H) : void 0
                 },
                 "取消运行"
@@ -8613,9 +8614,9 @@ function ic() {
               {
                 size: "small",
                 type: "link",
-                onClick: () => le((De) => {
-                  const Le = new Set(De);
-                  return Le.has(J.run_id) ? Le.delete(J.run_id) : Le.add(J.run_id), Le;
+                onClick: () => re((Ue) => {
+                  const Pe = new Set(Ue);
+                  return Pe.has(Z.run_id) ? Pe.delete(Z.run_id) : Pe.add(Z.run_id), Pe;
                 })
               },
               ut ? "收起过程" : "查看过程"
@@ -8625,7 +8626,7 @@ function ic() {
               {
                 size: "small",
                 type: "link",
-                onClick: () => Xt(void 0, J.run_id)
+                onClick: () => Xt(void 0, Z.run_id)
               },
               "查看详情"
             )
@@ -8644,7 +8645,7 @@ function ic() {
           e.createElement(h, {
             percent: Ze,
             size: "small",
-            status: Ue || J.status === "failed" || J.status === "error" ? "exception" : Re ? "active" : "success",
+            status: Be || Z.status === "failed" || Z.status === "error" ? "exception" : $e ? "active" : "success",
             showInfo: !1,
             style: { flex: 1, margin: 0 }
           }),
@@ -8657,7 +8658,7 @@ function ic() {
             Ge ? `${Ze}%` : "暂无节点进度"
           )
         ),
-        ut && (me.length > 0 || $e.length > 0 || J.error) ? e.createElement(
+        ut && (ue.length > 0 || Ae.length > 0 || Z.error) ? e.createElement(
           "div",
           {
             style: {
@@ -8681,17 +8682,17 @@ function ic() {
             e.createElement(
               _,
               { type: "secondary", style: { fontSize: 12 } },
-              me.length > 0 ? `${Be}/${me.length} 个 Agent 节点完成${Ue ? ` · ${Ue} 个失败` : ""}` : "暂无节点状态"
+              ue.length > 0 ? `${qe}/${ue.length} 个 Agent 节点完成${Be ? ` · ${Be} 个失败` : ""}` : "暂无节点状态"
             )
           ),
-          me.length > 0 ? e.createElement(
+          ue.length > 0 ? e.createElement(
             "div",
             { style: { display: "grid", gap: 7 } },
-            ...me.map(
-              ([De, Le], lt) => e.createElement(
+            ...ue.map(
+              ([Ue, Pe], it) => e.createElement(
                 "div",
                 {
-                  key: De,
+                  key: Ue,
                   style: {
                     display: "flex",
                     alignItems: "center",
@@ -8708,20 +8709,20 @@ function ic() {
                       display: "inline-flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      background: Yt(Le) === "green" ? "#f6ffed" : Yt(Le) === "red" ? "#fff2f0" : "#e6f4ff",
-                      color: Yt(Le) === "green" ? "#389e0d" : Yt(Le) === "red" ? "#cf1322" : "#1677ff",
+                      background: Yt(Pe) === "green" ? "#f6ffed" : Yt(Pe) === "red" ? "#fff2f0" : "#e6f4ff",
+                      color: Yt(Pe) === "green" ? "#389e0d" : Yt(Pe) === "red" ? "#cf1322" : "#1677ff",
                       fontSize: 11,
                       fontWeight: 600
                     }
                   },
-                  lt + 1
+                  it + 1
                 ),
                 e.createElement(
                   _,
                   { style: { flex: 1, fontSize: 12 } },
-                  De.replace(/^step[_-]?\d+[_-]?/, "") || `Agent ${lt + 1}`
+                  Ue.replace(/^step[_-]?\d+[_-]?/, "") || `Agent ${it + 1}`
                 ),
-                lt < me.length - 1 ? e.createElement(
+                it < ue.length - 1 ? e.createElement(
                   _,
                   {
                     type: "secondary",
@@ -8732,21 +8733,21 @@ function ic() {
                 e.createElement(
                   y,
                   {
-                    color: Yt(Le),
+                    color: Yt(Pe),
                     style: { margin: 0, fontSize: 11 }
                   },
-                  Ji(Le)
+                  Qi(Pe)
                 )
               )
             )
           ) : null,
-          $e.length > 0 ? e.createElement(
+          Ae.length > 0 ? e.createElement(
             "div",
             {
               style: {
                 display: "grid",
                 gap: 5,
-                marginTop: me.length > 0 ? 10 : 0
+                marginTop: ue.length > 0 ? 10 : 0
               }
             },
             e.createElement(
@@ -8754,29 +8755,29 @@ function ic() {
               { strong: !0, style: { fontSize: 12 } },
               "执行事件"
             ),
-            ...$e.map(
-              (De, Le) => e.createElement(
+            ...Ae.map(
+              (Ue, Pe) => e.createElement(
                 _,
                 {
-                  key: `event-${Le}`,
+                  key: `event-${Pe}`,
                   type: "secondary",
                   style: { fontSize: 12 }
                 },
-                rc(De, Le)
+                ic(Ue, Pe)
               )
             )
           ) : null,
-          J.error ? e.createElement(i, {
+          Z.error ? e.createElement(i, {
             type: "error",
             showIcon: !0,
             message: "运行错误",
-            description: J.error,
+            description: Z.error,
             style: { marginTop: 10 }
           }) : null
         ) : null
       );
     })
-  ), qt = e.createElement(
+  ), bt = e.createElement(
     b,
     null,
     e.createElement(
@@ -8794,7 +8795,7 @@ function ic() {
         type: "primary",
         icon: B ? e.createElement(B) : x ? e.createElement(x) : void 0,
         onClick: () => Xt(),
-        disabled: !Y,
+        disabled: !ee,
         style: Xe
       },
       "打开流程编辑器"
@@ -8803,18 +8804,18 @@ function ic() {
   return e.createElement(
     "div",
     null,
-    Y ? null : e.createElement(i, {
+    ee ? null : e.createElement(i, {
       type: "warning",
       message: "FlowForge 引擎未启动",
       description: "协作工作流功能需要 FlowForge 后端引擎支持。请检查后端是否正常运行，或联系管理员。",
       showIcon: !0,
       style: { marginBottom: 16 }
     }),
-    ye ? e.createElement(i, {
+    fe ? e.createElement(i, {
       type: "error",
       showIcon: !0,
       message: "方案未应用",
-      description: ye,
+      description: fe,
       style: { marginBottom: 12 }
     }) : null,
     e.createElement(
@@ -8824,16 +8825,16 @@ function ic() {
         open: !!X,
         width: 720,
         onCancel: () => {
-          re || (pe(null), q(""));
+          ae || (me(null), q(""));
         },
         onOk: () => void be(),
         okText: "应用并打开编辑器",
         cancelText: "放弃方案",
-        confirmLoading: re === "apply",
-        okButtonProps: { disabled: !(X != null && X.validation.ok) || !!re },
-        cancelButtonProps: { disabled: !!re },
-        closable: !re,
-        maskClosable: !re
+        confirmLoading: ae === "apply",
+        okButtonProps: { disabled: !(X != null && X.validation.ok) || !!ae },
+        cancelButtonProps: { disabled: !!ae },
+        closable: !ae,
+        maskClosable: !ae
       },
       X ? e.createElement(
         b,
@@ -8845,28 +8846,28 @@ function ic() {
           description: X.validation.errors.join("；") || "确认后保存流程，可在编辑器配置业务输入并试运行。"
         }),
         ...X.warnings.map(
-          (J, Ee) => e.createElement(i, {
-            key: `warning-${Ee}`,
+          (Z, _e) => e.createElement(i, {
+            key: `warning-${_e}`,
             type: "warning",
-            message: J
+            message: Z
           })
         ),
         e.createElement(
           "ul",
           null,
           ...X.changes.map(
-            (J, Ee) => e.createElement("li", { key: Ee }, J.description)
+            (Z, _e) => e.createElement("li", { key: _e }, Z.description)
           )
         ),
-        ye ? e.createElement(i, {
+        fe ? e.createElement(i, {
           type: "error",
-          message: ye
+          message: fe
         }) : null
       ) : null
     ),
     e.createElement(f, {
       items: [
-        { key: "templates", label: "工作流模板", children: qe },
+        { key: "templates", label: "工作流模板", children: He },
         {
           key: "mine",
           label: `我的工作流 (${L.length})`,
@@ -8882,37 +8883,37 @@ function ic() {
             A ? e.createElement(
               "span",
               { style: { color: "#1677ff", marginLeft: 2 } },
-              `·${P.filter((J) => kn(J)).length} 活跃`
+              `·${P.filter((Z) => kn(Z)).length} 活跃`
             ) : null,
             ")"
           ),
-          children: dt
+          children: Mt
         }
       ],
       activeKey: xe,
-      onChange: (J) => Ie(J),
-      tabBarExtraContent: qt
+      onChange: (Z) => Me(Z),
+      tabBarExtraContent: bt
     })
   );
 }
-function Ua(e, t) {
+function ja(e, t) {
   var a, i;
   const n = e.coordinatorName || ((a = e.members[0]) == null ? void 0 : a.name), r = e.members.find((s) => s.name === n) || e.members[0];
   if ((r == null ? void 0 : r.bindingMode) !== "temporary" && (r != null && r.agentId) && t.some((s) => s.id === r.agentId))
     return r.agentId;
   if (n && (r == null ? void 0 : r.bindingMode) !== "temporary") {
-    const s = Gi(t, n);
+    const s = Wi(t, n);
     if (s) return s;
   }
   return (r == null ? void 0 : r.bindingMode) === "fixed" ? null : ((i = t[0]) == null ? void 0 : i.id) || null;
 }
-function ja() {
+function Da() {
   const e = new URLSearchParams(window.location.search).get("section");
   return e === "teams" || e === "workflows" ? e : "experts";
 }
-function sc() {
-  var le, Z, A;
-  const e = z().React, { useState: t, useEffect: n, useCallback: r, useMemo: a } = e, i = (Z = (le = z()).useNavigate) == null ? void 0 : Z.call(le), s = r(
+function lc() {
+  var re, J, A;
+  const e = $().React, { useState: t, useEffect: n, useCallback: r, useMemo: a } = e, i = (J = (re = $()).useNavigate) == null ? void 0 : J.call(re), s = r(
     (O) => {
       i ? i(O) : window.location.assign(O);
     },
@@ -8926,19 +8927,19 @@ function sc() {
     Tabs: m,
     Modal: p,
     Typography: b
-  } = z().antd, { ReloadOutlined: g, PlusOutlined: f, SearchOutlined: h } = z().antdIcons || {}, { Text: y, Paragraph: E } = b, [v, S] = t([]), [B, N] = t(!0), [w, x] = t(!1), [R, H] = t(null), [_, T] = t(""), [$, F] = t("全部专家"), [C, I] = t(!1), [L, M] = t(ja), [P, W] = t(
+  } = $().antd, { ReloadOutlined: g, PlusOutlined: f, SearchOutlined: h } = $().antdIcons || {}, { Text: y, Paragraph: E } = b, [v, k] = t([]), [B, N] = t(!0), [w, x] = t(!1), [R, H] = t(null), [_, T] = t(""), [z, F] = t("全部专家"), [C, I] = t(!1), [L, M] = t(Da), [P, W] = t(
     null
-  ), [G, U] = t(""), [Q, D] = t(!1), [Y, ne] = t(!1), [re, se] = t(null), [X, pe] = t(null), [ye, q] = t([]), j = r(async () => {
+  ), [G, U] = t(""), [Q, D] = t(!1), [ee, te] = t(!1), [ae, oe] = t(null), [X, me] = t(null), [fe, q] = t([]), j = r(async () => {
     N(!0);
     try {
       const O = await En(), K = await Promise.all(
         O.map(async (V) => {
           try {
-            const [fe, ee, be, ke] = await Promise.all(
+            const [he, Y, be, Se] = await Promise.all(
               [
-                Br(V.id).catch(() => null),
+                Hr(V.id).catch(() => null),
                 Zn(V.id).catch(() => []),
-                Ur(V.id).catch(
+                jr(V.id).catch(
                   () => []
                 ),
                 Gn(V.id).catch(() => null)
@@ -8946,10 +8947,10 @@ function sc() {
             );
             return {
               agent: V,
-              config: fe,
-              skills: ee,
+              config: he,
+              skills: Y,
               mcps: be,
-              presentation: ke,
+              presentation: Se,
               loading: !1
             };
           } catch {
@@ -8963,9 +8964,9 @@ function sc() {
           }
         })
       );
-      S(K), q(O);
+      k(K), q(O);
     } catch (O) {
-      u.error(O.message || "加载专家列表失败"), S([]);
+      u.error(O.message || "加载专家列表失败"), k([]);
     } finally {
       N(!1);
     }
@@ -8973,21 +8974,21 @@ function sc() {
   n(() => {
     j();
   }, [j]), n(() => {
-    const O = () => M(ja());
+    const O = () => M(Da());
     return window.addEventListener("popstate", O), () => window.removeEventListener("popstate", O);
   }, []), n(() => {
-    if (re && Y) {
-      const O = v.find((K) => K.agent.id === re.agent.id);
-      O && O !== re && se(O);
+    if (ae && ee) {
+      const O = v.find((K) => K.agent.id === ae.agent.id);
+      O && O !== ae && oe(O);
     }
-  }, [v, re, Y]);
-  const ge = r(
+  }, [v, ae, ee]);
+  const pe = r(
     async (O) => {
-      var ee;
-      const K = O.coordinatorName || ((ee = O.members[0]) == null ? void 0 : ee.name), V = Ua(O, ye);
+      var Y;
+      const K = O.coordinatorName || ((Y = O.members[0]) == null ? void 0 : Y.name), V = ja(O, fe);
       if (!V) {
         const be = O.members.find(
-          (ke) => ke.name === K
+          (Se) => Se.name === K
         );
         u.error(
           (be == null ? void 0 : be.bindingMode) === "fixed" ? `固定协调者「${K || "协调者"}」当前不可用，请修复绑定后再运行` : "没有可用的 Agent 作为工作流控制器"
@@ -9000,17 +9001,17 @@ function sc() {
       }
       await we(O, V, O.taskTemplate);
     },
-    [ye, u]
+    [fe, u]
   ), we = r(
     async (O, K, V) => {
       D(!0);
       try {
-        const fe = V || O.taskTemplate, ee = O.custom ? `@${O.id}` : O.name, be = `/ugsci-team ${O.mode} ${ee} ${fe}`, ke = z();
-        ke.setSelectedAgent && ke.setSelectedAgent(K);
-        const Ae = await Nl(K, be, O.name);
-        u.success(`OMP 工作流已启动：${O.name}（${O.mode}模式）`), W(null), s(`/chat/${Ae}`);
-      } catch (fe) {
-        u.error(fe.message || "发起团队任务失败");
+        const he = V || O.taskTemplate, Y = O.custom ? `@${O.id}` : O.name, be = `/ugsci-team ${O.mode} ${Y} ${he}`, Se = $();
+        Se.setSelectedAgent && Se.setSelectedAgent(K);
+        const Re = await Hl(K, be, O.name);
+        u.success(`OMP 工作流已启动：${O.name}（${O.mode}模式）`), W(null), s(`/chat/${Re}`);
+      } catch (he) {
+        u.error(he.message || "发起团队任务失败");
       } finally {
         D(!1);
       }
@@ -9018,9 +9019,9 @@ function sc() {
     [u, s]
   ), ve = r((O) => {
     H(O), x(!0);
-  }, []), ue = r((O) => {
-    se(O), ne(!0);
-  }, []), Se = r(
+  }, []), de = r((O) => {
+    oe(O), te(!0);
+  }, []), ke = r(
     (O) => {
       if (!O.agent.enabled) {
         u.warning(`专家「${O.agent.name}」未启用，请先启用`);
@@ -9035,7 +9036,7 @@ function sc() {
         }
         if (O.agent.available_in_chat === !1)
           throw new Error("此专家不支持通用聊天，请从所属应用打开");
-        const K = z();
+        const K = $();
         if (!K.setSelectedAgent)
           throw new Error("当前版本不支持切换专家，请更新软件后重试");
         K.setSelectedAgent(O.agent.id), sessionStorage.setItem("qwenpaw_pending_new_chat", "1"), s("/chat"), u.success(`已召唤专家「${O.agent.name}」`);
@@ -9049,25 +9050,25 @@ function sc() {
   ), xe = a(() => {
     const O = _.trim().toLowerCase();
     return v.filter((K) => {
-      const V = _t(K);
-      return ($ === "全部专家" || V.category === $) && `${V.name} ${V.specialty} ${V.summary} ${K.agent.name} ${K.agent.id} ${K.agent.description || ""} ${K.skills.map((fe) => fe.name).join(" ")}`.toLowerCase().includes(O);
+      const V = Ct(K);
+      return (z === "全部专家" || V.category === z) && `${V.name} ${V.specialty} ${V.summary} ${K.agent.name} ${K.agent.id} ${K.agent.description || ""} ${K.skills.map((he) => he.name).join(" ")}`.toLowerCase().includes(O);
     });
-  }, [v, _, $]), Ie = v.filter((O) => O.agent.enabled).length, _e = v.reduce(
+  }, [v, _, z]), Me = v.filter((O) => O.agent.enabled).length, Ee = v.reduce(
     (O, K) => O + K.skills.filter((V) => V.enabled !== !1).length,
     0
-  ), oe = v.reduce((O, K) => O + K.mcps.length, 0), te = [
+  ), ge = v.reduce((O, K) => O + K.mcps.length, 0), ne = [
     {
       key: "experts",
       label: e.createElement(
         "span",
         { style: { display: "flex", alignItems: "center", gap: 6 } },
-        e.createElement(To, { size: 16 }),
+        e.createElement(Io, { size: 16 }),
         "专家"
       ),
       children: e.createElement(
         "div",
         { className: "ugsci-expert-library" },
-        e.createElement("style", null, $i),
+        e.createElement("style", null, zi),
         // Search bar
         e.createElement(
           "div",
@@ -9104,14 +9105,14 @@ function sc() {
         e.createElement(
           "nav",
           { className: "ugsci-expert-filters", "aria-label": "专家分类" },
-          ...Ri.map(
+          ...Li.map(
             (O) => e.createElement(
               "button",
               {
                 key: O,
                 type: "button",
                 className: "ugsci-expert-filter",
-                "aria-pressed": $ === O,
+                "aria-pressed": z === O,
                 onClick: () => F(O)
               },
               O,
@@ -9119,7 +9120,7 @@ function sc() {
                 "small",
                 null,
                 O === "全部专家" ? v.length : v.filter(
-                  (K) => _t(K).category === O
+                  (K) => Ct(K).category === O
                 ).length
               )
             )
@@ -9131,7 +9132,7 @@ function sc() {
           { style: { textAlign: "center", padding: 60 } },
           e.createElement(l, { size: "large" })
         ) : xe.length === 0 ? e.createElement(o, {
-          description: _ || $ !== "全部专家" ? "未找到匹配的专家" : "暂无专家，点击「创建专家」添加"
+          description: _ || z !== "全部专家" ? "未找到匹配的专家" : "暂无专家，点击「创建专家」添加"
         }) : e.createElement(
           "div",
           {
@@ -9145,12 +9146,12 @@ function sc() {
                 key: O.agent.id,
                 style: { display: "flex", minWidth: 0 }
               },
-              e.createElement(kl, {
+              e.createElement(Cl, {
                 expert: O,
                 onClick: () => ve(O),
-                onSummon: () => Se(O),
-                onConfigure: () => ue(O),
-                onEditAvatar: () => pe(O)
+                onSummon: () => ke(O),
+                onConfigure: () => de(O),
+                onEditAvatar: () => me(O)
               })
             )
           )
@@ -9162,12 +9163,12 @@ function sc() {
       label: e.createElement(
         "span",
         { style: { display: "flex", alignItems: "center", gap: 6 } },
-        e.createElement(Mo, { size: 16 }),
+        e.createElement(Ao, { size: 16 }),
         "专家团"
       ),
-      children: e.createElement(Jl, {
-        agents: ye,
-        onLaunch: ge
+      children: e.createElement(Kl, {
+        agents: fe,
+        onLaunch: pe
       })
     },
     {
@@ -9175,10 +9176,10 @@ function sc() {
       label: e.createElement(
         "span",
         { style: { display: "flex", alignItems: "center", gap: 6 } },
-        e.createElement(Io, { size: 16 }),
+        e.createElement($o, { size: 16 }),
         "协作工作流"
       ),
-      children: e.createElement(ic)
+      children: e.createElement(oc)
     }
   ];
   return e.createElement(
@@ -9189,7 +9190,7 @@ function sc() {
     },
     e.createElement(Wn, {
       title: "专家·协作",
-      subtitle: L === "experts" ? `共 ${v.length} 位专家（${Ie} 位启用）· ${_e} 个技能 · ${oe} 个 MCP 客户端` : L === "teams" ? "开放式多专家讨论、联合研判与 OMP 动态协作" : "流程化、可观测、可验证的油气与储气库协作流程",
+      subtitle: L === "experts" ? `共 ${v.length} 位专家（${Me} 位启用）· ${Ee} 个技能 · ${ge} 个 MCP 客户端` : L === "teams" ? "开放式多专家讨论、联合研判与 OMP 动态协作" : "流程化、可观测、可验证的油气与储气库协作流程",
       extra: e.createElement(
         e.Fragment,
         null,
@@ -9198,7 +9199,7 @@ function sc() {
           {
             icon: g ? e.createElement(g) : void 0,
             onClick: () => {
-              Ct(), j();
+              Tt(), j();
             },
             loading: B
           },
@@ -9207,7 +9208,7 @@ function sc() {
       )
     }),
     e.createElement(m, {
-      items: te,
+      items: ne,
       activeKey: L,
       onChange: (O) => {
         M(O);
@@ -9216,31 +9217,31 @@ function sc() {
       }
     }),
     // Drawer
-    e.createElement(_l, {
-      onSummon: Se,
+    e.createElement(Tl, {
+      onSummon: ke,
       expert: R,
       open: w,
       onClose: () => x(!1)
     }),
     // Template Modal
-    e.createElement(Cl, {
+    e.createElement(Ml, {
       open: C,
       onClose: () => I(!1),
       onCreated: () => j()
     }),
     // Config Modal (gear icon)
-    X && e.createElement(Ql, {
+    X && e.createElement(Xl, {
       key: X.agent.id,
       expert: X,
-      onClose: () => pe(null),
+      onClose: () => me(null),
       onSaved: () => {
         j();
       }
     }),
-    e.createElement(Sl, {
-      expert: re,
-      open: Y,
-      onClose: () => ne(!1),
+    e.createElement(_l, {
+      expert: ae,
+      open: ee,
+      onClose: () => te(!1),
       onRefresh: () => j()
     }),
     // Team Launch Modal (for filling placeholders)
@@ -9251,7 +9252,7 @@ function sc() {
         title: e.createElement(
           "div",
           { style: { display: "flex", alignItems: "center", gap: 8 } },
-          e.createElement(Or, {
+          e.createElement(Nr, {
             members: P.members.map((O) => O.name),
             size: 28
           }),
@@ -9263,9 +9264,9 @@ function sc() {
         ),
         onCancel: () => W(null),
         onOk: () => {
-          const O = Ua(
+          const O = ja(
             P,
-            ye
+            fe
           );
           if (!O) {
             u.error("固定协调者不可用或没有可用的控制器 Agent");
@@ -9315,7 +9316,7 @@ function sc() {
     ) : null
   );
 }
-const oc = `
+const cc = `
 .ugsci-capabilities { padding:24px; color:var(--app-text); min-width:0; }
 .ugsci-capability-context { display:flex; align-items:center; gap:10px; margin:20px 0; flex-wrap:wrap; }
 .ugsci-capability-context label { color:var(--app-text-secondary); font-size:12px; }
@@ -9352,17 +9353,17 @@ const oc = `
 .ugsci-skill-source { white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.8 var(--app-font-mono,monospace); padding:16px; background:var(--app-fill-subtle); border-radius:8px; }
 @media(max-width:680px) { .ugsci-capabilities { padding:16px; } .ugsci-capability-detail { padding:16px; } }
 `;
-function Qi({
+function Ki({
   content: e,
   name: t,
   agentId: n,
   poolName: r
 }) {
-  const a = z().React, { Button: i, Spin: s, Alert: l, Tabs: o } = z().antd, [d, c] = a.useState(e || ""), [u, m] = a.useState(!1), [p, b] = a.useState(""), [g, f] = a.useState(0);
+  const a = $().React, { Button: i, Spin: s, Alert: l, Tabs: o } = $().antd, [d, c] = a.useState(e || ""), [u, m] = a.useState(!1), [p, b] = a.useState(""), [g, f] = a.useState(0);
   return a.useEffect(() => {
     let h = !1;
     if (c(e || ""), b(""), m(!1), !(e || !r && (!t || !n)))
-      return m(!0), he(
+      return m(!0), ye(
         r ? `/skills/pool/${encodeURIComponent(r)}/content` : `/skills/${encodeURIComponent(t)}`,
         {
           headers: n ? { "X-Agent-Id": n } : void 0,
@@ -9397,7 +9398,7 @@ function Qi({
           children: a.createElement(
             "article",
             { className: "ugsci-skill-markdown" },
-            St(
+            kt(
               d.replace(
                 /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,
                 ""
@@ -9432,7 +9433,7 @@ function pn({
   okText: d = "保存",
   ...c
 }) {
-  const u = z().React, { Button: m } = z().antd, { ArrowLeftOutlined: p } = z().antdIcons || {}, b = u.useId(), g = u.useRef(null);
+  const u = $().React, { Button: m } = $().antd, { ArrowLeftOutlined: p } = $().antdIcons || {}, b = u.useId(), g = u.useRef(null);
   if (u.useEffect(() => {
     var y;
     if (!e) return;
@@ -9482,13 +9483,13 @@ function pn({
     )
   );
 }
-function lc({
+function dc({
   agentId: e,
   agentName: t,
   refreshKey: n = 0,
   onNavigate: r
 }) {
-  const a = z().React, { useState: i, useEffect: s, useCallback: l, useRef: o, useMemo: d } = a, {
+  const a = $().React, { useState: i, useEffect: s, useCallback: l, useRef: o, useMemo: d } = a, {
     Input: c,
     Spin: u,
     Empty: m,
@@ -9500,68 +9501,68 @@ function lc({
     Checkbox: y,
     Modal: E,
     Typography: v,
-    Switch: S,
+    Switch: k,
     Descriptions: B,
     message: N
-  } = z().antd, {
+  } = $().antd, {
     ReloadOutlined: w,
     ThunderboltOutlined: x,
     SettingOutlined: R,
     CheckSquareOutlined: H,
     EyeOutlined: _,
     EyeInvisibleOutlined: T,
-    DeleteOutlined: $,
+    DeleteOutlined: z,
     CloseOutlined: F
-  } = z().antdIcons || {}, { Text: C, Paragraph: I } = v, [L, M] = i([]), [P, W] = i(""), [G, U] = i(""), Q = d(() => {
-    const ee = G.trim().toLowerCase();
-    return ee ? L.filter(
+  } = $().antdIcons || {}, { Text: C, Paragraph: I } = v, [L, M] = i([]), [P, W] = i(""), [G, U] = i(""), Q = d(() => {
+    const Y = G.trim().toLowerCase();
+    return Y ? L.filter(
       (be) => [
         be.name,
-        Oe(be.name),
+        Ne(be.name),
         be.description,
         ...be.tags || []
-      ].some((ke) => ke == null ? void 0 : ke.toLowerCase().includes(ee))
+      ].some((Se) => Se == null ? void 0 : Se.toLowerCase().includes(Y))
     ) : L;
-  }, [L, G]), [D, Y] = i(!0), [ne, re] = i(!1), [se, X] = i(null), [pe, ye] = i(!1), [q, j] = i(/* @__PURE__ */ new Set()), [ge, we] = i(!1), ve = o(0), ue = o(e);
-  ue.current = e;
-  const [Se, xe] = i(!1), Ie = l(async () => {
-    if (!e || ue.current !== e) return;
-    const ee = ++ve.current;
-    Y(!0);
+  }, [L, G]), [D, ee] = i(!0), [te, ae] = i(!1), [oe, X] = i(null), [me, fe] = i(!1), [q, j] = i(/* @__PURE__ */ new Set()), [pe, we] = i(!1), ve = o(0), de = o(e);
+  de.current = e;
+  const [ke, xe] = i(!1), Me = l(async () => {
+    if (!e || de.current !== e) return;
+    const Y = ++ve.current;
+    ee(!0);
     try {
       const be = await Zn(e);
-      ee === ve.current && ue.current === e && (M(be), W(e));
+      Y === ve.current && de.current === e && (M(be), W(e));
     } catch (be) {
-      if (ee !== ve.current || ue.current !== e)
+      if (Y !== ve.current || de.current !== e)
         return;
       N.error(be.message || "加载技能失败"), M([]), W(e);
     } finally {
-      ee === ve.current && ue.current === e && Y(!1);
+      Y === ve.current && de.current === e && ee(!1);
     }
   }, [e]);
-  s(() => (re(!1), X(null), ye(!1), j(/* @__PURE__ */ new Set()), () => {
+  s(() => (ae(!1), X(null), fe(!1), j(/* @__PURE__ */ new Set()), () => {
     ve.current++;
   }), [e]), s(() => {
-    Ie();
-  }, [Ie, n]);
-  const _e = (ee) => {
+    Me();
+  }, [Me, n]);
+  const Ee = (Y) => {
     j((be) => {
-      const ke = new Set(be);
-      return ke.has(ee) ? ke.delete(ee) : ke.add(ee), ke;
+      const Se = new Set(be);
+      return Se.has(Y) ? Se.delete(Y) : Se.add(Y), Se;
     });
-  }, oe = () => j(/* @__PURE__ */ new Set()), te = () => j(new Set(L.map((ee) => ee.name))), le = () => {
-    pe ? (oe(), ye(!1)) : ye(!0);
-  }, Z = async () => {
-    const ee = Array.from(q);
-    if (ee.length !== 0) {
+  }, ge = () => j(/* @__PURE__ */ new Set()), ne = () => j(new Set(L.map((Y) => Y.name))), re = () => {
+    me ? (ge(), fe(!1)) : fe(!0);
+  }, J = async () => {
+    const Y = Array.from(q);
+    if (Y.length !== 0) {
       we(!0);
       try {
-        const { results: be } = await Jo(e, ee), ke = Object.entries(be).filter(
-          ([, qe]) => qe.success === !1
-        ), Ae = ee.length - ke.length;
-        ke.length > 0 ? N.warning(
-          `批量启用完成：成功 ${Ae} 个，失败 ${ke.length} 个`
-        ) : N.success(`成功启用 ${ee.length} 个技能`), oe(), await Ie();
+        const { results: be } = await Ko(e, Y), Se = Object.entries(be).filter(
+          ([, He]) => He.success === !1
+        ), Re = Y.length - Se.length;
+        Se.length > 0 ? N.warning(
+          `批量启用完成：成功 ${Re} 个，失败 ${Se.length} 个`
+        ) : N.success(`成功启用 ${Y.length} 个技能`), ge(), await Me();
       } catch (be) {
         N.error(be.message || "批量启用失败");
       } finally {
@@ -9569,16 +9570,16 @@ function lc({
       }
     }
   }, A = async () => {
-    const ee = Array.from(q);
-    if (ee.length !== 0) {
+    const Y = Array.from(q);
+    if (Y.length !== 0) {
       we(!0);
       try {
-        const { results: be } = await Qo(e, ee), ke = Object.entries(be).filter(
-          ([, qe]) => qe.success === !1
-        ), Ae = ee.length - ke.length;
-        ke.length > 0 ? N.warning(
-          `批量停用完成：成功 ${Ae} 个，失败 ${ke.length} 个`
-        ) : N.success(`成功停用 ${ee.length} 个技能`), oe(), await Ie();
+        const { results: be } = await Xo(e, Y), Se = Object.entries(be).filter(
+          ([, He]) => He.success === !1
+        ), Re = Y.length - Se.length;
+        Se.length > 0 ? N.warning(
+          `批量停用完成：成功 ${Re} 个，失败 ${Se.length} 个`
+        ) : N.success(`成功停用 ${Y.length} 个技能`), ge(), await Me();
       } catch (be) {
         N.error(be.message || "批量停用失败");
       } finally {
@@ -9586,9 +9587,9 @@ function lc({
       }
     }
   }, O = () => {
-    const ee = Array.from(q);
-    ee.length !== 0 && E.confirm({
-      title: `确认删除 ${ee.length} 个技能？`,
+    const Y = Array.from(q);
+    Y.length !== 0 && E.confirm({
+      title: `确认删除 ${Y.length} 个技能？`,
       content: "删除后技能将从当前专家工作区移除，此操作不可撤销。技能池中的原始技能不受影响。",
       okText: "确认删除",
       cancelText: "取消",
@@ -9596,12 +9597,12 @@ function lc({
       onOk: async () => {
         we(!0);
         try {
-          const { results: be } = await Ko(e, ee), ke = Object.entries(be).filter(
-            ([, qe]) => qe.success === !1
-          ), Ae = ee.length - ke.length;
-          ke.length > 0 ? N.warning(
-            `批量删除完成：成功 ${Ae} 个，失败 ${ke.length} 个`
-          ) : N.success(`成功删除 ${ee.length} 个技能`), oe(), await Ie();
+          const { results: be } = await Yo(e, Y), Se = Object.entries(be).filter(
+            ([, He]) => He.success === !1
+          ), Re = Y.length - Se.length;
+          Se.length > 0 ? N.warning(
+            `批量删除完成：成功 ${Re} 个，失败 ${Se.length} 个`
+          ) : N.success(`成功删除 ${Y.length} 个技能`), ge(), await Me();
         } catch (be) {
           N.error(be.message || "批量删除失败");
         } finally {
@@ -9609,18 +9610,18 @@ function lc({
         }
       }
     });
-  }, K = async (ee) => {
+  }, K = async (Y) => {
     xe(!0);
     try {
-      ee.enabled === !1 ? (await Pi(e, ee.name), N.success(`已启用技能「${Oe(ee.name)}」`)) : (await Ni(e, ee.name), N.success(`已禁用技能「${Oe(ee.name)}」`)), await Ie();
+      Y.enabled === !1 ? (await Oi(e, Y.name), N.success(`已启用技能「${Ne(Y.name)}」`)) : (await Bi(e, Y.name), N.success(`已禁用技能「${Ne(Y.name)}」`)), await Me();
     } catch (be) {
       N.error(be.message || "操作失败");
     } finally {
       xe(!1);
     }
-  }, V = (ee) => {
+  }, V = (Y) => {
     E.confirm({
-      title: `确认删除技能「${Oe(ee.name)}」？`,
+      title: `确认删除技能「${Ne(Y.name)}」？`,
       content: "删除后技能将从当前专家工作区移除，此操作不可撤销。技能池中的原始技能不受影响。",
       okText: "确认删除",
       cancelText: "取消",
@@ -9628,7 +9629,7 @@ function lc({
       onOk: async () => {
         xe(!0);
         try {
-          await Oi(e, ee.name), ue.current === e && re(!1), N.success(`已删除技能「${Oe(ee.name)}」`), await Ie();
+          await Ni(e, Y.name), de.current === e && ae(!1), N.success(`已删除技能「${Ne(Y.name)}」`), await Me();
         } catch (be) {
           N.error(be.message || "删除失败");
         } finally {
@@ -9636,10 +9637,10 @@ function lc({
         }
       }
     });
-  }, fe = ne && P === e;
+  }, he = te && P === e;
   return a.createElement(
     "div",
-    { className: "ugsci-capability-section", "data-focused": fe },
+    { className: "ugsci-capability-section", "data-focused": he },
     a.createElement(
       "div",
       {
@@ -9657,12 +9658,12 @@ function lc({
         value: G,
         allowClear: !0,
         style: { maxWidth: 320 },
-        onChange: (ee) => U(ee.target.value)
+        onChange: (Y) => U(Y.target.value)
       }),
       a.createElement(
         C,
         { type: "secondary", style: { fontSize: 13 } },
-        pe ? `已选择 ${q.size} / ${L.length} 个技能` : `共 ${L.length} 个技能`
+        me ? `已选择 ${q.size} / ${L.length} 个技能` : `共 ${L.length} 个技能`
       ),
       a.createElement(
         "div",
@@ -9674,12 +9675,12 @@ function lc({
             flexWrap: "wrap"
           }
         },
-        pe ? a.createElement(
+        me ? a.createElement(
           a.Fragment,
           null,
           a.createElement(
             p,
-            { size: "small", onClick: te },
+            { size: "small", onClick: ne },
             "全选"
           ),
           a.createElement(
@@ -9687,7 +9688,7 @@ function lc({
             {
               size: "small",
               icon: F ? a.createElement(F) : void 0,
-              onClick: oe
+              onClick: ge
             },
             "取消选择"
           ),
@@ -9697,9 +9698,9 @@ function lc({
               size: "small",
               type: "default",
               icon: _ ? a.createElement(_) : void 0,
-              disabled: q.size === 0 || ge,
-              loading: ge,
-              onClick: Z
+              disabled: q.size === 0 || pe,
+              loading: pe,
+              onClick: J
             },
             "批量启用"
           ),
@@ -9709,8 +9710,8 @@ function lc({
               size: "small",
               danger: !0,
               icon: T ? a.createElement(T) : void 0,
-              disabled: q.size === 0 || ge,
-              loading: ge,
+              disabled: q.size === 0 || pe,
+              loading: pe,
               onClick: A
             },
             "批量停用"
@@ -9720,9 +9721,9 @@ function lc({
             {
               size: "small",
               danger: !0,
-              icon: $ ? a.createElement($) : void 0,
-              disabled: q.size === 0 || ge,
-              loading: ge,
+              icon: z ? a.createElement(z) : void 0,
+              disabled: q.size === 0 || pe,
+              loading: pe,
               onClick: O
             },
             `删除 (${q.size})`
@@ -9732,7 +9733,7 @@ function lc({
             {
               size: "small",
               type: "primary",
-              onClick: le
+              onClick: re
             },
             "退出批量"
           )
@@ -9744,7 +9745,7 @@ function lc({
             {
               size: "small",
               icon: H ? a.createElement(H) : void 0,
-              onClick: le,
+              onClick: re,
               disabled: Q.length === 0
             },
             "批量管理"
@@ -9754,7 +9755,7 @@ function lc({
             {
               icon: w ? a.createElement(w) : void 0,
               onClick: () => {
-                Ct(), Ie();
+                Tt(), Me();
               }
             },
             "刷新"
@@ -9772,9 +9773,9 @@ function lc({
       b,
       { gutter: [12, 12] },
       ...Q.map(
-        (ee) => a.createElement(
+        (Y) => a.createElement(
           g,
-          { key: ee.name, xs: 24, sm: 12, md: 12, lg: 8, xxl: 6 },
+          { key: Y.name, xs: 24, sm: 12, md: 12, lg: 8, xxl: 6 },
           a.createElement(
             f,
             { size: "small", className: "ugsci-capability-card" },
@@ -9787,22 +9788,22 @@ function lc({
                   className: "ugsci-capability-avatar",
                   "aria-hidden": !0
                 },
-                ee.emoji || "⚡"
+                Y.emoji || "⚡"
               ),
               a.createElement(
                 "button",
                 {
                   type: "button",
                   onClick: () => {
-                    X(ee), re(!0);
+                    X(Y), ae(!0);
                   }
                 },
-                Oe(ee.name)
+                Ne(Y.name)
               ),
-              pe ? a.createElement(y, {
-                "aria-label": `选择 ${Oe(ee.name)}`,
-                checked: q.has(ee.name),
-                onChange: () => _e(ee.name)
+              me ? a.createElement(y, {
+                "aria-label": `选择 ${Ne(Y.name)}`,
+                checked: q.has(Y.name),
+                onChange: () => Ee(Y.name)
               }) : null
             ),
             a.createElement(
@@ -9812,15 +9813,15 @@ function lc({
                 ellipsis: { rows: 2 },
                 style: { margin: 0 }
               },
-              ee.description || "暂无描述"
+              Y.description || "暂无描述"
             ),
             a.createElement(
               "div",
               { className: "ugsci-capability-card-meta" },
-              ee.version_text ? a.createElement(h, null, `v${ee.version_text}`) : null,
-              ...(ee.tags || []).slice(0, 3).map((be) => a.createElement(h, { key: be }, be))
+              Y.version_text ? a.createElement(h, null, `v${Y.version_text}`) : null,
+              ...(Y.tags || []).slice(0, 3).map((be) => a.createElement(h, { key: be }, be))
             ),
-            pe ? null : a.createElement(
+            me ? null : a.createElement(
               "div",
               { className: "ugsci-capability-card-footer" },
               a.createElement(
@@ -9828,9 +9829,9 @@ function lc({
                 {
                   size: "small",
                   onClick: () => {
-                    X(ee), re(!0);
+                    X(Y), ae(!0);
                   },
-                  "aria-label": `配置 ${Oe(ee.name)}`
+                  "aria-label": `配置 ${Ne(Y.name)}`
                 },
                 "配置"
               ),
@@ -9846,14 +9847,14 @@ function lc({
                 a.createElement(
                   C,
                   { type: "secondary", style: { fontSize: 12 } },
-                  ee.enabled === !1 ? "已禁用" : "已启用"
+                  Y.enabled === !1 ? "已禁用" : "已启用"
                 ),
-                a.createElement(S, {
+                a.createElement(k, {
                   size: "small",
-                  checked: ee.enabled !== !1,
-                  loading: Se,
-                  "aria-label": `${ee.enabled === !1 ? "启用" : "禁用"} ${Oe(ee.name)}`,
-                  onChange: () => K(ee)
+                  checked: Y.enabled !== !1,
+                  loading: ke,
+                  "aria-label": `${Y.enabled === !1 ? "启用" : "禁用"} ${Ne(Y.name)}`,
+                  onChange: () => K(Y)
                 })
               )
             )
@@ -9862,7 +9863,7 @@ function lc({
       )
     ),
     // Skill detail drawer
-    se ? a.createElement(
+    oe ? a.createElement(
       pn,
       {
         title: a.createElement(
@@ -9871,24 +9872,24 @@ function lc({
           a.createElement(
             "span",
             { style: { fontSize: 18 } },
-            se.emoji || "⚡"
+            oe.emoji || "⚡"
           ),
           a.createElement(
             "span",
             null,
-            Oe(se.name)
+            Ne(oe.name)
           )
         ),
-        open: fe,
-        onClose: () => re(!1),
+        open: he,
+        onClose: () => ae(!1),
         width: 520,
         rootClassName: "ugsci-skill-detail",
         footer: a.createElement(
           p,
           {
             danger: !0,
-            disabled: Se,
-            onClick: () => V(se)
+            disabled: ke,
+            onClick: () => V(oe)
           },
           "删除技能"
         ),
@@ -9914,36 +9915,36 @@ function lc({
         a.createElement(
           B.Item,
           { label: "技能名称" },
-          Oe(se.name)
+          Ne(oe.name)
         ),
         a.createElement(
           B.Item,
           { label: "描述" },
-          se.description || "-"
+          oe.description || "-"
         ),
-        se.version_text ? a.createElement(
+        oe.version_text ? a.createElement(
           B.Item,
           { label: "版本" },
-          se.version_text
+          oe.version_text
         ) : null,
         a.createElement(
           B.Item,
           { label: "来源" },
-          se.source || "-"
+          oe.source || "-"
         ),
         a.createElement(
           B.Item,
           { label: "状态" },
-          se.enabled === !1 ? "已禁用" : "已启用"
+          oe.enabled === !1 ? "已禁用" : "已启用"
         ),
-        se.installed_from ? a.createElement(
+        oe.installed_from ? a.createElement(
           B.Item,
           { label: "安装来源" },
-          se.installed_from
+          oe.installed_from
         ) : null
       ),
       // Tags
-      se.tags && se.tags.length > 0 ? a.createElement(
+      oe.tags && oe.tags.length > 0 ? a.createElement(
         "div",
         { style: { marginTop: 16 } },
         a.createElement(
@@ -9957,21 +9958,21 @@ function lc({
         a.createElement(
           "div",
           { style: { display: "flex", flexWrap: "wrap", gap: 4 } },
-          ...se.tags.map(
-            (ee, be) => a.createElement(h, { key: be, color: "blue" }, ee)
+          ...oe.tags.map(
+            (Y, be) => a.createElement(h, { key: be, color: "blue" }, Y)
           )
         )
       ) : null,
-      a.createElement(Qi, {
-        key: `${e}:${se.name}`,
+      a.createElement(Ki, {
+        key: `${e}:${oe.name}`,
         agentId: e,
-        name: se.name,
-        content: se.content
+        name: oe.name,
+        content: oe.content
       })
     ) : null
   );
 }
-function cc({
+function uc({
   poolSkills: e,
   workspaceSkills: t,
   agents: n,
@@ -9982,7 +9983,7 @@ function cc({
   agentName: l
 }) {
   var O, K;
-  const o = z().React, { useState: d, useMemo: c, useCallback: u, useEffect: m, useRef: p } = o, {
+  const o = $().React, { useState: d, useMemo: c, useCallback: u, useEffect: m, useRef: p } = o, {
     Spin: b,
     Empty: g,
     Input: f,
@@ -9990,24 +9991,24 @@ function cc({
     Row: y,
     Col: E,
     Card: v,
-    Tag: S,
+    Tag: k,
     Typography: B,
     Descriptions: N,
     List: w,
     Modal: x,
     message: R
-  } = z().antd, {
+  } = $().antd, {
     ReloadOutlined: H,
     SearchOutlined: _,
     DownloadOutlined: T,
-    ThunderboltOutlined: $,
+    ThunderboltOutlined: z,
     DeleteOutlined: F,
     PlusOutlined: C
-  } = z().antdIcons || {}, { Text: I, Paragraph: L } = B, [M, P] = d(""), [W, G] = d(!1), [U, Q] = d(null), [D, Y] = d([]), [ne, re] = d(!1), [se, X] = d(24), pe = p(0), [ye, q] = d(!1), j = p(0), ge = p(null), we = c(
+  } = $().antdIcons || {}, { Text: I, Paragraph: L } = B, [M, P] = d(""), [W, G] = d(!1), [U, Q] = d(null), [D, ee] = d([]), [te, ae] = d(!1), [oe, X] = d(24), me = p(0), [fe, q] = d(!1), j = p(0), pe = p(null), we = c(
     () => {
       var V;
       return new Set(
-        ((V = t.find((fe) => fe.agent_id === s)) == null ? void 0 : V.skill_names) || []
+        ((V = t.find((he) => he.agent_id === s)) == null ? void 0 : V.skill_names) || []
       );
     },
     [t, s]
@@ -10015,46 +10016,46 @@ function cc({
     if (!M.trim()) return e;
     const V = M.toLowerCase();
     return e.filter(
-      (fe) => {
-        var ee, be;
-        return fe.name.toLowerCase().includes(V) || Oe(fe.name).toLowerCase().includes(V) || ((ee = fe.description) == null ? void 0 : ee.toLowerCase().includes(V)) || ((be = fe.tags) == null ? void 0 : be.some((ke) => ke.toLowerCase().includes(V)));
+      (he) => {
+        var Y, be;
+        return he.name.toLowerCase().includes(V) || Ne(he.name).toLowerCase().includes(V) || ((Y = he.description) == null ? void 0 : Y.toLowerCase().includes(V)) || ((be = he.tags) == null ? void 0 : be.some((Se) => Se.toLowerCase().includes(V)));
       }
     );
-  }, [e, M]), ue = c(
-    () => ve.slice(0, se),
-    [ve, se]
+  }, [e, M]), de = c(
+    () => ve.slice(0, oe),
+    [ve, oe]
   );
   m(() => {
-    if (ue.length >= ve.length) return;
-    const V = ge.current;
+    if (de.length >= ve.length) return;
+    const V = pe.current;
     if (!V) return;
-    const fe = () => {
+    const he = () => {
       X(
         (be) => Math.min(be + 24, ve.length)
       );
     };
     if (typeof IntersectionObserver < "u") {
       const be = new IntersectionObserver(
-        (ke) => {
-          ke.some((Ae) => Ae.isIntersecting) && fe();
+        (Se) => {
+          Se.some((Re) => Re.isIntersecting) && he();
         },
         { rootMargin: "240px 0px" }
       );
       return be.observe(V), () => be.disconnect();
     }
-    const ee = () => {
-      V.getBoundingClientRect().top <= window.innerHeight + 240 && fe();
+    const Y = () => {
+      V.getBoundingClientRect().top <= window.innerHeight + 240 && he();
     };
-    return window.addEventListener("scroll", ee, { passive: !0 }), ee(), () => window.removeEventListener("scroll", ee);
-  }, [ve.length, ue.length]);
-  const Se = u((V) => {
+    return window.addEventListener("scroll", Y, { passive: !0 }), Y(), () => window.removeEventListener("scroll", Y);
+  }, [ve.length, de.length]);
+  const ke = u((V) => {
     P(V), X(24);
   }, []), xe = u(() => {
     const V = j.current;
     requestAnimationFrame(() => {
       window.scrollTo({ top: V, behavior: "auto" }), document.scrollingElement && (document.scrollingElement.scrollTop = V);
     });
-  }, []), Ie = u(async () => {
+  }, []), Me = u(async () => {
     var V;
     j.current = ((V = document.scrollingElement) == null ? void 0 : V.scrollTop) ?? window.scrollY ?? 0;
     try {
@@ -10062,56 +10063,56 @@ function cc({
     } finally {
       xe();
     }
-  }, [a, xe]), _e = u(
+  }, [a, xe]), Ee = u(
     (V) => {
-      const fe = [];
-      for (const ee of t)
-        if (ee.skill_names.includes(V)) {
-          const be = n.find((ke) => ke.id === ee.agent_id);
-          fe.push((be == null ? void 0 : be.name) || ee.agent_name || ee.agent_id);
+      const he = [];
+      for (const Y of t)
+        if (Y.skill_names.includes(V)) {
+          const be = n.find((Se) => Se.id === Y.agent_id);
+          he.push((be == null ? void 0 : be.name) || Y.agent_name || Y.agent_id);
         }
-      return fe;
+      return he;
     },
     [t, n]
-  ), oe = u(
+  ), ge = u(
     async (V) => {
-      const fe = ++pe.current;
-      if (Q(V), re(!1), Y(_e(V.name)), G(!0), !V.content) {
-        re(!0);
+      const he = ++me.current;
+      if (Q(V), ae(!1), ee(Ee(V.name)), G(!0), !V.content) {
+        ae(!0);
         try {
-          const ee = await jo(V.name);
-          fe === pe.current && Q({ ...V, content: ee });
+          const Y = await qo(V.name);
+          he === me.current && Q({ ...V, content: Y });
         } catch {
         } finally {
-          fe === pe.current && re(!1);
+          he === me.current && ae(!1);
         }
       }
     },
-    [_e]
+    [Ee]
   );
   m(() => {
-    U && Y(_e(U.name));
-  }, [U, _e, t]);
-  const te = async (V) => {
+    U && ee(Ee(U.name));
+  }, [U, Ee, t]);
+  const ne = async (V) => {
     q(!0);
     try {
-      await Li(s, V.name), R.success(
-        `已将技能「${Oe(
+      await Pi(s, V.name), R.success(
+        `已将技能「${Ne(
           V.name
         )}」加载到当前专家「${l}」`
       ), i(V);
-    } catch (fe) {
-      R.error(fe.message || "加载技能失败");
+    } catch (he) {
+      R.error(he.message || "加载技能失败");
     } finally {
       q(!1);
     }
-  }, le = (V) => {
+  }, re = (V) => {
     if (V.protected) {
       R.warning("内置技能不可删除");
       return;
     }
     x.confirm({
-      title: `确认从技能池删除「${Oe(V.name)}」？`,
+      title: `确认从技能池删除「${Ne(V.name)}」？`,
       content: "删除后所有已安装此技能的专家将不受影响，但技能池中将不再包含此技能。此操作不可撤销。",
       okText: "确认删除",
       cancelText: "取消",
@@ -10119,16 +10120,16 @@ function cc({
       onOk: async () => {
         q(!0);
         try {
-          await el(V.name), R.success(`已从技能池删除「${Oe(V.name)}」`), await Ie();
-        } catch (fe) {
-          R.error(fe.message || "删除失败");
+          await nl(V.name), R.success(`已从技能池删除「${Ne(V.name)}」`), await Me();
+        } catch (he) {
+          R.error(he.message || "删除失败");
         } finally {
           q(!1);
         }
       }
     });
-  }, Z = (K = (O = z()).useNavigate) == null ? void 0 : K.call(O), A = (V) => {
-    if (Z) return Z(V);
+  }, J = (K = (O = $()).useNavigate) == null ? void 0 : K.call(O), A = (V) => {
+    if (J) return J(V);
     window.history.pushState({}, "", V), window.dispatchEvent(new PopStateEvent("popstate"));
   };
   return o.createElement(
@@ -10148,7 +10149,7 @@ function cc({
         placeholder: "搜索技能名称、描述或标签...",
         prefix: _ ? o.createElement(_) : void 0,
         value: M,
-        onChange: (V) => Se(V.target.value),
+        onChange: (V) => ke(V.target.value),
         allowClear: !0,
         style: { maxWidth: 400 }
       }),
@@ -10159,7 +10160,7 @@ function cc({
           h,
           {
             icon: H ? o.createElement(H) : void 0,
-            onClick: Ie,
+            onClick: Me,
             loading: r,
             size: "small"
           },
@@ -10190,7 +10191,7 @@ function cc({
       o.createElement(
         y,
         { gutter: [12, 12] },
-        ...ue.map(
+        ...de.map(
           (V) => o.createElement(
             E,
             { key: V.name, xs: 24, sm: 12, md: 12, lg: 8, xxl: 6 },
@@ -10201,7 +10202,7 @@ function cc({
                 size: "small",
                 className: "ugsci-capability-card",
                 style: { cursor: "pointer", height: "100%" },
-                onClick: () => oe(V)
+                onClick: () => ge(V)
               },
               o.createElement(
                 "div",
@@ -10226,8 +10227,8 @@ function cc({
                   "button",
                   {
                     type: "button",
-                    onClick: (fe) => {
-                      fe.stopPropagation(), oe(V);
+                    onClick: (he) => {
+                      he.stopPropagation(), ge(V);
                     },
                     style: {
                       fontSize: 15,
@@ -10244,10 +10245,10 @@ function cc({
                       whiteSpace: "nowrap"
                     }
                   },
-                  Oe(V.name)
+                  Ne(V.name)
                 ),
                 V.protected ? o.createElement(
-                  S,
+                  k,
                   { color: "gold", style: { fontSize: 10 } },
                   "内置"
                 ) : null
@@ -10272,15 +10273,15 @@ function cc({
                   }
                 },
                 V.version_text ? o.createElement(
-                  S,
+                  k,
                   { style: { fontSize: 10 } },
                   `v${V.version_text}`
                 ) : null,
                 ...(V.tags || []).slice(0, 3).map(
-                  (fe, ee) => o.createElement(
-                    S,
-                    { key: ee, color: "cyan", style: { fontSize: 10 } },
-                    fe
+                  (he, Y) => o.createElement(
+                    k,
+                    { key: Y, color: "cyan", style: { fontSize: 10 } },
+                    he
                   )
                 )
               ),
@@ -10302,9 +10303,9 @@ function cc({
                     size: "small",
                     type: "primary",
                     icon: C ? o.createElement(C) : void 0,
-                    disabled: ye || we.has(V.name),
-                    onClick: (fe) => {
-                      fe.stopPropagation(), te(V);
+                    disabled: fe || we.has(V.name),
+                    onClick: (he) => {
+                      he.stopPropagation(), ne(V);
                     }
                   },
                   we.has(V.name) ? "已加载" : "添加到当前专家"
@@ -10315,9 +10316,9 @@ function cc({
                     size: "small",
                     danger: !0,
                     icon: F ? o.createElement(F) : void 0,
-                    disabled: ye || V.protected,
-                    onClick: (fe) => {
-                      fe.stopPropagation(), le(V);
+                    disabled: fe || V.protected,
+                    onClick: (he) => {
+                      he.stopPropagation(), re(V);
                     }
                   },
                   "删除"
@@ -10327,10 +10328,10 @@ function cc({
           )
         ),
         // Infinite-scroll sentinel
-        ue.length < ve.length ? o.createElement(
+        de.length < ve.length ? o.createElement(
           "div",
           {
-            ref: ge,
+            ref: pe,
             style: {
               minHeight: 40,
               display: "flex",
@@ -10342,7 +10343,7 @@ function cc({
           o.createElement(
             I,
             { type: "secondary", style: { fontSize: 12 } },
-            `继续下滑自动加载 · 还剩 ${ve.length - ue.length} 个`
+            `继续下滑自动加载 · 还剩 ${ve.length - de.length} 个`
           )
         ) : null
       )
@@ -10362,12 +10363,12 @@ function cc({
           o.createElement(
             "span",
             null,
-            Oe(U.name)
+            Ne(U.name)
           )
         ),
         open: W,
         onClose: () => {
-          pe.current++, G(!1);
+          me.current++, G(!1);
         },
         width: 520,
         rootClassName: "ugsci-skill-detail",
@@ -10376,7 +10377,7 @@ function cc({
           {
             type: "primary",
             size: "small",
-            icon: $ ? o.createElement($) : void 0,
+            icon: z ? o.createElement(z) : void 0,
             onClick: () => A("/skills")
           },
           "管理技能"
@@ -10393,7 +10394,7 @@ function cc({
         o.createElement(
           N.Item,
           { label: "技能名称" },
-          Oe(U.name)
+          Ne(U.name)
         ),
         o.createElement(
           N.Item,
@@ -10442,7 +10443,7 @@ function cc({
           "div",
           { style: { display: "flex", flexWrap: "wrap", gap: 4 } },
           ...U.tags.map(
-            (V, fe) => o.createElement(S, { key: fe, color: "cyan" }, V)
+            (V, he) => o.createElement(k, { key: he, color: "cyan" }, V)
           )
         )
       ) : null,
@@ -10487,34 +10488,34 @@ function cc({
           "暂无专家安装此技能"
         )
       ),
-      ne ? o.createElement(b, { tip: "加载技能定义" }) : o.createElement(Qi, {
+      te ? o.createElement(b, { tip: "加载技能定义" }) : o.createElement(Ki, {
         content: U.content,
         poolName: U.name
       })
     ) : null
   );
 }
-function dc({
+function mc({
   embedded: e = !1
 } = {}) {
   var I;
-  const t = z().React, { useState: n, useEffect: r, useCallback: a, useMemo: i } = t, { Tabs: s, message: l } = z().antd, { ThunderboltOutlined: o, AppstoreOutlined: d } = z().antdIcons || {}, c = z(), u = c.useSelectedAgent, m = u ? u() : null, p = (m == null ? void 0 : m.id) || "default";
+  const t = $().React, { useState: n, useEffect: r, useCallback: a, useMemo: i } = t, { Tabs: s, message: l } = $().antd, { ThunderboltOutlined: o, AppstoreOutlined: d } = $().antdIcons || {}, c = $(), u = c.useSelectedAgent, m = u ? u() : null, p = (m == null ? void 0 : m.id) || "default";
   r(() => {
     Vn();
   }, [p]);
-  const [b, g] = n([]), [f, h] = n([]), [y, E] = n([]), [v, S] = n(!0), [B, N] = n("agent-skills"), [w, x] = n(0), R = a(async () => {
-    S(!0);
+  const [b, g] = n([]), [f, h] = n([]), [y, E] = n([]), [v, k] = n(!0), [B, N] = n("agent-skills"), [w, x] = n(0), R = a(async () => {
+    k(!0);
     try {
       const [L, M, P] = await Promise.all([
-        Hr(!0),
+        Ur(!0),
         En(),
-        Do()
+        Vo()
       ]);
       h(L), g(M), E(P);
     } catch (L) {
       l.error(L.message || "加载技能列表失败"), h([]);
     } finally {
-      S(!1);
+      k(!1);
     }
   }, []);
   r(() => {
@@ -10522,7 +10523,7 @@ function dc({
   }, [R]);
   const H = i(() => {
     const L = b.find((M) => M.id === p);
-    return Lr((L == null ? void 0 : L.name) || p);
+    return Pr((L == null ? void 0 : L.name) || p);
   }, [b, p]), _ = a(
     (L) => {
       E(
@@ -10540,7 +10541,7 @@ function dc({
       ), x((M) => M + 1);
     },
     [p, H]
-  ), T = (I = c.useNavigate) == null ? void 0 : I.call(c), $ = (L) => {
+  ), T = (I = c.useNavigate) == null ? void 0 : I.call(c), z = (L) => {
     if (T) return T(L);
     window.history.pushState({}, "", L), window.dispatchEvent(new PopStateEvent("popstate"));
   }, F = [
@@ -10554,11 +10555,11 @@ function dc({
         }) : null,
         "当前专家"
       ),
-      children: t.createElement(lc, {
+      children: t.createElement(dc, {
         agentId: p,
         agentName: H,
         refreshKey: w,
-        onNavigate: $
+        onNavigate: z
       })
     },
     {
@@ -10569,7 +10570,7 @@ function dc({
         d ? t.createElement(d, { style: { fontSize: 14 } }) : null,
         "技能库"
       ),
-      children: t.createElement(cc, {
+      children: t.createElement(uc, {
         poolSkills: f,
         workspaceSkills: y,
         agents: b,
@@ -10595,21 +10596,21 @@ function dc({
     C
   );
 }
-const vr = {
+const Er = {
   reservoir_simulation: "油藏数值模拟",
   geological_modeling: "地质建模",
   well_log_analysis: "测井分析",
   production_engineering: "采油工程",
   post_processing: "后处理与可视化",
   multiphysics: "多物理场仿真"
-}, Ki = {
+}, Xi = {
   reservoir_simulation: "🛢️",
   geological_modeling: "🏔️",
   well_log_analysis: "📡",
   production_engineering: "⚙️",
   post_processing: "📊",
   multiphysics: "🔬"
-}, Xi = /* @__PURE__ */ new Set([
+}, Yi = /* @__PURE__ */ new Set([
   "cmg",
   "comsol",
   "tnavigator",
@@ -10617,20 +10618,20 @@ const vr = {
   "intersect",
   "visage"
 ]);
-function Yi(e) {
-  return Ai(`/ugsci/engines/icon/${encodeURIComponent(e)}`);
+function es(e) {
+  return $i(`/ugsci/engines/icon/${encodeURIComponent(e)}`);
 }
-async function uc() {
-  return he("/ugsci/engines/list");
+async function pc() {
+  return ye("/ugsci/engines/list");
 }
-async function mc(e) {
-  return he("/ugsci/engines/", {
+async function gc(e) {
+  return ye("/ugsci/engines/", {
     method: "POST",
     body: JSON.stringify(e)
   });
 }
-async function pc(e, t) {
-  return he(
+async function fc(e, t) {
+  return ye(
     `/ugsci/engines/${encodeURIComponent(e)}`,
     {
       method: "PUT",
@@ -10638,23 +10639,23 @@ async function pc(e, t) {
     }
   );
 }
-async function gc(e) {
-  return he(
+async function yc(e) {
+  return ye(
     `/ugsci/engines/${encodeURIComponent(e)}`,
     { method: "DELETE" }
   );
 }
-async function fc() {
-  return he("/ugsci/engines/detect/refresh", {
+async function hc() {
+  return ye("/ugsci/engines/detect/refresh", {
     method: "POST"
   });
 }
-function yc({
+function bc({
   engine: e,
   onClick: t,
   onConfigure: n
 }) {
-  const r = z().React, { Card: a, Tag: i, Typography: s, Button: l } = z().antd, o = e.status === "detected" ? ["success", "已检测"] : e.status === "configured" ? ["processing", "已配置"] : e.status === "error" ? ["error", "检测异常"] : e.executable_path ? ["warning", "路径无效"] : ["default", "待配置"];
+  const r = $().React, { Card: a, Tag: i, Typography: s, Button: l } = $().antd, o = e.status === "detected" ? ["success", "已检测"] : e.status === "configured" ? ["processing", "已配置"] : e.status === "error" ? ["error", "检测异常"] : e.executable_path ? ["warning", "路径无效"] : ["default", "待配置"];
   return r.createElement(
     a,
     {
@@ -10668,10 +10669,10 @@ function yc({
       r.createElement(
         "span",
         { className: "ugsci-capability-avatar" },
-        Xi.has(e.id) ? r.createElement("img", {
-          src: Yi(e.id),
+        Yi.has(e.id) ? r.createElement("img", {
+          src: es(e.id),
           alt: e.name
-        }) : Ki[e.category] || "📦"
+        }) : Xi[e.category] || "📦"
       ),
       r.createElement("button", { type: "button", onClick: t }, e.name)
     ),
@@ -10695,7 +10696,7 @@ function yc({
       e.category ? r.createElement(
         i,
         null,
-        vr[e.category] || e.category
+        Er[e.category] || e.category
       ) : null,
       ...(e.modules || []).map(
         (d) => r.createElement(i, { key: d }, d)
@@ -10721,8 +10722,8 @@ function yc({
     )
   );
 }
-function hc() {
-  const e = z().React, { useState: t, useEffect: n, useCallback: r, useMemo: a } = e, {
+function vc() {
+  const e = $().React, { useState: t, useEffect: n, useCallback: r, useMemo: a } = e, {
     Spin: i,
     Empty: s,
     Button: l,
@@ -10736,41 +10737,41 @@ function hc() {
     Select: g,
     Popconfirm: f,
     Space: h
-  } = z().antd, {
+  } = $().antd, {
     ReloadOutlined: y,
     SearchOutlined: E,
     PlusOutlined: v,
-    EditOutlined: S,
+    EditOutlined: k,
     DeleteOutlined: B,
     CopyOutlined: N,
     ExperimentOutlined: w
-  } = z().antdIcons || {}, { Text: x, Paragraph: R } = p, [H, _] = t([]), [T, $] = t(!0), [F, C] = t(""), [I, L] = t(!1), [M, P] = t(null), [W, G] = t(!1), [U, Q] = t(null), [D, Y] = t({}), [ne, re] = t(!1), se = r(async () => {
-    $(!0);
+  } = $().antdIcons || {}, { Text: x, Paragraph: R } = p, [H, _] = t([]), [T, z] = t(!0), [F, C] = t(""), [I, L] = t(!1), [M, P] = t(null), [W, G] = t(!1), [U, Q] = t(null), [D, ee] = t({}), [te, ae] = t(!1), oe = r(async () => {
+    z(!0);
     try {
-      const ue = await uc();
-      _(ue.engines || []);
-    } catch (ue) {
-      o.error(ue.message || "加载引擎列表失败"), _([]);
+      const de = await pc();
+      _(de.engines || []);
+    } catch (de) {
+      o.error(de.message || "加载引擎列表失败"), _([]);
     } finally {
-      $(!1);
+      z(!1);
     }
   }, []);
   n(() => {
-    se();
-  }, [se]);
+    oe();
+  }, [oe]);
   const X = a(() => {
     if (!F.trim()) return H;
-    const ue = F.toLowerCase();
+    const de = F.toLowerCase();
     return H.filter(
-      (Se) => {
+      (ke) => {
         var xe;
-        return Se.name.toLowerCase().includes(ue) || Se.vendor.toLowerCase().includes(ue) || Se.category.toLowerCase().includes(ue) || ((xe = Se.description) == null ? void 0 : xe.toLowerCase().includes(ue));
+        return ke.name.toLowerCase().includes(de) || ke.vendor.toLowerCase().includes(de) || ke.category.toLowerCase().includes(de) || ((xe = ke.description) == null ? void 0 : xe.toLowerCase().includes(de));
       }
     );
-  }, [H, F]), pe = r((ue) => {
-    navigator.clipboard.writeText(ue).then(() => o.success("路径已复制")).catch(() => o.error("复制失败"));
-  }, []), ye = r(() => {
-    Q(null), Y({
+  }, [H, F]), me = r((de) => {
+    navigator.clipboard.writeText(de).then(() => o.success("路径已复制")).catch(() => o.error("复制失败"));
+  }, []), fe = r(() => {
+    Q(null), ee({
       name: "",
       vendor: "",
       version: "",
@@ -10779,80 +10780,80 @@ function hc() {
       description: "",
       invocation_hint: ""
     }), G(!0);
-  }, []), q = r((ue) => {
-    Q(ue), Y({ ...ue }), G(!0), L(!1);
+  }, []), q = r((de) => {
+    Q(de), ee({ ...de }), G(!0), L(!1);
   }, []), j = r(async () => {
-    var ue;
-    if (!((ue = D.name) != null && ue.trim())) {
+    var de;
+    if (!((de = D.name) != null && de.trim())) {
       o.warning("请输入引擎名称");
       return;
     }
-    re(!0);
+    ae(!0);
     try {
-      U ? (await pc(U.id, D), o.success("引擎已更新")) : (await mc(D), o.success("引擎已添加")), G(!1), se();
-    } catch (Se) {
-      o.error(Se.message || "保存失败");
+      U ? (await fc(U.id, D), o.success("引擎已更新")) : (await gc(D), o.success("引擎已添加")), G(!1), oe();
+    } catch (ke) {
+      o.error(ke.message || "保存失败");
     } finally {
-      re(!1);
+      ae(!1);
     }
-  }, [D, U, se]), ge = r(
-    async (ue) => {
+  }, [D, U, oe]), pe = r(
+    async (de) => {
       try {
-        await gc(ue), o.success("引擎已删除"), L(!1), se();
-      } catch (Se) {
-        o.error(Se.message || "删除失败");
+        await yc(de), o.success("引擎已删除"), L(!1), oe();
+      } catch (ke) {
+        o.error(ke.message || "删除失败");
       }
     },
-    [se]
+    [oe]
   ), we = r(async () => {
-    $(!0);
+    z(!0);
     try {
-      const ue = await fc();
-      _(ue.engines || []), o.success("自动检测完成");
-    } catch (ue) {
-      o.error(ue.message || "检测失败");
+      const de = await hc();
+      _(de.engines || []), o.success("自动检测完成");
+    } catch (de) {
+      o.error(de.message || "检测失败");
     } finally {
-      $(!1);
+      z(!1);
     }
   }, []), ve = r(
-    (ue, Se, xe) => {
-      const Ie = D[Se] || "";
+    (de, ke, xe) => {
+      const Me = D[ke] || "";
       return e.createElement(
         "div",
         { style: { marginBottom: 12 } },
         e.createElement(
           "label",
           {
-            htmlFor: `engine-${Se}`,
+            htmlFor: `engine-${ke}`,
             style: { fontSize: 13, display: "block", marginBottom: 4 }
           },
-          ue
+          de
         ),
         xe != null && xe.select ? e.createElement(g, {
-          id: `engine-${Se}`,
-          value: Ie || void 0,
-          onChange: (_e) => Y((oe) => ({ ...oe, [Se]: _e })),
+          id: `engine-${ke}`,
+          value: Me || void 0,
+          onChange: (Ee) => ee((ge) => ({ ...ge, [ke]: Ee })),
           style: { width: "100%" },
           options: xe.select.options,
           allowClear: !0,
-          placeholder: `选择${ue}`
+          placeholder: `选择${de}`
         }) : xe != null && xe.textarea ? e.createElement(b.TextArea, {
-          id: `engine-${Se}`,
-          value: Ie,
-          onChange: (_e) => Y((oe) => ({
-            ...oe,
-            [Se]: _e.target.value
+          id: `engine-${ke}`,
+          value: Me,
+          onChange: (Ee) => ee((ge) => ({
+            ...ge,
+            [ke]: Ee.target.value
           })),
           rows: 3,
-          placeholder: `输入${ue}`
+          placeholder: `输入${de}`
         }) : e.createElement(b, {
-          id: `engine-${Se}`,
-          value: Ie,
-          onChange: (_e) => Y((oe) => ({
-            ...oe,
-            [Se]: _e.target.value
+          id: `engine-${ke}`,
+          value: Me,
+          onChange: (Ee) => ee((ge) => ({
+            ...ge,
+            [ke]: Ee.target.value
           })),
-          placeholder: `输入${ue}`
+          placeholder: `输入${de}`
         })
       );
     },
@@ -10880,7 +10881,7 @@ function hc() {
         placeholder: "搜索引擎名称、厂商...",
         prefix: E ? e.createElement(E) : void 0,
         value: F,
-        onChange: (ue) => C(ue.target.value),
+        onChange: (de) => C(de.target.value),
         allowClear: !0,
         style: { maxWidth: 280 }
       }),
@@ -10898,7 +10899,7 @@ function hc() {
         {
           type: "primary",
           icon: v ? e.createElement(v) : void 0,
-          onClick: ye,
+          onClick: fe,
           style: Xe
         },
         "添加引擎"
@@ -10918,10 +10919,10 @@ function hc() {
       d,
       { gutter: [12, 12], align: "stretch" },
       ...X.map(
-        (ue) => e.createElement(
+        (de) => e.createElement(
           c,
           {
-            key: ue.id,
+            key: de.id,
             xs: 24,
             sm: 12,
             md: 12,
@@ -10929,11 +10930,11 @@ function hc() {
             xxl: 6,
             style: { display: "flex" }
           },
-          e.createElement(yc, {
-            engine: ue,
-            onConfigure: () => q(ue),
+          e.createElement(bc, {
+            engine: de,
+            onConfigure: () => q(de),
             onClick: () => {
-              P(ue), L(!0);
+              P(de), L(!0);
             }
           })
         )
@@ -10949,14 +10950,14 @@ function hc() {
           e.createElement(
             "span",
             { style: { display: "flex", alignItems: "center" } },
-            Xi.has(M.id) ? e.createElement("img", {
-              src: Yi(M.id),
+            Yi.has(M.id) ? e.createElement("img", {
+              src: es(M.id),
               alt: M.name,
               style: { width: 20, height: 20, objectFit: "contain" }
             }) : e.createElement(
               "span",
               { style: { fontSize: 18 } },
-              Ki[M.category] || "📦"
+              Xi[M.category] || "📦"
             )
           ),
           e.createElement("span", null, M.name)
@@ -10971,7 +10972,7 @@ function hc() {
             l,
             {
               size: "small",
-              icon: S ? e.createElement(S) : void 0,
+              icon: k ? e.createElement(k) : void 0,
               onClick: () => q(M)
             },
             "编辑"
@@ -10981,7 +10982,7 @@ function hc() {
             {
               title: "确认删除此引擎？",
               description: M.name,
-              onConfirm: () => ge(M.id),
+              onConfirm: () => pe(M.id),
               okText: "删除",
               cancelText: "取消",
               okButtonProps: { danger: !0 }
@@ -11014,7 +11015,7 @@ function hc() {
         e.createElement(
           u.Item,
           { label: "分类" },
-          M.category ? vr[M.category] || M.category : "—"
+          M.category ? Er[M.category] || M.category : "—"
         ),
         e.createElement(
           u.Item,
@@ -11058,7 +11059,7 @@ function hc() {
               size: "small",
               type: "text",
               icon: N ? e.createElement(N) : void 0,
-              onClick: () => pe(M.executable_path)
+              onClick: () => me(M.executable_path)
             })
           )
         ) : null,
@@ -11085,10 +11086,10 @@ function hc() {
               }
             },
             ...M.modules.map(
-              (ue) => e.createElement(
+              (de) => e.createElement(
                 "div",
                 {
-                  key: ue,
+                  key: de,
                   style: {
                     display: "flex",
                     alignItems: "center",
@@ -11098,14 +11099,14 @@ function hc() {
                 e.createElement(
                   m,
                   { color: "cyan", style: { fontSize: 11 } },
-                  ue
+                  de
                 ),
-                M.module_paths && M.module_paths[ue] ? e.createElement(
+                M.module_paths && M.module_paths[de] ? e.createElement(
                   "code",
                   {
                     style: { fontSize: 11, wordBreak: "break-all" }
                   },
-                  M.module_paths[ue]
+                  M.module_paths[de]
                 ) : null
               )
             )
@@ -11161,7 +11162,7 @@ function hc() {
         onCancel: () => G(!1),
         okText: U ? "保存" : "添加",
         cancelText: "取消",
-        confirmLoading: ne,
+        confirmLoading: te,
         width: 560
       },
       e.createElement(
@@ -11179,10 +11180,10 @@ function hc() {
           ve("版本", "version"),
           ve("分类", "category", {
             select: {
-              options: Object.entries(vr).map(
-                ([ue, Se]) => ({
-                  label: Se,
-                  value: ue
+              options: Object.entries(Er).map(
+                ([de, ke]) => ({
+                  label: ke,
+                  value: de
                 })
               )
             }
@@ -11194,22 +11195,22 @@ function hc() {
     )
   );
 }
-async function bc(e = !1) {
-  const t = await he(
+async function Ec(e = !1) {
+  const t = await ye(
     "/ugsci/domain-engines/list",
     e ? { bypassCache: !0 } : void 0
   );
   return (t == null ? void 0 : t.engines) || [];
 }
-function vc(e = !1) {
-  return he(
+function wc(e = !1) {
+  return ye(
     "/ugsci/domain-engines/neqsim/runtime",
     e ? { bypassCache: !0 } : void 0
   );
 }
-async function Er(e) {
+async function wr(e) {
   if (e === "neqsim") {
-    const t = await vc(!0);
+    const t = await wc(!0);
     return {
       engine_id: e,
       installable: t.installable && !t.ready,
@@ -11222,39 +11223,39 @@ async function Er(e) {
       active_task: t.active_task || null
     };
   }
-  return he(
+  return ye(
     `/ugsci/domain-engines/${encodeURIComponent(e)}/runtime`,
     { bypassCache: !0 }
   );
 }
-async function Ec(e) {
-  return { ...await he(
+async function xc(e) {
+  return { ...await ye(
     `/ugsci/domain-engines/${encodeURIComponent(e)}/install`,
     { method: "POST" }
   ), engine_id: e };
 }
-async function wc(e, t) {
-  const n = await he(
+async function Sc(e, t) {
+  const n = await ye(
     t === "neqsim" ? `/ugsci/domain-engines/neqsim/install/${encodeURIComponent(e)}` : `/ugsci/domain-engines/install-tasks/${encodeURIComponent(e)}`,
     { bypassCache: !0 }
   );
   return { ...n, engine_id: t || n.engine_id };
 }
-async function xc(e, t = !1) {
-  const n = await he("/tools", {
+async function kc(e, t = !1) {
+  const n = await ye("/tools", {
     headers: { "X-Agent-Id": e },
     ...t ? { bypassCache: !0 } : {}
   }) || [];
   return new Map(n.map((r) => [r.name, r]));
 }
-async function Sc(e, t = !1) {
+async function _c(e, t = !1) {
   const n = /* @__PURE__ */ new Map(), r = {
     headers: { "X-Agent-Id": e },
     ...t ? { bypassCache: !0 } : {}
   };
   let a;
   try {
-    a = await he("/mcp", r) || [];
+    a = await ye("/mcp", r) || [];
   } catch {
     return n;
   }
@@ -11265,7 +11266,7 @@ async function Sc(e, t = !1) {
       continue;
     }
     try {
-      const l = await he(
+      const l = await ye(
         `/mcp/tools/${encodeURIComponent(s)}`,
         r
       ) || [];
@@ -11286,19 +11287,19 @@ async function Sc(e, t = !1) {
   }
   return n;
 }
-function Da(e) {
+function qa(e) {
   return e ? e.overall === "available" ? "available" : e.overall === "unavailable" ? "unavailable" : "unknown" : "unknown";
 }
-function qa(e) {
+function Va(e) {
   return e ? e.enabled ? e.error ? "error" : e.toolCount > 0 ? "available" : "error" : "unconfigured" : "unavailable";
 }
-function kc(e, t = null, n = /* @__PURE__ */ new Map()) {
+function Cc(e, t = null, n = /* @__PURE__ */ new Map()) {
   const r = e.engine, a = e.dependency_status;
   let i, s = "", l, o;
   if (r.provider.kind === "driver")
-    a.overall === "unavailable" ? i = "needs_install" : a.overall !== "available" ? i = "unknown" : i = qa(t), l = (t == null ? void 0 : t.toolCount) ?? 0, o = (t == null ? void 0 : t.key) ?? r.provider.id;
+    a.overall === "unavailable" ? i = "needs_install" : a.overall !== "available" ? i = "unknown" : i = Va(t), l = (t == null ? void 0 : t.toolCount) ?? 0, o = (t == null ? void 0 : t.key) ?? r.provider.id;
   else if (r.source === "builtin") {
-    const d = Da(a), c = [
+    const d = qa(a), c = [
       ...new Set(r.operations.flatMap((g) => g.tool_names))
     ], u = c.filter(
       (g) => n.has(g)
@@ -11316,7 +11317,7 @@ function kc(e, t = null, n = /* @__PURE__ */ new Map()) {
       }
     );
     d === "available" && (s = p.length ? `工具未完整注册：${p.join("、")}` : b.length ? `当前专家已启用 ${m.length}/${c.length} 个工具；未启用：${b.join("、")}` : c.length ? `依赖检测通过，当前专家已启用全部 ${c.length} 个工具。` : "该能力未声明可调用工具。");
-  } else r.source === "mcp" ? (i = qa(t), l = (t == null ? void 0 : t.toolCount) ?? 0, o = (t == null ? void 0 : t.key) ?? r.provider.id) : (i = Da(a), l = 0, o = null, s = "依据运行依赖检测结果判断，尚未校验当前专家的调用工具。");
+  } else r.source === "mcp" ? (i = Va(t), l = (t == null ? void 0 : t.toolCount) ?? 0, o = (t == null ? void 0 : t.key) ?? r.provider.id) : (i = qa(a), l = 0, o = null, s = "依据运行依赖检测结果判断，尚未校验当前专家的调用工具。");
   if (a.overall !== "available") {
     const d = a.dependencies.filter(
       (c) => c.status !== "available"
@@ -11335,7 +11336,7 @@ function kc(e, t = null, n = /* @__PURE__ */ new Map()) {
     mcpProviderKey: o
   };
 }
-const wr = {
+const xr = {
   available: "可用",
   unavailable: "不可用",
   unknown: "未知",
@@ -11343,7 +11344,7 @@ const wr = {
   unconfigured: "未配置",
   partial: "部分可用",
   error: "错误"
-}, xr = {
+}, Sr = {
   available: "success",
   unavailable: "error",
   unknown: "default",
@@ -11351,229 +11352,229 @@ const wr = {
   unconfigured: "warning",
   partial: "warning",
   error: "error"
-}, Me = (e, t, n, r) => ({ inputs: e, outputs: t, description: n, limitations: r }), es = {
-  "welllog.las.read": Me(
+}, Te = (e, t, n, r) => ({ inputs: e, outputs: t, description: n, limitations: r }), ts = {
+  "welllog.las.read": Te(
     "path：LAS 文件路径；encoding：文件编码（默认自动）；sample_rows：首尾采样行数（默认 20，最大 200）。",
     "包含井/曲线元数据、曲线摘要、采样数据和 QC 警告的 JSON。",
     "读取 LAS 文件并返回元数据和采样行。"
   ),
-  "welllog.quality.validate": Me(
+  "welllog.quality.validate": Te(
     "path：LAS 文件路径；encoding：文件编码（默认自动）。",
     "包含通过/失败状态、错误、警告和逐项检查结果的 QC 报告 JSON。",
     "校验 LAS 文件质量。"
   ),
-  "welllog.las.export": Me(
+  "welllog.las.export": Te(
     "input_path：源 LAS 路径；output_path：目标 LAS 路径（须与源路径不同）；encoding：读写编码（默认 utf-8）。",
     "包含输出路径和工件引用的 JSON。",
     "规范化导出 .las 文件。",
     "仅支持 .las，输入和输出路径必须不同。"
   ),
-  "production.decline.fit": Me(
+  "production.decline.fit": Te(
     "time：相对时间数值数组；rate：对应产量数组；time_unit：时间单位（如 month/day/year）；rate_unit：产量单位（如 bbl/d、m3/d）；model：auto/exponential/harmonic/hyperbolic（默认 auto）。",
     "fits（各模型的 model/qi/di/b、RMSE、MAE、R²、AIC、fit_start、fit_end）、recommended、is_auto、warnings。",
     "对给定时间和产量数组拟合 Arps 递减曲线。",
     "time 与 rate 数组须一一对应。"
   ),
-  "production.decline.forecast": Me(
+  "production.decline.forecast": Te(
     "model：exponential/harmonic/hyperbolic；qi：初始产量；di：初始递减率；b：双曲指数（双曲模型必需，其余忽略）；forecast_time：预测时间数组；time_unit、rate_unit：单位。",
     "result：model、qi、di、b、forecast（每项含 time、rate）；领域结果外层还含 units、metrics、assumptions、warnings、tolerances、applicability、provenance、artifacts。",
     "按递减模型参数预测指定时点产量。"
   ),
-  "production.decline.eur": Me(
+  "production.decline.eur": Te(
     "model、qi、di、b、time_unit、rate_unit；forecast_end：预测截止时间（可选）；economic_limit：经济极限产量（可选，二者按工具约束使用）。",
     "result：model、qi、di、b、effective_end、final_rate、cumulative_production、economic_limit_used、forecast_end_used；外层含 units、metrics、assumptions、warnings 等领域结果字段。",
     "按时间边界或经济极限估算最终采收量。"
   ),
-  "fluid.flash": Me(
+  "fluid.flash": Te(
     "components：组分名到摩尔分数的映射；temperature：温度（默认单位 C）；pressure：压力（默认 bara）；temperature_unit（默认 C）、pressure_unit（默认 bara）、eos（默认 SRK）、flash_type（默认 TP）。",
     "NeqSim runFlash 返回值；集成不可用时返回 ok=false、error_type、message 等错误字段。",
     "调用已发现的 NeqSim runFlash 工具。",
     "需要工作区 NeqSim Driver 和服务端 runFlash 能力。"
   ),
-  "fluid.pvt": Me(
+  "fluid.pvt": Te(
     "specification：PVT 实验规格对象或 JSON 字符串，原样序列化为 pvtJson。",
     "NeqSim runPVT 返回值；失败时返回 ok=false、error_type、message 和可选 metadata。",
     "调用 NeqSim runPVT 实验。",
     "需工作区 NeqSim Driver 提供 runPVT。"
   ),
-  "fluid.phase_envelope": Me(
+  "fluid.phase_envelope": Te(
     "components：组分名到摩尔分数的映射；eos：状态方程名称（默认 SRK）。",
     "NeqSim getPhaseEnvelope 返回值；失败时包含 ok=false、error_type、message。",
     "调用 NeqSim getPhaseEnvelope。",
     "需工作区 NeqSim Driver 提供 getPhaseEnvelope。"
   ),
-  "process.simulation": Me(
+  "process.simulation": Te(
     "process：流程规格对象或 JSON 字符串，序列化后传给 processJson。",
     "NeqSim runProcess 返回值；失败时包含 ok=false、error_type、message。",
     "调用 NeqSim runProcess 流程模拟。",
     "需工作区 NeqSim Driver 提供 runProcess。"
   ),
-  "pipeline.flow": Me(
+  "pipeline.flow": Te(
     "specification：管道规格对象或 JSON 字符串，序列化后传给 pipelineJson。",
     "NeqSim runPipeline 返回值；失败时包含 ok=false、error_type、message。",
     "调用 NeqSim runPipeline 多相流计算。",
     "需工作区 NeqSim Driver 提供 runPipeline。"
   ),
-  "math.symbolic": Me(
+  "math.symbolic": Te(
     "coefficients：按最高次项到常数项排列的系数数组；首项不得为 0，至少 2 项。",
     "所有实根和复根及计算状态/诊断。",
     "求解多项式的数值根。",
     "最高次数不超过 20。"
   ),
-  "statistics.bayesian": Me(
+  "statistics.bayesian": Te(
     "observations：观测数值数组；prior_mean、prior_std：正态先验均值/标准差；observation_std：观测标准差；draws、tune：抽样数和调优步数；seed：随机种子。",
     "posterior_mean、posterior_std、credible_interval_95、sample_count。",
     "对正态均值模型执行贝叶斯估计。",
     "当前工具限定为正态均值估计模型。"
   ),
-  "optimization.multi_objective": Me(
+  "optimization.multi_objective": Te(
     "centers：二次目标中心点数组；bounds：各变量上下界；population_size、generations：种群规模和迭代代数；seed：随机种子。",
     "result：solutions（每项含 variables、objectives）及 solution_count。",
     "优化工具定义的多目标二次问题。",
     "目标函数形式固定为工具实现的二次模型。"
   ),
-  "simulation.discrete_event": Me(
+  "simulation.discrete_event": Te(
     "arrival_interval：到达间隔；service_time：服务时间；servers：服务台数量（默认 1，范围 1–100）；duration：仿真时长（默认 100，须为正；时间单位一致）。",
     "arrivals、completed、average_wait、maximum_wait、servers。",
     "模拟固定间隔到达、固定服务时长的 FIFO 队列。",
     "不计算利用率；到达间隔、服务时间和仿真时长须为正。"
   ),
-  "graph.analysis": Me(
+  "graph.analysis": Te(
     "nodes：节点名称数组；edges：由起点、终点组成的边数组；directed：是否有向；source、target：路径查询端点（可为空）。",
     "节点/边统计、连通性及可用的路径分析结果。",
     "分析给定图结构。",
     "仅分析传入的图，不自动读取外部网络数据。"
   ),
-  "geospatial.analysis": Me(
+  "geospatial.analysis": Te(
     "points：坐标数组，每项为 [x,y]；crs：输入坐标参考系（默认 EPSG:4326）。",
     "point_count、crs、bounds、centroid。",
     "对输入点集执行工具实现的空间分析。",
     "当前工具只接收点集，不能据此推断支持任意矢量处理。"
   ),
-  "machine_learning.modeling": Me(
+  "machine_learning.modeling": Te(
     "features：训练特征二维数组；targets：目标值数组；predict_features：待预测特征二维数组。",
     "coefficients、intercept、training_r_squared、training_rmse、predictions。",
     "执行工具实现的回归建模与预测。",
     "当前接口是回归任务，不代表 scikit-learn 的分类、聚类等全部能力。"
   ),
-  "statistics.modeling": Me(
+  "statistics.modeling": Te(
     "features：特征二维数组；targets：目标值数组；feature_names：特征名称数组。",
     "coefficients、standard_errors、p_values、r_squared、adjusted_r_squared、observation_count。",
     "执行工具实现的统计回归。",
     "当前接口限定于已实现的回归分析。"
   ),
-  "units.convert": Me(
+  "units.convert": Te(
     "value：标量数值；from_unit、to_unit：源单位和目标单位字符串。",
     "标准领域计算结果，result 中包含 value、from_unit、to_unit；外层含 units 和 applicability。",
     "在 UGSci 显式单位表内换算标量。",
     "源单位和目标单位必须属于同一受支持物理量纲。"
   ),
-  "reservoir.volumetrics.oil_in_place": Me(
+  "reservoir.volumetrics.oil_in_place": Te(
     "area：面积；net_pay：净厚度；porosity、water_saturation：孔隙度/含水饱和度（比例）；oil_fvf：原油体积系数；area_unit（默认 acre）、length_unit（默认 ft）、output_unit（默认 stb）。",
     "OOIP 数值、输出单位及计算依据/输入摘要。",
     "容积法计算原始地质储量。"
   ),
-  "reservoir.material_balance.oil": Me(
+  "reservoir.material_balance.oil": Te(
     "必填 produced_oil、initial_oil_fvf、current_oil_fvf、initial_pressure、current_pressure；可选 produced_gor、initial_solution_gor、current_solution_gor、gas_fvf、produced_water、water_fvf、water_influx、initial_water_saturation、water_compressibility、rock_compressibility；volume_unit（默认 stb）、pressure_unit（psi）、compressibility_unit（1/psi）。",
     "估算 OOIP、物质平衡各项及计算状态。",
     "按输入 PVT 和水侵/压缩项执行油藏物质平衡。",
     "未提供的可选项使用模型默认值；结果取决于输入 PVT 与单位的一致性。"
   ),
-  "reservoir.material_balance.gas_pz": Me(
+  "reservoir.material_balance.gas_pz": Te(
     "produced_gas、initial_pressure、initial_z_factor、current_pressure、current_z_factor；gas_volume_unit（默认 scf）、pressure_unit（默认 psi）。",
     "OGIP 估算及 p/z 计算量/状态。",
     "按 p/z 衰竭关系估算气藏原始地质储量。"
   ),
-  "fluid.pvt.standing_black_oil": Me(
+  "fluid.pvt.standing_black_oil": Te(
     "pressure、temperature、oil_api、gas_specific_gravity、solution_gor_at_bubble_point；pressure_unit（默认 psi）、temperature_unit（默认 F）、gor_unit（默认 scf/stb）。",
     "Standing 关联式计算的泡点压力、溶解气油比和油体积系数。",
     "计算本地黑油 PVT 近似性质。",
     "采用 Standing 关联式，不是通用状态方程或组分模拟。"
   ),
-  "production.ipr.vogel": Me(
+  "production.ipr.vogel": Te(
     "reservoir_pressure、test_flowing_pressure、test_rate；target_flowing_pressures：目标流压数组；pressure_unit（默认 psi）、rate_unit（默认 stb/d）。",
     "Vogel IPR 参数及各目标流压对应产能。",
     "基于测试点构建 Vogel 油井 IPR。"
   ),
-  "production.nodal_analysis": Me(
+  "production.nodal_analysis": Te(
     "reservoir_pressure、test_flowing_pressure、test_rate、wellhead_pressure、hydrostatic_pressure、friction_pressure_at_test_rate；pressure_unit（psi）、rate_unit（stb/d）；tolerance（默认 1e-6）、max_iterations（默认 100）。",
     "求得的工作点产量/压力、迭代状态及节点计算摘要。",
     "求解当前简化 IPR/VLP 交点。",
     "VLP 由提供的压力项和工具模型表示，不替代完整多相管流模拟。"
   ),
-  "validation.conservation_check": Me(
+  "validation.conservation_check": Te(
     "initial_inventory、final_inventory：期初/期末库存；inflows、outflows：流入/流出数值数组；tolerance（默认 1e-6）；unit（默认 rb）。",
     "闭合误差、相对误差、是否在容差内及各项汇总。",
     "检查给定边界的质量/体积守恒。"
   ),
-  "storage.inventory.accounting": Me(
+  "storage.inventory.accounting": Te(
     "initial_inventory、cumulative_injected、cumulative_produced：库存及累计注采量；gas_volume_unit（默认 1e8_sm3）。",
     "期末账面库存、注采平衡量及校核信息。",
     "按统一体积单位执行库存计量平衡。"
   ),
-  "storage.inventory.effective_controlled": Me(
+  "storage.inventory.effective_controlled": Te(
     "layers：分层数组，每层含 name、produced_gas、injection_end_pressure、injection_end_z、evaluation_pressure、evaluation_z；cycle_id、injection_end_state_id、evaluation_state_id；gas_volume_unit（1e8_sm3）、pressure_unit（MPa）、pressure_basis（absolute/apparent_formation/report_defined）；可选 denominator_relative_tolerance、maximum_inverse_withdrawal_fraction。",
     "result：effective_inventory、layers（逐层 name、produced_gas、injection_end_p_over_z、evaluation_p_over_z、p_over_z_depletion、withdrawal_fraction、inverse_withdrawal_fraction、effective_inventory）、cycle_id、injection_end_state_id、evaluation_state_id、pressure_basis、equation、quantity_definition、quality_gate；外层含 units、metrics、assumptions、warnings、applicability。",
     "按分层 p/Z 采气段公式计算有效控制库存。",
     "依赖输入压力基准与 Z 值；异常分母或超限反向采气比例会触发校验。"
   ),
-  "storage.inventory.evaluate": Me(
+  "storage.inventory.evaluate": Te(
     "layers：分层数组，每层含 name、produced_gas、injection_end_pressure、injection_end_z、evaluation_pressure、evaluation_z；cycle_id、injection_end_state_id、evaluation_state_id、design_capacity 必填；book_inventory 与 initial_inventory/cumulative_injected/cumulative_produced 二选一；working_gas 与 design_working_gas 成对可选；peak_daily_rate 与 design_peak_daily_rate 成对可选；gas_volume_unit（默认 1e8_sm3）、pressure_unit（默认 MPa）、pressure_basis（默认 absolute；可选 apparent_formation/report_defined）、daily_rate_unit（默认 1e4_sm3/d）。",
     "effective_inventory、book_inventory、book_minus_effective_inventory、effective_minus_book_percent、design_capacity、effective_inventory_design_compliance_percent、book_inventory_fill_percent、effective_to_book_percent、book_inventory_source、review_status、review_reference、layers、quantity_separation、quality_gate；按输入条件附加 book_inventory_accounting、working_gas/design_working_gas/working_gas_compliance_percent、peak_daily_rate/design_peak_daily_rate/peak_daily_compliance_percent。",
     "分离计算账面库存、有效控制库存及可选工作气/冲峰指标，并标记待审核。",
     "结果始终为待审核计算建议，不表示已审批。"
   ),
-  "storage.capacity.evaluate": Me(
+  "storage.capacity.evaluate": Te(
     "layers：每层 name、pore_volume、maximum_pressure、maximum_z、minimum_pressure、minimum_z、temperature；pore_volume_unit（m3）、pressure_unit（MPa）、temperature_unit（K）；standard_pressure（默认 0.101325）、standard_temperature（默认 288.15）、gas_volume_unit（1e8_sm3）。",
     "result：total_capacity、cushion_gas、working_gas、working_gas_fraction、layers（逐层 maximum_capacity/minimum_inventory/working_gas 等）、pressure_window、method、review_status、review_reference；外层含 units、metrics、assumptions、warnings、applicability。",
     "按孔隙体积和压力/Z 边界换算标准气量。",
     "属于边界筛选；不包含水侵、地质力学或产能能力模型。"
   ),
-  "storage.injection_allocation.optimize": Me(
+  "storage.injection_allocation.optimize": Te(
     "wells：井组数组，含 name、maximum_rate、可选 minimum_rate（默认 0）、weight（默认 1）、available（默认 true）；target_rate；rate_unit（1e4_sm3/d）；require_feasible（默认 false）。",
     "目标/请求量、分配总量、未满足量、超配量、feasible、逐井 allocated_rate/constraint_status、method、review_status；并附单位、井数指标、假设、警告和适用范围。",
     "按可用井的最低量和权重上限填充分配目标。",
     "不计算井筒/地层物理响应；结果是边界内的分配方案。"
   ),
-  "storage.production_allocation.optimize": Me(
+  "storage.production_allocation.optimize": Te(
     "wells：井组数组，含 name、maximum_rate、可选 minimum_rate（默认 0）、weight（默认 1）、available（默认 true）；demand_rate；rate_unit（1e4_sm3/d）；require_feasible（默认 false）。",
     "需求/请求量、分配总量、未满足量、超配量、feasible、逐井 allocated_rate/constraint_status、method、review_status；并附单位、井数指标、假设、警告和适用范围。",
     "按可用井的最低量和权重上限填充分配需求。",
     "井组产能上下限由调用方提供；工具不计算井筒或地层产能。"
   ),
-  "storage.scenario.optimize": Me(
+  "storage.scenario.optimize": Te(
     "scenarios：候选数组，每项含 name、metrics（指标名到数值），metadata（可选字符串映射）；objectives：指标 key、direction（maximize/minimize）、weight；constraints（可选，key/operator/limit）；metric_unit（可选）。",
     "可行方案排序、目标评分、约束筛选与非支配 Pareto 方案。",
     "按显式目标和约束做透明方案比较。",
     "仅比较提供的标量指标，不运行储层仿真。"
   ),
-  "visualization.open": Me(
+  "visualization.open": Te(
     "dataset_id：数据集标识（默认空字符串，表示不指定数据集）。",
     "排队命令回执：kind、commandId、command=open、datasetId；配置/队列异常时返回 kind=error 和 error。",
     "请求打开三维查看器并可选加载数据集。"
   ),
-  "visualization.property": Me(
+  "visualization.property": Te(
     "property：属性名；dataset_id：数据集标识（默认空字符串）。",
     "排队命令回执：kind、commandId、command=set-property、property；异常时 kind=error/error。",
     "向查看器发送属性着色切换命令。"
   ),
-  "visualization.benchmark": Me(
+  "visualization.benchmark": Te(
     "无参数。",
     "排队基准命令回执：kind、commandId、command=benchmark；实际基准数据需查询/由查看器执行。",
     "请求查看器运行五秒渲染基准。"
   ),
-  "storage.history.import": Me(
+  "storage.history.import": Te(
     "input_path：本地文件或目录的路径。",
     "ok、dataset_id、records、facilities、quality_counts、quality_examples（最多 20 条）、source_columns、reused。",
     "导入本地储气库注采历史数据并检查质量。",
     "接受 XLS/XLSX/UTF-8 CSV 文件或目录；原件保留。"
   ),
-  "storage.dynamics.analyze": Me(
+  "storage.dynamics.analyze": Te(
     "dataset_id：数据集 ID；facility、well：储气库/井原名（默认空，表示全部）；start、end：YYYY-MM-DD 起止日期（默认空，取全范围）；cycle_start_month：气年度起始月 1–12（默认 4）；drop_threshold_pct：同阶段末 7 日与前 7 日折算量下降筛查阈值百分比（默认 30）。",
     "ok、summary、coverage、cycles_recent、anomalies、forecast_wells、warnings、parameters、quality_counts、quality_examples、report_path、analysis_path。",
     "生成并保存可追溯的储气库动态分析报告。"
   ),
-  "storage.history.list": Me(
+  "storage.history.list": Te(
     "无参数。",
     "ok、datasets（每项含 id、name、records、facilities、quality_counts、quality_examples）及 quality_code_meaning。",
     "列出已导入储气库历史数据集。"
@@ -11655,8 +11656,8 @@ const wr = {
     outputs: "coefficients、standard_errors、p_values、r_squared、adjusted_r_squared、observation_count。"
   }
 };
-function ts(e) {
-  const t = es[e.id];
+function ns(e) {
+  const t = ts[e.id];
   return {
     description: (t == null ? void 0 : t.description) || e.description || "暂无说明",
     inputs: (t == null ? void 0 : t.inputs) || "输入信息未提供",
@@ -11664,15 +11665,15 @@ function ts(e) {
     limitations: t == null ? void 0 : t.limitations
   };
 }
-function ns({
+function rs({
   operations: e
 }) {
-  const t = z().React, { Tag: n, Typography: r } = z().antd, { Text: a } = r;
+  const t = $().React, { Tag: n, Typography: r } = $().antd, { Text: a } = r;
   return t.createElement(
     "div",
     { style: { display: "grid", gap: 8, minWidth: 0 } },
     ...e.map((i) => {
-      const s = ts(i);
+      const s = ns(i);
       return t.createElement(
         "div",
         {
@@ -11742,7 +11743,7 @@ function ns({
           },
           `限制：${s.limitations}`
         ) : null,
-        es[i.id] ? null : t.createElement(
+        ts[i.id] ? null : t.createElement(
           n,
           { style: { marginTop: 4 } },
           "详细说明待补充"
@@ -11751,7 +11752,7 @@ function ns({
     })
   );
 }
-const _c = {
+const Tc = {
   geology_well_logging: "📡",
   production_engineering: "⚙️",
   reservoir_engineering: "🛢️",
@@ -11761,7 +11762,7 @@ const _c = {
   scientific_computing: "🧮",
   data_modeling: "📊"
 };
-function Cc({
+function Mc({
   view: e,
   onDetails: t,
   onInstall: n,
@@ -11769,7 +11770,7 @@ function Cc({
   onRefresh: a,
   installTask: i
 }) {
-  const s = z().React, { Card: l, Tag: o, Typography: d, Button: c, Modal: u, Tooltip: m } = z().antd, { Text: p } = d, [b, g] = s.useState(!1), f = e.definition, h = on[f.id], y = (i == null ? void 0 : i.status) === "queued" || (i == null ? void 0 : i.status) === "running", E = f.id !== "neqsim" && e.effectiveStatus === "unavailable" && f.dependencies.length > 0 && f.dependencies.every((S) => !/(three\.js|java|neqsim)/i.test(S)), v = y ? { label: "查看安装进度", action: n, disabled: !1 } : f.id === "neqsim" && e.effectiveStatus === "needs_install" ? {
+  const s = $().React, { Card: l, Tag: o, Typography: d, Button: c, Modal: u, Tooltip: m } = $().antd, { Text: p } = d, [b, g] = s.useState(!1), f = e.definition, h = on[f.id], y = (i == null ? void 0 : i.status) === "queued" || (i == null ? void 0 : i.status) === "running", E = f.id !== "neqsim" && e.effectiveStatus === "unavailable" && f.dependencies.length > 0 && f.dependencies.every((k) => !/(three\.js|java|neqsim)/i.test(k)), v = y ? { label: "查看安装进度", action: n, disabled: !1 } : f.id === "neqsim" && e.effectiveStatus === "needs_install" ? {
     label: "安装 NeqSim 运行环境",
     action: n,
     disabled: !1
@@ -11813,7 +11814,7 @@ function Cc({
             background: "var(--app-fill-subtle, rgba(127,127,127,.12))"
           }
         },
-        _c[f.domain] || "📦"
+        Tc[f.domain] || "📦"
       ),
       s.createElement(
         "div",
@@ -11840,10 +11841,10 @@ function Cc({
             s.createElement(
               o,
               {
-                color: xr[e.effectiveStatus] || "default",
+                color: Sr[e.effectiveStatus] || "default",
                 tabIndex: 0
               },
-              wr[e.effectiveStatus] || e.effectiveStatus
+              xr[e.effectiveStatus] || e.effectiveStatus
             )
           )
         )
@@ -11947,7 +11948,7 @@ function Cc({
         ),
         styles: { body: { maxHeight: "65vh", overflowY: "auto" } }
       },
-      s.createElement(ns, { operations: f.operations })
+      s.createElement(rs, { operations: f.operations })
     )
   );
 }
@@ -11971,10 +11972,10 @@ const Ln = [
   },
   { key: "other", title: "其他领域", domains: [] }
 ];
-function Sr(e, t) {
+function kr(e, t) {
   return t === "reservoir-visualization" ? Ln[2] : Ln.find((n) => n.domains.includes(e)) || Ln[5];
 }
-function Tc({
+function Ic({
   view: e,
   open: t,
   onClose: n,
@@ -11984,9 +11985,9 @@ function Tc({
   onInstallNeqsim: s,
   neqsimInstallState: l
 }) {
-  const o = z().React, { Descriptions: d, Tag: c, Typography: u, Button: m, Divider: p } = z().antd, { Text: b, Paragraph: g } = u;
+  const o = $().React, { Descriptions: d, Tag: c, Typography: u, Button: m, Divider: p } = $().antd, { Text: b, Paragraph: g } = u;
   if (!e) return null;
-  const f = e.definition, h = e.dependencyStatus, y = on[f.id], E = Sr(f.domain, f.id).title;
+  const f = e.definition, h = e.dependencyStatus, y = on[f.id], E = kr(f.domain, f.id).title;
   return o.createElement(
     pn,
     {
@@ -11997,10 +11998,10 @@ function Tc({
         o.createElement(
           c,
           {
-            color: xr[e.effectiveStatus] || "default",
+            color: Sr[e.effectiveStatus] || "default",
             style: { fontSize: 11 }
           },
-          wr[e.effectiveStatus] || e.effectiveStatus
+          xr[e.effectiveStatus] || e.effectiveStatus
         )
       ),
       open: t,
@@ -12075,7 +12076,7 @@ function Tc({
       { style: { marginTop: 16, marginBottom: 8 } },
       o.createElement(b, { strong: !0 }, "领域操作")
     ),
-    o.createElement(ns, { operations: f.operations }),
+    o.createElement(rs, { operations: f.operations }),
     o.createElement(
       "div",
       { style: { marginTop: 16, display: "flex", gap: 4, flexWrap: "wrap" } },
@@ -12116,10 +12117,10 @@ function Tc({
             o.createElement(
               c,
               {
-                color: xr[v.status] || "default",
+                color: Sr[v.status] || "default",
                 style: { fontSize: 11 }
               },
-              wr[v.status] || v.status
+              xr[v.status] || v.status
             )
           ),
           v.status !== "available" && v.reason ? o.createElement(
@@ -12189,7 +12190,7 @@ function Tc({
     ) : null
   );
 }
-function Mc({
+function Ac({
   open: e,
   engineName: t,
   plan: n,
@@ -12201,22 +12202,22 @@ function Mc({
   onCompleted: o,
   onManage: d
 }) {
-  const c = z().React, { Modal: u, Button: m, Typography: p, Alert: b, Progress: g, Tag: f, Space: h } = z().antd, { Text: y, Paragraph: E } = p, v = c.useRef(0), S = c.useRef(!0), B = `${e}:${(n == null ? void 0 : n.engine_id) || ""}`, N = c.useRef(B);
+  const c = $().React, { Modal: u, Button: m, Typography: p, Alert: b, Progress: g, Tag: f, Space: h } = $().antd, { Text: y, Paragraph: E } = p, v = c.useRef(0), k = c.useRef(!0), B = `${e}:${(n == null ? void 0 : n.engine_id) || ""}`, N = c.useRef(B);
   N.current = B;
-  const [w, x] = c.useState(!1), [R, H] = c.useState(""), [_, T] = c.useState(0), $ = (r == null ? void 0 : r.status) === "queued" || (r == null ? void 0 : r.status) === "running";
+  const [w, x] = c.useState(!1), [R, H] = c.useState(""), [_, T] = c.useState(0), z = (r == null ? void 0 : r.status) === "queued" || (r == null ? void 0 : r.status) === "running";
   c.useEffect(() => {
     x(!1), H("");
-  }, [B]), c.useEffect(() => (S.current = !0, () => {
-    S.current = !1, v.current += 1;
+  }, [B]), c.useEffect(() => (k.current = !0, () => {
+    k.current = !1, v.current += 1;
   }), []), c.useEffect(() => {
-    if (!$ || !r) return;
+    if (!z || !r) return;
     const P = ++v.current;
     let W = !1;
     return (async () => {
       for (; !W && P === v.current; ) {
         if (await new Promise((U) => setTimeout(U, 1e3)), W || P !== v.current) return;
         try {
-          const U = await wc(r.id, r.engine_id);
+          const U = await Sc(r.id, r.engine_id);
           if (W || P !== v.current) return;
           if (H(""), s(U), U.status === "completed") {
             o();
@@ -12228,7 +12229,7 @@ function Mc({
           const Q = U instanceof Error ? U.message : "连接安装任务失败";
           if (/HTTP 404|not found|未找到/i.test(Q))
             try {
-              const D = await Er(r.engine_id);
+              const D = await wr(r.engine_id);
               if (W || P !== v.current) return;
               D.state === "ready" ? (s({
                 ...r,
@@ -12236,7 +12237,7 @@ function Mc({
                 progress: 100,
                 message: "依赖已就绪，已恢复安装状态。",
                 error: ""
-              }), o()) : D.active_task ? (s(D.active_task), T((Y) => Y + 1)) : s({
+              }), o()) : D.active_task ? (s(D.active_task), T((ee) => ee + 1)) : s({
                 ...r,
                 status: "failed",
                 error: "未找到此安装任务，且依赖尚未就绪，请重新发起安装。"
@@ -12255,22 +12256,22 @@ function Mc({
     })(), () => {
       W = !0, v.current += 1;
     };
-  }, [$, r == null ? void 0 : r.id, _, s, o]);
+  }, [z, r == null ? void 0 : r.id, _, s, o]);
   const F = async () => {
-    if (!(n != null && n.installable) || w || $) return;
+    if (!(n != null && n.installable) || w || z) return;
     const P = N.current;
     x(!0);
     try {
-      const W = await Ec(n.engine_id);
-      if (!S.current || N.current !== P) return;
+      const W = await xc(n.engine_id);
+      if (!k.current || N.current !== P) return;
       s(W), W.status === "completed" && o();
     } catch (W) {
-      if (!S.current || N.current !== P) return;
+      if (!k.current || N.current !== P) return;
       l(W instanceof Error ? W.message : "无法开始安装，请重试");
     } finally {
-      S.current && N.current === P && x(!1);
+      k.current && N.current === P && x(!1);
     }
-  }, C = !!(n != null && n.installable) && !$ && (r == null ? void 0 : r.status) !== "completed", I = (r == null ? void 0 : r.status) === "completed", L = (r == null ? void 0 : r.status) === "failed", M = I ? c.createElement(b, {
+  }, C = !!(n != null && n.installable) && !z && (r == null ? void 0 : r.status) !== "completed", I = (r == null ? void 0 : r.status) === "completed", L = (r == null ? void 0 : r.status) === "failed", M = I ? c.createElement(b, {
     type: r != null && r.warning ? "warning" : "success",
     showIcon: !0,
     message: "安装完成",
@@ -12288,12 +12289,12 @@ function Mc({
       { size: 8 },
       c.createElement(
         f,
-        { color: $ ? "processing" : "default" },
+        { color: z ? "processing" : "default" },
         r.status === "queued" ? "排队中" : r.status === "running" ? "安装中" : r.status
       ),
       c.createElement(y, null, r.message || "正在准备安装…")
     ),
-    $ ? c.createElement(
+    z ? c.createElement(
       c.Fragment,
       null,
       c.createElement(
@@ -12476,13 +12477,13 @@ function Mc({
     M
   );
 }
-function Ic({
+function $c({
   onNavigateToMcp: e,
   onNavigateToTools: t,
   onNavigateToSkills: n
 } = {}) {
-  var Ie, _e;
-  const r = z().React, { useState: a, useEffect: i, useCallback: s, useMemo: l, useRef: o } = r, {
+  var Me, Ee;
+  const r = $().React, { useState: a, useEffect: i, useCallback: s, useMemo: l, useRef: o } = r, {
     Spin: d,
     Empty: c,
     Button: u,
@@ -12490,25 +12491,25 @@ function Ic({
     Row: p,
     Col: b,
     Input: g
-  } = z().antd, { ReloadOutlined: f, SearchOutlined: h } = z().antdIcons || {}, y = (_e = (Ie = z()).useSelectedAgent) == null ? void 0 : _e.call(Ie), E = (y == null ? void 0 : y.id) || "default", [v, S] = a([]), [B, N] = a(!0), [w, x] = a(""), [R, H] = a(!1), [_, T] = a(null), [$, F] = a({ general: !0 }), [C, I] = a(null), [L, M] = a(
+  } = $().antd, { ReloadOutlined: f, SearchOutlined: h } = $().antdIcons || {}, y = (Ee = (Me = $()).useSelectedAgent) == null ? void 0 : Ee.call(Me), E = (y == null ? void 0 : y.id) || "default", [v, k] = a([]), [B, N] = a(!0), [w, x] = a(""), [R, H] = a(!1), [_, T] = a(null), [z, F] = a({ general: !0 }), [C, I] = a(null), [L, M] = a(
     null
   ), [P, W] = a(
     null
-  ), [G, U] = a(""), [Q, D] = a(!1), Y = o(E);
-  Y.current = E;
-  const ne = o(_);
-  ne.current = _;
-  const re = o(0);
+  ), [G, U] = a(""), [Q, D] = a(!1), ee = o(E);
+  ee.current = E;
+  const te = o(_);
+  te.current = _;
+  const ae = o(0);
   i(
     () => () => {
-      re.current += 1;
+      ae.current += 1;
     },
     []
   );
-  const se = s(async (oe = !1, te = !1) => {
+  const oe = s(async (ge = !1, ne = !1) => {
     var O, K;
-    te || N(!0);
-    const le = te && typeof window < "u" ? {
+    ne || N(!0);
+    const re = ne && typeof window < "u" ? {
       x: window.scrollX,
       y: window.scrollY,
       drawerBody: typeof document < "u" ? document.querySelector(
@@ -12517,61 +12518,61 @@ function Ic({
       drawerTop: typeof document < "u" && ((O = document.querySelector(
         ".ugsci-domain-engine-detail-drawer .ant-drawer-body"
       )) == null ? void 0 : O.scrollTop) || 0
-    } : null, Z = () => {
-      if (!le || typeof window > "u") return;
+    } : null, J = () => {
+      if (!re || typeof window > "u") return;
       const V = () => {
-        var fe;
-        window.scrollTo(le.x, le.y), (fe = le.drawerBody) != null && fe.isConnected && (le.drawerBody.scrollTop = le.drawerTop);
+        var he;
+        window.scrollTo(re.x, re.y), (he = re.drawerBody) != null && he.isConnected && (re.drawerBody.scrollTop = re.drawerTop);
       };
       typeof window.requestAnimationFrame == "function" ? window.requestAnimationFrame(V) : V();
-    }, A = Y.current;
+    }, A = ee.current;
     try {
-      const [V, fe, ee] = await Promise.all([
-        bc(oe),
-        Sc(A, oe),
-        xc(A, oe)
+      const [V, he, Y] = await Promise.all([
+        Ec(ge),
+        _c(A, ge),
+        kc(A, ge)
       ]);
-      if (A !== Y.current) return;
+      if (A !== ee.current) return;
       const be = [];
-      for (const Ae of V)
+      for (const Re of V)
         try {
-          let qe = null;
-          if (Ae.engine.provider.kind === "driver") {
-            const We = Ae.engine.provider.id;
-            qe = fe.get(We) || null;
+          let He = null;
+          if (Re.engine.provider.kind === "driver") {
+            const We = Re.engine.provider.id;
+            He = he.get(We) || null;
           }
-          be.push(kc(Ae, qe, ee));
+          be.push(Cc(Re, He, Y));
         } catch {
         }
-      S(be);
-      const ke = (K = ne.current) == null ? void 0 : K.definition.id;
-      if (ke) {
-        const Ae = be.find((qe) => qe.definition.id === ke);
-        Ae && (ne.current = Ae, T(Ae));
+      k(be);
+      const Se = (K = te.current) == null ? void 0 : K.definition.id;
+      if (Se) {
+        const Re = be.find((He) => He.definition.id === Se);
+        Re && (te.current = Re, T(Re));
       }
-      Z();
+      J();
     } catch (V) {
-      const fe = V instanceof Error ? V.message : "加载领域引擎失败";
-      m.error(fe), te || S([]);
+      const he = V instanceof Error ? V.message : "加载领域引擎失败";
+      m.error(he), ne || k([]);
     } finally {
-      te || N(!1);
+      ne || N(!1);
     }
   }, []);
   i(() => {
-    se();
-  }, [E, se]);
+    oe();
+  }, [E, oe]);
   const X = l(() => {
     if (!w.trim()) return v;
-    const oe = w.trim().toLowerCase();
+    const ge = w.trim().toLowerCase();
     return v.filter(
-      (te) => {
-        var le, Z, A;
-        return Sr(te.definition.domain, te.definition.id).title.toLowerCase().includes(oe) || te.definition.name.toLowerCase().includes(oe) || te.definition.domain.toLowerCase().includes(oe) || te.definition.description.toLowerCase().includes(oe) || [
-          ((le = on[te.definition.id]) == null ? void 0 : le.description) || "",
-          ((Z = on[te.definition.id]) == null ? void 0 : Z.inputs) || "",
-          ((A = on[te.definition.id]) == null ? void 0 : A.outputs) || ""
-        ].some((O) => O.toLowerCase().includes(oe)) || te.definition.tags.some((O) => O.toLowerCase().includes(oe)) || te.definition.operations.some((O) => {
-          const K = ts(O);
+      (ne) => {
+        var re, J, A;
+        return kr(ne.definition.domain, ne.definition.id).title.toLowerCase().includes(ge) || ne.definition.name.toLowerCase().includes(ge) || ne.definition.domain.toLowerCase().includes(ge) || ne.definition.description.toLowerCase().includes(ge) || [
+          ((re = on[ne.definition.id]) == null ? void 0 : re.description) || "",
+          ((J = on[ne.definition.id]) == null ? void 0 : J.inputs) || "",
+          ((A = on[ne.definition.id]) == null ? void 0 : A.outputs) || ""
+        ].some((O) => O.toLowerCase().includes(ge)) || ne.definition.tags.some((O) => O.toLowerCase().includes(ge)) || ne.definition.operations.some((O) => {
+          const K = ns(O);
           return [
             O.name,
             O.id,
@@ -12581,72 +12582,72 @@ function Ic({
             K.inputs,
             K.outputs,
             K.limitations || ""
-          ].some((V) => V.toLowerCase().includes(oe));
+          ].some((V) => V.toLowerCase().includes(ge));
         });
       }
     );
-  }, [v, w]), pe = l(
-    () => Ln.map((oe) => ({
-      ...oe,
+  }, [v, w]), me = l(
+    () => Ln.map((ge) => ({
+      ...ge,
       views: X.filter(
-        (te) => Sr(te.definition.domain, te.definition.id).key === oe.key
+        (ne) => kr(ne.definition.domain, ne.definition.id).key === ge.key
       )
-    })).filter((oe) => oe.views.length > 0),
+    })).filter((ge) => ge.views.length > 0),
     [X]
-  ), ye = s(() => {
-    se(!0);
-  }, [se]), q = s((oe) => {
-    ne.current = oe, T(oe), H(!0);
+  ), fe = s(() => {
+    oe(!0);
+  }, [oe]), q = s((ge) => {
+    te.current = ge, T(ge), H(!0);
   }, []), j = s(() => {
     H(!1), e == null || e();
-  }, [e]), ge = s(
-    (oe) => {
-      H(!1), t == null || t(oe);
+  }, [e]), pe = s(
+    (ge) => {
+      H(!1), t == null || t(ge);
     },
     [t]
   ), we = s(() => {
     H(!1), n == null || n();
-  }, [n]), ve = s(async (oe) => {
-    I(oe), M(null), W(null), U(""), D(!0);
-    const te = ++re.current;
+  }, [n]), ve = s(async (ge) => {
+    I(ge), M(null), W(null), U(""), D(!0);
+    const ne = ++ae.current;
     try {
-      const le = await Er(oe.definition.id);
-      if (te !== re.current) return;
-      M(le), W(le.active_task);
-    } catch (le) {
-      if (te !== re.current) return;
-      U(le instanceof Error ? le.message : "读取运行环境失败");
+      const re = await wr(ge.definition.id);
+      if (ne !== ae.current) return;
+      M(re), W(re.active_task);
+    } catch (re) {
+      if (ne !== ae.current) return;
+      U(re instanceof Error ? re.message : "读取运行环境失败");
     }
-  }, []), ue = s(
-    async (oe) => {
-      if (oe) {
-        U(oe);
+  }, []), de = s(
+    async (ge) => {
+      if (ge) {
+        U(ge);
         return;
       }
       if (!C) return;
       U("");
-      const te = ++re.current;
+      const ne = ++ae.current;
       try {
-        const le = await Er(
+        const re = await wr(
           C.definition.id
         );
-        if (te !== re.current) return;
-        M(le), W(le.active_task);
-      } catch (le) {
-        if (te !== re.current) return;
+        if (ne !== ae.current) return;
+        M(re), W(re.active_task);
+      } catch (re) {
+        if (ne !== ae.current) return;
         U(
-          le instanceof Error ? le.message : "读取运行环境失败"
+          re instanceof Error ? re.message : "读取运行环境失败"
         );
       }
     },
     [C]
-  ), Se = s(() => {
-    se(!0, !0);
-  }, [se]), xe = s(
-    (oe) => {
-      oe.definition.provider.kind === "driver" || oe.definition.source === "mcp" ? j() : oe.definition.source === "library" || oe.definition.provider.kind === "skill" ? we() : ge("builtin");
+  ), ke = s(() => {
+    oe(!0, !0);
+  }, [oe]), xe = s(
+    (ge) => {
+      ge.definition.provider.kind === "driver" || ge.definition.source === "mcp" ? j() : ge.definition.source === "library" || ge.definition.provider.kind === "skill" ? we() : pe("builtin");
     },
-    [j, we, ge]
+    [j, we, pe]
   );
   return r.createElement(
     "div",
@@ -12667,9 +12668,9 @@ function Ic({
         placeholder: "搜索领域引擎...",
         prefix: h ? r.createElement(h) : void 0,
         value: w,
-        onChange: (oe) => {
-          const te = oe.target.value;
-          x(te), F(te.trim() ? {} : { general: !0 });
+        onChange: (ge) => {
+          const ne = ge.target.value;
+          x(ne), F(ne.trim() ? {} : { general: !0 });
         },
         allowClear: !0,
         style: { maxWidth: 280 }
@@ -12678,7 +12679,7 @@ function Ic({
         u,
         {
           icon: f ? r.createElement(f) : void 0,
-          onClick: ye,
+          onClick: fe,
           loading: B
         },
         "刷新"
@@ -12697,20 +12698,20 @@ function Ic({
     }) : r.createElement(
       "div",
       null,
-      ...pe.map((oe) => {
-        const te = !!$[oe.key];
+      ...me.map((ge) => {
+        const ne = !!z[ge.key];
         return r.createElement(
           "div",
-          { key: oe.key, style: { marginBottom: 20 } },
+          { key: ge.key, style: { marginBottom: 20 } },
           r.createElement(
             u,
             {
               type: "text",
-              onClick: () => F((le) => ({
-                ...le,
-                [oe.key]: !le[oe.key]
+              onClick: () => F((re) => ({
+                ...re,
+                [ge.key]: !re[ge.key]
               })),
-              "aria-expanded": !te,
+              "aria-expanded": !ne,
               style: {
                 fontWeight: 600,
                 fontSize: 14,
@@ -12718,29 +12719,29 @@ function Ic({
                 paddingInline: 0
               }
             },
-            `${te ? "▸" : "▾"} ${oe.title} (${oe.views.length})`
+            `${ne ? "▸" : "▾"} ${ge.title} (${ge.views.length})`
           ),
-          te ? null : r.createElement(
+          ne ? null : r.createElement(
             p,
             { gutter: [12, 12], align: "top" },
-            ...oe.views.map(
-              (le) => r.createElement(
+            ...ge.views.map(
+              (re) => r.createElement(
                 b,
                 {
-                  key: le.definition.id,
+                  key: re.definition.id,
                   xs: 24,
                   sm: 12,
                   md: 12,
                   lg: 12,
                   style: { display: "flex", minWidth: 0 }
                 },
-                r.createElement(Cc, {
-                  view: le,
-                  onDetails: () => q(le),
-                  onInstall: () => void ve(le),
-                  onConfigure: () => xe(le),
-                  onRefresh: () => void se(!0),
-                  installTask: (C == null ? void 0 : C.definition.id) === le.definition.id ? P : null
+                r.createElement(Mc, {
+                  view: re,
+                  onDetails: () => q(re),
+                  onInstall: () => void ve(re),
+                  onConfigure: () => xe(re),
+                  onRefresh: () => void oe(!0),
+                  installTask: (C == null ? void 0 : C.definition.id) === re.definition.id ? P : null
                 })
               )
             )
@@ -12749,46 +12750,46 @@ function Ic({
       })
     ),
     // Detail drawer
-    r.createElement(Tc, {
+    r.createElement(Ic, {
       view: _,
       open: R,
       onClose: () => H(!1),
       onNavigateToMcp: j,
-      onNavigateToTools: ge,
+      onNavigateToTools: pe,
       onNavigateToSkills: we,
       onInstallNeqsim: () => {
         _ && ve(_);
       },
       neqsimInstallState: (P == null ? void 0 : P.engine_id) === "neqsim" ? { ...P, progress: P.progress ?? 0 } : null
     }),
-    r.createElement(Mc, {
+    r.createElement(Ac, {
       open: Q,
       engineName: (C == null ? void 0 : C.definition.name) || "领域引擎",
       plan: L,
       task: P,
       error: G,
       onClose: () => {
-        re.current += 1, D(!1);
+        ae.current += 1, D(!1);
       },
       onTaskChange: W,
-      onRetry: ue,
-      onCompleted: Se,
+      onRetry: de,
+      onCompleted: ke,
       onManage: () => {
-        re.current += 1, D(!1), C && xe(C);
+        ae.current += 1, D(!1), C && xe(C);
       }
     })
   );
 }
-const Ac = dc, rs = /* @__PURE__ */ new Set(["tools", "engines", "skills"]);
-function $c(e) {
+const zc = mc, as = /* @__PURE__ */ new Set(["tools", "engines", "skills"]);
+function Rc(e) {
   try {
     const t = new URLSearchParams(window.location.search).get("tab");
-    return t && rs.has(t) ? t : e;
+    return t && as.has(t) ? t : e;
   } catch {
     return e;
   }
 }
-function Va(e) {
+function Fa(e) {
   try {
     const t = new URL(window.location.href);
     t.searchParams.set("tab", e), window.history.replaceState(
@@ -12799,11 +12800,11 @@ function Va(e) {
   } catch {
   }
 }
-function kr({ page: e }) {
-  const t = z().React, { useEffect: n, useState: r } = t, { Alert: a, Spin: i } = z().antd, [s, l] = r(null), [o, d] = r("");
+function _r({ page: e }) {
+  const t = $().React, { useEffect: n, useState: r } = t, { Alert: a, Spin: i } = $().antd, [s, l] = r(null), [o, d] = r("");
   if (n(() => {
     let u = !0;
-    const m = z().loadBuiltinPage;
+    const m = $().loadBuiltinPage;
     return l(null), m ? (d(""), m(e).then((p) => {
       u && l(() => p);
     }).catch((p) => {
@@ -12841,11 +12842,11 @@ function kr({ page: e }) {
   } : void 0;
   return t.createElement(s, { embedded: !0, embeddedLabels: c });
 }
-function zc({
+function Lc({
   activeSubTab: e,
   onSubTabChange: t
 }) {
-  const n = z().React, { Tabs: r } = z().antd;
+  const n = $().React, { Tabs: r } = $().antd;
   return n.createElement(r, {
     activeKey: e,
     onChange: t,
@@ -12853,22 +12854,22 @@ function zc({
       {
         key: "mcp",
         label: "MCP 接入",
-        children: n.createElement(kr, { page: "mcp" })
+        children: n.createElement(_r, { page: "mcp" })
       },
       {
         key: "builtin",
         label: "平台内置工具",
-        children: n.createElement(kr, { page: "tools" })
+        children: n.createElement(_r, { page: "tools" })
       }
     ]
   });
 }
-function Rc({
+function Pc({
   onNavigateToMcp: e,
   onNavigateToTools: t,
   onNavigateToSkills: n
 } = {}) {
-  const r = z().React, { Tabs: a } = z().antd;
+  const r = $().React, { Tabs: a } = $().antd;
   return r.createElement(a, {
     defaultActiveKey: "simulation",
     className: "ugsci-engine-tabs",
@@ -12876,13 +12877,13 @@ function Rc({
       {
         key: "simulation",
         label: "仿真软件",
-        children: r.createElement(hc)
+        children: r.createElement(vc)
       },
       {
         key: "domain",
         label: "领域计算",
         children: r.createElement(
-          Ic,
+          $c,
           {
             onNavigateToMcp: e,
             onNavigateToTools: t,
@@ -12893,16 +12894,16 @@ function Rc({
       {
         key: "runtime",
         label: "运行服务",
-        children: r.createElement(kr, { page: "acp" })
+        children: r.createElement(_r, { page: "acp" })
       }
     ]
   });
 }
-function as({
+function is({
   initialTab: e = "engines"
 } = {}) {
-  var v, S, B, N;
-  const t = z().React, { useEffect: n, useState: r } = t, { Tabs: a, Select: i } = z().antd, { RocketOutlined: s, ToolOutlined: l, ThunderboltOutlined: o } = z().antdIcons || {}, d = (S = (v = z()).useSelectedAgent) == null ? void 0 : S.call(v), c = (N = (B = z()).useAgentDisplayName) == null ? void 0 : N.call(B), u = (d == null ? void 0 : d.id) || "default", [m, p] = r([]);
+  var v, k, B, N;
+  const t = $().React, { useEffect: n, useState: r } = t, { Tabs: a, Select: i } = $().antd, { RocketOutlined: s, ToolOutlined: l, ThunderboltOutlined: o } = $().antdIcons || {}, d = (k = (v = $()).useSelectedAgent) == null ? void 0 : k.call(v), c = (N = (B = $()).useAgentDisplayName) == null ? void 0 : N.call(B), u = (d == null ? void 0 : d.id) || "default", [m, p] = r([]);
   n(() => {
     let w = !0;
     return En().then((x) => {
@@ -12913,17 +12914,17 @@ function as({
     };
   }, []);
   const [b, g] = r(
-    () => $c(e)
+    () => Rc(e)
   ), [f, h] = r("mcp");
   n(() => {
     try {
       const w = new URLSearchParams(window.location.search).get("tab");
-      w && !rs.has(w) && Va(b);
+      w && !as.has(w) && Fa(b);
     } catch {
     }
   }, [b]);
   const y = (w) => {
-    g(w), Va(w);
+    g(w), Fa(w);
   }, E = (w, x) => t.createElement(
     "span",
     { style: { display: "inline-flex", alignItems: "center", gap: 6 } },
@@ -12933,7 +12934,7 @@ function as({
   return t.createElement(
     "div",
     { className: "ugsci-capabilities" },
-    t.createElement("style", null, oc),
+    t.createElement("style", null, cc),
     t.createElement(Wn, {
       title: "工具与技能",
       subtitle: "管理当前专家可调用的引擎、工具、运行服务与专业技能"
@@ -12953,7 +12954,7 @@ function as({
         style: { minWidth: 180, maxWidth: "100%" },
         options: m.length ? m.map((w) => ({
           value: w.id,
-          label: (c == null ? void 0 : c(w)) || Lr(w.name) || w.id
+          label: (c == null ? void 0 : c(w)) || Pr(w.name) || w.id
         })) : [
           {
             value: u,
@@ -12962,7 +12963,7 @@ function as({
         ],
         onChange: (w) => {
           var x, R;
-          return (R = (x = z()).setSelectedAgent) == null ? void 0 : R.call(x, w);
+          return (R = (x = $()).setSelectedAgent) == null ? void 0 : R.call(x, w);
         }
       })
     ),
@@ -12974,7 +12975,7 @@ function as({
           key: "engines",
           label: E("计算引擎", s),
           children: t.createElement(
-            Rc,
+            Pc,
             {
               onNavigateToMcp: () => {
                 h("mcp"), y("tools");
@@ -12989,7 +12990,7 @@ function as({
         {
           key: "tools",
           label: E("工具", l),
-          children: t.createElement(zc, {
+          children: t.createElement(Lc, {
             activeSubTab: f,
             onSubTabChange: h
           })
@@ -12997,7 +12998,7 @@ function as({
         {
           key: "skills",
           label: E("技能", o),
-          children: t.createElement(Ac, {
+          children: t.createElement(zc, {
             embedded: !0
           })
         }
@@ -13005,18 +13006,18 @@ function as({
     })
   );
 }
-const is = as;
-function Lc() {
-  return z().React.createElement(is, {
+const ss = is;
+function Oc() {
+  return $().React.createElement(ss, {
     initialTab: "tools"
   });
 }
-function Pc() {
-  return z().React.createElement(is, {
+function Nc() {
+  return $().React.createElement(ss, {
     initialTab: "skills"
   });
 }
-function wt(e) {
+function xt(e) {
   if (e)
     try {
       const t = new URL(e);
@@ -13026,7 +13027,7 @@ function wt(e) {
     } catch {
     }
 }
-function Oc(e, t = !1) {
+function Bc(e, t = !1) {
   const n = String(e || "").trim().toLowerCase().replace(/[-_]/g, "");
   if (n === "sse") return "sse";
   if (n === "stdio") return "stdio";
@@ -13035,7 +13036,7 @@ function Oc(e, t = !1) {
   if (!n) return "stdio";
   throw new Error("不支持的 MCP 连接方式，请检查目录配置");
 }
-function Nc(e) {
+function Hc(e) {
   return [
     ...new Set(
       [
@@ -13044,7 +13045,7 @@ function Nc(e) {
     )
   ];
 }
-function Bc(e, t) {
+function Uc(e, t) {
   const n = (i, s = !1) => i.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (l, o) => {
     const d = t[o];
     if (!(d != null && d.trim())) throw new Error(`请填写配置项：${o}`);
@@ -13083,7 +13084,7 @@ function Bc(e, t) {
     )
   };
 }
-function Hc(e, t = Date.now, n = 6e4) {
+function jc(e, t = Date.now, n = 6e4) {
   const r = /* @__PURE__ */ new Map(), a = /* @__PURE__ */ new Map(), i = /* @__PURE__ */ new Set();
   function s(l, o, d) {
     const c = a.get(l);
@@ -13124,7 +13125,7 @@ function Hc(e, t = Date.now, n = 6e4) {
     }
   };
 }
-const Fa = {
+const Ga = {
   BRAVE_API_KEY: {
     label: "Brave API Key",
     help: "在 Brave Search API 官网注册获取",
@@ -13170,10 +13171,10 @@ const Fa = {
     help: "格式: postgresql://user:password@host:port/dbname",
     isSecret: !0
   }
-}, Pn = "ugsci.market.githubSources", Ga = "https://github.com/anthropics/skills/tree/main/skills", ss = "https://ugsci-awesome-tools.oss-cn-beijing.aliyuncs.com", Uc = `${ss}/skills`;
-function jc(e) {
+}, Pn = "ugsci.market.githubSources", Wa = "https://github.com/anthropics/skills/tree/main/skills", os = "https://ugsci-awesome-tools.oss-cn-beijing.aliyuncs.com", Dc = `${os}/skills`;
+function qc(e) {
   const t = e.replace(/^\/+/, "");
-  return Ai(`/plugins/oss-proxy?path=${encodeURIComponent(t)}`);
+  return $i(`/plugins/oss-proxy?path=${encodeURIComponent(t)}`);
 }
 function gn(e, t = !1) {
   const n = e.replace(/^\/+/, "");
@@ -13182,17 +13183,17 @@ function gn(e, t = !1) {
     { cache: t ? "no-store" : "no-cache" }
   );
 }
-const os = Hc(gn), Dc = os.subscribe;
-async function qr(e, t = !1) {
+const ls = jc(gn), Vc = ls.subscribe;
+async function Vr(e, t = !1) {
   const n = e.replace(/^\/+/, "");
   if (/^(skills|mcp|agents)\/manifest\.json$/.test(n))
-    return os.get(n, t);
+    return ls.get(n, t);
   const r = await gn(n, t);
   if (!r.ok)
     throw new Error(`OSS fetch failed (${r.status}): ${n}`);
   return await r.json();
 }
-function Ut(e) {
+function Dt(e) {
   return {
     domain: "领域",
     research: "科研与文献",
@@ -13204,12 +13205,12 @@ function Ut(e) {
     tooling: "工具链"
   }[e] || e;
 }
-function qc(e) {
+function Fc(e) {
   var i, s, l, o;
   const t = {}, n = e.config || {};
   for (const d of /* @__PURE__ */ new Set([
     ...e.env || [],
-    ...Nc(n)
+    ...Hc(n)
   ]))
     t[d] = `your-${d.toLowerCase().replace(/_/g, "-")}`;
   for (const [d, c] of Object.entries(n.env || {}))
@@ -13220,10 +13221,10 @@ function qc(e) {
     id: e.id,
     name: e.name,
     emoji: r,
-    iconUrl: e.icon_url ? jc(e.icon_url) : void 0,
-    category: e.category ? Ut(e.category) : "",
+    iconUrl: e.icon_url ? qc(e.icon_url) : void 0,
+    category: e.category ? Dt(e.category) : "",
     description: e.description,
-    transport: Oc(
+    transport: Bc(
       e.transport || n.transport || n.type,
       !!n.url
     ),
@@ -13242,8 +13243,8 @@ function qc(e) {
     env: Object.keys(t).length > 0 ? t : void 0
   };
 }
-const ls = "ugsci.market.mcpSources", cs = "ugsci.market.expertSources";
-function ds(e, t) {
+const cs = "ugsci.market.mcpSources", ds = "ugsci.market.expertSources";
+function us(e, t) {
   try {
     const n = localStorage.getItem(e);
     if (!n) return [];
@@ -13261,25 +13262,25 @@ function ds(e, t) {
     return [];
   }
 }
-function us(e, t) {
+function ms(e, t) {
   try {
     localStorage.setItem(e, JSON.stringify(t));
   } catch {
   }
 }
-function Vc() {
-  return ds(ls, "mcp");
+function Gc() {
+  return us(cs, "mcp");
 }
 function _n(e) {
-  us(ls, e);
+  ms(cs, e);
 }
-function Fc() {
-  return ds(cs, "expert");
+function Wc() {
+  return us(ds, "expert");
 }
 function Cn(e) {
-  us(cs, e);
+  ms(ds, e);
 }
-function ms(e) {
+function ps(e) {
   try {
     const t = new URL(e.trim()), n = t.hostname.toLowerCase();
     let r;
@@ -13305,10 +13306,10 @@ function ms(e) {
     return null;
   }
 }
-function ps(e, t, n, r = "github") {
+function gs(e, t, n, r = "github") {
   return r === "oss" ? `oss:${e}/${n || "/"}` : `${r}:${e}/${t}:${n || "/"}`;
 }
-function Gc(e) {
+function Zc(e) {
   try {
     const t = new URL(e.trim()), n = t.hostname.toLowerCase(), r = n.match(
       /^([a-z0-9][a-z0-9-]{1,61}[a-z0-9])\.oss-([a-z0-9-]+)\.aliyuncs\.com$/
@@ -13325,19 +13326,19 @@ function Gc(e) {
     return null;
   }
 }
-function Wc() {
+function Jc() {
   try {
     const e = localStorage.getItem(Pn);
     if (!e) {
-      const r = [], a = ms(Ga);
+      const r = [], a = ps(Wa);
       return a && r.push({
-        id: ps(
+        id: gs(
           a.owner,
           a.repo,
           a.skillsPath,
           a.platform
         ),
-        url: Ga,
+        url: Wa,
         label: a.label,
         owner: a.owner,
         repo: a.repo,
@@ -13350,7 +13351,7 @@ function Wc() {
     const t = JSON.parse(e);
     if (!Array.isArray(t)) return [];
     const n = t.filter(
-      (r) => r && typeof r.id == "string" && (typeof r.owner == "string" || r.platform === "oss") && !(r.platform === "oss" && r.url === Uc)
+      (r) => r && typeof r.id == "string" && (typeof r.owner == "string" || r.platform === "oss") && !(r.platform === "oss" && r.url === Dc)
     ).map((r) => ({
       ...r,
       platform: r.platform || "github",
@@ -13370,7 +13371,7 @@ function Tn(e) {
   } catch {
   }
 }
-function Zc(e) {
+function Qc(e) {
   const t = e.match(/^---\s*\n([\s\S]*?)\n---/);
   if (!t) return {};
   const n = t[1], r = {}, a = n.split(`
@@ -13386,7 +13387,7 @@ function Zc(e) {
   }
   return r;
 }
-async function Jc(e) {
+async function Kc(e) {
   const t = e.platform === "gitee", n = e.skillsPath ? encodeURIComponent(e.skillsPath).replace(/%2F/g, "/") : "", r = t ? `https://gitee.com/api/v5/repos/${e.owner}/${e.repo}/contents/${n}?ref=${encodeURIComponent(e.ref)}` : `https://api.github.com/repos/${e.owner}/${e.repo}/contents/${n}?ref=${encodeURIComponent(e.ref)}`, a = {
     Accept: t ? "application/json" : "application/vnd.github+json"
   };
@@ -13420,7 +13421,7 @@ async function Jc(e) {
           headers: b
         });
         if (!g.ok) return p;
-        const f = await g.text(), h = Zc(f);
+        const f = await g.text(), h = Qc(f);
         return {
           ...p,
           name: h.name || d.name,
@@ -13434,8 +13435,8 @@ async function Jc(e) {
     })
   );
 }
-async function Qc(e) {
-  const t = Gc(e.url);
+async function Xc(e) {
+  const t = Zc(e.url);
   if (!t)
     throw new Error(`Invalid OSS URL: ${e.url}`);
   const { endpoint: n, prefix: r } = t, a = r.split("/").map(encodeURIComponent).join("/"), i = await gn(`${a}/manifest.json`);
@@ -13446,7 +13447,7 @@ async function Qc(e) {
     for (const [c, u] of Object.entries(s.tag_groups))
       Array.isArray(u) && l.push({
         id: c,
-        label: Ut(c),
+        label: Dt(c),
         tags: u
       });
   const o = [];
@@ -13490,13 +13491,13 @@ async function Qc(e) {
     );
   return { skills: o, categories: l };
 }
-async function Kc(e = !1) {
-  const t = await qr("mcp/manifest.json", e), n = [], r = {};
+async function Yc(e = !1) {
+  const t = await Vr("mcp/manifest.json", e), n = [], r = {};
   if (t.tag_groups && typeof t.tag_groups == "object")
     for (const [i, s] of Object.entries(t.tag_groups))
       Array.isArray(s) && (r[i] = s, n.push({
         id: i,
-        label: Ut(i),
+        label: Dt(i),
         tags: s
       }));
   return { servers: (t.servers || []).map((i) => {
@@ -13528,8 +13529,8 @@ async function Kc(e = !1) {
     };
   }), categories: n };
 }
-async function Xc(e = !1) {
-  const t = await qr("skills/manifest.json", e), n = [], r = /* @__PURE__ */ new Set();
+async function ed(e = !1) {
+  const t = await Vr("skills/manifest.json", e), n = [], r = /* @__PURE__ */ new Set();
   function a(i, s) {
     for (const l of i) {
       if ((l == null ? void 0 : l.type) === "collection" && Array.isArray(l.children)) {
@@ -13538,7 +13539,7 @@ async function Xc(e = !1) {
       }
       const o = String((l == null ? void 0 : l.path) || (l == null ? void 0 : l.name) || "").trim();
       if (!o) continue;
-      const d = o.split("/").map(encodeURIComponent).join("/"), c = `${ss}/skills/${d}`, u = typeof l.tag == "string" && l.tag.trim() ? l.tag.trim() : void 0;
+      const d = o.split("/").map(encodeURIComponent).join("/"), c = `${os}/skills/${d}`, u = typeof l.tag == "string" && l.tag.trim() ? l.tag.trim() : void 0;
       u && r.add(u);
       let m = null;
       if (typeof l.metadata == "string") {
@@ -13574,13 +13575,13 @@ async function Xc(e = !1) {
     }))
   };
 }
-async function gs(e = !1) {
-  const t = await qr("agents/manifest.json", e), n = [], r = {};
+async function fs(e = !1) {
+  const t = await Vr("agents/manifest.json", e), n = [], r = {};
   if (t.tag_groups && typeof t.tag_groups == "object")
     for (const [i, s] of Object.entries(t.tag_groups))
       Array.isArray(s) && (r[i] = s, n.push({
         id: i,
-        label: Ut(i),
+        label: Dt(i),
         tags: s
       }));
   return { agents: (t.agents || []).map((i) => {
@@ -13606,12 +13607,12 @@ async function gs(e = !1) {
     };
   }), categories: n };
 }
-async function Yc(e) {
+async function td(e) {
   const t = e.filter((s) => s.enabled), n = await Promise.all(
     t.map(async (s) => {
       try {
         if (s.platform === "oss") {
-          const { skills: l, categories: o } = await Qc(s);
+          const { skills: l, categories: o } = await Xc(s);
           return {
             skills: l,
             categories: o,
@@ -13620,7 +13621,7 @@ async function Yc(e) {
           };
         } else
           return {
-            skills: await Jc(s),
+            skills: await Kc(s),
             categories: [],
             error: null,
             label: s.label
@@ -13639,13 +13640,13 @@ async function Yc(e) {
     r.push(...s.skills), a.push(...s.categories), s.error && i.push({ label: s.label, message: s.error });
   return { skills: r, errors: i, categories: a };
 }
-function ed({
+function nd({
   open: e,
   onClose: t,
   sources: n,
   onChange: r
 }) {
-  const a = z().React, { useState: i } = a, {
+  const a = $().React, { useState: i } = a, {
     Modal: s,
     Input: l,
     Button: o,
@@ -13655,28 +13656,28 @@ function ed({
     Typography: m,
     Tooltip: p,
     message: b
-  } = z().antd, { PlusOutlined: g, DeleteOutlined: f, LinkOutlined: h, GithubOutlined: y } = z().antdIcons || {}, { Text: E } = m, [v, S] = i(""), [B, N] = i(""), w = () => {
+  } = $().antd, { PlusOutlined: g, DeleteOutlined: f, LinkOutlined: h, GithubOutlined: y } = $().antdIcons || {}, { Text: E } = m, [v, k] = i(""), [B, N] = i(""), w = () => {
     const _ = v.trim();
     if (!_) return;
-    const T = ms(_);
+    const T = ps(_);
     if (!T) {
       b.error(
         "无效的仓库 URL，请输入类似 https://github.com/owner/repo/tree/main/skills 或 https://gitee.com/owner/repo/tree/master/skills 的链接"
       );
       return;
     }
-    const $ = ps(
+    const z = gs(
       T.owner,
       T.repo,
       T.skillsPath,
       T.platform
     );
-    if (n.some((I) => I.id === $)) {
+    if (n.some((I) => I.id === z)) {
       b.warning("该源已存在");
       return;
     }
     const F = {
-      id: $,
+      id: z,
       url: _,
       label: T.label,
       owner: T.owner,
@@ -13687,17 +13688,17 @@ function ed({
       platform: T.platform,
       accessToken: B.trim() || void 0
     }, C = [...n, F];
-    Tn(C), r(C), S(""), N(""), b.success(`已添加源: ${T.label}`);
+    Tn(C), r(C), k(""), N(""), b.success(`已添加源: ${T.label}`);
   }, x = (_, T) => {
-    const $ = n.map((F) => F.id === _ ? { ...F, enabled: T } : F);
-    Tn($), r($);
+    const z = n.map((F) => F.id === _ ? { ...F, enabled: T } : F);
+    Tn(z), r(z);
   }, R = (_, T) => {
-    const $ = n.map(
+    const z = n.map(
       (F) => F.id === _ ? { ...F, accessToken: T.trim() || void 0 } : F
     );
-    Tn($), r($);
+    Tn(z), r(z);
   }, H = (_) => {
-    const T = n.filter(($) => $.id !== _);
+    const T = n.filter((z) => z.id !== _);
     Tn(T), r(T), b.success("已移除源");
   };
   return a.createElement(
@@ -13731,7 +13732,7 @@ function ed({
         a.createElement(l, {
           placeholder: "https://github.com/owner/repo/tree/main/skills 或 https://gitee.com/owner/repo/tree/master/skills",
           value: v,
-          onChange: (_) => S(_.target.value),
+          onChange: (_) => k(_.target.value),
           onPressEnter: w,
           prefix: h ? a.createElement(h) : void 0,
           style: { flex: 1 }
@@ -13896,14 +13897,14 @@ function ed({
     })
   );
 }
-function Wa({
+function Za({
   open: e,
   onClose: t,
   sources: n,
   onChange: r,
   type: a
 }) {
-  const i = z().React, { useState: s } = i, {
+  const i = $().React, { useState: s } = i, {
     Modal: l,
     Input: o,
     Button: d,
@@ -13913,36 +13914,36 @@ function Wa({
     Typography: p,
     Tooltip: b,
     message: g
-  } = z().antd, {
+  } = $().antd, {
     PlusOutlined: f,
     DeleteOutlined: h,
     LinkOutlined: y,
     ApiOutlined: E,
     UserOutlined: v,
-    ImportOutlined: S,
+    ImportOutlined: k,
     ExportOutlined: B,
     CopyOutlined: N
-  } = z().antdIcons || {}, { Text: w } = p, [x, R] = s(""), [H, _] = s(""), [T, $] = s(""), [F, C] = s(!1), I = a === "mcp" ? "MCP" : "专家模板", L = a === "mcp" ? E ? i.createElement(E, { style: { fontSize: 18 } }) : null : v ? i.createElement(v, { style: { fontSize: 18 } }) : null, M = () => {
+  } = $().antdIcons || {}, { Text: w } = p, [x, R] = s(""), [H, _] = s(""), [T, z] = s(""), [F, C] = s(!1), I = a === "mcp" ? "MCP" : "专家模板", L = a === "mcp" ? E ? i.createElement(E, { style: { fontSize: 18 } }) : null : v ? i.createElement(v, { style: { fontSize: 18 } }) : null, M = () => {
     const Q = x.trim(), D = H.trim();
     if (!Q) return;
-    const Y = D || Q.slice(0, 40), ne = `${a}:${Q}`;
-    if (n.some((X) => X.id === ne)) {
+    const ee = D || Q.slice(0, 40), te = `${a}:${Q}`;
+    if (n.some((X) => X.id === te)) {
       g.warning("该源已存在");
       return;
     }
-    const re = {
-      id: ne,
-      label: Y,
+    const ae = {
+      id: te,
+      label: ee,
       url: Q,
       enabled: !0,
       type: a
-    }, se = [...n, re];
-    a === "mcp" ? _n(se) : Cn(se), r(se), R(""), _(""), g.success(`已添加${I}源: ${Y}`);
+    }, oe = [...n, ae];
+    a === "mcp" ? _n(oe) : Cn(oe), r(oe), R(""), _(""), g.success(`已添加${I}源: ${ee}`);
   }, P = (Q, D) => {
-    const Y = n.map((ne) => ne.id === Q ? { ...ne, enabled: D } : ne);
-    a === "mcp" ? _n(Y) : Cn(Y), r(Y);
+    const ee = n.map((te) => te.id === Q ? { ...te, enabled: D } : te);
+    a === "mcp" ? _n(ee) : Cn(ee), r(ee);
   }, W = (Q) => {
-    const D = n.filter((Y) => Y.id !== Q);
+    const D = n.filter((ee) => ee.id !== Q);
     a === "mcp" ? _n(D) : Cn(D), r(D), g.success("已移除源");
   }, G = () => {
     const Q = JSON.stringify({ type: a, sources: n }, null, 2);
@@ -13960,39 +13961,39 @@ function Wa({
     }
     try {
       const D = JSON.parse(Q);
-      let Y = [];
+      let ee = [];
       if (Array.isArray(D))
-        Y = D;
+        ee = D;
       else if (D && Array.isArray(D.sources))
-        Y = D.sources;
+        ee = D.sources;
       else if (D && typeof D == "object")
-        Y = [D];
+        ee = [D];
       else
         throw new Error("Invalid format");
-      const ne = Y.filter(
-        (pe) => pe && typeof pe.url == "string" && typeof pe.label == "string"
+      const te = ee.filter(
+        (me) => me && typeof me.url == "string" && typeof me.label == "string"
       );
-      if (ne.length === 0) {
+      if (te.length === 0) {
         g.error("未找到有效的源数据");
         return;
       }
-      const re = new Set(n.map((pe) => pe.id)), se = [];
-      for (const pe of ne) {
-        const ye = pe.id || `${a}:${pe.url}`;
-        re.has(ye) || se.push({
-          id: ye,
-          label: pe.label,
-          url: pe.url,
-          enabled: pe.enabled !== !1,
+      const ae = new Set(n.map((me) => me.id)), oe = [];
+      for (const me of te) {
+        const fe = me.id || `${a}:${me.url}`;
+        ae.has(fe) || oe.push({
+          id: fe,
+          label: me.label,
+          url: me.url,
+          enabled: me.enabled !== !1,
           type: a
         });
       }
-      if (se.length === 0) {
+      if (oe.length === 0) {
         g.info("所有源均已存在，无新增");
         return;
       }
-      const X = [...n, ...se];
-      a === "mcp" ? _n(X) : Cn(X), r(X), $(""), C(!1), g.success(`成功导入 ${se.length} 个${I}源`);
+      const X = [...n, ...oe];
+      a === "mcp" ? _n(X) : Cn(X), r(X), z(""), C(!1), g.success(`成功导入 ${oe.length} 个${I}源`);
     } catch (D) {
       g.error(`JSON 解析失败: ${D.message || "格式错误"}`);
     }
@@ -14027,7 +14028,7 @@ function Wa({
           i.createElement(
             d,
             {
-              icon: S ? i.createElement(S) : void 0,
+              icon: k ? i.createElement(k) : void 0,
               onClick: () => C(!F),
               size: "small"
             },
@@ -14080,7 +14081,7 @@ function Wa({
   ]
 }`,
         value: T,
-        onChange: (Q) => $(Q.target.value),
+        onChange: (Q) => z(Q.target.value),
         autoSize: { minRows: 4, maxRows: 10 },
         style: { fontFamily: "monospace", fontSize: 12 }
       }),
@@ -14100,7 +14101,7 @@ function Wa({
           d,
           {
             size: "small",
-            onClick: () => $("")
+            onClick: () => z("")
           },
           "清空"
         )
@@ -14248,7 +14249,7 @@ function Wa({
     )
   );
 }
-function td({
+function rd({
   template: e,
   agentId: t,
   agentName: n,
@@ -14257,50 +14258,50 @@ function td({
   onConnected: i,
   onClose: s
 }) {
-  var oe;
-  const { React: l, antd: o, openExternalLink: d } = z(), { useState: c, useRef: u, useEffect: m } = l, { Modal: p, Button: b, Input: g, Alert: f, Tag: h } = o, y = l.createElement, E = e.authType === "oauth2", v = Object.entries(e.env || {}).filter(
-    ([, te]) => te.startsWith("your-") || te.includes("${")
-  ), [S, B] = c({}), [N, w] = c(r), [x, R] = c(r ? "saved" : "config"), [H, _] = c(""), [T, $] = c(""), [F, C] = c(""), [I, L] = c(!1), [M, P] = c(""), [W, G] = c(""), [U, Q] = c(0), D = u(!0), Y = u(0), ne = u(""), re = { "Content-Type": "application/json", "X-Agent-Id": t }, se = encodeURIComponent(e.id), X = (te, le = {}) => he(te, {
-    ...le,
-    headers: re,
+  var ge;
+  const { React: l, antd: o, openExternalLink: d } = $(), { useState: c, useRef: u, useEffect: m } = l, { Modal: p, Button: b, Input: g, Alert: f, Tag: h } = o, y = l.createElement, E = e.authType === "oauth2", v = Object.entries(e.env || {}).filter(
+    ([, ne]) => ne.startsWith("your-") || ne.includes("${")
+  ), [k, B] = c({}), [N, w] = c(r), [x, R] = c(r ? "saved" : "config"), [H, _] = c(""), [T, z] = c(""), [F, C] = c(""), [I, L] = c(!1), [M, P] = c(""), [W, G] = c(""), [U, Q] = c(0), D = u(!0), ee = u(0), te = u(""), ae = { "Content-Type": "application/json", "X-Agent-Id": t }, oe = encodeURIComponent(e.id), X = (ne, re = {}) => ye(ne, {
+    ...re,
+    headers: ae,
     cache: "no-store",
     bypassCache: !0
-  }), pe = (te) => te ? X(
-    `/mcp/oauth/session/${se}?session_id=${encodeURIComponent(te)}`,
+  }), me = (ne) => ne ? X(
+    `/mcp/oauth/session/${oe}?session_id=${encodeURIComponent(ne)}`,
     { method: "DELETE" }
   ).then(
     () => !0,
     () => !1
   ) : Promise.resolve(!0);
   m(() => (D.current = !0, () => {
-    D.current = !1, Y.current += 1, pe(ne.current);
+    D.current = !1, ee.current += 1, me(te.current);
   }), []);
-  const ye = (te) => D.current && Y.current === te, q = (te) => {
-    const le = wt(te);
-    if (!le)
+  const fe = (ne) => D.current && ee.current === ne, q = (ne) => {
+    const re = xt(ne);
+    if (!re)
       throw new Error("授权服务返回的登录地址无效，请联系服务提供方。");
-    d ? d(le) : window.open(le, "_blank", "noopener,noreferrer");
-  }, j = async (te, le = ++Y.current) => {
+    d ? d(re) : window.open(re, "_blank", "noopener,noreferrer");
+  }, j = async (ne, re = ++ee.current) => {
     _(""), R("checking");
     try {
       if (E) {
         const O = await X(
-          `/mcp/oauth/status/${se}`
+          `/mcp/oauth/status/${oe}`
         );
-        if (!ye(le)) return;
+        if (!fe(re)) return;
         if (!O.authorized) {
           R("saved"), _("账号尚未授权或授权已过期，请点击登录授权。");
           return;
         }
       }
-      const Z = await X(`/mcp/${se}`, {
+      const J = await X(`/mcp/${oe}`, {
         method: "PUT",
         body: JSON.stringify({ enabled: !0 })
       });
-      if (!ye(le)) return;
-      w({ ...te, ...Z, enabled: !0 }), a({ ...te, ...Z, enabled: !0 });
-      const A = await X(`/mcp/tools/${se}`);
-      if (!ye(le)) return;
+      if (!fe(re)) return;
+      w({ ...ne, ...J, enabled: !0 }), a({ ...ne, ...J, enabled: !0 });
+      const A = await X(`/mcp/tools/${oe}`);
+      if (!fe(re)) return;
       if (!Array.isArray(A) || A.length === 0) {
         _(
           "配置已启用，但服务尚未返回可用工具。可稍后重新检测，或检查账号权限和服务接入要求。"
@@ -14309,18 +14310,18 @@ function td({
       }
       Q(A.length), R("connected"), i();
     } catch {
-      if (!ye(le)) return;
+      if (!fe(re)) return;
       R("error"), _(
         E ? "账号授权后，工具连接检测未通过。请检查网络或服务账号权限后重试；授权失效可重新登录。" : "配置已保存，工具连接检测未通过。请检查网络、密钥权限或本地运行环境后重试。"
       );
     }
-  }, ge = async (te, le = ++Y.current) => {
-    R("starting"), _(""), $("");
-    const Z = ne.current;
-    if (ne.current = "", C(""), await pe(Z), !!ye(le))
+  }, pe = async (ne, re = ++ee.current) => {
+    R("starting"), _(""), z("");
+    const J = te.current;
+    if (te.current = "", C(""), await me(J), !!fe(re))
       try {
         const A = await X(
-          `/mcp/oauth/start/${se}`,
+          `/mcp/oauth/start/${oe}`,
           {
             // The backend uses the saved endpoint, including securely stored URL credentials.
             method: "POST",
@@ -14331,15 +14332,15 @@ function td({
             })
           }
         );
-        if (!ye(le)) {
-          pe(A.session_id);
+        if (!fe(re)) {
+          me(A.session_id);
           return;
         }
-        if (!A.session_id || !wt(A.auth_url))
+        if (!A.session_id || !xt(A.auth_url))
           throw new Error("Invalid authorization response");
-        ne.current = A.session_id, C(A.session_id), $(A.auth_url), R("waiting"), q(A.auth_url);
+        te.current = A.session_id, C(A.session_id), z(A.auth_url), R("waiting"), q(A.auth_url);
       } catch {
-        if (!ye(le)) return;
+        if (!fe(re)) return;
         R("error"), _(
           "无法发起登录授权。请确认服务支持标准 MCP OAuth；若服务要求预先注册客户端，可在高级设置填写客户端 ID，或查看服务接入说明后重试。"
         );
@@ -14347,83 +14348,83 @@ function td({
   };
   m(() => {
     if (x !== "waiting" || !F || !N) return;
-    const te = Y.current;
-    let le = !1, Z = !1, A, O = 0;
+    const ne = ee.current;
+    let re = !1, J = !1, A, O = 0;
     const K = Date.now() + 5 * 6e4, V = async () => {
-      if (!(le || Z || !ye(te))) {
+      if (!(re || J || !fe(ne))) {
         if (clearTimeout(A), Date.now() >= K) {
-          pe(F), R("error"), _("等待授权超时。配置已保留，请重新登录授权。");
+          me(F), R("error"), _("等待授权超时。配置已保留，请重新登录授权。");
           return;
         }
-        Z = !0;
+        J = !0;
         try {
-          const fe = await X(
-            `/mcp/oauth/status/${se}?session_id=${encodeURIComponent(
+          const he = await X(
+            `/mcp/oauth/status/${oe}?session_id=${encodeURIComponent(
               F
             )}`
           );
-          if (le || !ye(te)) return;
-          if (O = 0, fe.authorized && fe.phase === "authorized") {
-            ne.current = "", C(""), j(N, te);
+          if (re || !fe(ne)) return;
+          if (O = 0, he.authorized && he.phase === "authorized") {
+            te.current = "", C(""), j(N, ne);
             return;
           }
           if (["denied", "failed", "cancelled", "expired"].includes(
-            fe.phase || ""
+            he.phase || ""
           )) {
             R("error"), _(
-              fe.phase === "denied" ? "授权未获同意。你可以重新登录并选择允许的权限。" : "本次授权未完成或已失效，配置已保留，可重新登录授权。"
+              he.phase === "denied" ? "授权未获同意。你可以重新登录并选择允许的权限。" : "本次授权未完成或已失效，配置已保留，可重新登录授权。"
             );
             return;
           }
         } catch {
-          if (++O >= 3 && !le && ye(te)) {
+          if (++O >= 3 && !re && fe(ne)) {
             R("error"), _("暂时无法查询授权状态，请检查网络后重试。");
             return;
           }
         } finally {
-          Z = !1;
+          J = !1;
         }
-        !le && ye(te) && (A = setTimeout(V, 2e3));
+        !re && fe(ne) && (A = setTimeout(V, 2e3));
       }
     };
     return V(), window.addEventListener("focus", V), () => {
-      le = !0, clearTimeout(A), window.removeEventListener("focus", V);
+      re = !0, clearTimeout(A), window.removeEventListener("focus", V);
     };
   }, [x, F, N]);
   const we = async () => {
-    const te = v.filter(([A]) => {
+    const ne = v.filter(([A]) => {
       var O;
-      return !((O = S[A]) != null && O.trim());
+      return !((O = k[A]) != null && O.trim());
     });
-    if (te.length) {
+    if (ne.length) {
       _(
-        `请填写：${te.map(
+        `请填写：${ne.map(
           ([A]) => {
             var O, K;
-            return ((K = ((O = e.inputHints) == null ? void 0 : O[A]) || Fa[A]) == null ? void 0 : K.label) || A;
+            return ((K = ((O = e.inputHints) == null ? void 0 : O[A]) || Ga[A]) == null ? void 0 : K.label) || A;
           }
         ).join("、")}`
       );
       return;
     }
-    let le;
+    let re;
     try {
-      le = Bc(
+      re = Uc(
         {
           url: e.url,
           command: e.command,
           args: e.args,
           headers: e.headers,
           cwd: e.cwd,
-          env: { ...e.env, ...S }
+          env: { ...e.env, ...k }
         },
-        S
+        k
       );
     } catch (A) {
       _(A instanceof Error ? A.message : "请检查连接配置");
       return;
     }
-    const Z = ++Y.current;
+    const J = ++ee.current;
     R("saving"), _("");
     try {
       const A = {
@@ -14431,41 +14432,41 @@ function td({
         description: e.description,
         enabled: !E,
         transport: e.transport,
-        ...le
-      }, O = N ? await X(`/mcp/${se}`, {
+        ...re
+      }, O = N ? await X(`/mcp/${oe}`, {
         method: "PUT",
         body: JSON.stringify(A)
-      }) : await jr(t, {
+      }) : await Dr(t, {
         client_key: e.id,
         client: A
       });
-      if (!ye(Z)) return;
+      if (!fe(J)) return;
       const K = { ...O, key: e.id, enabled: !E };
-      w(K), B({}), a(K), E ? await ge(K, Z) : await j(K, Z);
+      w(K), B({}), a(K), E ? await pe(K, J) : await j(K, J);
     } catch {
-      if (!ye(Z)) return;
+      if (!fe(J)) return;
       R("config"), _(
         "配置未能保存，请检查服务配置或是否已有同名连接后重试。填写内容暂时保留在此窗口。"
       );
     }
   }, ve = async () => {
-    Y.current += 1, R("saved"), _("已取消本次授权等待，配置已保留。尚未完成授权的连接保持未启用。"), !await pe(ne.current) && D.current && _(
+    ee.current += 1, R("saved"), _("已取消本次授权等待，配置已保留。尚未完成授权的连接保持未启用。"), !await me(te.current) && D.current && _(
       "已停止等待，但暂时无法取消服务端授权流程。请关闭授权网页；连接不会在此窗口自动启用。"
-    ), ne.current = "", C(""), $("");
-  }, ue = ["saving", "starting", "waiting", "checking"].includes(x), Se = wt(e.source), xe = wt(e.setupUrl), Ie = x === "connected" ? `已连接 · 已读取 ${U} 个工具` : x === "waiting" ? "等待浏览器登录授权" : x === "starting" ? "正在准备安全登录" : x === "checking" ? "正在检测可用工具" : x === "saving" ? "正在保存连接配置" : N ? E ? "已保存 · 账号授权与连接待确认" : "已保存 · 连接待检测" : "填写接入信息", _e = [
+    ), te.current = "", C(""), z("");
+  }, de = ["saving", "starting", "waiting", "checking"].includes(x), ke = xt(e.source), xe = xt(e.setupUrl), Me = x === "connected" ? `已连接 · 已读取 ${U} 个工具` : x === "waiting" ? "等待浏览器登录授权" : x === "starting" ? "正在准备安全登录" : x === "checking" ? "正在检测可用工具" : x === "saving" ? "正在保存连接配置" : N ? E ? "已保存 · 账号授权与连接待确认" : "已保存 · 连接待检测" : "填写接入信息", Ee = [
     y(
       b,
       { key: "close", onClick: s },
-      ue ? "关闭并停止等待" : "关闭"
+      de ? "关闭并停止等待" : "关闭"
     )
   ];
-  return x === "config" ? _e.push(
+  return x === "config" ? Ee.push(
     y(
       b,
       { key: "save", type: "primary", onClick: we },
       N ? "更新凭证并连接" : "添加连接"
     )
-  ) : x === "waiting" ? _e.push(
+  ) : x === "waiting" ? Ee.push(
     y(b, { key: "cancel", onClick: ve }, "取消授权"),
     y(
       b,
@@ -14476,7 +14477,7 @@ function td({
       },
       "重新打开授权页"
     )
-  ) : !ue && N && (v.length && _e.push(
+  ) : !de && N && (v.length && Ee.push(
     y(
       b,
       {
@@ -14487,19 +14488,19 @@ function td({
       },
       "更新凭证"
     )
-  ), _e.push(
+  ), Ee.push(
     y(
       b,
       { key: "check", onClick: () => j(N) },
       "重新检测"
     )
-  ), E && _e.push(
+  ), E && Ee.push(
     y(
       b,
       {
         key: "auth",
         type: "primary",
-        onClick: () => ge()
+        onClick: () => pe()
       },
       "登录授权"
     )
@@ -14509,13 +14510,13 @@ function td({
       title: `连接 ${e.name}`,
       open: !0,
       onCancel: s,
-      footer: _e,
+      footer: Ee,
       width: 560,
       destroyOnClose: !0
     },
     y("p", { style: { color: "var(--app-card-muted)" } }, e.description),
     y("p", null, `目标专家：${n}`),
-    y(h, { color: x === "connected" ? "green" : "blue" }, Ie),
+    y(h, { color: x === "connected" ? "green" : "blue" }, Me),
     E ? y(f, {
       style: { margin: "12px 0" },
       type: "info",
@@ -14530,7 +14531,7 @@ function td({
       message: H
     }) : null,
     ...(e.requirements || []).map(
-      (te, le) => y("p", { key: `req-${le}` }, te)
+      (ne, re) => y("p", { key: `req-${re}` }, ne)
     ),
     xe ? y(
       "p",
@@ -14541,21 +14542,21 @@ function td({
           href: xe,
           target: "_blank",
           rel: "noopener noreferrer",
-          onClick: d ? (te) => {
-            te.preventDefault(), d(xe);
+          onClick: d ? (ne) => {
+            ne.preventDefault(), d(xe);
           } : void 0
         },
         "开通账号 / 获取授权信息 ↗"
       )
     ) : null,
-    Se ? y(
+    ke ? y(
       "a",
       {
-        href: Se,
+        href: ke,
         target: "_blank",
         rel: "noopener noreferrer",
-        onClick: d ? (te) => {
-          te.preventDefault(), d(Se);
+        onClick: d ? (ne) => {
+          ne.preventDefault(), d(ke);
         } : void 0
       },
       "查看服务接入说明 ↗"
@@ -14563,43 +14564,43 @@ function td({
     x === "config" ? y(
       "div",
       { style: { marginTop: 16 } },
-      ...v.map(([te]) => {
+      ...v.map(([ne]) => {
         var O;
-        const le = ((O = e.inputHints) == null ? void 0 : O[te]) || Fa[te], Z = wt(le == null ? void 0 : le.link), A = (le == null ? void 0 : le.label) || te;
+        const re = ((O = e.inputHints) == null ? void 0 : O[ne]) || Ga[ne], J = xt(re == null ? void 0 : re.link), A = (re == null ? void 0 : re.label) || ne;
         return y(
           "div",
-          { key: te, style: { marginBottom: 16 } },
+          { key: ne, style: { marginBottom: 16 } },
           y(
             "label",
             {
-              htmlFor: `mcp-input-${te}`,
+              htmlFor: `mcp-input-${ne}`,
               style: { display: "block", marginBottom: 6 }
             },
             `${A}（必填）`
           ),
-          le != null && le.help ? y(
+          re != null && re.help ? y(
             "p",
             { style: { fontSize: 12, margin: "4px 0" } },
-            le.help
+            re.help
           ) : null,
-          Z ? y(
+          J ? y(
             "a",
             {
-              href: Z,
+              href: J,
               target: "_blank",
               rel: "noopener noreferrer",
               onClick: d ? (K) => {
-                K.preventDefault(), d(Z);
+                K.preventDefault(), d(J);
               } : void 0
             },
             "获取密钥 / 查看设置 ↗"
           ) : null,
-          y((le == null ? void 0 : le.isSecret) === !1 ? g : g.Password, {
-            id: `mcp-input-${te}`,
+          y((re == null ? void 0 : re.isSecret) === !1 ? g : g.Password, {
+            id: `mcp-input-${ne}`,
             placeholder: `请输入 ${A}`,
-            value: S[te] || "",
+            value: k[ne] || "",
             autoComplete: "off",
-            onChange: (K) => B((V) => ({ ...V, [te]: K.target.value }))
+            onChange: (K) => B((V) => ({ ...V, [ne]: K.target.value }))
           })
         );
       })
@@ -14612,7 +14613,7 @@ function td({
         {
           type: "link",
           size: "small",
-          disabled: ue,
+          disabled: de,
           onClick: () => L(!I)
         },
         I ? "收起高级设置" : "高级设置（服务要求时填写）"
@@ -14624,32 +14625,32 @@ function td({
           "aria-label": "OAuth 客户端 ID",
           placeholder: "客户端 ID（通常自动获取）",
           value: M,
-          disabled: ue,
-          onChange: (te) => P(te.target.value)
+          disabled: de,
+          onChange: (ne) => P(ne.target.value)
         }),
         y(g, {
           "aria-label": "OAuth 权限范围",
           placeholder: "权限范围（按服务文档填写，可留空）",
           value: W,
-          disabled: ue,
+          disabled: de,
           style: { marginTop: 8 },
-          onChange: (te) => G(te.target.value)
+          onChange: (ne) => G(ne.target.value)
         })
       ) : null
     ) : null,
-    (oe = e.limitations) != null && oe.length ? y(
+    (ge = e.limitations) != null && ge.length ? y(
       "details",
       { style: { marginTop: 12 } },
       y("summary", null, "使用限制"),
-      ...e.limitations.map((te, le) => y("p", { key: le }, te))
+      ...e.limitations.map((ne, re) => y("p", { key: re }, ne))
     ) : null
   );
 }
-function nd({
+function ad({
   open: e,
   onClose: t
 }) {
-  const { React: n, antd: r } = z(), a = n.createElement, { Modal: i, Input: s, Button: l, Alert: o, Checkbox: d, Radio: c, Space: u } = r, [m, p] = n.useState({
+  const { React: n, antd: r } = $(), a = n.createElement, { Modal: i, Input: s, Button: l, Alert: o, Checkbox: d, Radio: c, Space: u } = r, [m, p] = n.useState({
     id: "",
     name: "",
     version: "1.0.0",
@@ -14658,14 +14659,14 @@ function nd({
     system_prompt: "",
     tags: "",
     recommended_skills: ""
-  }), [b, g] = n.useState(""), [f, h] = n.useState("submission"), [y, E] = n.useState(null), [v, S] = n.useState(""), [B, N] = n.useState(!1), [w, x] = n.useState(""), [R, H] = n.useState(""), [_, T] = n.useState(null);
+  }), [b, g] = n.useState(""), [f, h] = n.useState("submission"), [y, E] = n.useState(null), [v, k] = n.useState(""), [B, N] = n.useState(!1), [w, x] = n.useState(""), [R, H] = n.useState(""), [_, T] = n.useState(null);
   n.useEffect(() => {
     if (!e) {
       g("");
       return;
     }
     let G = !0;
-    return S(""), N(!1), T(null), H(""), E(null), he("/publisher/status").then((U) => {
+    return k(""), N(!1), T(null), H(""), E(null), ye("/publisher/status").then((U) => {
       G && E(U);
     }).catch(() => {
       G && H("无法读取发布服务配置，请稍后重试");
@@ -14673,14 +14674,14 @@ function nd({
       G = !1;
     };
   }, [e]);
-  const $ = {
+  const z = {
     ...m,
     tags: m.tags.split(/[,，]/).map((G) => G.trim()).filter(Boolean),
     recommended_skills: m.recommended_skills.split(/[,，]/).map((G) => G.trim()).filter(Boolean)
-  }, F = JSON.stringify({ expert: $, mode: f }), C = F + b, I = f === "release" ? y == null ? void 0 : y.direct_publish_configured : y == null ? void 0 : y.submission_configured, L = async (G) => {
+  }, F = JSON.stringify({ expert: z, mode: f }), C = F + b, I = f === "release" ? y == null ? void 0 : y.direct_publish_configured : y == null ? void 0 : y.submission_configured, L = async (G) => {
     H(""), T(null), x(G);
     try {
-      const U = await he(`/publisher/expert/${G}`, {
+      const U = await ye(`/publisher/expert/${G}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -14688,10 +14689,10 @@ function nd({
         },
         body: F
       });
-      G === "inspect" && S(C), T(U), U.status === "published" && gs(!0).catch(() => {
+      G === "inspect" && k(C), T(U), U.status === "published" && fs(!0).catch(() => {
       });
     } catch (U) {
-      S("");
+      k("");
       let Q = (U == null ? void 0 : U.message) || "提交失败，请重试";
       try {
         Q = JSON.parse(Q).detail || Q;
@@ -14703,7 +14704,7 @@ function nd({
     }
   }, M = async (G) => {
     if (G) {
-      H(""), T(null), S(""), N(!1);
+      H(""), T(null), k(""), N(!1);
       try {
         if (G.size > 1024 * 1024) throw new Error("专家 JSON 不能超过 1 MB");
         const U = JSON.parse(await G.text()), Q = [
@@ -14721,7 +14722,7 @@ function nd({
             "仅支持公开专家模板字段；请移除记忆、知识文件、凭证和其他运行配置"
           );
         for (const D of Q)
-          if (U[D] !== void 0 && (["tags", "recommended_skills"].includes(D) ? !Array.isArray(U[D]) || U[D].some((Y) => typeof Y != "string") : typeof U[D] != "string"))
+          if (U[D] !== void 0 && (["tags", "recommended_skills"].includes(D) ? !Array.isArray(U[D]) || U[D].some((ee) => typeof ee != "string") : typeof U[D] != "string"))
             throw new Error(`字段 ${D} 格式无效`);
         p({
           id: U.id || "",
@@ -14760,8 +14761,8 @@ function nd({
       value: m[G],
       placeholder: Q,
       rows: G === "system_prompt" ? 7 : 2,
-      onChange: (Y) => {
-        p((ne) => ({ ...ne, [G]: Y.target.value })), T(null);
+      onChange: (ee) => {
+        p((te) => ({ ...te, [G]: ee.target.value })), T(null);
       }
     })
   );
@@ -14923,7 +14924,7 @@ function nd({
     )
   );
 }
-const rd = {
+const id = {
   planned: "待安装",
   queued: "等待安装",
   downloading: "下载并校验专家包",
@@ -14943,7 +14944,7 @@ const rd = {
   repair_committing: "切换已验证的运行环境",
   repair_failed: "环境修复未完成",
   repaired: "运行环境已修复，可检查启动"
-}, Za = /* @__PURE__ */ new Set([
+}, Ja = /* @__PURE__ */ new Set([
   "queued",
   "downloading",
   "preparing",
@@ -14953,24 +14954,24 @@ const rd = {
   "repairing",
   "repair_verifying",
   "repair_committing"
-]), Ja = {
+]), Qa = {
   model_required: "待选择对话模型",
   agent_disabled: "专家尚未启用",
   skills_required: "待补齐必需技能",
   service_unavailable: "方法服务尚未可用",
   tools_required: "待检查方法工具"
 };
-function ad({
+function sd({
   manifestPath: e,
   onClose: t
 }) {
   var B, N;
-  const { React: n, antd: r } = z(), { useEffect: a, useState: i } = n, { Alert: s, Button: l, Modal: o, Space: d, Spin: c } = r, u = (N = (B = z()).useNavigate) == null ? void 0 : N.call(B), [m, p] = i([]), [b, g] = i(null), [f, h] = i(""), [y, E] = i(!1);
+  const { React: n, antd: r } = $(), { useEffect: a, useState: i } = n, { Alert: s, Button: l, Modal: o, Space: d, Spin: c } = r, u = (N = (B = $()).useNavigate) == null ? void 0 : N.call(B), [m, p] = i([]), [b, g] = i(null), [f, h] = i(""), [y, E] = i(!1);
   a(() => {
     let w = !0, x;
     async function R() {
       try {
-        const H = await he(
+        const H = await ye(
           "/expert-packages/installations",
           { bypassCache: !0 }
         );
@@ -14984,7 +14985,7 @@ function ad({
     };
   }, []), a(() => {
     let w = !0;
-    return g(null), h(""), e && he("/expert-packages/plan", {
+    return g(null), h(""), e && ye("/expert-packages/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ manifest_path: e })
@@ -15001,7 +15002,7 @@ function ad({
   async function v(w, x = !1) {
     E(!0), h("");
     try {
-      const R = await he(
+      const R = await ye(
         `/expert-packages/installations/${w}${x ? "/repair" : ""}`,
         { method: "POST" }
       );
@@ -15012,7 +15013,7 @@ function ad({
       E(!1);
     }
   }
-  function S(w) {
+  function k(w) {
     var _;
     if (![
       "startup_failed",
@@ -15045,7 +15046,7 @@ function ad({
         onClick: () => {
           try {
             if (H.scoped) {
-              const T = z();
+              const T = $();
               if (!w.agent_id || !T.setSelectedAgent)
                 throw new Error("无法切换到此专家，请从专家中心打开对应配置");
               T.setSelectedAgent(w.agent_id);
@@ -15071,9 +15072,9 @@ function ad({
           showIcon: !0,
           type: w.status === "ready" && w.runtime_verified === !0 ? "success" : w.status === "failed" || w.status === "startup_failed" ? "error" : "info",
           message: `${w.name || "专家包"} · ${w.operation === "repair" && w.status === "interrupted" ? "环境修复已中断，可重试" : w.operation === "repair" && w.status === "cancelled" ? "环境修复已取消" : w.status === "ready" && w.runtime_verified !== !0 ? "已安装，待启动检查" : w.status === "startup_failed" && Object.prototype.hasOwnProperty.call(
-            Ja,
+            Qa,
             ((x = w.problem) == null ? void 0 : x.code) || ""
-          ) ? Ja[w.problem.code] : rd[w.status] || w.status}`,
+          ) ? Qa[w.problem.code] : id[w.status] || w.status}`,
           description: [
             w.error,
             ["repair_required", "repaired"].includes(w.status) ? "修复保留专家、设置和业务文件；运行中的专家请先停用，修复后不会自动启用。" : null,
@@ -15084,8 +15085,8 @@ function ad({
           action: n.createElement(
             d,
             { wrap: !0 },
-            S(w),
-            !Za.has(w.status) && (["repair_required", "repair_failed"].includes(w.status) || w.operation === "repair" && ["cancelled", "interrupted"].includes(w.status) || w.status === "startup_failed" && ((R = w.problem) == null ? void 0 : R.code) === "service_unavailable") ? n.createElement(
+            k(w),
+            !Ja.has(w.status) && (["repair_required", "repair_failed"].includes(w.status) || w.operation === "repair" && ["cancelled", "interrupted"].includes(w.status) || w.status === "startup_failed" && ((R = w.problem) == null ? void 0 : R.code) === "service_unavailable") ? n.createElement(
               l,
               {
                 size: "small",
@@ -15094,7 +15095,7 @@ function ad({
               },
               "修复运行环境"
             ) : null,
-            Za.has(w.status) ? n.createElement(
+            Ja.has(w.status) ? n.createElement(
               d,
               null,
               n.createElement(c, { size: "small" }),
@@ -15107,7 +15108,7 @@ function ad({
                   ),
                   onClick: async () => {
                     try {
-                      await he(
+                      await ye(
                         `/expert-packages/installations/${w.id}/cancel`,
                         { method: "POST" }
                       );
@@ -15184,16 +15185,16 @@ function ad({
     )
   );
 }
-async function id() {
-  return he("/market/providers");
+async function od() {
+  return ye("/market/providers");
 }
-async function sd(e) {
-  return he(
+async function ld(e) {
+  return ye(
     `/market/categories?lang=${encodeURIComponent(e)}`
   );
 }
-async function od(e, t, n, r, a) {
-  return he("/market/search", {
+async function cd(e, t, n, r, a) {
+  return ye("/market/search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -15205,7 +15206,7 @@ async function od(e, t, n, r, a) {
     })
   });
 }
-function Qa(e) {
+function Ka(e) {
   if (!e) return "";
   const t = e.message || String(e);
   try {
@@ -15218,19 +15219,19 @@ function Qa(e) {
   }
   return t;
 }
-async function Ka(e, t) {
+async function Xa(e, t) {
   const n = { bundle_url: e };
-  return t && (n.access_token = t), he("/skills/pool/import", {
+  return t && (n.access_token = t), ye("/skills/pool/import", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(n)
   });
 }
-function ld({
+function dd({
   embedded: e = !1
 } = {}) {
-  var Ma;
-  const t = z().React, { useState: n, useEffect: r, useCallback: a, useMemo: i, useRef: s } = t, {
+  var Ia;
+  const t = $().React, { useState: n, useEffect: r, useCallback: a, useMemo: i, useRef: s } = t, {
     Spin: l,
     Empty: o,
     Input: d,
@@ -15245,17 +15246,17 @@ function ld({
     Select: y,
     Drawer: E,
     Descriptions: v,
-    Tabs: S,
+    Tabs: k,
     Badge: B,
     Progress: N,
     Modal: w,
     Alert: x
-  } = z().antd, {
+  } = $().antd, {
     ReloadOutlined: R,
     SearchOutlined: H,
     DownloadOutlined: _,
     AppstoreOutlined: T,
-    ShopOutlined: $,
+    ShopOutlined: z,
     CheckCircleOutlined: F,
     LoadingOutlined: C,
     UserOutlined: I,
@@ -15263,213 +15264,225 @@ function ld({
     SettingOutlined: M,
     GithubOutlined: P,
     ApiOutlined: W
-  } = z().antdIcons || {}, { Text: G, Paragraph: U, Title: Q } = h, [D, Y] = n("skills"), [ne, re] = n([]), [se, X] = n([]), [pe, ye] = n([]), [q, j] = n(""), [ge, we] = n(""), [ve, ue] = n(!1), [Se, xe] = n(!1), [Ie, _e] = n(
+  } = $().antdIcons || {}, { Text: G, Paragraph: U, Title: Q } = h, [D, ee] = n("skills"), [te, ae] = n([]), [oe, X] = n([]), [me, fe] = n([]), [q, j] = n(""), [pe, we] = n(""), [ve, de] = n(!1), [ke, xe] = n(
     {}
-  ), [oe, te] = n(null), [le, Z] = n({}), [A, O] = n([]), [K, V] = n(""), [fe, ee] = n(""), [be, ke] = n(""), [Ae, qe] = n(""), [We, dt] = n({}), [qt, J] = n(/* @__PURE__ */ new Set()), [Ee, Re] = n(null), [Ve, me] = n(24), Be = s(Ae);
-  Be.current = Ae;
-  const [Ue, Ge] = n([]), [st, Ze] = n([]), [$e, ut] = n([]), [ot, De] = n(""), [Le, lt] = n(!1), [Tt, Vt] = n(24), [Yn, na] = n(24), [ra, er] = n(!1), [Js, aa] = n(!1), [Qs, ia] = n([]), [Ks, sa] = n(!1), [Xs, oa] = n([]), [Ys, la] = n(!1), [eo, ca] = n(!1), [da, to] = n([]), [ua, no] = n(
+  ), Me = Object.keys(ke).length > 0, [Ee, ge] = n(null), [ne, re] = n({}), [J, A] = n([]), [O, K] = n(""), [V, he] = n(""), [Y, be] = n(""), [Se, Re] = n(""), [He, We] = n({}), [Mt, bt] = n(/* @__PURE__ */ new Set()), [Z, _e] = n(null), [$e, Ve] = n(24), ue = s(Se);
+  ue.current = Se;
+  const [qe, Be] = n([]), [Ge, dt] = n([]), [Ze, Ae] = n([]), [ut, at] = n(""), [Ue, Pe] = n(!1), [it, Ft] = n(24), [It, ra] = n(24), [aa, Yn] = n(!1), [Qs, ia] = n(!1), [Ks, sa] = n([]), [Xs, oa] = n(!1), [Ys, la] = n([]), [eo, ca] = n(!1), [to, da] = n(!1), [ua, no] = n([]), [ma, ro] = n(
     []
-  ), [tr, ma] = n(!1), [pa, ga] = n(""), [bt, fa] = n(""), [ya, ro] = n([]), [ha, ao] = n([]), [nr, ba] = n(!1), [va, Ea] = n(""), [vt, wa] = n(""), [rr, xa] = n(!1), [Je, wn] = n(null), [io, Sa] = n(null), [Ft, so] = n([]), Gt = s(null), ar = s(0), Wt = s(0);
+  ), [er, pa] = n(!1), [ga, fa] = n(""), [vt, ya] = n(""), [ha, ao] = n([]), [ba, io] = n([]), [tr, va] = n(!1), [Ea, wa] = n(""), [Et, xa] = n(""), [nr, Sa] = n(!1), [Je, wn] = n(null), [so, ka] = n(null), [Gt, oo] = n([]), rr = s(0), ar = s(0), Wt = s(0);
   r(() => {
-    let k = !0;
-    return id().then((de) => {
-      k && re(de);
+    let S = !0;
+    return od().then((ce) => {
+      S && ae(ce);
     }).catch(() => {
-    }), sd("zh").then((de) => {
-      k && X(de);
+    }), ld("zh").then((ce) => {
+      S && X(ce);
     }).catch(() => {
-    }), En().then((de) => {
-      k && (O(de), de.length > 0 && (V(de[0].id), qe(de[0].id)));
+    }), En().then((ce) => {
+      S && (A(ce), ce.length > 0 && (K(ce[0].id), Re(ce[0].id)));
     }).catch(() => {
     }), () => {
-      k = !1;
+      S = !1;
     };
   }, []);
   const Zt = a(
-    async (k) => {
-      const de = ++Wt.current, ce = k ?? Wc();
-      if (Ge(k || ce), ce.filter((Pe) => Pe.enabled).length === 0) {
-        Ze([]), er(!1);
+    async (S) => {
+      const ce = ++Wt.current, le = S ?? Jc();
+      if (Be(S || le), le.filter((Le) => Le.enabled).length === 0) {
+        dt([]), Yn(!1);
         return;
       }
-      er(!0);
+      Yn(!0);
       try {
-        const { skills: Pe, errors: Ne } = await Yc(ce);
-        if (de !== Wt.current) return;
-        if (Ze(Pe), Ne.length > 0) {
-          for (const He of Ne)
+        const { skills: Le, errors: Oe } = await td(le);
+        if (ce !== Wt.current) return;
+        if (dt(Le), Oe.length > 0) {
+          for (const je of Oe)
             console.warn(
-              `[ugsci] GitHub source '${He.label}' error: ${He.message}`
+              `[ugsci] GitHub source '${je.label}' error: ${je.message}`
             );
           u.warning(
-            `部分源加载失败: ${Ne.map((He) => He.label).join(", ")}`
+            `部分源加载失败: ${Oe.map((je) => je.label).join(", ")}`
           );
         }
-      } catch (Pe) {
-        if (de !== Wt.current) return;
-        u.error(Pe.message || "加载技能源失败");
+      } catch (Le) {
+        if (ce !== Wt.current) return;
+        u.error(Le.message || "加载技能源失败");
       } finally {
-        de === Wt.current && er(!1);
+        ce === Wt.current && Yn(!1);
       }
     },
     []
-  ), pt = a(async (k = !1) => {
-    const de = ++ar.current, ce = () => de === ar.current;
-    ma(!0), ba(!0), lt(!0), await Promise.allSettled([
-      Kc(k).then((Ce) => {
-        ce() && (to(Ce.servers), no(Ce.categories), ga(""));
+  ), mt = a(async (S = !1) => {
+    const ce = ++ar.current, le = () => ce === ar.current;
+    pa(!0), va(!0), Pe(!0), await Promise.allSettled([
+      Yc(S).then((Ie) => {
+        le() && (no(Ie.servers), ro(Ie.categories), fa(""));
       }).catch(() => {
-        ce() && ga("MCP 目录暂时无法更新，已有内容仍可浏览。");
+        le() && fa("MCP 目录暂时无法更新，已有内容仍可浏览。");
       }).finally(() => {
-        ce() && ma(!1);
+        le() && pa(!1);
       }),
-      gs(k).then((Ce) => {
-        ce() && (ro(Ce.agents), ao(Ce.categories), Ea(""));
+      fs(S).then((Ie) => {
+        le() && (ao(Ie.agents), io(Ie.categories), wa(""));
       }).catch(() => {
-        ce() && Ea("人才目录暂时无法更新，已有内容仍可浏览。");
+        le() && wa("人才目录暂时无法更新，已有内容仍可浏览。");
       }).finally(() => {
-        ce() && ba(!1);
+        le() && va(!1);
       }),
-      Xc(k).then((Ce) => {
-        ce() && (ut(Ce.skills), so(Ce.categories), De(""));
+      ed(S).then((Ie) => {
+        le() && (Ae(Ie.skills), oo(Ie.categories), at(""));
       }).catch(() => {
-        ce() && De("技能目录暂时无法更新，已有内容仍可浏览。");
+        le() && at("技能目录暂时无法更新，已有内容仍可浏览。");
       }).finally(() => {
-        ce() && lt(!1);
+        le() && Pe(!1);
       })
     ]);
   }, []);
   r(() => {
-    Zt(), pt(), ia(Vc()), oa(Fc());
-    const k = Dc(() => {
-      pt();
+    Zt(), mt(), sa(Gc()), la(Wc());
+    const S = Vc(() => {
+      mt();
     });
     return () => {
-      k(), ar.current += 1, Wt.current += 1;
+      S(), ar.current += 1, Wt.current += 1;
     };
-  }, [Zt, pt]), r(() => {
-    Vt(24);
-  }, [q, ge]), r(() => {
-    na(24);
-  }, [fe, vt]);
-  const xn = a(
-    async (k, de, ce) => {
-      ue(!0);
+  }, [Zt, mt]), r(() => {
+    Ft(24);
+  }, [q, pe]), r(() => {
+    ra(24);
+  }, [V, Et]);
+  const ir = a(
+    async (S, ce, le, Ie = !1) => {
+      const Le = ++rr.current, Oe = () => Le === rr.current;
+      if (Ie || xe({}), Object.keys(le).length === 0) {
+        fe([]), de(!1);
+        return;
+      }
+      de(!0);
       try {
-        const Ce = await od(
-          k,
-          ce,
+        const je = await cd(
+          S,
+          le,
           20,
           "zh",
-          de || void 0
+          ce || void 0
         );
-        ce === void 0 || Object.keys(ce).length === 0 ? ye(Ce.results) : ye((He) => [...He, ...Ce.results]);
-        const Pe = Object.values(Ce.by_provider || {}).some(
-          (He) => He.has_more
+        if (!Oe()) return;
+        fe(
+          (pt) => Ie ? [...pt, ...je.results] : je.results
         );
-        xe(Pe);
-        const Ne = {};
-        for (const [He, mt] of Object.entries(Ce.by_provider || {}))
-          Ne[He] = (ce[He] || 1) + 1;
-        if (_e(Ne), Ce.errors.length > 0)
-          for (const He of Ce.errors)
+        const st = {};
+        for (const [pt, vo] of Object.entries(je.by_provider || {}))
+          vo.has_more && le[pt] !== void 0 && (st[pt] = le[pt] + 1);
+        if (xe(st), je.errors.length > 0)
+          for (const pt of je.errors)
             console.warn(
-              `[ugsci] Market provider '${He.provider}' error: ${He.message}`
+              `[ugsci] Market provider '${pt.provider}' error: ${pt.message}`
             );
-      } catch (Ce) {
-        u.error(Ce.message || "搜索市场失败"), ye([]);
+      } catch (je) {
+        if (!Oe()) return;
+        u.error(je.message || "搜索市场失败"), Ie || fe([]);
       } finally {
-        ue(!1);
+        Oe() && de(!1);
       }
     },
     []
-  );
-  r(() => (Gt.current && clearTimeout(Gt.current), Gt.current = setTimeout(() => {
-    xn(q, ge, {});
-  }, 400), () => {
-    Gt.current && clearTimeout(Gt.current);
-  }), [q, ge, xn]);
-  const oo = () => {
-    xn(q, ge, Ie);
-  }, ka = async (k) => {
-    const de = `${k.source}:${k.slug}`;
+  ), xn = a(() => {
+    const S = q.trim(), ce = {};
+    for (const le of te)
+      le.available && (S || pe || le.supports_browse) && (ce[le.key] = 1);
+    ir(S, pe, ce);
+  }, [ir, te, q, pe]);
+  r(() => {
+    xe({});
+    const S = window.setTimeout(xn, 400);
+    return () => {
+      window.clearTimeout(S), rr.current += 1;
+    };
+  }, [xn]);
+  const lo = () => {
+    ir(q.trim(), pe, ke, !0);
+  }, _a = async (S) => {
+    const ce = `${S.source}:${S.slug}`;
     try {
-      Z((Ce) => ({ ...Ce, [de]: "installing" }));
-      const ce = await Ka(k.source_url);
-      ce.installed && u.success(
-        `技能「${ce.name || k.name}」已安装到技能池，可在技能中心查看`
-      ), Z((Ce) => {
-        const Pe = { ...Ce };
-        return delete Pe[de], Pe;
+      re((Ie) => ({ ...Ie, [ce]: "installing" }));
+      const le = await Xa(S.source_url);
+      le.installed && u.success(
+        `技能「${le.name || S.name}」已安装到技能池，可在技能中心查看`
+      ), re((Ie) => {
+        const Le = { ...Ie };
+        return delete Le[ce], Le;
       });
-    } catch (ce) {
-      u.error(Qa(ce) || "安装技能失败"), Z((Ce) => {
-        const Pe = { ...Ce };
-        return delete Pe[de], Pe;
+    } catch (le) {
+      u.error(Ka(le) || "安装技能失败"), re((Ie) => {
+        const Le = { ...Ie };
+        return delete Le[ce], Le;
       });
     }
-  }, lo = (k) => {
-    window.history.pushState({}, "", k), window.dispatchEvent(new PopStateEvent("popstate"));
-  }, co = async (k) => {
-    const de = `github:${k.sourceId}:${k.name}`, ce = Ue.find((Pe) => Pe.id === k.sourceId), Ce = (ce == null ? void 0 : ce.accessToken) || void 0;
+  }, co = (S) => {
+    window.history.pushState({}, "", S), window.dispatchEvent(new PopStateEvent("popstate"));
+  }, uo = async (S) => {
+    const ce = `github:${S.sourceId}:${S.name}`, le = qe.find((Le) => Le.id === S.sourceId), Ie = (le == null ? void 0 : le.accessToken) || void 0;
     try {
-      Z((Ne) => ({ ...Ne, [de]: "installing" }));
-      const Pe = await Ka(k.source_url, Ce);
-      Pe.installed && u.success(
-        `技能「${Pe.name || k.name}」已安装到技能池，可在技能中心查看`
-      ), Z((Ne) => {
-        const He = { ...Ne };
-        return delete He[de], He;
+      re((Oe) => ({ ...Oe, [ce]: "installing" }));
+      const Le = await Xa(S.source_url, Ie);
+      Le.installed && u.success(
+        `技能「${Le.name || S.name}」已安装到技能池，可在技能中心查看`
+      ), re((Oe) => {
+        const je = { ...Oe };
+        return delete je[ce], je;
       });
-    } catch (Pe) {
-      u.error(Qa(Pe) || "安装技能失败"), Z((Ne) => {
-        const He = { ...Ne };
-        return delete He[de], He;
+    } catch (Le) {
+      u.error(Ka(Le) || "安装技能失败"), re((Oe) => {
+        const je = { ...Oe };
+        return delete je[ce], je;
       });
     }
-  }, Mt = i(() => {
-    const k = [], de = /* @__PURE__ */ new Set();
-    for (const ce of [...$e, ...st]) {
-      const Ce = ce.source_url || `${ce.sourceLabel}:${ce.name}`;
-      de.has(Ce) || (de.add(Ce), k.push(ce));
+  }, At = i(() => {
+    const S = [], ce = /* @__PURE__ */ new Set();
+    for (const le of [...Ze, ...Ge]) {
+      const Ie = le.source_url || `${le.sourceLabel}:${le.name}`;
+      ce.has(Ie) || (ce.add(Ie), S.push(le));
     }
-    return k;
-  }, [$e, st]), _a = i(() => {
-    const k = [], de = /* @__PURE__ */ new Set();
-    if (Ft.length > 0)
-      for (const ce of Ft)
-        de.has(ce.id) || (de.add(ce.id), k.push(ce));
-    for (const ce of Mt)
-      ce.tag && !de.has(ce.tag) && (de.add(ce.tag), k.push({ id: ce.tag, label: ce.tag }));
-    for (const ce of Mt)
-      !ce.isOfficial && ce.sourceLabel && !de.has(ce.sourceLabel) && (de.add(ce.sourceLabel), k.push({ id: ce.sourceLabel, label: ce.sourceLabel }));
-    return k;
-  }, [Mt, Ft]), It = i(() => {
-    let k = Mt;
-    if (ge) {
-      const de = Ft.find(
-        (ce) => ce.id === ge
+    return S;
+  }, [Ze, Ge]), Ca = i(() => {
+    const S = [], ce = /* @__PURE__ */ new Set();
+    if (Gt.length > 0)
+      for (const le of Gt)
+        ce.has(le.id) || (ce.add(le.id), S.push(le));
+    for (const le of At)
+      le.tag && !ce.has(le.tag) && (ce.add(le.tag), S.push({ id: le.tag, label: le.tag }));
+    for (const le of At)
+      !le.isOfficial && le.sourceLabel && !ce.has(le.sourceLabel) && (ce.add(le.sourceLabel), S.push({ id: le.sourceLabel, label: le.sourceLabel }));
+    return S;
+  }, [At, Gt]), $t = i(() => {
+    let S = At;
+    if (pe) {
+      const ce = Gt.find(
+        (le) => le.id === pe
       );
-      de && de.tags ? k = k.filter(
-        (ce) => ce.tag && de.tags.includes(ce.tag) || ce.sourceLabel === ge
-      ) : k = k.filter(
-        (ce) => ce.tag === ge || ce.sourceLabel === ge
+      ce && ce.tags ? S = S.filter(
+        (le) => le.tag && ce.tags.includes(le.tag) || le.sourceLabel === pe
+      ) : S = S.filter(
+        (le) => le.tag === pe || le.sourceLabel === pe
       );
     }
     if (q.trim()) {
-      const de = q.toLowerCase();
-      k = k.filter(
-        (ce) => {
-          var Ce;
-          return ce.name.toLowerCase().includes(de) || ((Ce = ce.description) == null ? void 0 : Ce.toLowerCase().includes(de));
+      const ce = q.toLowerCase();
+      S = S.filter(
+        (le) => {
+          var Ie;
+          return le.name.toLowerCase().includes(ce) || ((Ie = le.description) == null ? void 0 : Ie.toLowerCase().includes(ce));
         }
       );
     }
-    return k;
-  }, [Mt, q, ge, Ft]), Ca = ne.filter((k) => k.available), At = i(() => ge ? pe.filter((k) => {
-    const de = Ca.find((ce) => ce.key === k.source);
-    return (de == null ? void 0 : de.label) === ge;
-  }) : pe, [pe, ge, Ca]), uo = D === "skills" ? t.createElement(
+    return S;
+  }, [At, q, pe, Gt]), Ta = te.filter((S) => S.available), zt = i(() => pe ? me.filter((S) => {
+    const ce = Ta.find((le) => le.key === S.source);
+    return (ce == null ? void 0 : ce.label) === pe;
+  }) : me, [me, pe, Ta]), mo = D === "skills" ? t.createElement(
     "div",
     null,
     // Top bar: search + filters + install target
@@ -15488,7 +15501,7 @@ function ld({
         placeholder: "搜索技能市场...",
         prefix: H ? t.createElement(H) : void 0,
         value: q,
-        onChange: (k) => j(k.target.value),
+        onChange: (S) => j(S.target.value),
         allowClear: !0,
         style: { flex: 1, minWidth: 200, maxWidth: 400 }
       }),
@@ -15503,7 +15516,7 @@ function ld({
         c,
         {
           icon: P ? t.createElement(P) : void 0,
-          onClick: () => aa(!0),
+          onClick: () => ia(!0),
           size: "small"
         },
         "配置技能源"
@@ -15512,23 +15525,23 @@ function ld({
         c,
         {
           size: "small",
-          loading: Le,
+          loading: Ue,
           onClick: () => {
-            pt(!0), Zt();
+            xn(), mt(!0), Zt();
           }
         },
         "刷新技能目录"
       )
     ),
     // Dynamic category filter tags (from OSS manifest tags + imported sources)
-    ot ? t.createElement(x, {
+    ut ? t.createElement(x, {
       type: "warning",
       showIcon: !0,
       message: "UGSci 官方 OSS 技能库加载失败",
       description: "请检查网络后点击“刷新技能目录”重试，已加载的技能仍可浏览。",
       style: { marginBottom: 12 }
     }) : null,
-    _a.length > 0 ? t.createElement(
+    Ca.length > 0 ? t.createElement(
       "div",
       {
         style: {
@@ -15555,36 +15568,36 @@ function ld({
             cursor: "pointer",
             borderRadius: 12
           },
-          color: ge === "" ? "blue" : void 0,
+          color: pe === "" ? "blue" : void 0,
           onClick: () => we("")
         },
         "全部"
       ),
-      ..._a.map((k) => {
-        const de = st.some(
-          (ce) => !ce.isOfficial && ce.sourceLabel === k.id
+      ...Ca.map((S) => {
+        const ce = Ge.some(
+          (le) => !le.isOfficial && le.sourceLabel === S.id
         );
         return t.createElement(
           g,
           {
-            key: k.id,
+            key: S.id,
             style: {
               fontSize: 11,
               cursor: "pointer",
               borderRadius: 12
             },
-            color: ge === k.id ? de ? "blue" : "geekblue" : void 0,
-            icon: de && P ? t.createElement(P) : void 0,
+            color: pe === S.id ? ce ? "blue" : "geekblue" : void 0,
+            icon: ce && P ? t.createElement(P) : void 0,
             onClick: () => we(
-              ge === k.id ? "" : k.id
+              pe === S.id ? "" : S.id
             )
           },
-          k.label
+          S.label
         );
       })
     ) : null,
     // GitHub skills section
-    (ra || Le) && Mt.length === 0 ? t.createElement(
+    (aa || Ue) && At.length === 0 ? t.createElement(
       "div",
       {
         style: { textAlign: "center", padding: 40, marginBottom: 16 }
@@ -15605,7 +15618,7 @@ function ld({
           "正在加载技能..."
         )
       )
-    ) : It.length > 0 ? t.createElement(
+    ) : $t.length > 0 ? t.createElement(
       "div",
       { style: { marginBottom: 20 } },
       t.createElement(
@@ -15627,17 +15640,17 @@ function ld({
         t.createElement(
           G,
           { strong: !0, style: { fontSize: 13 } },
-          `技能市场 (${It.length})`
+          `技能市场 (${$t.length})`
         )
       ),
       t.createElement(
         m,
         { gutter: [12, 12] },
-        ...It.slice(0, Tt).map((k) => {
-          const de = `github:${k.sourceId}:${k.name}`, ce = le[de];
+        ...$t.slice(0, it).map((S) => {
+          const ce = `github:${S.sourceId}:${S.name}`, le = ne[ce];
           return t.createElement(
             p,
-            { key: de, xs: 24, sm: 12, md: 8, lg: 6 },
+            { key: ce, xs: 24, sm: 12, md: 8, lg: 6 },
             t.createElement(
               b,
               {
@@ -15667,7 +15680,7 @@ function ld({
                 ),
                 t.createElement(
                   f,
-                  { title: k.name },
+                  { title: S.name },
                   t.createElement(
                     G,
                     {
@@ -15680,7 +15693,7 @@ function ld({
                         whiteSpace: "nowrap"
                       }
                     },
-                    k.name
+                    S.name
                   )
                 )
               ),
@@ -15695,7 +15708,7 @@ function ld({
                   },
                   ellipsis: { rows: 2 }
                 },
-                k.description || "暂无描述"
+                S.description || "暂无描述"
               ),
               t.createElement(
                 "div",
@@ -15718,7 +15731,7 @@ function ld({
                     }
                   },
                   // Show source path (e.g. "UGSci/anthropics") in bottom-left
-                  k.sourcePath || k.sourceLabel ? t.createElement(
+                  S.sourcePath || S.sourceLabel ? t.createElement(
                     "span",
                     {
                       style: {
@@ -15732,24 +15745,24 @@ function ld({
                     W ? t.createElement(W, {
                       style: { fontSize: 10 }
                     }) : null,
-                    k.sourcePath || k.sourceLabel
+                    S.sourcePath || S.sourceLabel
                   ) : null,
                   // Show tag as category badge
-                  k.tag ? t.createElement(
+                  S.tag ? t.createElement(
                     g,
                     {
                       color: "geekblue",
                       style: { fontSize: 10 }
                     },
-                    k.tag
+                    S.tag
                   ) : null,
-                  k.version ? t.createElement(
+                  S.version ? t.createElement(
                     g,
                     { style: { fontSize: 10 } },
-                    `v${k.version}`
+                    `v${S.version}`
                   ) : null
                 ),
-                ce ? t.createElement(
+                le ? t.createElement(
                   c,
                   {
                     size: "small",
@@ -15763,7 +15776,7 @@ function ld({
                     type: "primary",
                     size: "small",
                     icon: _ ? t.createElement(_) : void 0,
-                    onClick: () => co(k)
+                    onClick: () => uo(S)
                   },
                   "安装"
                 )
@@ -15773,22 +15786,22 @@ function ld({
         })
       )
     ) : null,
-    It.length > Tt ? t.createElement(
+    $t.length > it ? t.createElement(
       "div",
       { style: { textAlign: "center", marginBottom: 20 } },
       t.createElement(
         c,
         {
-          onClick: () => Vt((k) => k + 24)
+          onClick: () => Ft((S) => S + 24)
         },
         `显示更多技能（已显示 ${Math.min(
-          Tt,
-          It.length
-        )} / ${It.length}）`
+          it,
+          $t.length
+        )} / ${$t.length}）`
       )
     ) : null,
     // Market results section title
-    At.length > 0 || ve ? t.createElement(
+    zt.length > 0 || ve ? t.createElement(
       "div",
       {
         style: {
@@ -15798,38 +15811,38 @@ function ld({
           gap: 6
         }
       },
-      $ ? t.createElement($, {
+      z ? t.createElement(z, {
         style: { fontSize: 14, color: "var(--app-action-link)" }
       }) : null,
       t.createElement(
         G,
         { strong: !0, style: { fontSize: 13 } },
-        `技能市场${At.length > 0 ? ` (${At.length})` : ""}`
+        `技能市场${zt.length > 0 ? ` (${zt.length})` : ""}`
       )
     ) : null,
     // Results grid
-    ve && At.length === 0 ? t.createElement(
+    ve && zt.length === 0 ? t.createElement(
       "div",
       { style: { textAlign: "center", padding: 60 } },
       t.createElement(l, { size: "large" })
-    ) : At.length === 0 ? t.createElement(o, {
+    ) : zt.length === 0 ? t.createElement(o, {
       description: q ? `未找到匹配「${q}」的技能` : "输入关键词搜索技能市场",
       image: o.PRESENTED_IMAGE_SIMPLE
     }) : t.createElement(
       m,
       { gutter: [12, 12] },
-      ...At.map((k) => {
-        const de = `${k.source}:${k.slug}`, ce = le[de];
+      ...zt.map((S) => {
+        const ce = `${S.source}:${S.slug}`, le = ne[ce];
         return t.createElement(
           p,
-          { key: de, xs: 24, sm: 12, md: 8, lg: 6 },
+          { key: ce, xs: 24, sm: 12, md: 8, lg: 6 },
           t.createElement(
             b,
             {
               hoverable: !0,
               size: "small",
               style: { height: "100%", cursor: "pointer" },
-              onClick: () => te(k)
+              onClick: () => ge(S)
             },
             t.createElement(
               "div",
@@ -15841,9 +15854,9 @@ function ld({
                   marginBottom: 8
                 }
               },
-              k.icon_url ? t.createElement("img", {
-                src: k.icon_url,
-                alt: k.name,
+              S.icon_url ? t.createElement("img", {
+                src: S.icon_url,
+                alt: S.name,
                 style: { width: 24, height: 24, borderRadius: 4 }
               }) : t.createElement(
                 "span",
@@ -15852,7 +15865,7 @@ function ld({
               ),
               t.createElement(
                 f,
-                { title: k.name },
+                { title: S.name },
                 t.createElement(
                   G,
                   {
@@ -15865,7 +15878,7 @@ function ld({
                       whiteSpace: "nowrap"
                     }
                   },
-                  k.name
+                  S.name
                 )
               )
             ),
@@ -15876,7 +15889,7 @@ function ld({
                 style: { fontSize: 11, margin: 0, lineHeight: 1.4 },
                 ellipsis: { rows: 2 }
               },
-              k.description || "暂无描述"
+              S.description || "暂无描述"
             ),
             t.createElement(
               "div",
@@ -15894,15 +15907,15 @@ function ld({
                 t.createElement(
                   g,
                   { color: "geekblue", style: { fontSize: 10 } },
-                  k.source
+                  S.source
                 ),
-                k.version ? t.createElement(
+                S.version ? t.createElement(
                   g,
                   { style: { fontSize: 10 } },
-                  `v${k.version}`
+                  `v${S.version}`
                 ) : null
               ),
-              ce ? t.createElement(
+              le ? t.createElement(
                 c,
                 {
                   size: "small",
@@ -15916,8 +15929,8 @@ function ld({
                   type: "primary",
                   size: "small",
                   icon: _ ? t.createElement(_) : void 0,
-                  onClick: (Ce) => {
-                    Ce.stopPropagation(), ka(k);
+                  onClick: (Ie) => {
+                    Ie.stopPropagation(), _a(S);
                   }
                 },
                 "安装"
@@ -15928,17 +15941,17 @@ function ld({
       })
     ),
     // Load more button
-    Se && !ve ? t.createElement(
+    Me && !ve ? t.createElement(
       "div",
       { style: { textAlign: "center", marginTop: 16 } },
       t.createElement(
         c,
-        { onClick: oo, loading: ve },
+        { onClick: lo, loading: ve },
         "加载更多"
       )
     ) : null,
     // Detail Drawer
-    oe ? t.createElement(
+    Ee ? t.createElement(
       E,
       {
         title: t.createElement(
@@ -15946,19 +15959,19 @@ function ld({
           {
             style: { display: "flex", alignItems: "center", gap: 8 }
           },
-          oe.icon_url ? t.createElement("img", {
-            src: oe.icon_url,
-            alt: oe.name,
+          Ee.icon_url ? t.createElement("img", {
+            src: Ee.icon_url,
+            alt: Ee.name,
             style: { width: 28, height: 28, borderRadius: 4 }
           }) : t.createElement(
             "span",
             { style: { fontSize: 20 } },
             "📦"
           ),
-          t.createElement("span", null, oe.name)
+          t.createElement("span", null, Ee.name)
         ),
         open: !0,
-        onClose: () => te(null),
+        onClose: () => ge(null),
         width: 480,
         extra: t.createElement(
           c,
@@ -15966,7 +15979,7 @@ function ld({
             type: "primary",
             icon: _ ? t.createElement(_) : void 0,
             onClick: () => {
-              ka(oe);
+              _a(Ee);
             }
           },
           "安装到技能池"
@@ -15978,34 +15991,34 @@ function ld({
         t.createElement(
           v.Item,
           { label: "来源" },
-          oe.source
+          Ee.source
         ),
         t.createElement(
           v.Item,
           { label: "描述" },
-          oe.description || "-"
+          Ee.description || "-"
         ),
-        oe.version ? t.createElement(
+        Ee.version ? t.createElement(
           v.Item,
           { label: "版本" },
-          oe.version
+          Ee.version
         ) : null,
-        oe.author ? t.createElement(
+        Ee.author ? t.createElement(
           v.Item,
           { label: "作者" },
-          oe.author
+          Ee.author
         ) : null,
         t.createElement(
           v.Item,
           { label: "来源链接" },
           t.createElement(
             "a",
-            { href: oe.source_url, target: "_blank" },
-            oe.source_url
+            { href: Ee.source_url, target: "_blank" },
+            Ee.source_url
           )
         )
       ),
-      oe.stats ? t.createElement(
+      Ee.stats ? t.createElement(
         "div",
         { style: { marginTop: 16 } },
         t.createElement(
@@ -16021,10 +16034,10 @@ function ld({
           {
             style: { display: "flex", gap: 12, flexWrap: "wrap" }
           },
-          ...Object.entries(oe.stats).map(
-            ([k, de]) => t.createElement(
+          ...Object.entries(Ee.stats).map(
+            ([S, ce]) => t.createElement(
               "div",
-              { key: k, style: { textAlign: "center" } },
+              { key: S, style: { textAlign: "center" } },
               t.createElement(
                 "div",
                 {
@@ -16034,111 +16047,111 @@ function ld({
                     color: "var(--app-action-link)"
                   }
                 },
-                String(de)
+                String(ce)
               ),
               t.createElement(
                 G,
                 { type: "secondary", style: { fontSize: 11 } },
-                k
+                S
               )
             )
           )
         )
       ) : null
     ) : null
-  ) : null, $t = i(() => {
-    let k = ya;
-    if (vt && (k = k.filter((de) => de.category === vt)), fe.trim()) {
-      const de = fe.toLowerCase();
-      k = k.filter(
-        (ce) => ce.name.toLowerCase().includes(de) || ce.description.toLowerCase().includes(de) || ce.tags.some((Ce) => Ce.toLowerCase().includes(de))
+  ) : null, Rt = i(() => {
+    let S = ha;
+    if (Et && (S = S.filter((ce) => ce.category === Et)), V.trim()) {
+      const ce = V.toLowerCase();
+      S = S.filter(
+        (le) => le.name.toLowerCase().includes(ce) || le.description.toLowerCase().includes(ce) || le.tags.some((Ie) => Ie.toLowerCase().includes(ce))
       );
     }
-    return k;
-  }, [ya, fe, vt]), mo = async (k) => {
-    if (k.package_manifest) {
-      Sa(k.package_manifest);
+    return S;
+  }, [ha, V, Et]), po = async (S) => {
+    if (S.package_manifest) {
+      ka(S.package_manifest);
       return;
     }
-    if (!rr) {
-      xa(!0);
+    if (!nr) {
+      Sa(!0);
       try {
-        const [de, ce] = await Promise.all([
-          k.instructions ? (async () => {
-            const Pe = await gn(
-              k.instructions.replace(/^\/+/, "")
+        const [ce, le] = await Promise.all([
+          S.instructions ? (async () => {
+            const Le = await gn(
+              S.instructions.replace(/^\/+/, "")
             );
-            if (!Pe.ok)
+            if (!Le.ok)
               throw new Error("专家提示词加载失败，请重试后再创建");
-            const Ne = await Pe.text();
-            if (!Ne.trim()) throw new Error("专家提示词为空，无法创建");
-            return Ne;
-          })() : Promise.resolve(k.description),
-          k.skills_manifest ? (async () => {
-            const Pe = await gn(
-              k.skills_manifest.replace(/^\/+/, "")
+            const Oe = await Le.text();
+            if (!Oe.trim()) throw new Error("专家提示词为空，无法创建");
+            return Oe;
+          })() : Promise.resolve(S.description),
+          S.skills_manifest ? (async () => {
+            const Le = await gn(
+              S.skills_manifest.replace(/^\/+/, "")
             );
-            if (!Pe.ok)
+            if (!Le.ok)
               throw new Error("专家技能清单加载失败，请重试后再创建");
-            const Ne = await Pe.json(), He = Array.isArray(Ne) ? Ne : Ne.skills;
-            if (!Array.isArray(He)) throw new Error("专家技能清单格式无效");
-            return He.map(
-              (mt) => typeof mt == "string" ? mt : mt == null ? void 0 : mt.name
-            ).filter((mt) => typeof mt == "string" && mt.trim());
+            const Oe = await Le.json(), je = Array.isArray(Oe) ? Oe : Oe.skills;
+            if (!Array.isArray(je)) throw new Error("专家技能清单格式无效");
+            return je.map(
+              (st) => typeof st == "string" ? st : st == null ? void 0 : st.name
+            ).filter((st) => typeof st == "string" && st.trim());
           })() : Promise.resolve([])
-        ]), Ce = await he("/agents", {
+        ]), Ie = await ye("/agents", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            name: k.name,
-            description: k.description,
-            skill_names: ce
+            name: S.name,
+            description: S.description,
+            skill_names: le
           })
         });
-        await Ot(Ce.id, "AGENTS.md", de), u.success(`专家「${k.name}」创建成功，已跳转至专家`), lo("/ugsci-experts");
-      } catch (de) {
-        u.error(de.message || "创建专家失败");
+        await Bt(Ie.id, "AGENTS.md", ce), u.success(`专家「${S.name}」创建成功，已跳转至专家`), co("/ugsci-experts");
+      } catch (ce) {
+        u.error(ce.message || "创建专家失败");
       } finally {
-        xa(!1);
+        Sa(!1);
       }
     }
-  }, Ta = a(async (k) => {
-    if (k)
+  }, Ma = a(async (S) => {
+    if (S)
       try {
-        const de = await Ur(k);
-        if (Be.current !== k) return;
-        dt(
-          Object.fromEntries(de.map((ce) => [ce.key, ce]))
+        const ce = await jr(S);
+        if (ue.current !== S) return;
+        We(
+          Object.fromEntries(ce.map((le) => [le.key, le]))
         );
       } catch {
-        Be.current === k && dt({});
+        ue.current === S && We({});
       }
   }, []);
   r(() => {
-    dt({}), J(/* @__PURE__ */ new Set()), Ae && Ta(Ae);
-  }, [Ae, Ta]), r(() => {
-    me(24);
-  }, [be, bt]);
-  const po = (k) => {
-    if (!Ae) {
+    We({}), bt(/* @__PURE__ */ new Set()), Se && Ma(Se);
+  }, [Se, Ma]), r(() => {
+    Ve(24);
+  }, [Y, vt]);
+  const go = (S) => {
+    if (!Se) {
       u.warning("请先选择目标专家");
       return;
     }
-    Re({
-      template: k,
-      agentId: Ae,
-      existing: We[k.id]
+    _e({
+      template: S,
+      agentId: Se,
+      existing: He[S.id]
     });
-  }, zt = i(() => {
-    let k = da;
-    if (bt && (k = k.filter((de) => de.category === bt)), be.trim()) {
-      const de = be.toLowerCase();
-      k = k.filter(
-        (ce) => ce.name.toLowerCase().includes(de) || ce.description.toLowerCase().includes(de) || ce.tags.some((Ce) => Ce.toLowerCase().includes(de))
+  }, Lt = i(() => {
+    let S = ua;
+    if (vt && (S = S.filter((ce) => ce.category === vt)), Y.trim()) {
+      const ce = Y.toLowerCase();
+      S = S.filter(
+        (le) => le.name.toLowerCase().includes(ce) || le.description.toLowerCase().includes(ce) || le.tags.some((Ie) => Ie.toLowerCase().includes(ce))
       );
     }
-    return k.map(qc);
-  }, [da, be, bt]), go = D === "mcp" ? t.createElement(
+    return S.map(Fc);
+  }, [ua, Y, vt]), fo = D === "mcp" ? t.createElement(
     "div",
     null,
     // Search + agent selector
@@ -16156,8 +16169,8 @@ function ld({
       t.createElement(d, {
         placeholder: "搜索 MCP 服务器...",
         prefix: H ? t.createElement(H) : void 0,
-        value: be,
-        onChange: (k) => ke(k.target.value),
+        value: Y,
+        onChange: (S) => be(S.target.value),
         allowClear: !0,
         style: { maxWidth: 300 }
       }),
@@ -16173,11 +16186,11 @@ function ld({
           "安装到："
         ),
         t.createElement(y, {
-          value: Ae,
-          onChange: (k) => qe(k),
+          value: Se,
+          onChange: (S) => Re(S),
           style: { minWidth: 180 },
           size: "small",
-          options: A.map((k) => ({ value: k.id, label: k.name }))
+          options: J.map((S) => ({ value: S.id, label: S.name }))
         })
       ),
       // Configure MCP source button
@@ -16185,7 +16198,7 @@ function ld({
         c,
         {
           icon: W ? t.createElement(W) : void 0,
-          onClick: () => sa(!0),
+          onClick: () => oa(!0),
           size: "small"
         },
         "配置 MCP 源"
@@ -16194,20 +16207,20 @@ function ld({
         c,
         {
           size: "small",
-          loading: tr,
-          onClick: () => pt(!0)
+          loading: er,
+          onClick: () => mt(!0)
         },
         "刷新目录"
       )
     ),
-    pa ? t.createElement(x, {
+    ga ? t.createElement(x, {
       type: "warning",
       showIcon: !0,
-      message: pa,
+      message: ga,
       style: { marginBottom: 12 }
     }) : null,
     // Dynamic category tag row (from OSS manifest tag_groups)
-    ua.length > 0 ? t.createElement(
+    ma.length > 0 ? t.createElement(
       "div",
       {
         style: {
@@ -16234,32 +16247,32 @@ function ld({
             cursor: "pointer",
             borderRadius: 12
           },
-          color: bt === "" ? "blue" : void 0,
-          onClick: () => fa("")
+          color: vt === "" ? "blue" : void 0,
+          onClick: () => ya("")
         },
         "全部"
       ),
-      ...ua.map(
-        (k) => t.createElement(
+      ...ma.map(
+        (S) => t.createElement(
           g,
           {
-            key: k.id,
+            key: S.id,
             style: {
               fontSize: 11,
               cursor: "pointer",
               borderRadius: 12
             },
-            color: bt === k.id ? "geekblue" : void 0,
-            onClick: () => fa(
-              bt === k.id ? "" : k.id
+            color: vt === S.id ? "geekblue" : void 0,
+            onClick: () => ya(
+              vt === S.id ? "" : S.id
             )
           },
-          k.label
+          S.label
         )
       )
     ) : null,
     // MCP server cards (dynamic from OSS)
-    tr && zt.length === 0 ? t.createElement(
+    er && Lt.length === 0 ? t.createElement(
       "div",
       { style: { textAlign: "center", padding: 40 } },
       t.createElement(
@@ -16278,18 +16291,18 @@ function ld({
           "正在加载 MCP 服务器..."
         )
       )
-    ) : zt.length === 0 ? t.createElement(o, {
+    ) : Lt.length === 0 ? t.createElement(o, {
       description: "未找到匹配的 MCP 服务器",
       image: o.PRESENTED_IMAGE_SIMPLE
     }) : t.createElement(
       m,
       { gutter: [12, 12] },
-      ...zt.slice(0, Ve).map(
-        (k, de) => {
-          var ce, Ce, Pe;
+      ...Lt.slice(0, $e).map(
+        (S, ce) => {
+          var le, Ie, Le;
           return t.createElement(
             p,
-            { key: k.id, xs: 24, sm: 12, md: 8 },
+            { key: S.id, xs: 24, sm: 12, md: 8 },
             t.createElement(
               b,
               {
@@ -16320,22 +16333,22 @@ function ld({
                       height: 32
                     }
                   },
-                  k.iconUrl ? t.createElement("img", {
-                    src: k.iconUrl,
-                    alt: k.name,
+                  S.iconUrl ? t.createElement("img", {
+                    src: S.iconUrl,
+                    alt: S.name,
                     width: 28,
                     height: 28,
                     decoding: "async",
-                    loading: de < 12 ? "eager" : "lazy",
+                    loading: ce < 12 ? "eager" : "lazy",
                     style: {
                       width: 28,
                       height: 28,
                       objectFit: "contain"
                     },
-                    onError: (Ne) => {
-                      Ne.target.style.display = "none";
+                    onError: (Oe) => {
+                      Oe.target.style.display = "none";
                     }
-                  }) : k.emoji
+                  }) : S.emoji
                 ),
                 t.createElement(
                   "div",
@@ -16343,7 +16356,7 @@ function ld({
                   t.createElement(
                     G,
                     { strong: !0, style: { fontSize: 14 } },
-                    k.name
+                    S.name
                   ),
                   t.createElement(
                     "div",
@@ -16358,17 +16371,17 @@ function ld({
                     t.createElement(
                       g,
                       { color: "blue", style: { fontSize: 10 } },
-                      k.category
+                      S.category
                     ),
                     t.createElement(
                       g,
                       {
-                        color: k.transport === "stdio" ? "purple" : "cyan",
+                        color: S.transport === "stdio" ? "purple" : "cyan",
                         style: { fontSize: 10 }
                       },
-                      k.transport
+                      S.transport
                     ),
-                    k.authType === "oauth2" ? t.createElement(
+                    S.authType === "oauth2" ? t.createElement(
                       g,
                       {
                         color: "geekblue",
@@ -16376,8 +16389,8 @@ function ld({
                       },
                       "账号登录授权"
                     ) : null,
-                    k.env && Object.values(k.env).some(
-                      (Ne) => Ne.startsWith("your-") || Ne.includes("${")
+                    S.env && Object.values(S.env).some(
+                      (Oe) => Oe.startsWith("your-") || Oe.includes("${")
                     ) ? t.createElement(
                       g,
                       {
@@ -16397,9 +16410,9 @@ function ld({
                   style: { fontSize: 12, margin: 0, lineHeight: 1.5 },
                   ellipsis: { rows: 3 }
                 },
-                k.description
+                S.description
               ),
-              (ce = k.requirements) != null && ce.length || (Ce = k.limitations) != null && Ce.length ? t.createElement(
+              (le = S.requirements) != null && le.length || (Ie = S.limitations) != null && Ie.length ? t.createElement(
                 "details",
                 { style: { marginTop: 8, fontSize: 12 } },
                 t.createElement(
@@ -16413,19 +16426,19 @@ function ld({
                   "接入要求与限制"
                 ),
                 ...[
-                  ...k.requirements || [],
-                  ...k.limitations || []
+                  ...S.requirements || [],
+                  ...S.limitations || []
                 ].map(
-                  (Ne, He) => t.createElement(
+                  (Oe, je) => t.createElement(
                     "p",
-                    { key: He, style: { margin: "6px 0" } },
-                    Ne
+                    { key: je, style: { margin: "6px 0" } },
+                    Oe
                   )
                 ),
-                wt(k.source) ? t.createElement(
+                xt(S.source) ? t.createElement(
                   "a",
                   {
-                    href: wt(k.source),
+                    href: xt(S.source),
                     target: "_blank",
                     rel: "noopener noreferrer"
                   },
@@ -16448,7 +16461,7 @@ function ld({
                 t.createElement(
                   G,
                   { type: "secondary", style: { fontSize: 11 } },
-                  qt.has(k.id) ? "已连接 · 工具检测通过" : We[k.id] ? k.authType === "oauth2" && !((Pe = We[k.id].oauth_status) != null && Pe.authorized) ? "已保存 · 待登录授权" : "已保存 · 连接待检测" : k.transport === "stdio" ? `${k.command} ${(k.args || []).join(" ")}` : k.authType === "oauth2" ? "浏览器登录 · 自动检测连接" : "远程服务 · 按账号权限连接"
+                  Mt.has(S.id) ? "已连接 · 工具检测通过" : He[S.id] ? S.authType === "oauth2" && !((Le = He[S.id].oauth_status) != null && Le.authorized) ? "已保存 · 待登录授权" : "已保存 · 连接待检测" : S.transport === "stdio" ? `${S.command} ${(S.args || []).join(" ")}` : S.authType === "oauth2" ? "浏览器登录 · 自动检测连接" : "远程服务 · 按账号权限连接"
                 ),
                 t.createElement(
                   c,
@@ -16456,9 +16469,9 @@ function ld({
                     type: "primary",
                     size: "small",
                     icon: W ? t.createElement(W) : void 0,
-                    onClick: () => po(k)
+                    onClick: () => go(S)
                   },
-                  We[k.id] ? "管理连接" : k.transport === "stdio" ? "添加工具" : "连接"
+                  He[S.id] ? "管理连接" : S.transport === "stdio" ? "添加工具" : "连接"
                 )
               )
             )
@@ -16466,16 +16479,16 @@ function ld({
         }
       )
     ),
-    zt.length > Ve ? t.createElement(
+    Lt.length > $e ? t.createElement(
       "div",
       { style: { textAlign: "center", marginTop: 16 } },
       t.createElement(
         c,
-        { onClick: () => me((k) => k + 24) },
+        { onClick: () => Ve((S) => S + 24) },
         `加载更多 MCP（已显示 ${Math.min(
-          Ve,
-          zt.length
-        )} / ${zt.length}）`
+          $e,
+          Lt.length
+        )} / ${Lt.length}）`
       )
     ) : null,
     // Future expansion hint
@@ -16491,7 +16504,7 @@ function ld({
           background: "var(--app-fill-faint, #fafafa)"
         }
       },
-      $ ? t.createElement($, {
+      z ? t.createElement(z, {
         style: {
           fontSize: 24,
           color: "var(--app-card-muted, #bfbfbf)",
@@ -16504,23 +16517,23 @@ function ld({
         "MCP 服务器列表来自 UGSci 官方源，自动同步更新"
       )
     )
-  ) : null, fo = Ee ? t.createElement(td, {
-    key: `${Ee.agentId}:${Ee.template.id}`,
-    template: Ee.template,
-    agentId: Ee.agentId,
-    agentName: ((Ma = A.find((k) => k.id === Ee.agentId)) == null ? void 0 : Ma.name) || Ee.agentId,
-    existing: Ee.existing,
-    onSaved: (k) => {
-      Be.current === Ee.agentId && (dt((de) => ({ ...de, [k.key]: k })), J((de) => {
-        const ce = new Set(de);
-        return ce.delete(k.key), ce;
+  ) : null, yo = Z ? t.createElement(rd, {
+    key: `${Z.agentId}:${Z.template.id}`,
+    template: Z.template,
+    agentId: Z.agentId,
+    agentName: ((Ia = J.find((S) => S.id === Z.agentId)) == null ? void 0 : Ia.name) || Z.agentId,
+    existing: Z.existing,
+    onSaved: (S) => {
+      ue.current === Z.agentId && (We((ce) => ({ ...ce, [S.key]: S })), bt((ce) => {
+        const le = new Set(ce);
+        return le.delete(S.key), le;
       }));
     },
     onConnected: () => {
-      Be.current === Ee.agentId && J((k) => new Set(k).add(Ee.template.id));
+      ue.current === Z.agentId && bt((S) => new Set(S).add(Z.template.id));
     },
-    onClose: () => Re(null)
-  }) : null, yo = D === "experts" ? t.createElement(
+    onClose: () => _e(null)
+  }) : null, ho = D === "experts" ? t.createElement(
     "div",
     null,
     t.createElement(
@@ -16537,8 +16550,8 @@ function ld({
       t.createElement(d, {
         placeholder: "搜索人才...",
         prefix: H ? t.createElement(H) : void 0,
-        value: fe,
-        onChange: (k) => ee(k.target.value),
+        value: V,
+        onChange: (S) => he(S.target.value),
         allowClear: !0,
         style: { maxWidth: 400, flex: 1, minWidth: 200 }
       }),
@@ -16546,7 +16559,7 @@ function ld({
         c,
         {
           icon: I ? t.createElement(I) : void 0,
-          onClick: () => la(!0),
+          onClick: () => ca(!0),
           size: "small"
         },
         "配置专家源"
@@ -16555,8 +16568,8 @@ function ld({
         c,
         {
           size: "small",
-          loading: nr,
-          onClick: () => pt(!0)
+          loading: tr,
+          onClick: () => mt(!0)
         },
         "刷新人才目录"
       ),
@@ -16565,19 +16578,19 @@ function ld({
         {
           type: "primary",
           size: "small",
-          onClick: () => ca(!0)
+          onClick: () => da(!0)
         },
         "发布 / 更新专家"
       )
     ),
-    va ? t.createElement(x, {
+    Ea ? t.createElement(x, {
       type: "warning",
       showIcon: !0,
-      message: va,
+      message: Ea,
       style: { marginBottom: 12 }
     }) : null,
     // Dynamic category tag row (from OSS manifest tag_groups)
-    ha.length > 0 ? t.createElement(
+    ba.length > 0 ? t.createElement(
       "div",
       {
         style: {
@@ -16604,32 +16617,32 @@ function ld({
             cursor: "pointer",
             borderRadius: 12
           },
-          color: vt === "" ? "blue" : void 0,
-          onClick: () => wa("")
+          color: Et === "" ? "blue" : void 0,
+          onClick: () => xa("")
         },
         "全部"
       ),
-      ...ha.map(
-        (k) => t.createElement(
+      ...ba.map(
+        (S) => t.createElement(
           g,
           {
-            key: k.id,
+            key: S.id,
             style: {
               fontSize: 11,
               cursor: "pointer",
               borderRadius: 12
             },
-            color: vt === k.id ? "geekblue" : void 0,
-            onClick: () => wa(
-              vt === k.id ? "" : k.id
+            color: Et === S.id ? "geekblue" : void 0,
+            onClick: () => xa(
+              Et === S.id ? "" : S.id
             )
           },
-          k.label
+          S.label
         )
       )
     ) : null,
     // Agent cards (dynamic from OSS)
-    nr && $t.length === 0 ? t.createElement(
+    tr && Rt.length === 0 ? t.createElement(
       "div",
       { style: { textAlign: "center", padding: 40 } },
       t.createElement(
@@ -16648,23 +16661,23 @@ function ld({
           "正在加载人才市场..."
         )
       )
-    ) : $t.length === 0 ? t.createElement(o, {
+    ) : Rt.length === 0 ? t.createElement(o, {
       description: "未找到匹配的人才",
       image: o.PRESENTED_IMAGE_SIMPLE
     }) : t.createElement(
       m,
       { gutter: [12, 12] },
-      ...$t.slice(0, Yn).map(
-        (k) => t.createElement(
+      ...Rt.slice(0, It).map(
+        (S) => t.createElement(
           p,
-          { key: k.id, xs: 24, sm: 12, md: 8 },
+          { key: S.id, xs: 24, sm: 12, md: 8 },
           t.createElement(
             b,
             {
               hoverable: !0,
               size: "small",
               style: { height: "100%", cursor: "pointer" },
-              onClick: () => wn(k)
+              onClick: () => wn(S)
             },
             t.createElement(
               "div",
@@ -16677,7 +16690,7 @@ function ld({
                 }
               },
               t.createElement(rt, {
-                name: k.name,
+                name: S.name,
                 size: 40
               }),
               t.createElement(
@@ -16686,7 +16699,7 @@ function ld({
                 t.createElement(
                   G,
                   { strong: !0, style: { fontSize: 14 } },
-                  k.name
+                  S.name
                 ),
                 t.createElement(
                   "div",
@@ -16698,12 +16711,12 @@ function ld({
                       flexWrap: "wrap"
                     }
                   },
-                  k.category ? t.createElement(
+                  S.category ? t.createElement(
                     g,
                     { color: "blue", style: { fontSize: 10 } },
-                    Ut(k.category)
+                    Dt(S.category)
                   ) : null,
-                  k.tags.includes("mcp") ? t.createElement(
+                  S.tags.includes("mcp") ? t.createElement(
                     g,
                     { color: "purple", style: { fontSize: 10 } },
                     "MCP"
@@ -16718,7 +16731,7 @@ function ld({
                 style: { fontSize: 12, margin: 0, lineHeight: 1.5 },
                 ellipsis: { rows: 3 }
               },
-              k.description
+              S.description
             ),
             t.createElement(
               "div",
@@ -16735,8 +16748,8 @@ function ld({
               t.createElement(
                 G,
                 { type: "secondary", style: { fontSize: 11 } },
-                k.tags.filter(
-                  (de) => de !== "agent" && de !== "template" && de !== "workspace"
+                S.tags.filter(
+                  (ce) => ce !== "agent" && ce !== "template" && ce !== "workspace"
                 ).slice(0, 3).join(" · ") || "人才模板"
               ),
               t.createElement(
@@ -16753,18 +16766,18 @@ function ld({
         )
       )
     ),
-    $t.length > Yn ? t.createElement(
+    Rt.length > It ? t.createElement(
       "div",
       { style: { textAlign: "center", marginTop: 16 } },
       t.createElement(
         c,
         {
-          onClick: () => na((k) => k + 24)
+          onClick: () => ra((S) => S + 24)
         },
         `显示更多人才（已显示 ${Math.min(
-          Yn,
-          $t.length
-        )} / ${$t.length}）`
+          It,
+          Rt.length
+        )} / ${Rt.length}）`
       )
     ) : null,
     // Info hint
@@ -16780,7 +16793,7 @@ function ld({
           background: "var(--app-fill-faint, #fafafa)"
         }
       },
-      $ ? t.createElement($, {
+      z ? t.createElement(z, {
         style: {
           fontSize: 24,
           color: "var(--app-card-muted, #bfbfbf)",
@@ -16793,7 +16806,7 @@ function ld({
         "人才市场来自 UGSci 官方源，自动同步更新"
       )
     )
-  ) : null, ho = [
+  ) : null, bo = [
     {
       key: "skills",
       label: t.createElement(
@@ -16802,7 +16815,7 @@ function ld({
         T ? t.createElement(T, { style: { fontSize: 14 } }) : null,
         "技能市场"
       ),
-      children: uo
+      children: mo
     },
     {
       key: "mcp",
@@ -16812,7 +16825,7 @@ function ld({
         W ? t.createElement(W, { style: { fontSize: 14 } }) : null,
         "MCP 市场"
       ),
-      children: go
+      children: fo
     },
     {
       key: "experts",
@@ -16822,7 +16835,7 @@ function ld({
         L ? t.createElement(L, { style: { fontSize: 14 } }) : null,
         "人才市场"
       ),
-      children: yo
+      children: ho
     }
   ];
   return t.createElement(
@@ -16840,54 +16853,54 @@ function ld({
             type: "primary",
             icon: R ? t.createElement(R) : void 0,
             onClick: () => {
-              xn(q, ge, {}), Zt(), pt(!0);
+              xn(), Zt(), mt(!0);
             },
-            loading: ve || ra || Le || tr || nr
+            loading: ve || aa || Ue || er || tr
           },
           "刷新"
         )
       )
     }),
-    t.createElement(S, {
-      items: ho,
+    t.createElement(k, {
+      items: bo,
       activeKey: D,
-      onChange: (k) => Y(k)
+      onChange: (S) => ee(S)
     }),
-    t.createElement(ad, {
-      manifestPath: io,
-      onClose: () => Sa(null)
+    t.createElement(sd, {
+      manifestPath: so,
+      onClose: () => ka(null)
     }),
     // Skill source config modal
-    t.createElement(ed, {
-      open: Js,
-      onClose: () => aa(!1),
-      sources: Ue,
-      onChange: (k) => {
-        Ge(k), Zt(k);
+    t.createElement(nd, {
+      open: Qs,
+      onClose: () => ia(!1),
+      sources: qe,
+      onChange: (S) => {
+        Be(S), Zt(S);
       }
     }),
     // MCP source config modal
-    t.createElement(Wa, {
-      open: Ks,
-      onClose: () => sa(!1),
-      sources: Qs,
-      onChange: (k) => ia(k),
+    t.createElement(Za, {
+      open: Xs,
+      onClose: () => oa(!1),
+      sources: Ks,
+      onChange: (S) => sa(S),
       type: "mcp"
     }),
     // MCP token config modal (for templates requiring secrets)
-    fo,
+    yo,
     // Expert source config modal
-    t.createElement(nd, {
-      open: eo,
+    t.createElement(ad, {
+      open: to,
       onClose: () => {
-        ca(!1), pt();
+        da(!1), mt();
       }
     }),
-    t.createElement(Wa, {
-      open: Ys,
-      onClose: () => la(!1),
-      sources: Xs,
-      onChange: (k) => oa(k),
+    t.createElement(Za, {
+      open: eo,
+      onClose: () => ca(!1),
+      sources: Ys,
+      onChange: (S) => la(S),
       type: "expert"
     }),
     // ── Agent Detail Modal (click card to view details, then create) ──
@@ -16928,15 +16941,15 @@ function ld({
               Je.category ? t.createElement(
                 g,
                 { color: "blue", style: { fontSize: 10 } },
-                Ut(Je.category)
+                Dt(Je.category)
               ) : null,
               ...Je.tags.filter(
-                (k) => k !== "agent" && k !== "template" && k !== "workspace"
+                (S) => S !== "agent" && S !== "template" && S !== "workspace"
               ).slice(0, 5).map(
-                (k) => t.createElement(
+                (S) => t.createElement(
                   g,
-                  { key: k, style: { fontSize: 10 } },
-                  k
+                  { key: S, style: { fontSize: 10 } },
+                  S
                 )
               )
             )
@@ -16960,12 +16973,12 @@ function ld({
             c,
             {
               type: "primary",
-              loading: rr,
-              disabled: rr,
+              loading: nr,
+              disabled: nr,
               icon: L ? t.createElement(L) : void 0,
               style: Xe,
               onClick: async () => {
-                await mo(Je), wn(null);
+                await po(Je), wn(null);
               }
             },
             Je.package_manifest ? "安装专家包" : "创建专家"
@@ -17053,10 +17066,10 @@ function ld({
             }
           },
           ...Object.entries(Je.drivers).map(
-            ([k, de]) => t.createElement(
+            ([S, ce]) => t.createElement(
               g,
-              { key: k, color: "cyan", style: { fontSize: 11 } },
-              `${k}${de && de.length > 0 ? ` (${de.join(", ")})` : ""}`
+              { key: S, color: "cyan", style: { fontSize: 11 } },
+              `${S}${ce && ce.length > 0 ? ` (${ce.join(", ")})` : ""}`
             )
           )
         )
@@ -17064,7 +17077,7 @@ function ld({
     ) : null
   );
 }
-function cd() {
+function ud() {
   try {
     const t = localStorage.getItem("language") || "";
     if (t) return t.split("-")[0];
@@ -17072,14 +17085,14 @@ function cd() {
   }
   return ((typeof navigator < "u" ? navigator.language : "") || "").split("-")[0] || "en";
 }
-const Xa = {
+const Ya = {
   zh: "您好，UGSci 智能助手在线。无论是油气藏分析、数值模拟还是工程决策，描述您的场景，我来交付结果。",
   en: "UGSci AI assistant is online. From reservoir analysis to numerical simulation and engineering decisions — describe your scenario and I'll deliver results.",
   ja: "UGSci AIアシスタントがオンラインです。油層解析、数値シミュレーション、エンジニアリングの意思決定など、シナリオを描写してください。結果をお届けします。",
   ru: "UGSci AI-ассистент онлайн. От анализа пласта до численного моделирования и инженерных решений — опишите свой сценарий, и я предоставлю результат.",
   vi: "Trợ lý AI UGSci đang trực tuyến. Từ phân tích mỏ, mô phỏng số đến ra quyết định kỹ thuật — mô tả kịch bản của bạn, tôi sẽ giao kết quả.",
   id: "Asisten AI UGSci sedang online. Dari analisis reservoir, simulasi numerik hingga keputusan engineering — jelaskan skenario Anda, saya akan memberikan hasilnya."
-}, Ya = {
+}, ei = {
   zh: {
     label: "能告诉我你都能做点什么吗？",
     value: "能告诉我你都能做点什么吗"
@@ -17105,19 +17118,19 @@ const Xa = {
     value: "Bisa cerita apa saja yang bisa Anda lakukan?"
   }
 };
-function dd() {
-  const e = z(), t = e.React, { useEffect: n, useRef: r } = t, a = e.useSelectedAgent ? e.useSelectedAgent() : { id: "default" }, i = (a == null ? void 0 : a.id) || "default", s = r(null), l = r(null);
+function md() {
+  const e = $(), t = e.React, { useEffect: n, useRef: r } = t, a = e.useSelectedAgent ? e.useSelectedAgent() : { id: "default" }, i = (a == null ? void 0 : a.id) || "default", s = r(null), l = r(null);
   return n(() => {
     if (s.current === i) return;
     s.current = i, Vn();
-    const o = cd(), d = Xa[o] || Xa.en, c = Ya[o] || Ya.en;
+    const o = ud(), d = Ya[o] || Ya.en, c = ei[o] || ei.en;
     let u = !1;
     return (async () => {
       var m, p;
       try {
         const b = await Zn(i);
         if (u) return;
-        const g = qo(b);
+        const g = Fo(b);
         if (l.current) {
           try {
             l.current();
@@ -17162,20 +17175,20 @@ function dd() {
     };
   }, [i]), null;
 }
-const ud = 256;
+const pd = 256;
 let Ke = {};
-const _r = /* @__PURE__ */ new Set(), Nn = () => _r.forEach((e) => e()), md = (e) => (_r.add(e), () => _r.delete(e)), fn = /* @__PURE__ */ new Map();
-function ei(e, t) {
+const Cr = /* @__PURE__ */ new Set(), Nn = () => Cr.forEach((e) => e()), gd = (e) => (Cr.add(e), () => Cr.delete(e)), fn = /* @__PURE__ */ new Map();
+function ti(e, t) {
   const n = [];
   for (const i of t) {
     if (!i) continue;
-    const s = Ke[jt(e, i)] || Object.values(Ke).find((l) => l.uiId === i);
+    const s = Ke[qt(e, i)] || Object.values(Ke).find((l) => l.uiId === i);
     s && n.push(s);
   }
   const r = `${e}::${t.join("\0")}`, a = fn.get(r);
   return a && a.length === n.length && a.every((i, s) => i === n[s]) ? a : (fn.set(r, n), n);
 }
-function jt(e, t) {
+function qt(e, t) {
   return `${e}::${t}`;
 }
 function Bn(e) {
@@ -17211,14 +17224,14 @@ function cn(e) {
     return null;
   }
 }
-const ti = /* @__PURE__ */ new Set([
+const ni = /* @__PURE__ */ new Set([
   "plugin_call_output",
   "function_call_output",
   "tool_call_output",
   "mcp_call_output",
   "component_call_output"
-]), dr = /* @__PURE__ */ new Set(["emit_ui_tree", "emit_ui_patch"]);
-function fs(e) {
+]), ur = /* @__PURE__ */ new Set(["emit_ui_tree", "emit_ui_patch"]);
+function ys(e) {
   var r, a, i, s;
   if (!Array.isArray(e)) return [];
   const t = [], n = (l, o = !1) => {
@@ -17231,7 +17244,7 @@ function fs(e) {
       }).filter((g) => !!g).map((g) => String(g)) : [];
       if (o && b.length) {
         const g = b.some(
-          (f) => dr.has(f)
+          (f) => ur.has(f)
         );
         for (const f of l) {
           const h = ((u = f == null ? void 0 : f.data) == null ? void 0 : u.output) ?? (f == null ? void 0 : f.output) ?? ((m = f == null ? void 0 : f.data) == null ? void 0 : m.result) ?? (f == null ? void 0 : f.result) ?? ((p = f == null ? void 0 : f.data) == null ? void 0 : p.content) ?? (f == null ? void 0 : f.content);
@@ -17248,12 +17261,12 @@ function fs(e) {
       const g = (Array.isArray(d.output) ? d.output : []).filter((y) => (y == null ? void 0 : y.type) === "text").map((y) => y.text), f = g.length ? g.join(`
 `) : d.output, h = g.length ? g : [typeof f == "string" ? f : JSON.stringify(f)];
       for (const y of h) {
-        const E = ln(y) || (dr.has(String(d.name || "")) ? cn(y) : null);
+        const E = ln(y) || (ur.has(String(d.name || "")) ? cn(y) : null);
         E && t.push(E);
       }
       return;
     }
-    const c = ti.has(String(d.type || ""));
+    const c = ni.has(String(d.type || ""));
     Object.entries(d).forEach(
       ([b, g]) => n(g, c && b === "content")
     );
@@ -17262,13 +17275,13 @@ function fs(e) {
   for (const l of e) {
     if (!l || typeof l != "object") continue;
     const o = l;
-    if (!ti.has(String(o.type || "")) || !Array.isArray(o.content))
+    if (!ni.has(String(o.type || "")) || !Array.isArray(o.content))
       continue;
     const d = o.content, c = (a = (r = d[0]) == null ? void 0 : r.data) == null ? void 0 : a.name;
     if (!c) continue;
     const u = (s = (i = d[1]) == null ? void 0 : i.data) == null ? void 0 : s.output;
     if (u == null) continue;
-    const m = typeof u == "string" ? u : JSON.stringify(u), p = ln(m) || (dr.has(String(c)) ? cn(m) : null);
+    const m = typeof u == "string" ? u : JSON.stringify(u), p = ln(m) || (ur.has(String(c)) ? cn(m) : null);
     p && t.push(p);
   }
   return Array.from(
@@ -17280,9 +17293,9 @@ function fs(e) {
     ).values()
   );
 }
-function ys(e) {
+function hs(e) {
   var s;
-  const t = jt(e.sessionId, e.uiId), n = Object.entries(Ke).filter(([, l]) => l.uiId === e.uiId).sort(([, l], [, o]) => o.revision - l.revision), r = Ke[t] || ((s = n[0]) == null ? void 0 : s[1]);
+  const t = qt(e.sessionId, e.uiId), n = Object.entries(Ke).filter(([, l]) => l.uiId === e.uiId).sort(([, l], [, o]) => o.revision - l.revision), r = Ke[t] || ((s = n[0]) == null ? void 0 : s[1]);
   if (r && e.revision < r.revision) return;
   const a = { ...Ke };
   for (const [l] of n) l !== t && delete a[l];
@@ -17290,11 +17303,11 @@ function ys(e) {
   const i = Object.entries(a).sort(
     ([, l], [, o]) => o.updatedAt - l.updatedAt
   );
-  Ke = Object.fromEntries(i.slice(0, ud)), Nn();
+  Ke = Object.fromEntries(i.slice(0, pd)), Nn();
 }
-function pd(e, t) {
-  for (const n of fs(t))
-    !n.ui_id || !n.tree || ys({
+function fd(e, t) {
+  for (const n of ys(t))
+    !n.ui_id || !n.tree || hs({
       schemaVersion: "1",
       uiId: n.ui_id,
       revision: n.revision || 1,
@@ -17304,11 +17317,11 @@ function pd(e, t) {
       updatedAt: Date.now()
     });
 }
-const hs = {
-  setSnapshot: ys,
+const bs = {
+  setSnapshot: hs,
   applyPatch(e, t, n, r) {
     var d, c;
-    const a = (d = window.QwenPaw) == null ? void 0 : d.host, i = r || ((c = a == null ? void 0 : a.getCurrentSessionId) == null ? void 0 : c.call(a)) || "", s = jt(i, e.ui_id), l = Ke[s] || Object.values(Ke).find((u) => u.uiId === e.ui_id);
+    const a = (d = window.QwenPaw) == null ? void 0 : d.host, i = r || ((c = a == null ? void 0 : a.getCurrentSessionId) == null ? void 0 : c.call(a)) || "", s = qt(i, e.ui_id), l = Ke[s] || Object.values(Ke).find((u) => u.uiId === e.ui_id);
     if (!l || n <= l.revision) return;
     Ke = {
       ...Object.fromEntries(
@@ -17319,7 +17332,7 @@ const hs = {
       [s]: { ...l, sessionId: i, tree: t, revision: n, updatedAt: Date.now() }
     }, Nn();
   },
-  getSnapshot: (e, t) => Ke[jt(e, t)],
+  getSnapshot: (e, t) => Ke[qt(e, t)],
   clearSession(e) {
     Ke = Object.fromEntries(
       Object.entries(Ke).filter(
@@ -17330,29 +17343,29 @@ const hs = {
       t.startsWith(`${e}::`) && fn.delete(t);
     Nn();
   },
-  hydrateFromMessages: pd
+  hydrateFromMessages: fd
 };
-function gd({ children: e }) {
+function yd({ children: e }) {
   return e;
 }
-function fd() {
-  return hs;
+function hd() {
+  return bs;
 }
-function yd(e, t) {
+function bd(e, t) {
   var i, s;
   const n = (s = (i = window.QwenPaw) == null ? void 0 : i.host) == null ? void 0 : s.React;
   if (!n) throw new Error("useGenUiSnapshots: host React not available");
   const r = t.join("\0"), a = r === "" ? [] : r.split("\0");
   return n.useSyncExternalStore(
-    md,
-    () => ei(e, a),
-    () => ei(e, a)
+    gd,
+    () => ti(e, a),
+    () => ti(e, a)
   );
 }
-function hd(e) {
-  hs.clearSession(e);
+function vd(e) {
+  bs.clearSession(e);
 }
-function bd() {
+function Ed() {
   Ke = {}, fn.clear(), Nn();
 }
 function dn(e) {
@@ -17377,7 +17390,7 @@ function dn(e) {
   }
   return e == null ? "" : JSON.stringify(e);
 }
-function vd(e) {
+function wd(e) {
   const t = e.data;
   if (!t) return { resultText: "", status: "calling", toolName: "" };
   const n = t.status || "calling", r = t.content;
@@ -17395,15 +17408,15 @@ function vd(e) {
   }
   return { resultText: "", status: n, toolName: s };
 }
-function ni(e) {
+function ri(e) {
   var p, b, g, f;
   const t = (p = window.QwenPaw) == null ? void 0 : p.host, n = t == null ? void 0 : t.React;
   if (!n) return null;
-  const { resultText: r, status: a, toolName: i } = vd(
+  const { resultText: r, status: a, toolName: i } = wd(
     e
   ), s = a === "in_progress" || a === "calling", l = a === "failed" || a === "error", o = ln(r), d = o ? null : cn(r);
   let c = 0;
-  (b = o == null ? void 0 : o.tree) != null && b.root && (c = bs(o.tree.root));
+  (b = o == null ? void 0 : o.tree) != null && b.root && (c = vs(o.tree.root));
   const u = i === "emit_ui_patch" || (o == null ? void 0 : o.kind) === "genui_patch", m = s ? u ? "📝 Patching UI Tree..." : "🎨 Generating UI Tree..." : l ? u ? "📝 UI Patch Error" : "🎨 UI Tree Error" : o ? u ? `📝 UI Patched (rev ${o.revision ?? "?"})` : `🎨 UI Tree (${c} nodes)` : u ? "📝 UI Patch" : "🎨 UI Tree";
   return n.createElement(
     "details",
@@ -17473,11 +17486,11 @@ function ni(e) {
     )
   );
 }
-function bs(e) {
+function vs(e) {
   if (!e || typeof e != "object") return 0;
   let t = 1;
   if (Array.isArray(e.children))
-    for (const n of e.children) t += bs(n);
+    for (const n of e.children) t += vs(n);
   return t;
 }
 function On(e) {
@@ -17502,7 +17515,7 @@ function On(e) {
   }
   return e == null ? "" : JSON.stringify(e);
 }
-function Ed(e) {
+function xd(e) {
   var s;
   const t = e.data;
   if (!t) return { resultText: "", status: "calling", toolName: "" };
@@ -17517,11 +17530,11 @@ function Ed(e) {
   }
   return { resultText: "", status: n, toolName: i };
 }
-function ri(e) {
+function ai(e) {
   var c;
   const t = (c = window.QwenPaw) == null ? void 0 : c.host, n = t == null ? void 0 : t.React;
   if (!n) return null;
-  const { resultText: r, status: a, toolName: i } = Ed(
+  const { resultText: r, status: a, toolName: i } = xd(
     e
   ), s = i === "get_genui_guide", l = a === "in_progress" || a === "calling";
   let o = s ? "GenUI 指南" : "组件目录", d = r;
@@ -17565,8 +17578,8 @@ function ri(e) {
     )
   );
 }
-const wd = /* @__PURE__ */ new Set(["send_message"]), ai = 1e4, xd = 500, ii = {};
-function Sd() {
+const Sd = /* @__PURE__ */ new Set(["send_message"]), ii = 1e4, kd = 500, si = {};
+function _d() {
   var e;
   try {
     const t = window.QwenPaw, n = (e = t == null ? void 0 : t.genui) == null ? void 0 : e.config;
@@ -17579,36 +17592,36 @@ function Sd() {
     }
   } catch {
   }
-  return new Set(wd);
+  return new Set(Sd);
 }
-function kd(e) {
-  const t = Date.now(), n = ii[e] || 0;
-  return t - n < xd ? (console.warn("[ugsci.genui] Action '" + e + "' throttled"), !0) : (ii[e] = t, !1);
+function Cd(e) {
+  const t = Date.now(), n = si[e] || 0;
+  return t - n < kd ? (console.warn("[ugsci.genui] Action '" + e + "' throttled"), !0) : (si[e] = t, !1);
 }
-function _d(e, t) {
+function Td(e, t) {
   return e.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (n, r) => {
     const a = t[r];
     return a == null ? "" : typeof a == "string" ? a : JSON.stringify(a);
   });
 }
-function Cr(e, t = {}) {
+function Tr(e, t = {}) {
   var i, s, l, o, d, c, u;
   let n;
   if (typeof e == "string") n = { type: e };
   else if (e && typeof e == "object") n = e;
   else return { ok: !1, message: "无效操作" };
-  const r = n.type === "submit_form" ? "send_message" : n.type, a = Sd();
+  const r = n.type === "submit_form" ? "send_message" : n.type, a = _d();
   if (!a.has(r))
     return console.warn(
       "[ugsci.genui] Action '" + n.type + "' not allowed (allowed: " + Array.from(a).join(", ") + ")"
     ), { ok: !1, message: "此操作未获允许" };
-  if (kd(r))
+  if (Cd(r))
     return { ok: !1, message: "操作过于频繁，请稍后重试" };
   if (r === "send_message") {
     const m = t.formValues || {};
     let p = ((i = n.payload) == null ? void 0 : i.content) || ((s = n.payload) == null ? void 0 : s.message) || "";
     const b = /\{\{\s*[\w.-]+\s*\}\}/.test(p);
-    return p = _d(p, m).trim(), p && !b && Object.keys(m).length > 0 && (p += `
+    return p = Td(p, m).trim(), p && !b && Object.keys(m).length > 0 && (p += `
 ${Object.entries(m).map(
       ([f, h]) => `${f}: ${typeof h == "string" ? h : JSON.stringify(h)}`
     ).join(`
@@ -17616,8 +17629,8 @@ ${Object.entries(m).map(
 ${Object.entries(m).map(
       ([h, y]) => `${h}: ${typeof y == "string" ? y : JSON.stringify(y)}`
     ).join(`
-`)}`), !p || !p.trim() ? (console.warn("[ugsci.genui] send_message: content is empty"), { ok: !1, message: "消息内容为空" }) : p.length > ai ? (console.warn(
-      "[ugsci.genui] send_message: content length " + p.length + " exceeds max " + ai
+`)}`), !p || !p.trim() ? (console.warn("[ugsci.genui] send_message: content is empty"), { ok: !1, message: "消息内容为空" }) : p.length > ii ? (console.warn(
+      "[ugsci.genui] send_message: content length " + p.length + " exceeds max " + ii
     ), { ok: !1, message: "消息内容过长" }) : !((d = (o = (l = window.QwenPaw) == null ? void 0 : l.chat) == null ? void 0 : o.sendMessage) != null && d.call(o, p)) ? (console.info(
       "[ugsci.genui] send_message: could not find chat sender, content:",
       p
@@ -17629,49 +17642,49 @@ ${Object.entries(m).map(
   }
   return { ok: !1, message: "尚未实现此操作" };
 }
-const it = /* @__PURE__ */ new Map(), yn = /* @__PURE__ */ new Map(), Cd = 128, Mn = /* @__PURE__ */ new Map();
+const lt = /* @__PURE__ */ new Map(), yn = /* @__PURE__ */ new Map(), Md = 128, Mn = /* @__PURE__ */ new Map();
 function Hn(e) {
   return e.startsWith("http://") || e.startsWith("https://") || e.startsWith("data:") || e.startsWith("blob:");
 }
-function Td(e) {
+function Id(e) {
   return e ? !!(e.startsWith("/") || /^[A-Za-z]:[\\/]/.test(e) || e.startsWith("\\\\")) : !1;
 }
-function Md(e) {
+function Ad(e) {
   return e.startsWith("workspace://");
 }
-function Id(e) {
-  return Md(e) ? e.slice(12) : e;
+function $d(e) {
+  return Ad(e) ? e.slice(12) : e;
 }
-async function Ad(e) {
+async function zd(e) {
   if (!e) return null;
   if (Hn(e)) return e;
-  if (it.has(e))
-    return it.get(e) ?? null;
+  if (lt.has(e))
+    return lt.get(e) ?? null;
   if (Mn.has(e))
     return Mn.get(e);
-  const t = $d(e);
+  const t = Rd(e);
   Mn.set(e, t);
   try {
     const n = await t;
-    if (!it.has(e) && it.size >= Cd) {
-      const r = it.keys().next().value;
+    if (!lt.has(e) && lt.size >= Md) {
+      const r = lt.keys().next().value;
       if (r !== void 0) {
-        const a = it.get(r);
-        a != null && a.startsWith("blob:") && URL.revokeObjectURL(a), it.delete(r);
+        const a = lt.get(r);
+        a != null && a.startsWith("blob:") && URL.revokeObjectURL(a), lt.delete(r);
       }
     }
-    return it.set(e, n), n && yn.delete(e), n;
+    return lt.set(e, n), n && yn.delete(e), n;
   } finally {
     Mn.delete(e);
   }
 }
-async function $d(e) {
+async function Rd(e) {
   const t = window.QwenPaw, n = t == null ? void 0 : t.host;
   if (!n) {
     const a = "宿主媒体 API 不可用。请在 QwenPaw 工作区中打开此内容，或改用 http(s)、data、blob URL。";
     return yn.set(e, a), console.warn("[ugsci.genui]", a), null;
   }
-  const r = Id(e);
+  const r = $d(e);
   if (typeof n.resolveWorkspaceBlob == "function")
     try {
       const a = await n.resolveWorkspaceBlob(r);
@@ -17680,7 +17693,7 @@ async function $d(e) {
       console.warn("[ugsci.genui] host.resolveWorkspaceBlob failed:", a);
     }
   try {
-    return await zd(r, n);
+    return await Ld(r, n);
   } catch (a) {
     const i = a instanceof Error ? a.message : String(a);
     return yn.set(
@@ -17692,10 +17705,10 @@ async function $d(e) {
     ), null;
   }
 }
-async function zd(e, t) {
+async function Ld(e, t) {
   let n = null;
   const r = t == null ? void 0 : t.workspaceApi, a = t == null ? void 0 : t.chatApi;
-  if (Td(e) && (a != null && a.filePreviewUrl) ? n = a.filePreviewUrl(e) : r != null && r.getBinaryFileUrl && (n = r.getBinaryFileUrl(e)), !n)
+  if (Id(e) && (a != null && a.filePreviewUrl) ? n = a.filePreviewUrl(e) : r != null && r.getBinaryFileUrl && (n = r.getBinaryFileUrl(e)), !n)
     throw new Error(
       "宿主未提供 workspaceApi.getBinaryFileUrl 或 chatApi.filePreviewUrl"
     );
@@ -17712,22 +17725,22 @@ async function zd(e, t) {
   const o = await l.blob();
   return URL.createObjectURL(o);
 }
-function si(e) {
-  return e ? Hn(e) ? e : it.get(e) ?? null : null;
-}
 function oi(e) {
+  return e ? Hn(e) ? e : lt.get(e) ?? null : null;
+}
+function li(e) {
   return yn.get(e) ?? null;
 }
-function Rd() {
-  for (const e of it.values())
+function Pd() {
+  for (const e of lt.values())
     if (e && e.startsWith("blob:"))
       try {
         URL.revokeObjectURL(e);
       } catch {
       }
-  it.clear(), yn.clear();
+  lt.clear(), yn.clear();
 }
-const vs = [
+const Es = [
   "Input",
   "NumberInput",
   "Select",
@@ -17735,7 +17748,7 @@ const vs = [
   "Switch",
   "Slider",
   "FileInput"
-], Rt = [
+], Pt = [
   "#1677ff",
   "#52c41a",
   "#faad14",
@@ -17743,13 +17756,13 @@ const vs = [
   "#722ed1",
   "#13c2c2",
   "#eb2f96"
-], Ld = /* @__PURE__ */ new Set([
+], Od = /* @__PURE__ */ new Set([
   "Button",
   "InteractiveButton",
   "ToggleButton",
   "LinkButton"
 ]);
-function Te(e) {
+function Ce(e) {
   return typeof e == "string" ? e : e == null ? "" : String(e);
 }
 function nt(e) {
@@ -17767,45 +17780,45 @@ function un(e) {
   return !!e;
 }
 function hn(e) {
-  const t = e.props || {}, n = Te(t.name);
+  const t = e.props || {}, n = Ce(t.name);
   if (n) return n;
-  const r = Te(t.label), a = r.match(/^\s*([a-e])(?:\b|\s|（|\()/i);
-  return a ? a[1].toLowerCase() : r || Te(e.nodeId);
-}
-function Es(e) {
-  return vs.includes(e);
+  const r = Ce(t.label), a = r.match(/^\s*([a-e])(?:\b|\s|（|\()/i);
+  return a ? a[1].toLowerCase() : r || Ce(e.nodeId);
 }
 function ws(e) {
+  return Es.includes(e);
+}
+function xs(e) {
   return Math.min(Math.max(nt(e) || 2, 1), 4);
 }
-function Pd(e, t, n = 6) {
+function Nd(e, t, n = 6) {
   const r = nt(e);
   return Math.min(Math.max(r > 0 ? r : t, 1), n);
 }
-function Od(e) {
-  const n = (Te(e) || "16:9").split(":"), r = Number(n[0]), a = Number(n[1]);
+function Bd(e) {
+  const n = (Ce(e) || "16:9").split(":"), r = Number(n[0]), a = Number(n[1]);
   return r > 0 && a > 0 ? `${r} / ${a}` : "16 / 9";
 }
-function Nd(e) {
-  return /^https?:\/\//i.test(Te(e).trim());
+function Hd(e) {
+  return /^https?:\/\//i.test(Ce(e).trim());
 }
 function tt(e, t) {
   const n = {}, r = `${nt(t.gap) || 12}px`;
   if (e === "Stack")
     n.display = "flex", n.flexDirection = "column", n.gap = r, t.padding != null && (n.padding = `${nt(t.padding)}px`);
   else if (e === "Row")
-    n.display = "flex", n.flexDirection = "row", n.gap = r, t.align && (n.alignItems = Te(t.align)), t.justify && (n.justifyContent = Te(t.justify));
+    n.display = "flex", n.flexDirection = "row", n.gap = r, t.align && (n.alignItems = Ce(t.align)), t.justify && (n.justifyContent = Ce(t.justify));
   else if (e === "Grid" || e === "FeatureGrid" || e === "KpiBoard" || e === "ImageGallery") {
     const a = e === "KpiBoard" ? 3 : e === "FeatureGrid" ? 2 : e === "ImageGallery" ? 3 : 2, i = e === "FeatureGrid" ? 4 : 6;
-    n.display = "grid", n.gridTemplateColumns = `repeat(${Pd(
+    n.display = "grid", n.gridTemplateColumns = `repeat(${Nd(
       t.columns,
       a,
       i
     )}, minmax(0, 1fr))`, n.gap = e === "ImageGallery" ? `${nt(t.gap) || 8}px` : r;
-  } else e === "ScrollArea" ? (n.maxHeight = `${nt(t.maxHeight) || 300}px`, n.overflowY = "auto", t.padding != null && (n.padding = `${nt(t.padding)}px`)) : e === "AspectBox" ? (n.aspectRatio = Od(t.ratio), n.overflow = "hidden", n.borderRadius = "8px", n.display = "flex", n.justifyContent = "center", n.alignItems = "center") : e === "Spacer" && (n.height = `${nt(t.size) || 16}px`);
+  } else e === "ScrollArea" ? (n.maxHeight = `${nt(t.maxHeight) || 300}px`, n.overflowY = "auto", t.padding != null && (n.padding = `${nt(t.padding)}px`)) : e === "AspectBox" ? (n.aspectRatio = Bd(t.ratio), n.overflow = "hidden", n.borderRadius = "8px", n.display = "flex", n.justifyContent = "center", n.alignItems = "center") : e === "Spacer" && (n.height = `${nt(t.size) || 16}px`);
   return n;
 }
-function Vr(e, t) {
+function Fr(e, t) {
   function n(u) {
     return typeof u == "string" ? u : u == null ? "" : String(u);
   }
@@ -17859,7 +17872,7 @@ function Vr(e, t) {
     empty: o.length === 0 || c.length === 0
   };
 }
-function xs(e, t, n = 640) {
+function Ss(e, t, n = 640) {
   const r = [
     "#1677ff",
     "#52c41a",
@@ -17883,19 +17896,19 @@ function xs(e, t, n = 640) {
     const p = t.series[0].values.map((E) => Math.abs(E)), b = p.reduce((E, v) => E + v, 0) || 1, g = n / 2, f = a / 2, h = Math.min(n, a) / 2 - 20;
     let y = -Math.PI / 2;
     if (p.forEach((E, v) => {
-      const S = E / b * Math.PI * 2, B = g + h * Math.cos(y), N = f + h * Math.sin(y), w = g + h * Math.cos(y + S), x = f + h * Math.sin(y + S), R = document.createElementNS(i.namespaceURI, "path");
+      const k = E / b * Math.PI * 2, B = g + h * Math.cos(y), N = f + h * Math.sin(y), w = g + h * Math.cos(y + k), x = f + h * Math.sin(y + k), R = document.createElementNS(i.namespaceURI, "path");
       R.setAttribute(
         "d",
-        `M ${g} ${f} L ${B} ${N} A ${h} ${h} 0 ${S > Math.PI ? 1 : 0} 1 ${w} ${x} Z`
-      ), R.setAttribute("fill", r[v % r.length]), i.appendChild(R), y += S;
+        `M ${g} ${f} L ${B} ${N} A ${h} ${h} 0 ${k > Math.PI ? 1 : 0} 1 ${w} ${x} Z`
+      ), R.setAttribute("fill", r[v % r.length]), i.appendChild(R), y += k;
     }), e.appendChild(i), t.showLegend) {
       const E = document.createElement("div");
-      E.className = "legend", p.forEach((v, S) => {
+      E.className = "legend", p.forEach((v, k) => {
         const B = document.createElement("span"), N = document.createElement("i");
-        N.style.background = r[S % r.length], B.append(
+        N.style.background = r[k % r.length], B.append(
           N,
           document.createTextNode(
-            `${t.categories[S] || `#${S + 1}`}: ${v}`
+            `${t.categories[k] || `#${k + 1}`}: ${v}`
           )
         ), E.appendChild(B);
       }), e.appendChild(E);
@@ -17907,11 +17920,11 @@ function xs(e, t, n = 640) {
     const g = r[b % r.length];
     if (t.chartType === "bar") {
       const y = (n - 50) / Math.max(t.categories.length, 1), E = Math.max(1, y / t.series.length - 3);
-      p.values.forEach((v, S) => {
+      p.values.forEach((v, k) => {
         const B = document.createElementNS(i.namespaceURI, "rect"), N = Math.min(c(v), c(0)), w = Math.max(c(v), c(0));
         B.setAttribute(
           "x",
-          String(30 + S * y + b * (E + 2))
+          String(30 + k * y + b * (E + 2))
         ), B.setAttribute("y", String(N)), B.setAttribute("width", String(E)), B.setAttribute("height", String(Math.max(1, w - N))), B.setAttribute("fill", g), i.appendChild(B);
       });
       return;
@@ -17929,7 +17942,7 @@ function xs(e, t, n = 640) {
     }), e.appendChild(p);
   }
 }
-const Bd = {
+const Ud = {
   check: ["M20 6 9 17l-5-5"],
   warning: [
     "M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z",
@@ -17951,7 +17964,7 @@ const Bd = {
     "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z",
     "M8 14l2.5-3 2.5 3 3.5-4.5L20 16"
   ]
-}, Hd = {
+}, jd = {
   check: "check",
   success: "check",
   "check-circle": "check",
@@ -17971,14 +17984,14 @@ const Bd = {
   photo: "image",
   picture: "image"
 };
-function Ss(e) {
-  const t = Te(e).trim();
+function ks(e) {
+  const t = Ce(e).trim();
   if (!t) return { kind: "empty" };
-  const n = t.toLowerCase().replace(/\s+/g, "-"), r = Hd[n];
-  return r ? { kind: "svg", paths: Bd[r] } : /^[\w.-]+$/.test(t) ? { kind: "empty" } : t.length <= 8 ? { kind: "emoji", text: t.slice(0, 8) } : { kind: "empty" };
+  const n = t.toLowerCase().replace(/\s+/g, "-"), r = jd[n];
+  return r ? { kind: "svg", paths: Ud[r] } : /^[\w.-]+$/.test(t) ? { kind: "empty" } : t.length <= 8 ? { kind: "emoji", text: t.slice(0, 8) } : { kind: "empty" };
 }
-function Ud(e, t, n = {}) {
-  const r = Ss(t), a = n.size && n.size > 0 ? n.size : 16;
+function Dd(e, t, n = {}) {
+  const r = ks(t), a = n.size && n.size > 0 ? n.size : 16;
   if (e.setAttribute("aria-hidden", "true"), e.replaceChildren(), r.kind === "emoji") {
     e.textContent = r.text, e.style.fontSize = `${a}px`, n.color && (e.style.color = n.color);
     return;
@@ -17992,19 +18005,19 @@ function Ud(e, t, n = {}) {
   }
   e.appendChild(i);
 }
-let ur = null;
+let mr = null;
 function Jn(e) {
-  return ur || (ur = e.createContext(null)), ur;
+  return mr || (mr = e.createContext(null)), mr;
 }
-function ks(e, t = {}) {
-  if (Es(e.kind)) {
+function _s(e, t = {}) {
+  if (ws(e.kind)) {
     const n = e.props || {}, r = n.value ?? n.checked;
     r !== void 0 && (t[hn(e)] = r);
   }
-  for (const n of e.children || []) ks(n, t);
+  for (const n of e.children || []) _s(n, t);
   return t;
 }
-function jd({
+function qd({
   node: e,
   children: t,
   onValuesChange: n
@@ -18012,7 +18025,7 @@ function jd({
   var o, d;
   const r = (d = (o = window.QwenPaw) == null ? void 0 : o.host) == null ? void 0 : d.React;
   if (!r) return null;
-  const a = r.useMemo(() => ks(e), [e]), [i, s] = r.useState(
+  const a = r.useMemo(() => _s(e), [e]), [i, s] = r.useState(
     a
   );
   r.useEffect(
@@ -18037,10 +18050,10 @@ function jd({
     t
   );
 }
-const ae = (e) => typeof e == "string" ? e : e != null ? String(e) : "", ft = (e) => typeof e == "number" ? e : typeof e == "string" && Number(e) || 0, yt = (e) => !!e, an = (e) => Array.isArray(e) ? e : [], Dd = (e, t) => {
+const ie = (e) => typeof e == "string" ? e : e != null ? String(e) : "", ft = (e) => typeof e == "number" ? e : typeof e == "string" && Number(e) || 0, yt = (e) => !!e, an = (e) => Array.isArray(e) ? e : [], Vd = (e, t) => {
   const n = Object.keys(e), r = Object.keys(t);
   return n.length === r.length && n.every((a) => Object.is(e[a], t[a]));
-}, li = {
+}, ci = {
   xs: "12px",
   sm: "13px",
   base: "14px",
@@ -18052,27 +18065,27 @@ const ae = (e) => typeof e == "string" ? e : e != null ? String(e) : "", ft = (e
   success: "var(--ant-color-success, #52c41a)",
   warning: "var(--ant-color-warning, #faad14)",
   error: "var(--ant-color-error, #ff4d4f)"
-}, qd = new Set(vs);
-function Vd(e) {
+}, Fd = new Set(Es);
+function Gd(e) {
   const t = [], n = (r) => {
-    qd.has(r.kind) && t.push(r);
+    Fd.has(r.kind) && t.push(r);
     for (const a of r.children || []) n(a);
   };
   for (const r of e.children || []) n(r);
   return t;
 }
-let mr = null;
-function Fr(e) {
-  return mr || (mr = e.createContext(null)), mr;
+let pr = null;
+function Gr(e) {
+  return pr || (pr = e.createContext(null)), pr;
 }
-function Fd({ node: e }) {
+function Wd({ node: e }) {
   var b;
   const t = (b = window.QwenPaw) == null ? void 0 : b.host, n = t == null ? void 0 : t.React, r = (t == null ? void 0 : t.antd) || {};
   if (!n) return null;
   const a = e.props || {}, i = n.useContext(Jn(n)), [s, l] = n.useState({}), [o, d] = n.useState(
     null
   ), c = n.useMemo(
-    () => Vd(e),
+    () => Gd(e),
     [e]
   ), u = n.useMemo(() => {
     const g = {};
@@ -18089,7 +18102,7 @@ function Fd({ node: e }) {
         ...g,
         ...(i == null ? void 0 : i.values) || {}
       };
-      return Dd(g, f) ? g : f;
+      return Vd(g, f) ? g : f;
     }),
     [u, i == null ? void 0 : i.values]
   );
@@ -18110,26 +18123,26 @@ function Fd({ node: e }) {
       var v;
       return (v = E.props) == null ? void 0 : v.required;
     }).find((E) => {
-      const v = hn(E), S = s[v];
-      return S == null || S === "" || Array.isArray(S) && S.length === 0;
+      const v = hn(E), k = s[v];
+      return k == null || k === "" || Array.isArray(k) && k.length === 0;
     });
     if (g) {
       d({
         ok: !1,
-        message: `${ae((h = g.props) == null ? void 0 : h.label) || ae((y = g.props) == null ? void 0 : y.name) || "必填项"}不能为空`
+        message: `${ie((h = g.props) == null ? void 0 : h.label) || ie((y = g.props) == null ? void 0 : y.name) || "必填项"}不能为空`
       });
       return;
     }
     const f = a.action && typeof a.action == "object" ? a.action : { type: "submit_form", payload: {} };
     d(
-      Cr(f, {
+      Tr(f, {
         formValues: s,
-        formId: ae(a.formId) || e.nodeId
+        formId: ie(a.formId) || e.nodeId
       })
     );
   };
   return n.createElement(
-    Fr(n).Provider,
+    Gr(n).Provider,
     { value: m },
     n.createElement(
       "div",
@@ -18137,7 +18150,7 @@ function Fd({ node: e }) {
       a.title ? n.createElement(
         "div",
         { style: { fontWeight: 600, marginBottom: 8 } },
-        ae(a.title)
+        ie(a.title)
       ) : null,
       ...(e.children || []).map(
         (g, f) => n.createElement(bn(n), {
@@ -18153,7 +18166,7 @@ function Fd({ node: e }) {
           style: { marginTop: 8 },
           onClick: p
         },
-        ae(a.submitLabel) || "提交"
+        ie(a.submitLabel) || "提交"
       ),
       o ? n.createElement(
         "div",
@@ -18170,18 +18183,18 @@ function Fd({ node: e }) {
     )
   );
 }
-function Gd({
+function Zd({
   node: e,
   fieldType: t
 }) {
   var h, y, E;
   const n = (h = window.QwenPaw) == null ? void 0 : h.host, r = n == null ? void 0 : n.React, a = (n == null ? void 0 : n.antd) || {};
   if (!r) return null;
-  const i = e.props || {}, s = r.useContext(Fr(r)), l = r.useContext(Jn(r)), o = s || l, [d, c] = r.useState(
+  const i = e.props || {}, s = r.useContext(Gr(r)), l = r.useContext(Jn(r)), o = s || l, [d, c] = r.useState(
     i.value ?? i.checked ?? ""
   ), u = hn(e), m = i.value ?? i.checked ?? "", p = o ? ((y = o.values) == null ? void 0 : y[u]) ?? m : d, b = (v) => {
-    const S = v != null && v.target ? t === "Switch" ? v.target.checked : v.target.value : v;
-    o ? o.setValue(u, S) : c(S);
+    const k = v != null && v.target ? t === "Switch" ? v.target.checked : v.target.value : v;
+    o ? o.setValue(u, k) : c(k);
   }, g = (v) => r.createElement(
     "div",
     {
@@ -18195,7 +18208,7 @@ function Gd({
     i.label && t !== "Switch" ? r.createElement(
       "label",
       { style: { fontSize: 12, color: ze.muted } },
-      ae(i.label),
+      ie(i.label),
       i.required ? r.createElement(
         "span",
         { style: { color: ze.error } },
@@ -18206,13 +18219,13 @@ function Gd({
     i.description ? r.createElement(
       "span",
       { style: { fontSize: 11, color: ze.muted } },
-      ae(i.description)
+      ie(i.description)
     ) : null
-  ), f = ae(i.label) || ae(i.placeholder) || u;
+  ), f = ie(i.label) || ie(i.placeholder) || u;
   return t === "Input" ? g(
     r.createElement(a.Input || "input", {
       "aria-label": f,
-      placeholder: ae(i.placeholder),
+      placeholder: ie(i.placeholder),
       value: p,
       onChange: b,
       size: "small"
@@ -18231,7 +18244,7 @@ function Gd({
   ) : t === "Textarea" ? g(
     r.createElement(((E = a.Input) == null ? void 0 : E.TextArea) || "textarea", {
       "aria-label": f,
-      placeholder: ae(i.placeholder),
+      placeholder: ie(i.placeholder),
       value: p,
       rows: ft(i.rows) || 3,
       onChange: b,
@@ -18242,22 +18255,22 @@ function Gd({
       a.Select || "select",
       {
         "aria-label": f,
-        placeholder: ae(i.placeholder),
+        placeholder: ie(i.placeholder),
         value: p || void 0,
         onChange: b,
         size: "small",
         style: { width: "100%" }
       },
       an(i.options).map(
-        (v, S) => {
+        (v, k) => {
           var B;
           return r.createElement(
             ((B = a.Select) == null ? void 0 : B.Option) || "option",
             {
-              key: S,
-              value: ae(typeof v == "object" ? v.value : v)
+              key: k,
+              value: ie(typeof v == "object" ? v.value : v)
             },
-            ae(typeof v == "object" ? v.label : v)
+            ie(typeof v == "object" ? v.label : v)
           );
         }
       )
@@ -18271,7 +18284,7 @@ function Gd({
       onChange: b,
       size: "small"
     }),
-    r.createElement("span", null, ae(i.label))
+    r.createElement("span", null, ie(i.label))
   ) : t === "Slider" ? g(
     r.createElement(
       "div",
@@ -18288,7 +18301,7 @@ function Gd({
       r.createElement(
         "span",
         { style: { minWidth: 32, fontSize: 12 } },
-        ae(p)
+        ie(p)
       )
     )
   ) : t === "FileInput" ? r.createElement(
@@ -18301,23 +18314,23 @@ function Gd({
         cursor: "pointer"
       }
     },
-    r.createElement("span", null, ae(i.label) || "选择文件"),
+    r.createElement("span", null, ie(i.label) || "选择文件"),
     r.createElement("input", {
       type: "file",
       multiple: yt(i.multiple),
-      accept: ae(i.accept) || void 0,
+      accept: ie(i.accept) || void 0,
       onChange: (v) => o == null ? void 0 : o.setValue(
         u,
-        Array.from(v.target.files || []).map((S) => ({
-          name: S.name,
-          size: S.size,
-          type: S.type
+        Array.from(v.target.files || []).map((k) => ({
+          name: k.name,
+          size: k.size,
+          type: k.type
         }))
       )
     })
   ) : null;
 }
-function pr({
+function gr({
   node: e,
   link: t = !1,
   toggle: n = !1
@@ -18325,16 +18338,16 @@ function pr({
   var p;
   const r = (p = window.QwenPaw) == null ? void 0 : p.host, a = r == null ? void 0 : r.React, i = (r == null ? void 0 : r.antd) || {};
   if (!a) return null;
-  const s = e.props || {}, l = a.useContext(Fr(a)), [o, d] = a.useState(yt(s.checked)), [c, u] = a.useState(
+  const s = e.props || {}, l = a.useContext(Gr(a)), [o, d] = a.useState(yt(s.checked)), [c, u] = a.useState(
     null
   ), m = () => {
     n && d((b) => !b), s.action && typeof s.action == "object" ? u(
-      Cr(s.action, {
+      Tr(s.action, {
         formValues: l == null ? void 0 : l.values,
         formId: l ? "form" : void 0
       })
     ) : t && typeof s.href == "string" && u(
-      Cr({ type: "open_url", payload: { url: s.href } })
+      Tr({ type: "open_url", payload: { url: s.href } })
     );
   };
   return a.createElement(
@@ -18343,13 +18356,13 @@ function pr({
     a.createElement(
       i.Button || "button",
       {
-        type: t ? "link" : (n ? o : ae(s.variant) === "primary") ? "primary" : "default",
+        type: t ? "link" : (n ? o : ie(s.variant) === "primary") ? "primary" : "default",
         size: "small",
         disabled: yt(s.disabled),
         loading: yt(s.loading),
         onClick: m
       },
-      ae(s.label) || "Action"
+      ie(s.label) || "Action"
     ),
     c ? a.createElement(
       "span",
@@ -18364,9 +18377,9 @@ function pr({
     ) : null
   );
 }
-let ci = null, In = null;
-function Wd(e) {
-  return In && ci === e || (ci = e, In = class extends e.Component {
+let di = null, In = null;
+function Jd(e) {
+  return In && di === e || (di = e, In = class extends e.Component {
     constructor(n) {
       super(n), this.state = { hasError: !1 };
     }
@@ -18401,12 +18414,12 @@ function Wd(e) {
     }
   }), In;
 }
-function Zd({ node: e }) {
+function Qd({ node: e }) {
   var o;
   const t = (o = window.QwenPaw) == null ? void 0 : o.host;
   if (!(t != null && t.React)) return null;
   const n = t.React, r = t.antd || {}, a = bn(n), i = e.props || {}, s = e.children || [];
-  return Qd(
+  return Xd(
     n,
     r,
     e,
@@ -18417,14 +18430,14 @@ function Zd({ node: e }) {
     )
   );
 }
-let An = null, di = null;
+let An = null, ui = null;
 function bn(e) {
-  return An && di === e || (An = e.memo(
-    Zd,
+  return An && ui === e || (An = e.memo(
+    Qd,
     (t, n) => t.node === n.node
-  ), di = e), An;
+  ), ui = e), An;
 }
-function Jd({
+function Kd({
   node: e
 }) {
   var r;
@@ -18432,12 +18445,12 @@ function Jd({
   if (!(t != null && t.React)) return null;
   const n = t.React;
   return n.createElement(
-    Wd(n),
+    Jd(n),
     { node: e },
     n.createElement(bn(n), { node: e })
   );
 }
-function Qd(e, t, n, r, a, i) {
+function Xd(e, t, n, r, a, i) {
   var s, l;
   switch (n.kind) {
     // ── Layout ───────────────────────────────────────────────────────────
@@ -18479,16 +18492,16 @@ function Qd(e, t, n, r, a, i) {
         "div",
         {
           style: {
-            fontSize: li[ae(r.size)] || li.base,
-            color: ze[ae(r.color)] || ze.default,
+            fontSize: ci[ie(r.size)] || ci.base,
+            color: ze[ie(r.color)] || ze.default,
             fontWeight: yt(r.bold) ? "bold" : "normal",
             lineHeight: 1.6
           }
         },
-        ae(r.value)
+        ie(r.value)
       );
     case "Heading": {
-      const o = ws(r.level), d = {
+      const o = xs(r.level), d = {
         1: "24px",
         2: "20px",
         3: "18px",
@@ -18499,13 +18512,13 @@ function Qd(e, t, n, r, a, i) {
         {
           style: { fontSize: d[o], fontWeight: "bold", margin: "4px 0" }
         },
-        ae(r.value)
+        ie(r.value)
       );
     }
     case "Divider":
       return e.createElement(
         t.Divider || "hr",
-        r.label ? { children: ae(r.label) } : {}
+        r.label ? { children: ie(r.label) } : {}
       );
     case "Markdown": {
       const o = (s = window.QwenPaw) == null ? void 0 : s.host, d = o == null ? void 0 : o.ReactMarkdown;
@@ -18515,7 +18528,7 @@ function Qd(e, t, n, r, a, i) {
           "div",
           { className: "qwenpaw-genui-markdown" },
           e.createElement(d, {
-            children: ae(r.content || r.value),
+            children: ie(r.content || r.value),
             remarkPlugins: c
           })
         );
@@ -18523,7 +18536,7 @@ function Qd(e, t, n, r, a, i) {
       return e.createElement(
         "div",
         { style: { whiteSpace: "pre-wrap", lineHeight: 1.6 } },
-        ae(r.content || r.value)
+        ie(r.content || r.value)
       );
     }
     case "CodeBlock":
@@ -18539,7 +18552,7 @@ function Qd(e, t, n, r, a, i) {
             fontFamily: "monospace"
           }
         },
-        ae(r.code)
+        ie(r.code)
       );
     case "SectionHeader":
       return e.createElement(
@@ -18552,19 +18565,19 @@ function Qd(e, t, n, r, a, i) {
             marginBottom: 8
           }
         },
-        r.icon ? e.createElement("span", { style: { fontSize: 20 } }, ae(r.icon)) : null,
+        r.icon ? e.createElement("span", { style: { fontSize: 20 } }, ie(r.icon)) : null,
         e.createElement(
           "div",
           null,
           e.createElement(
             "div",
             { style: { fontSize: 16, fontWeight: 600 } },
-            ae(r.title)
+            ie(r.title)
           ),
           r.subtitle ? e.createElement(
             "div",
             { style: { fontSize: 12, color: ze.muted } },
-            ae(r.subtitle)
+            ie(r.subtitle)
           ) : null
         )
       );
@@ -18588,12 +18601,12 @@ function Qd(e, t, n, r, a, i) {
             e.createElement(
               "span",
               { style: { color: ze.muted, fontSize: 13 } },
-              ae(d.key)
+              ie(d.key)
             ),
             e.createElement(
               "span",
               { style: { fontWeight: 500, fontSize: 13 } },
-              ae(d.value)
+              ie(d.value)
             )
           )
         )
@@ -18602,13 +18615,13 @@ function Qd(e, t, n, r, a, i) {
     // ── Status / Display ────────────────────────────────────────────────
     case "Badge":
       return e.createElement(t.Tag || "span", {
-        color: ae(r.variant) || "default",
-        children: ae(r.value)
+        color: ie(r.variant) || "default",
+        children: ie(r.value)
       });
     case "Tag":
       return e.createElement(t.Tag || "span", {
-        color: ae(r.color) || "default",
-        children: ae(r.label)
+        color: ie(r.color) || "default",
+        children: ie(r.label)
       });
     case "Stat":
       return e.createElement(
@@ -18617,22 +18630,22 @@ function Qd(e, t, n, r, a, i) {
         e.createElement(
           "span",
           { style: { fontSize: 12, color: ze.muted } },
-          ae(r.label)
+          ie(r.label)
         ),
         e.createElement(
           "span",
           { style: { fontSize: 20, fontWeight: "bold" } },
-          ae(r.value)
+          ie(r.value)
         ),
         r.delta ? e.createElement(
           "span",
           {
             style: {
               fontSize: 12,
-              color: ae(r.trend) === "up" ? ze.success : ae(r.trend) === "down" ? ze.error : ze.muted
+              color: ie(r.trend) === "up" ? ze.success : ie(r.trend) === "down" ? ze.error : ze.muted
             }
           },
-          ae(r.delta)
+          ie(r.delta)
         ) : null
       );
     case "Progress":
@@ -18656,13 +18669,13 @@ function Qd(e, t, n, r, a, i) {
       );
     }
     case "Avatar":
-      return e.createElement(Xd, {
-        src: ae(r.src),
-        name: ae(r.name),
+      return e.createElement(eu, {
+        src: ie(r.src),
+        name: ie(r.name),
         size: ft(r.size) || 32
       });
     case "Icon": {
-      const o = Ss(r.name), d = ft(r.size) || 16, c = ze[ae(r.color)] || ze.default;
+      const o = ks(r.name), d = ft(r.size) || 16, c = ze[ie(r.color)] || ze.default;
       return o.kind === "emoji" ? e.createElement(
         "span",
         {
@@ -18698,7 +18711,7 @@ function Qd(e, t, n, r, a, i) {
       return e.createElement(
         t.Card || "div",
         {
-          title: r.title ? ae(r.title) : void 0,
+          title: r.title ? ie(r.title) : void 0,
           size: "small",
           style: { margin: "4px 0" }
         },
@@ -18723,18 +18736,18 @@ function Qd(e, t, n, r, a, i) {
             e.createElement(
               "div",
               { style: { fontSize: 12, color: ze.muted } },
-              ae(r.title)
+              ie(r.title)
             ),
             e.createElement(
               "div",
               { style: { fontSize: 24, fontWeight: "bold" } },
-              ae(r.value)
+              ie(r.value)
             )
           ),
           r.icon ? e.createElement(
             "span",
             { style: { fontSize: 32 } },
-            ae(r.icon)
+            ie(r.icon)
           ) : null
         )
       );
@@ -18757,45 +18770,45 @@ function Qd(e, t, n, r, a, i) {
             e.createElement(
               "div",
               { style: { fontSize: 12, color: ze.muted } },
-              ae(r.title)
+              ie(r.title)
             ),
             e.createElement(
               "div",
               { style: { fontSize: 24, fontWeight: "bold" } },
-              ae(r.value)
+              ie(r.value)
             ),
             r.delta ? e.createElement(
               "span",
               {
                 style: {
                   fontSize: 12,
-                  color: ae(r.trend) === "up" ? ze.success : ae(r.trend) === "down" ? ze.error : ze.muted
+                  color: ie(r.trend) === "up" ? ze.success : ie(r.trend) === "down" ? ze.error : ze.muted
                 }
               },
-              `${ae(r.delta)} ${r.period ? ae(r.period) : ""}`.trim()
+              `${ie(r.delta)} ${r.period ? ie(r.period) : ""}`.trim()
             ) : null
           ),
           r.icon ? e.createElement(
             "span",
             { style: { fontSize: 32 } },
-            ae(r.icon)
+            ie(r.icon)
           ) : null
         )
       );
     case "AlertCard":
     case "Alert":
       return e.createElement(t.Alert || "div", {
-        type: ae(r.severity) === "success" ? "success" : ae(r.severity) === "warning" ? "warning" : ae(r.severity) === "error" ? "error" : "info",
-        message: r.title ? ae(r.title) : void 0,
-        description: ae(r.message),
+        type: ie(r.severity) === "success" ? "success" : ie(r.severity) === "warning" ? "warning" : ie(r.severity) === "error" ? "error" : "info",
+        message: r.title ? ie(r.title) : void 0,
+        description: ie(r.message),
         showIcon: !0,
         style: { margin: "4px 0" }
       });
     case "Callout":
       return e.createElement(t.Alert || "div", {
-        type: ae(r.variant) === "tip" ? "success" : ae(r.variant) === "warning" ? "warning" : ae(r.variant) === "important" ? "error" : "info",
-        message: r.title ? ae(r.title) : void 0,
-        description: ae(r.message),
+        type: ie(r.variant) === "tip" ? "success" : ie(r.variant) === "warning" ? "warning" : ie(r.variant) === "important" ? "error" : "info",
+        message: r.title ? ie(r.title) : void 0,
+        description: ie(r.message),
         showIcon: !0
       });
     case "TimelineCard":
@@ -18810,7 +18823,7 @@ function Qd(e, t, n, r, a, i) {
               width: 8,
               height: 8,
               borderRadius: "50%",
-              background: ae(r.status) === "done" ? ze.success : ae(r.status) === "pending" ? ze.warning : ze.primary,
+              background: ie(r.status) === "done" ? ze.success : ie(r.status) === "pending" ? ze.warning : ze.primary,
               marginTop: 4,
               flexShrink: 0
             }
@@ -18821,17 +18834,17 @@ function Qd(e, t, n, r, a, i) {
             e.createElement(
               "div",
               { style: { fontWeight: 600 } },
-              ae(r.title)
+              ie(r.title)
             ),
             r.date ? e.createElement(
               "div",
               { style: { fontSize: 12, color: ze.muted } },
-              ae(r.date)
+              ie(r.date)
             ) : null,
             r.description ? e.createElement(
               "div",
               { style: { fontSize: 13, marginTop: 4 } },
-              ae(r.description)
+              ie(r.description)
             ) : null
           )
         )
@@ -18843,7 +18856,7 @@ function Qd(e, t, n, r, a, i) {
         r.title ? e.createElement(
           "div",
           { style: { fontSize: 16, fontWeight: 600, marginBottom: 8 } },
-          ae(r.title)
+          ie(r.title)
         ) : null,
         e.createElement(
           "div",
@@ -18858,7 +18871,7 @@ function Qd(e, t, n, r, a, i) {
         i()
       );
     case "Stepper": {
-      const o = an(r.steps).map((c) => ae(c)), d = ft(r.current);
+      const o = an(r.steps).map((c) => ie(c)), d = ft(r.current);
       return e.createElement(
         t.Steps || "div",
         { current: d, size: "small", style: { margin: "4px 0" } },
@@ -18875,14 +18888,14 @@ function Qd(e, t, n, r, a, i) {
     }
     // ── Table / List ────────────────────────────────────────────────────
     case "Table": {
-      const o = an(r.headers).map((m) => ae(m)), c = a.filter((m) => m.kind === "TableRow").map((m, p) => {
+      const o = an(r.headers).map((m) => ie(m)), c = a.filter((m) => m.kind === "TableRow").map((m, p) => {
         const b = (m.children || []).filter(
           (f) => f.kind === "TableCell"
         ), g = { key: p };
         return o.forEach((f, h) => {
           var E, v;
           const y = (v = (E = b[h]) == null ? void 0 : E.props) == null ? void 0 : v.value;
-          g[f] = y == null ? "" : ae(y);
+          g[f] = y == null ? "" : ie(y);
         }), g;
       }), u = o.map((m) => ({ title: m, dataIndex: m, key: m }));
       return e.createElement(t.Table || "table", {
@@ -18907,9 +18920,9 @@ function Qd(e, t, n, r, a, i) {
               (m = d.props) != null && m.icon ? e.createElement(
                 "span",
                 { style: { marginRight: 6 } },
-                ae(d.props.icon)
+                ie(d.props.icon)
               ) : null,
-              ae((p = d.props) == null ? void 0 : p.value)
+              ie((p = d.props) == null ? void 0 : p.value)
             );
           }
         )
@@ -18922,10 +18935,10 @@ function Qd(e, t, n, r, a, i) {
         { style: { ...tt("ImageGallery", r), margin: "4px 0" } },
         ...o.map((d, c) => {
           const u = d.props || {};
-          return e.createElement(Tr, {
+          return e.createElement(Mr, {
             key: c,
-            src: ae(u.src),
-            alt: ae(u.alt),
+            src: ie(u.src),
+            alt: ie(u.alt),
             style: {
               width: "100%",
               height: 120,
@@ -18942,9 +18955,9 @@ function Qd(e, t, n, r, a, i) {
       return e.createElement(
         "div",
         null,
-        e.createElement(Tr, {
-          src: ae(r.src),
-          alt: ae(r.alt),
+        e.createElement(Mr, {
+          src: ie(r.src),
+          alt: ie(r.alt),
           style: {
             maxWidth: "100%",
             borderRadius: yt(r.rounded) ? "8px" : void 0,
@@ -18954,19 +18967,19 @@ function Qd(e, t, n, r, a, i) {
         r.caption ? e.createElement(
           "div",
           { style: { fontSize: 12, color: ze.muted } },
-          ae(r.caption)
+          ie(r.caption)
         ) : null
       );
     case "Chart":
-      return e.createElement(Kd, { props: r });
+      return e.createElement(Yd, { props: r });
     // ── Interactive ─────────────────────────────────────────────────────
     case "Button":
     case "InteractiveButton":
-      return e.createElement(pr, { node: n });
+      return e.createElement(gr, { node: n });
     case "ToggleButton":
-      return e.createElement(pr, { node: n, toggle: !0 });
+      return e.createElement(gr, { node: n, toggle: !0 });
     case "LinkButton":
-      return e.createElement(pr, { node: n, link: !0 });
+      return e.createElement(gr, { node: n, link: !0 });
     case "Input":
     case "NumberInput":
     case "Select":
@@ -18974,16 +18987,16 @@ function Qd(e, t, n, r, a, i) {
     case "Switch":
     case "Slider":
     case "FileInput":
-      return e.createElement(Gd, { node: n, fieldType: n.kind });
+      return e.createElement(Zd, { node: n, fieldType: n.kind });
     case "Form":
-      return e.createElement(Fd, { node: n });
+      return e.createElement(Wd, { node: n });
     case "Chip":
       return e.createElement(t.Tag || "span", {
-        color: ae(r.color) || "default",
+        color: ie(r.color) || "default",
         closable: !0,
         onClose: () => {
         },
-        children: ae(r.label)
+        children: ie(r.label)
       });
     case "ChipGroup": {
       const o = an(r.items);
@@ -18991,7 +19004,7 @@ function Qd(e, t, n, r, a, i) {
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: 4 } },
         ...o.map(
-          (d, c) => e.createElement(t.Tag || "span", { key: c }, ae(d))
+          (d, c) => e.createElement(t.Tag || "span", { key: c }, ie(d))
         )
       );
     }
@@ -19000,8 +19013,8 @@ function Qd(e, t, n, r, a, i) {
       const o = bn(e), c = a.filter((u) => u.kind === "TabItem").map((u) => {
         var m, p, b;
         return {
-          key: ae((m = u.props) == null ? void 0 : m.key) || ae((p = u.props) == null ? void 0 : p.tab),
-          label: ae((b = u.props) == null ? void 0 : b.tab),
+          key: ie((m = u.props) == null ? void 0 : m.key) || ie((p = u.props) == null ? void 0 : p.tab),
+          label: ie((b = u.props) == null ? void 0 : b.tab),
           children: (u.children || []).map(
             (g, f) => e.createElement(o, { key: g.nodeId || f, node: g })
           )
@@ -19009,7 +19022,7 @@ function Qd(e, t, n, r, a, i) {
       });
       return t.Tabs ? e.createElement(t.Tabs, {
         items: c,
-        defaultActiveKey: ae(r.activeKey) || ((l = c[0]) == null ? void 0 : l.key)
+        defaultActiveKey: ie(r.activeKey) || ((l = c[0]) == null ? void 0 : l.key)
       }) : e.createElement(
         "div",
         null,
@@ -19035,8 +19048,8 @@ function Qd(e, t, n, r, a, i) {
         const c = d.map((u) => {
           var m, p, b;
           return {
-            key: ae((m = u.props) == null ? void 0 : m.key) || ae((p = u.props) == null ? void 0 : p.header),
-            label: ae((b = u.props) == null ? void 0 : b.header),
+            key: ie((m = u.props) == null ? void 0 : m.key) || ie((p = u.props) == null ? void 0 : p.header),
+            label: ie((b = u.props) == null ? void 0 : b.header),
             children: (u.children || []).map(
               (g, f) => e.createElement(o, { key: g.nodeId || f, node: g })
             )
@@ -19058,7 +19071,7 @@ function Qd(e, t, n, r, a, i) {
                 {
                   style: { fontWeight: 600, cursor: "pointer", padding: "4px 0" }
                 },
-                ae((m = c.props) == null ? void 0 : m.header)
+                ie((m = c.props) == null ? void 0 : m.header)
               ),
               e.createElement(
                 "div",
@@ -19079,7 +19092,7 @@ function Qd(e, t, n, r, a, i) {
       return e.createElement(
         "details",
         { style: { margin: "4px 0", fontSize: 12 } },
-        e.createElement("summary", null, ae(r.label) || "Debug JSON"),
+        e.createElement("summary", null, ie(r.label) || "Debug JSON"),
         e.createElement(
           "pre",
           {
@@ -19112,13 +19125,13 @@ function Qd(e, t, n, r, a, i) {
       );
   }
 }
-function Kd({
+function Yd({
   props: e
 }) {
   var B, N;
   const t = (N = (B = window.QwenPaw) == null ? void 0 : B.host) == null ? void 0 : N.React;
   if (!t) return null;
-  const n = t.useContext(Jn(t)), r = Vr(e, n == null ? void 0 : n.values), a = r.chartType, i = r.title, s = r.categories, l = r.series, o = r.height, d = r.showLegend, c = 400;
+  const n = t.useContext(Jn(t)), r = Fr(e, n == null ? void 0 : n.values), a = r.chartType, i = r.title, s = r.categories, l = r.series, o = r.height, d = r.showLegend, c = 400;
   if (r.empty)
     return t.createElement(
       "div",
@@ -19128,11 +19141,11 @@ function Kd({
   if (a === "pie") {
     const w = l[0].values.map((F) => Math.abs(F)), x = w.reduce((F, C) => F + C, 0) || 1, R = c / 2, H = o / 2, _ = Math.min(c, o) / 2 - 20;
     let T = -Math.PI / 2;
-    const $ = w.map((F, C) => {
+    const z = w.map((F, C) => {
       const I = F / x * 2 * Math.PI, L = R + _ * Math.cos(T), M = H + _ * Math.sin(T), P = R + _ * Math.cos(T + I), W = H + _ * Math.sin(T + I), G = I > Math.PI ? 1 : 0, U = `M ${R} ${H} L ${L} ${M} A ${_} ${_} 0 ${G} 1 ${P} ${W} Z`;
       return T += I, {
         path: U,
-        color: Rt[C % Rt.length],
+        color: Pt[C % Pt.length],
         label: s[C] || `#${C + 1}`,
         val: F
       };
@@ -19148,7 +19161,7 @@ function Kd({
       t.createElement(
         "svg",
         { width: c, height: o, style: { maxWidth: "100%" } },
-        ...$.map(
+        ...z.map(
           (F, C) => t.createElement("path", {
             key: C,
             d: F.path,
@@ -19169,7 +19182,7 @@ function Kd({
             fontSize: 11
           }
         },
-        ...$.map(
+        ...z.map(
           (F, C) => t.createElement(
             "span",
             {
@@ -19191,7 +19204,7 @@ function Kd({
       ) : null
     );
   }
-  const u = l.flatMap((w) => w.values), m = Math.max(...u, 0), p = Math.min(...u, 0), b = m - p || 1, g = s.length > 0 ? (c - 40) / s.length : 0, f = l.length > 0 ? Math.max(1, g / l.length - 2) : 0, h = s.length > 1 ? (c - 40) / (s.length - 1) : 0, y = Math.max(1, Math.ceil(s.length / 8)), E = (w) => o - 20 - (w - p) / b * (o - 40), v = E(0), S = (w) => 30 + w * h;
+  const u = l.flatMap((w) => w.values), m = Math.max(...u, 0), p = Math.min(...u, 0), b = m - p || 1, g = s.length > 0 ? (c - 40) / s.length : 0, f = l.length > 0 ? Math.max(1, g / l.length - 2) : 0, h = s.length > 1 ? (c - 40) / (s.length - 1) : 0, y = Math.max(1, Math.ceil(s.length / 8)), E = (w) => o - 20 - (w - p) / b * (o - 40), v = E(0), k = (w) => 30 + w * h;
   return t.createElement(
     "div",
     { style: { margin: "4px 0" } },
@@ -19220,7 +19233,7 @@ function Kd({
           "text",
           {
             key: `x${x}`,
-            x: S(x),
+            x: k(x),
             y: o - 6,
             fontSize: 10,
             fill: ze.muted,
@@ -19230,12 +19243,12 @@ function Kd({
         ) : null
       ),
       ...l.map((w, x) => {
-        const R = Rt[x % Rt.length];
+        const R = Pt[x % Pt.length];
         if (a === "bar")
           return w.values.map(
-            (T, $) => t.createElement("rect", {
-              key: `b${x}-${$}`,
-              x: 30 + $ * g + x * (f + 2) + 1,
+            (T, z) => t.createElement("rect", {
+              key: `b${x}-${z}`,
+              x: 30 + z * g + x * (f + 2) + 1,
               y: Math.min(E(T), v),
               width: f,
               height: Math.abs(v - E(T)),
@@ -19243,7 +19256,7 @@ function Kd({
               rx: 2
             })
           );
-        const H = w.values.map((T, $) => `${S($)},${E(T)}`).join(" "), _ = [
+        const H = w.values.map((T, z) => `${k(z)},${E(T)}`).join(" "), _ = [
           t.createElement("polyline", {
             key: `l${x}`,
             points: H,
@@ -19253,7 +19266,7 @@ function Kd({
           })
         ];
         if (a === "area") {
-          const T = `${S(0)},${o - 20} ${H} ${S(
+          const T = `${k(0)},${o - 20} ${H} ${k(
             w.values.length - 1
           )},${o - 20}`;
           _.unshift(
@@ -19292,7 +19305,7 @@ function Kd({
               width: 10,
               height: 10,
               borderRadius: 2,
-              background: Rt[x % Rt.length]
+              background: Pt[x % Pt.length]
             }
           }),
           w.name
@@ -19301,14 +19314,14 @@ function Kd({
     ) : null
   );
 }
-function Tr(e) {
+function Mr(e) {
   var d;
   const t = (d = window.QwenPaw) == null ? void 0 : d.host, n = t == null ? void 0 : t.React;
   if (!n) return null;
   const { useState: r, useEffect: a } = n, [i, s] = r(
-    si(e.src) || (Hn(e.src) ? e.src : null)
+    oi(e.src) || (Hn(e.src) ? e.src : null)
   ), [l, o] = r(
-    oi(e.src)
+    li(e.src)
   );
   return a(() => {
     if (!e.src) return;
@@ -19316,15 +19329,15 @@ function Tr(e) {
       s(e.src), o(null);
       return;
     }
-    const c = si(e.src);
+    const c = oi(e.src);
     if (c) {
       s(c), o(null);
       return;
     }
     s(null), o(null);
     let u = !1;
-    return Ad(e.src).then((m) => {
-      u || (s(m), o(m ? null : oi(e.src)));
+    return zd(e.src).then((m) => {
+      u || (s(m), o(m ? null : li(e.src)));
     }), () => {
       u = !0;
     };
@@ -19357,10 +19370,10 @@ function Tr(e) {
     l ? `媒体加载失败：${l}` : "正在解析图片…"
   );
 }
-function Xd(e) {
+function eu(e) {
   var a, i, s;
   const t = (a = window.QwenPaw) == null ? void 0 : a.host, n = t == null ? void 0 : t.React, r = (t == null ? void 0 : t.antd) || {};
-  return n ? e.src ? n.createElement(Tr, {
+  return n ? e.src ? n.createElement(Mr, {
     src: e.src,
     alt: e.name,
     style: {
@@ -19375,7 +19388,7 @@ function Xd(e) {
     ((s = (i = e.name) == null ? void 0 : i.charAt(0)) == null ? void 0 : s.toUpperCase()) || ""
   ) : null;
 }
-const Yd = `#genui-root { max-width: 960px; margin: auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 8px 30px rgba(0,0,0,.05); }
+const tu = `#genui-root { max-width: 960px; margin: auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; box-shadow: 0 8px 30px rgba(0,0,0,.05); }
 .stack { display: flex; flex-direction: column; gap: 12px; } .row { display: flex; gap: 12px; align-items: center; } .grid { display: grid; gap: 12px; }
 .card { padding: 14px; border: 1px solid #e5e7eb; border-radius: 10px; } .card-title,.chart-title { margin-bottom: 8px; font-weight: 600; } .card-subtitle { margin-top: -5px; margin-bottom: 8px; }
 .field { display: flex; flex-direction: column; gap: 5px; margin: 5px 0; } .field-label,.description { color: #667085; font-size: 12px; }
@@ -19396,7 +19409,7 @@ figure { margin: 0; } img { max-width: 100%; } .bold { font-weight: 700; } .mute
 .data-table { width: 100%; border-collapse: collapse; } .data-table th,.data-table td { padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: left; } .data-table .highlight { background: #f0f5ff; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; } .skeletons { display: flex; flex-direction: column; gap: 8px; } .skeleton { height: 12px; border-radius: 6px; background: #eaecf0; } .scroll-area { overflow-y: auto; } .aspect-box { overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .unknown-component { padding: 8px; border: 1px dashed #d0d5dd; border-radius: 8px; color: #667085; font: 12px ui-monospace, monospace; }
-@media print { body { padding: 0; } }`, ui = {
+@media print { body { padding: 0; } }`, mi = {
   Stack: "stack",
   Row: "row",
   Grid: "grid",
@@ -19410,149 +19423,149 @@ figure { margin: 0; } img { max-width: 100%; } .bold { font-weight: 700; } .mute
   Form: "stack form",
   KpiBoard: "stack"
 };
-function eu(e) {
+function nu(e) {
   return e.replace(/[&<>"']/g, (t) => t === "&" ? "&amp;" : t === "<" ? "&lt;" : t === ">" ? "&gt;" : t === '"' ? "&quot;" : "&#39;");
 }
-function tu(e) {
+function ru(e) {
   return JSON.stringify(e).replace(/</g, "\\u003c");
 }
-function ie(e, t = "", n) {
+function se(e, t = "", n) {
   const r = document.createElement(e);
-  return t && (r.className = t), n != null && n !== "" && (r.textContent = Te(n)), r;
+  return t && (r.className = t), n != null && n !== "" && (r.textContent = Ce(n)), r;
 }
 function $n(e, t) {
   Object.assign(e.style, t);
 }
 function en(e, t, n) {
   for (const r of t || [])
-    e.appendChild(Gr(r, n));
+    e.appendChild(Wr(r, n));
   return e;
 }
-function mi(e, t, n) {
-  return t && e.appendChild(ie("div", "muted small", t)), e.appendChild(ie("div", "display-value", n)), e;
+function pi(e, t, n) {
+  return t && e.appendChild(se("div", "muted small", t)), e.appendChild(se("div", "display-value", n)), e;
 }
-function _s(e, t, n, r) {
-  const a = Te(e);
+function Cs(e, t, n, r) {
+  const a = Ce(e);
   if (r.missing.has(a)) {
-    const s = ie(
+    const s = se(
       "div",
       `media-unavailable ${n}`.trim(),
       "此媒体未能离线嵌入"
     );
-    return s.setAttribute("role", "img"), s.setAttribute("aria-label", Te(t)), s;
+    return s.setAttribute("role", "img"), s.setAttribute("aria-label", Ce(t)), s;
   }
-  const i = ie("img", n);
-  return i.src = r.media[a] || a, i.alt = Te(t), i;
+  const i = se("img", n);
+  return i.src = r.media[a] || a, i.alt = Ce(t), i;
 }
-function nu(e, t, n) {
-  return e ? _s(e, t, "avatar", n) : ie(
+function au(e, t, n) {
+  return e ? Cs(e, t, "avatar", n) : se(
     "span",
     "avatar avatar-fallback",
-    Te(t).charAt(0).toUpperCase()
+    Ce(t).charAt(0).toUpperCase()
   );
 }
-function ru(e) {
-  const t = ie("div", "markdown");
+function iu(e) {
+  const t = se("div", "markdown");
   let n = null;
-  for (const r of Te(e).split(/\r?\n/)) {
+  for (const r of Ce(e).split(/\r?\n/)) {
     const a = r.match(/^(#{1,4})\s+(.*)$/), i = r.match(/^\s*[-*]\s+(.*)$/);
-    a ? (n = null, t.appendChild(ie(`h${a[1].length}`, "", a[2]))) : i ? (n || (n = ie("ul"), t.appendChild(n)), n.appendChild(ie("li", "", i[1]))) : r.trim() ? (n = null, t.appendChild(ie("p", "", r))) : (n = null, t.appendChild(document.createElement("br")));
+    a ? (n = null, t.appendChild(se(`h${a[1].length}`, "", a[2]))) : i ? (n || (n = se("ul"), t.appendChild(n)), n.appendChild(se("li", "", i[1]))) : r.trim() ? (n = null, t.appendChild(se("p", "", r))) : (n = null, t.appendChild(document.createElement("br")));
   }
   return t;
 }
-function au(e, t) {
-  const n = e.props || {}, r = e.kind, a = hn(e), i = ie("label", "field");
+function su(e, t) {
+  const n = e.props || {}, r = e.kind, a = hn(e), i = se("label", "field");
   n.label && r !== "Switch" && i.appendChild(
-    ie(
+    se(
       "span",
       "field-label",
-      `${Te(n.label)}${n.required ? " *" : ""}`
+      `${Ce(n.label)}${n.required ? " *" : ""}`
     )
   );
   let s;
   if (r === "Textarea") {
-    const o = ie("textarea");
-    o.rows = nt(n.rows) || 3, o.placeholder = Te(n.placeholder), s = o;
+    const o = se("textarea");
+    o.rows = nt(n.rows) || 3, o.placeholder = Ce(n.placeholder), s = o;
   } else if (r === "Select") {
-    const o = ie("select");
+    const o = se("select");
     for (const d of rn(n.options)) {
-      const c = ie("option"), u = d && typeof d == "object" ? d : null;
-      c.value = Te(u ? u.value : d), c.textContent = Te(u ? u.label : d), o.appendChild(c);
+      const c = se("option"), u = d && typeof d == "object" ? d : null;
+      c.value = Ce(u ? u.value : d), c.textContent = Ce(u ? u.label : d), o.appendChild(c);
     }
     s = o;
   } else {
-    const o = ie("input");
-    o.type = r === "Slider" ? "range" : r === "Switch" ? "checkbox" : r === "NumberInput" ? "number" : r === "FileInput" ? "file" : "text", n.min != null && (o.min = Te(n.min)), n.max != null && (o.max = Te(n.max)), n.step != null && (o.step = Te(n.step)), r === "FileInput" ? (n.accept && (o.accept = Te(n.accept)), o.multiple = un(n.multiple)) : o.placeholder = Te(n.placeholder), s = o;
+    const o = se("input");
+    o.type = r === "Slider" ? "range" : r === "Switch" ? "checkbox" : r === "NumberInput" ? "number" : r === "FileInput" ? "file" : "text", n.min != null && (o.min = Ce(n.min)), n.max != null && (o.max = Ce(n.max)), n.step != null && (o.step = Ce(n.step)), r === "FileInput" ? (n.accept && (o.accept = Ce(n.accept)), o.multiple = un(n.multiple)) : o.placeholder = Ce(n.placeholder), s = o;
   }
   const l = Object.prototype.hasOwnProperty.call(t.values, a) ? t.values[a] : n.value != null ? n.value : n.checked != null ? n.checked : "";
   if (r === "Switch") {
     const o = s;
     o.checked = un(l), o.checked ? o.setAttribute("checked", "") : o.removeAttribute("checked");
   } else if (r === "Textarea")
-    s.value = Te(l), s.textContent = Te(l);
+    s.value = Ce(l), s.textContent = Ce(l);
   else if (r === "Select") {
-    const o = Te(l);
+    const o = Ce(l);
     s.value = o;
     for (const d of Array.from(s.options))
       d.value === o ? d.setAttribute("selected", "") : d.removeAttribute("selected");
-  } else r !== "FileInput" && (s.value = Te(l), s.setAttribute("value", Te(l)));
+  } else r !== "FileInput" && (s.value = Ce(l), s.setAttribute("value", Ce(l)));
   if (s.setAttribute("data-genui-field", a), s.setAttribute("data-genui-kind", r), r === "Switch") {
-    const o = ie("span", "switch-line");
-    o.append(s, ie("span", "", n.label)), i.appendChild(o);
+    const o = se("span", "switch-line");
+    o.append(s, se("span", "", n.label)), i.appendChild(o);
   } else if (r === "Slider") {
-    const o = ie("span", "slider-line");
-    o.append(s, ie("output", "slider-value", l)), i.appendChild(o);
+    const o = se("span", "slider-line");
+    o.append(s, se("output", "slider-value", l)), i.appendChild(o);
   } else
     i.appendChild(s);
-  return n.description && i.appendChild(ie("small", "description", n.description)), i;
+  return n.description && i.appendChild(se("small", "description", n.description)), i;
 }
-function Gr(e, t) {
+function Wr(e, t) {
   var i, s, l, o, d, c, u;
-  if (!e || typeof e != "object") return ie("div");
+  if (!e || typeof e != "object") return se("div");
   const n = e.props || {}, r = e.children || [];
-  if (Es(e.kind)) return au(e, t);
+  if (ws(e.kind)) return su(e, t);
   if (e.kind === "Chart") {
-    const m = ie("div", "chart");
-    return m.setAttribute("data-genui-chart", JSON.stringify(n)), xs(m, Vr(n, t.values)), m;
+    const m = se("div", "chart");
+    return m.setAttribute("data-genui-chart", JSON.stringify(n)), Ss(m, Fr(n, t.values)), m;
   }
   if (e.kind === "Heading")
-    return ie(`h${ws(n.level)}`, "", n.value);
+    return se(`h${xs(n.level)}`, "", n.value);
   if (e.kind === "Text")
-    return ie("div", un(n.bold) ? "text bold" : "text", n.value);
+    return se("div", un(n.bold) ? "text bold" : "text", n.value);
   if (e.kind === "Markdown")
-    return ru(n.content || n.value);
-  if (e.kind === "CodeBlock") return ie("pre", "code", n.code);
+    return iu(n.content || n.value);
+  if (e.kind === "CodeBlock") return se("pre", "code", n.code);
   if (e.kind === "SectionHeader") {
-    const m = ie("div", "section-header");
-    n.icon && m.appendChild(ie("span", "section-icon", n.icon));
-    const p = ie("div");
-    return p.appendChild(ie("strong", "", n.title)), n.subtitle && p.appendChild(ie("div", "muted small", n.subtitle)), m.appendChild(p), m;
+    const m = se("div", "section-header");
+    n.icon && m.appendChild(se("span", "section-icon", n.icon));
+    const p = se("div");
+    return p.appendChild(se("strong", "", n.title)), n.subtitle && p.appendChild(se("div", "muted small", n.subtitle)), m.appendChild(p), m;
   }
   if (e.kind === "KeyValueList") {
-    const m = ie("dl", "key-values");
+    const m = se("dl", "key-values");
     for (const p of rn(n.items)) {
       const b = p && typeof p == "object" ? p : {};
-      m.append(ie("dt", "", b.key), ie("dd", "", b.value));
+      m.append(se("dt", "", b.key), se("dd", "", b.value));
     }
     return m;
   }
   if (e.kind === "Divider") {
-    const m = ie("div", "divider");
-    return n.label && m.appendChild(ie("span", "", n.label)), m;
+    const m = se("div", "divider");
+    return n.label && m.appendChild(se("span", "", n.label)), m;
   }
   if (e.kind === "Spacer") {
-    const m = ie("div");
+    const m = se("div");
     return $n(m, tt("Spacer", n)), m;
   }
   if (e.kind === "Tabs") {
-    const m = ie("div", "tabs");
+    const m = se("div", "tabs");
     m.setAttribute("data-genui-tabs", "1");
-    const p = ie("div", "tab-buttons"), b = ie("div");
+    const p = se("div", "tab-buttons"), b = se("div");
     return r.filter((f) => f.kind === "TabItem").forEach((f, h) => {
       var y;
-      p.appendChild(ie("button", h ? "" : "active", (y = f.props) == null ? void 0 : y.tab)), b.appendChild(
+      p.appendChild(se("button", h ? "" : "active", (y = f.props) == null ? void 0 : y.tab)), b.appendChild(
         en(
-          ie("div", h ? "tab-panel hidden" : "tab-panel"),
+          se("div", h ? "tab-panel hidden" : "tab-panel"),
           f.children,
           t
         )
@@ -19560,110 +19573,110 @@ function Gr(e, t) {
     }), m.append(p, b), m;
   }
   if (e.kind === "Accordion") {
-    const m = ie("div");
+    const m = se("div");
     for (const p of r.filter(
       (b) => b.kind === "AccordionItem"
     )) {
-      const b = ie("details");
+      const b = se("details");
       b.append(
-        ie("summary", "", (i = p.props) == null ? void 0 : i.header),
-        en(ie("div", "accordion-body"), p.children, t)
+        se("summary", "", (i = p.props) == null ? void 0 : i.header),
+        en(se("div", "accordion-body"), p.children, t)
       ), m.appendChild(b);
     }
     return m;
   }
   if (e.kind === "Form") {
-    const m = ie("div", "stack form");
-    n.title && m.appendChild(ie("div", "card-title", n.title)), en(m, r, t);
-    const p = ie("button", "button", Te(n.submitLabel) || "提交");
+    const m = se("div", "stack form");
+    n.title && m.appendChild(se("div", "card-title", n.title)), en(m, r, t);
+    const p = se("button", "button", Ce(n.submitLabel) || "提交");
     return p.setAttribute("data-genui-submit", "1"), m.appendChild(p), m;
   }
-  if (Ld.has(e.kind)) {
-    const m = ie(
+  if (Od.has(e.kind)) {
+    const m = se(
       "button",
       e.kind === "LinkButton" ? "link-button" : "button",
-      Te(n.label) || "Action"
+      Ce(n.label) || "Action"
     );
-    return un(n.disabled) && (m.disabled = !0), m.setAttribute("data-genui-action", e.kind), e.kind === "LinkButton" && Nd(n.href) && m.setAttribute("data-genui-href", Te(n.href).trim()), m;
+    return un(n.disabled) && (m.disabled = !0), m.setAttribute("data-genui-action", e.kind), e.kind === "LinkButton" && Hd(n.href) && m.setAttribute("data-genui-href", Ce(n.href).trim()), m;
   }
   if (e.kind === "Image") {
-    const m = ie("figure");
-    return m.appendChild(_s(n.src, n.alt, "", t)), n.caption && m.appendChild(ie("figcaption", "", n.caption)), m;
+    const m = se("figure");
+    return m.appendChild(Cs(n.src, n.alt, "", t)), n.caption && m.appendChild(se("figcaption", "", n.caption)), m;
   }
   if (e.kind === "ImageGallery") {
-    const m = ie("div", "image-gallery");
+    const m = se("div", "image-gallery");
     $n(m, tt("ImageGallery", n));
     for (const p of r.filter((b) => b.kind === "Image"))
-      m.appendChild(Gr(p, t));
+      m.appendChild(Wr(p, t));
     return m;
   }
-  if (e.kind === "Avatar") return nu(n.src, n.name, t);
+  if (e.kind === "Avatar") return au(n.src, n.name, t);
   if (e.kind === "Badge" || e.kind === "Tag" || e.kind === "Chip")
-    return ie("span", "tag", n.value || n.label);
+    return se("span", "tag", n.value || n.label);
   if (e.kind === "Progress") {
-    const m = ie("progress");
+    const m = se("progress");
     return m.max = 100, m.value = nt(n.value), m;
   }
   if (e.kind === "Stat") {
-    const m = ie("div", "stat");
+    const m = se("div", "stat");
     return m.append(
-      ie("span", "muted small", n.label),
-      ie("strong", "stat-value", n.value)
+      se("span", "muted small", n.label),
+      se("strong", "stat-value", n.value)
     ), n.delta && m.appendChild(
-      ie("span", `small trend-${Te(n.trend)}`, n.delta)
+      se("span", `small trend-${Ce(n.trend)}`, n.delta)
     ), m;
   }
   if (e.kind === "DataCard" || e.kind === "MetricCard") {
-    const m = ie("div", "card metric-card"), p = mi(ie("div"), n.title, n.value);
+    const m = se("div", "card metric-card"), p = pi(se("div"), n.title, n.value);
     return n.delta && p.appendChild(
-      ie(
+      se(
         "div",
-        `small trend-${Te(n.trend)}`,
-        `${Te(n.delta)}${n.period ? ` ${Te(n.period)}` : ""}`
+        `small trend-${Ce(n.trend)}`,
+        `${Ce(n.delta)}${n.period ? ` ${Ce(n.period)}` : ""}`
       )
-    ), m.appendChild(p), n.icon && m.appendChild(ie("span", "metric-icon", n.icon)), m;
+    ), m.appendChild(p), n.icon && m.appendChild(se("span", "metric-icon", n.icon)), m;
   }
   if (e.kind === "TimelineCard") {
-    const m = ie("div", "card timeline");
+    const m = se("div", "card timeline");
     return m.append(
-      ie("i", `timeline-dot status-${Te(n.status)}`),
-      mi(ie("div"), n.title, n.date)
-    ), n.description && m.appendChild(ie("div", "small", n.description)), m;
+      se("i", `timeline-dot status-${Ce(n.status)}`),
+      pi(se("div"), n.title, n.date)
+    ), n.description && m.appendChild(se("div", "small", n.description)), m;
   }
   if (e.kind === "Stepper") {
-    const m = ie("ol", "stepper");
+    const m = se("ol", "stepper");
     return rn(n.steps).forEach((p, b) => {
       m.appendChild(
-        ie("li", b <= nt(n.current) ? "active" : "", p)
+        se("li", b <= nt(n.current) ? "active" : "", p)
       );
     }), m;
   }
   if (e.kind === "Table") {
-    const m = ie("table", "data-table"), p = ie("thead"), b = ie("tr");
+    const m = se("table", "data-table"), p = se("thead"), b = se("tr");
     for (const f of rn(n.headers))
-      b.appendChild(ie("th", "", f));
+      b.appendChild(se("th", "", f));
     p.appendChild(b);
-    const g = ie("tbody");
+    const g = se("tbody");
     for (const f of r.filter((h) => h.kind === "TableRow")) {
-      const h = ie("tr", (s = f.props) != null && s.highlight ? "highlight" : "");
+      const h = se("tr", (s = f.props) != null && s.highlight ? "highlight" : "");
       for (const y of (f.children || []).filter(
         (E) => E.kind === "TableCell"
       )) {
-        const E = ie("td", (l = y.props) != null && l.bold ? "bold" : "", (o = y.props) == null ? void 0 : o.value);
-        (d = y.props) != null && d.align && (E.style.textAlign = Te(y.props.align)), h.appendChild(E);
+        const E = se("td", (l = y.props) != null && l.bold ? "bold" : "", (o = y.props) == null ? void 0 : o.value);
+        (d = y.props) != null && d.align && (E.style.textAlign = Ce(y.props.align)), h.appendChild(E);
       }
       g.appendChild(h);
     }
     return m.append(p, g), m;
   }
   if (e.kind === "List") {
-    const m = ie(un(n.ordered) ? "ol" : "ul", "data-list");
+    const m = se(un(n.ordered) ? "ol" : "ul", "data-list");
     for (const p of r.filter((b) => b.kind === "ListItem"))
       m.appendChild(
-        ie(
+        se(
           "li",
           "",
-          `${(c = p.props) != null && c.icon ? `${Te(p.props.icon)} ` : ""}${Te(
+          `${(c = p.props) != null && c.icon ? `${Ce(p.props.icon)} ` : ""}${Ce(
             (u = p.props) == null ? void 0 : u.value
           )}`
         )
@@ -19671,26 +19684,26 @@ function Gr(e, t) {
     return m;
   }
   if (e.kind === "ChipGroup") {
-    const m = ie("div", "chips");
+    const m = se("div", "chips");
     for (const p of rn(n.items))
-      m.appendChild(ie("span", "tag", p));
+      m.appendChild(se("span", "tag", p));
     return m;
   }
   if (e.kind === "Skeleton") {
-    const m = ie("div", "skeletons");
+    const m = se("div", "skeletons");
     for (let p = 0; p < (nt(n.rows) || 3); p += 1)
-      m.appendChild(ie("i", "skeleton"));
+      m.appendChild(se("i", "skeleton"));
     return m;
   }
   if (e.kind === "Icon") {
-    const m = ie("span", "icon");
-    return Ud(m, n.name, { size: nt(n.size) || 16 }), m;
+    const m = se("span", "icon");
+    return Dd(m, n.name, { size: nt(n.size) || 16 }), m;
   }
   if (e.kind === "JsonDebug") {
-    const m = ie("details");
+    const m = se("details");
     return m.append(
-      ie("summary", "", Te(n.label) || "Debug JSON"),
-      ie(
+      se("summary", "", Ce(n.label) || "Debug JSON"),
+      se(
         "pre",
         "code",
         JSON.stringify(n.data == null ? n : n.data, null, 2)
@@ -19698,30 +19711,30 @@ function Gr(e, t) {
     ), m;
   }
   if (e.kind === "KpiBoard") {
-    const m = ie("div", "stack");
-    n.title && m.appendChild(ie("div", "card-title", n.title));
-    const p = ie("div", "grid");
+    const m = se("div", "stack");
+    n.title && m.appendChild(se("div", "card-title", n.title));
+    const p = se("div", "grid");
     return $n(p, tt("KpiBoard", n)), en(p, r, t), m.appendChild(p), m;
   }
-  if (!Object.prototype.hasOwnProperty.call(ui, e.kind))
-    return ie(
+  if (!Object.prototype.hasOwnProperty.call(mi, e.kind))
+    return se(
       "div",
       "unknown-component",
-      `Unknown component: ${Te(e.kind)}`
+      `Unknown component: ${Ce(e.kind)}`
     );
-  const a = ie("div", ui[e.kind]);
-  return $n(a, tt(e.kind, n)), e.kind === "Card" && n.title && a.appendChild(ie("div", "card-title", n.title)), e.kind === "Card" && n.subtitle && a.appendChild(ie("div", "muted small card-subtitle", n.subtitle)), (e.kind === "Alert" || e.kind === "AlertCard" || e.kind === "Callout") && (n.title || n.message) ? (n.title && a.appendChild(ie("strong", "", n.title)), n.message && a.appendChild(ie("div", "", n.message))) : en(a, r, t), a;
+  const a = se("div", mi[e.kind]);
+  return $n(a, tt(e.kind, n)), e.kind === "Card" && n.title && a.appendChild(se("div", "card-title", n.title)), e.kind === "Card" && n.subtitle && a.appendChild(se("div", "muted small card-subtitle", n.subtitle)), (e.kind === "Alert" || e.kind === "AlertCard" || e.kind === "Callout") && (n.title || n.message) ? (n.title && a.appendChild(se("strong", "", n.title)), n.message && a.appendChild(se("div", "", n.message))) : en(a, r, t), a;
 }
-function pi(e, t) {
+function gi(e, t) {
   const n = Function.prototype.toString.call(e).replace(/^export\s+/, "").trim();
   if (!n.includes("{")) throw new Error(`cannot serialize ${t}`);
   return `var ${t} = (${n});`;
 }
-function iu() {
+function ou() {
   return `(function () {
   "use strict";
-  ${pi(Vr, "resolveChartModel")}
-  ${pi(xs, "paintChartElement")}
+  ${gi(Fr, "resolveChartModel")}
+  ${gi(Ss, "paintChartElement")}
   var values = JSON.parse(document.getElementById("genui-values-data").textContent || "{}");
   function refreshCharts() {
     document.querySelectorAll("[data-genui-chart]").forEach(function (holder) {
@@ -19794,67 +19807,67 @@ function iu() {
   window.__GENUI_EXPORT__ = { values: values, refresh: refreshCharts };
 })();`;
 }
-function su(e, t = {}, n = { sources: {}, missing: [] }) {
-  const r = ie("main");
+function lu(e, t = {}, n = { sources: {}, missing: [] }) {
+  const r = se("main");
   return r.id = "genui-root", r.appendChild(
-    Gr(e, {
+    Wr(e, {
       values: t,
       media: n.sources || {},
       missing: new Set(n.missing || [])
     })
   ), r;
 }
-function Cs(e, t = {}, n = { sources: {}, missing: [] }, r = "GenUI") {
-  const a = su(e, t, n);
+function Ts(e, t = {}, n = { sources: {}, missing: [] }, r = "GenUI") {
+  const a = lu(e, t, n);
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${eu(String(r || "GenUI").slice(0, 120))}</title>
+  <title>${nu(String(r || "GenUI").slice(0, 120))}</title>
   <style>
     :root { color-scheme: light; }
     html, body { margin: 0; padding: 0; background: #f5f7fa; color: #1f2329; }
     body { padding: 24px; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
     *, *::before, *::after { box-sizing: border-box; }
-    ${Yd}
+    ${tu}
   </style>
 </head>
 <body>${a.outerHTML}
-<script id="genui-values-data" type="application/json">${tu(
+<script id="genui-values-data" type="application/json">${ru(
     t
   )}<\/script>
-<script>${iu()}<\/script></body>
+<script>${ou()}<\/script></body>
 </html>`;
 }
-function Ts(e, t) {
+function Ms(e, t) {
   const n = document.createElement("a");
   n.download = t, n.href = e, n.click();
 }
-async function ou(e, t) {
-  const { toPng: n } = await Promise.resolve().then(() => np), r = await n(e, {
+async function cu(e, t) {
+  const { toPng: n } = await Promise.resolve().then(() => ip), r = await n(e, {
     cacheBust: !0,
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     backgroundColor: "#ffffff"
   });
-  Ts(r, `${t}.png`), console.info("[ugsci.genui] PNG export created", {
+  Ms(r, `${t}.png`), console.info("[ugsci.genui] PNG export created", {
     filename: t,
     via: "html-to-image"
   });
 }
-function lu(e) {
+function du(e) {
   return new Promise((t, n) => {
     const r = new FileReader();
     r.onload = () => t(String(r.result || "")), r.onerror = () => n(r.error || new Error("media encoding failed")), r.readAsDataURL(e);
   });
 }
-async function cu(e) {
+async function uu(e) {
   const t = e.currentSrc || e.src;
   if (!t) return null;
   if (t.startsWith("data:")) return t;
   try {
     const n = await fetch(t);
-    return n.ok ? await lu(await n.blob()) : null;
+    return n.ok ? await du(await n.blob()) : null;
   } catch {
     try {
       const n = document.createElement("canvas");
@@ -19866,25 +19879,25 @@ async function cu(e) {
     }
   }
 }
-async function Ms(e) {
+async function Is(e) {
   const t = {}, n = [], r = Array.from(
     e.querySelectorAll("img[data-genui-media-source]")
   );
   return await Promise.all(
     r.map(async (a) => {
-      const i = a.dataset.genuiMediaSource || "", s = await cu(a);
+      const i = a.dataset.genuiMediaSource || "", s = await uu(a);
       i && (s ? t[i] = s : n.push(i));
     })
   ), { sources: t, missing: Array.from(new Set(n)) };
 }
-async function du(e, t, n, r, a = r) {
-  const i = await Ms(e), s = Cs(
+async function mu(e, t, n, r, a = r) {
+  const i = await Is(e), s = Ts(
     t,
     n,
     i,
     a
   ), l = new Blob([s], { type: "text/html;charset=utf-8" }), o = URL.createObjectURL(l);
-  Ts(o, `${r}.html`), setTimeout(() => URL.revokeObjectURL(o), 1e3), i.missing.length && console.warn(
+  Ms(o, `${r}.html`), setTimeout(() => URL.revokeObjectURL(o), 1e3), i.missing.length && console.warn(
     "[ugsci.genui] HTML export has media that could not be embedded",
     { filename: r, missing: i.missing }
   ), console.info("[ugsci.genui] HTML export created", {
@@ -19894,8 +19907,8 @@ async function du(e, t, n, r, a = r) {
     missingMedia: i.missing.length
   });
 }
-async function uu(e, t, n, r) {
-  const a = await Ms(e), i = Cs(
+async function pu(e, t, n, r) {
+  const a = await Is(e), i = Ts(
     t,
     n,
     a,
@@ -19914,7 +19927,7 @@ async function uu(e, t, n, r) {
     { missing: a.missing }
   );
 }
-const Qe = "var(--ant-color-text, rgba(0, 0, 0, 0.88))", Fe = "var(--ant-color-text-secondary, rgba(0, 0, 0, 0.45))", Nt = "var(--ant-color-border-secondary, #f0f0f0)", Mr = "var(--ant-color-bg-container, #fff)", Ir = "var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02))", Is = "var(--ant-color-success, #52c41a)", mu = "var(--ant-color-success-bg, #f6ffed)", pu = "var(--ant-color-warning, #faad14)", gu = "var(--ant-color-warning-bg, #fffbe6)", As = "var(--ant-color-error, #ff4d4f)", fu = "var(--ant-color-error-bg, #fff2f0)", gi = "var(--ant-color-primary, #1677ff)", yu = {
+const Qe = "var(--ant-color-text, rgba(0, 0, 0, 0.88))", Fe = "var(--ant-color-text-secondary, rgba(0, 0, 0, 0.45))", Ht = "var(--ant-color-border-secondary, #f0f0f0)", Ir = "var(--ant-color-bg-container, #fff)", Ar = "var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02))", As = "var(--ant-color-success, #52c41a)", gu = "var(--ant-color-success-bg, #f6ffed)", fu = "var(--ant-color-warning, #faad14)", yu = "var(--ant-color-warning-bg, #fffbe6)", $s = "var(--ant-color-error, #ff4d4f)", hu = "var(--ant-color-error-bg, #fff2f0)", fi = "var(--ant-color-primary, #1677ff)", bu = {
   derived_expression: "推导结果",
   effective_inventory: "有效库存",
   estimated_ogip: "估算原始储量",
@@ -19924,7 +19937,7 @@ const Qe = "var(--ant-color-text, rgba(0, 0, 0, 0.88))", Fe = "var(--ant-color-t
   remaining_gas: "剩余气量",
   result: "计算结果",
   transformed_expression: "变换结果"
-}, $s = {
+}, zs = {
   current_pressure: "当前压力",
   current_z_factor: "当前 z 因子",
   initial_pressure: "初始压力",
@@ -19932,9 +19945,9 @@ const Qe = "var(--ant-color-text, rgba(0, 0, 0, 0.88))", Fe = "var(--ant-color-t
   produced_gas: "累计产气量"
 };
 function vn(e) {
-  return yu[e] || $s[e] || e.replace(/[_.-]+/g, " ").replace(/\b\w/g, (t) => t.toUpperCase());
+  return bu[e] || zs[e] || e.replace(/[_.-]+/g, " ").replace(/\b\w/g, (t) => t.toUpperCase());
 }
-function hu(e, t = "") {
+function vu(e, t = "") {
   if (!Number.isFinite(e)) return String(e);
   if (/(factor|fraction|efficiency|ratio|rate)$/i.test(t) && Math.abs(e) <= 1)
     return `${new Intl.NumberFormat("zh-CN", {
@@ -19946,7 +19959,7 @@ function hu(e, t = "") {
   }).format(e);
 }
 function Un(e, t = "") {
-  if (typeof e == "number") return hu(e, t);
+  if (typeof e == "number") return vu(e, t);
   if (typeof e == "boolean") return e ? "是" : "否";
   if (e == null) return "—";
   if (typeof e == "string") return e;
@@ -19956,7 +19969,7 @@ function Un(e, t = "") {
     return String(e);
   }
 }
-function fi(e) {
+function yi(e) {
   const t = [
     "result",
     "estimated_ogip",
@@ -19968,11 +19981,11 @@ function fi(e) {
   ], n = t.indexOf(e);
   return n < 0 ? t.length : n;
 }
-function bu(e) {
+function Eu(e) {
   const t = e == null ? void 0 : e.result;
   return !t || typeof t != "object" || Array.isArray(t) ? [] : Object.entries(t).filter(
     ([, n]) => ["string", "number", "boolean"].includes(typeof n)
-  ).sort(([n], [r]) => fi(n) - fi(r)).slice(0, 4).map(([n, r]) => {
+  ).sort(([n], [r]) => yi(n) - yi(r)).slice(0, 4).map(([n, r]) => {
     var a;
     return {
       key: n,
@@ -19982,7 +19995,7 @@ function bu(e) {
     };
   });
 }
-function vu(e) {
+function wu(e) {
   var r, a;
   const t = Array.isArray((r = e == null ? void 0 : e.trace) == null ? void 0 : r.steps) ? e.trace.steps : [], n = t.find(
     (i) => (i == null ? void 0 : i.operation) === "solve" && ((i == null ? void 0 : i.unicode) || (i == null ? void 0 : i.expression))
@@ -19993,14 +20006,14 @@ function vu(e) {
     (n == null ? void 0 : n.unicode) || (n == null ? void 0 : n.expression) || ((a = e == null ? void 0 : e.trace) == null ? void 0 : a.symbols) || (e == null ? void 0 : e.method) || "—"
   );
 }
-function Eu(e) {
+function xu(e) {
   var r, a;
   const t = Array.isArray((r = e == null ? void 0 : e.trace) == null ? void 0 : r.variables) ? e.trace.variables.filter((i) => (i == null ? void 0 : i.source) === "input") : [];
   if (t.length)
     return t.slice(0, 8).map((i) => ({
       name: String(i.name || ""),
       label: String(
-        $s[String(i.name || "")] || i.display_name || vn(String(i.name || "参数"))
+        zs[String(i.name || "")] || i.display_name || vn(String(i.name || "参数"))
       ),
       value: `${Un(i.value, i.name)}${i.unit ? ` ${i.unit}` : ""}`,
       source: "用户输入"
@@ -20019,12 +20032,12 @@ function Qn(e) {
   let l = "success", o = "公式与单位已核验", d = "公式匹配、参数完整，计算证据链可追溯。";
   return a === !1 ? (l = "error", o = "单位检查未通过", d = "结果使用前需要修正单位不一致项。") : i === "freeform" ? (l = "warning", o = "AI 推导 · 建议复核", d = "符号步骤已通过安全校验，但公式并非审定公式库来源。") : s.length ? (l = "warning", o = "计算完成 · 存在提醒", d = "核心计算已完成，请同时阅读警告和适用条件。") : a === null && (o = "计算证据链已记录", d = "推导步骤和参数来源可追溯；此记录没有逐项单位审计。"), {
     title: ((u = e == null ? void 0 : e.trace) == null ? void 0 : u.formula_name) || ((m = e == null ? void 0 : e.trace) == null ? void 0 : m.title) || (e == null ? void 0 : e.operation) || "UGSci 数学计算",
-    formula: vu(e),
+    formula: wu(e),
     trustLabel: o,
     trustDetail: d,
     trustTone: l,
-    results: bu(e),
-    inputs: Eu(e),
+    results: Eu(e),
+    inputs: xu(e),
     boundaries: [
       ...Array.isArray(e == null ? void 0 : e.applicability) ? e.applicability : [],
       ...Array.isArray(e == null ? void 0 : e.assumptions) ? e.assumptions : []
@@ -20036,24 +20049,24 @@ function Qn(e) {
     unitAuditOk: a
   };
 }
-function wu(e) {
-  return e === "error" ? { color: As, background: fu } : e === "warning" ? { color: pu, background: gu } : { color: Is, background: mu };
+function Su(e) {
+  return e === "error" ? { color: $s, background: hu } : e === "warning" ? { color: fu, background: yu } : { color: As, background: gu };
 }
-function xt({ children: e }) {
-  return z().React.createElement(
+function St({ children: e }) {
+  return $().React.createElement(
     "div",
     { style: { fontWeight: 600, color: Qe, marginBottom: 8 } },
     e
   );
 }
-function Wr({
+function Zr({
   payload: e,
   onOpenDerivation: t,
   onOpenEvidence: n,
   onReplay: r,
   compact: a = !1
 }) {
-  const i = z().React, s = Qn(e), l = wu(s.trustTone), o = s.results[0], d = s.results.slice(1, a ? 2 : 4);
+  const i = $().React, s = Qn(e), l = Su(s.trustTone), o = s.results[0], d = s.results.slice(1, a ? 2 : 4);
   return i.createElement(
     "div",
     { style: { display: "grid", gap: a ? 9 : 14 } },
@@ -20152,7 +20165,7 @@ function Wr({
           display: "grid",
           gap: 6,
           paddingTop: 10,
-          borderTop: `1px solid ${Nt}`
+          borderTop: `1px solid ${Ht}`
         }
       },
       ...d.map(
@@ -20187,7 +20200,7 @@ function Wr({
           display: "grid",
           gap: 7,
           paddingTop: 10,
-          borderTop: `1px solid ${Nt}`,
+          borderTop: `1px solid ${Ht}`,
           fontSize: 12
         }
       },
@@ -20261,10 +20274,10 @@ function Wr({
           type: "button",
           onClick: t,
           style: {
-            border: `1px solid ${gi}`,
+            border: `1px solid ${fi}`,
             borderRadius: 7,
             padding: "6px 10px",
-            background: gi,
+            background: fi,
             color: "var(--ant-color-text-light-solid, #fff)",
             cursor: "pointer"
           }
@@ -20277,10 +20290,10 @@ function Wr({
           type: "button",
           onClick: n,
           style: {
-            border: `1px solid ${Nt}`,
+            border: `1px solid ${Ht}`,
             borderRadius: 7,
             padding: "6px 10px",
-            background: Mr,
+            background: Ir,
             color: Qe,
             cursor: "pointer"
           }
@@ -20293,10 +20306,10 @@ function Wr({
           type: "button",
           onClick: r,
           style: {
-            border: `1px solid ${Nt}`,
+            border: `1px solid ${Ht}`,
             borderRadius: 7,
             padding: "6px 10px",
-            background: Mr,
+            background: Ir,
             color: Qe,
             cursor: "pointer"
           }
@@ -20306,15 +20319,15 @@ function Wr({
     )
   );
 }
-function xu({ payload: e }) {
-  const t = z().React, n = Qn(e);
+function ku({ payload: e }) {
+  const t = $().React, n = Qn(e);
   return t.createElement(
     "div",
     { style: { display: "grid", gap: 18 } },
     t.createElement(
       "section",
       null,
-      t.createElement(xt, null, "你最需要知道的"),
+      t.createElement(St, null, "你最需要知道的"),
       t.createElement(
         "p",
         { style: { margin: 0, color: Qe, fontSize: 13, lineHeight: 1.7 } },
@@ -20325,7 +20338,7 @@ function xu({ payload: e }) {
     t.createElement(
       "section",
       null,
-      t.createElement(xt, null, "边界与提醒"),
+      t.createElement(St, null, "边界与提醒"),
       n.boundaries.length || n.warnings.length ? t.createElement(
         "ul",
         {
@@ -20348,9 +20361,9 @@ function xu({ payload: e }) {
     )
   );
 }
-function Su({ payload: e }) {
+function _u({ payload: e }) {
   var l, o, d;
-  const t = z().React, n = Qn(e), r = (e == null ? void 0 : e.provenance) || {}, a = Object.entries(((l = r == null ? void 0 : r.unit_audit) == null ? void 0 : l.per_symbol) || {}), i = Object.entries((r == null ? void 0 : r.parameter_sources) || {}), s = (c, u, m = c) => t.createElement(
+  const t = $().React, n = Qn(e), r = (e == null ? void 0 : e.provenance) || {}, a = Object.entries(((l = r == null ? void 0 : r.unit_audit) == null ? void 0 : l.per_symbol) || {}), i = Object.entries((r == null ? void 0 : r.parameter_sources) || {}), s = (c, u, m = c) => t.createElement(
     "div",
     {
       key: m,
@@ -20359,7 +20372,7 @@ function Su({ payload: e }) {
         gridTemplateColumns: "90px minmax(0, 1fr)",
         gap: 10,
         padding: "8px 0",
-        borderBottom: `1px solid ${Nt}`,
+        borderBottom: `1px solid ${Ht}`,
         fontSize: 12
       }
     },
@@ -20376,7 +20389,7 @@ function Su({ payload: e }) {
     t.createElement(
       "section",
       null,
-      t.createElement(xt, null, "公式身份"),
+      t.createElement(St, null, "公式身份"),
       s("公式来源", r.reference || n.title),
       s(
         "公式版本",
@@ -20391,7 +20404,7 @@ function Su({ payload: e }) {
       "section",
       null,
       t.createElement(
-        xt,
+        St,
         null,
         `参数来源（${i.length}）`
       ),
@@ -20415,7 +20428,7 @@ function Su({ payload: e }) {
       "section",
       null,
       t.createElement(
-        xt,
+        St,
         null,
         `单位审计（${n.unitCheckCount} 项）`
       ),
@@ -20423,7 +20436,7 @@ function Su({ payload: e }) {
         "div",
         {
           style: {
-            color: n.unitAuditOk === !1 ? As : n.unitAuditOk === !0 ? Is : Fe,
+            color: n.unitAuditOk === !1 ? $s : n.unitAuditOk === !0 ? As : Fe,
             fontSize: 12,
             marginBottom: a.length ? 8 : 0
           }
@@ -20454,7 +20467,7 @@ function Su({ payload: e }) {
     Array.isArray(r.gate) && r.gate.length ? t.createElement(
       "section",
       null,
-      t.createElement(xt, null, "通过的计算校验"),
+      t.createElement(St, null, "通过的计算校验"),
       t.createElement(
         "ul",
         {
@@ -20478,7 +20491,7 @@ function Su({ payload: e }) {
     r.replay_token ? t.createElement(
       "section",
       null,
-      t.createElement(xt, null, "复现身份"),
+      t.createElement(St, null, "复现身份"),
       t.createElement(
         "code",
         {
@@ -20486,7 +20499,7 @@ function Su({ payload: e }) {
             display: "block",
             padding: 10,
             borderRadius: 8,
-            background: Ir,
+            background: Ar,
             color: Fe,
             fontSize: 11,
             overflowWrap: "anywhere"
@@ -20499,8 +20512,8 @@ function Su({ payload: e }) {
     ) : null
   );
 }
-function ku({ payload: e }) {
-  const t = z().React, n = Qn(e), [r, a] = t.useState(!1), i = e == null ? void 0 : e.replay, s = [
+function Cu({ payload: e }) {
+  const t = $().React, n = Qn(e), [r, a] = t.useState(!1), i = e == null ? void 0 : e.replay, s = [
     [n.stepCount, "计算步骤"],
     [n.passedGateCount, "校验通过"],
     [(i == null ? void 0 : i.elapsedMs) != null ? `${i.elapsedMs} ms` : "—", "复现耗时"]
@@ -20522,7 +20535,7 @@ function ku({ payload: e }) {
           "div",
           {
             key: String(o),
-            style: { padding: 10, borderRadius: 8, background: Ir }
+            style: { padding: 10, borderRadius: 8, background: Ar }
           },
           t.createElement(
             "strong",
@@ -20545,10 +20558,10 @@ function ku({ payload: e }) {
         "aria-expanded": r,
         style: {
           justifySelf: "start",
-          border: `1px solid ${Nt}`,
+          border: `1px solid ${Ht}`,
           borderRadius: 7,
           padding: "6px 10px",
-          background: Mr,
+          background: Ir,
           color: Qe,
           cursor: "pointer"
         }
@@ -20562,7 +20575,7 @@ function ku({ payload: e }) {
           margin: 0,
           padding: 12,
           borderRadius: 8,
-          background: Ir,
+          background: Ar,
           color: Fe,
           whiteSpace: "pre-wrap",
           overflowWrap: "anywhere",
@@ -20578,14 +20591,14 @@ function ku({ payload: e }) {
     )
   );
 }
-const _u = 128;
-let Ar = [], zs = "";
-const $r = /* @__PURE__ */ new Set(), Rs = () => $r.forEach((e) => e()), Ls = (e) => ($r.add(e), () => $r.delete(e)), yi = () => Ar;
-function Zr(e) {
+const Tu = 128;
+let $r = [], Rs = "";
+const zr = /* @__PURE__ */ new Set(), Ls = () => zr.forEach((e) => e()), Ps = (e) => (zr.add(e), () => zr.delete(e)), hi = () => $r;
+function Jr(e) {
   return !!(e && typeof e == "object" && e.trace && Array.isArray(e.trace.steps) && e.provenance && (e.operation || e.trace.formula_id));
 }
-function Cu(e) {
-  if (!e || typeof e != "object" || !e.replay_id || !e.status || !Zr(e.result))
+function Mu(e) {
+  if (!e || typeof e != "object" || !e.replay_id || !e.status || !Jr(e.result))
     return null;
   const t = {
     replayId: String(e.replay_id),
@@ -20596,31 +20609,31 @@ function Cu(e) {
   };
   return { ...e.result, replay: t };
 }
-function Jr(e, t) {
+function Qr(e, t) {
   var a, i, s, l, o;
-  if (!Zr(e)) return null;
+  if (!Jr(e)) return null;
   const n = (a = e.replay) != null && a.replayId ? `replay:${e.replay.replayId}` : `${((i = e.trace) == null ? void 0 : i.formula_id) || "derivation"}:${((s = e.provenance) == null ? void 0 : s.input_fingerprint) || e.operation || crypto.randomUUID()}`, r = {
     uiId: n,
-    sessionId: t || ((o = (l = z()).getCurrentSessionId) == null ? void 0 : o.call(l)) || "",
+    sessionId: t || ((o = (l = $()).getCurrentSessionId) == null ? void 0 : o.call(l)) || "",
     payload: e,
     updatedAt: Date.now()
   };
-  return Ar = [r, ...Ar.filter((d) => d.uiId !== n)].slice(
+  return $r = [r, ...$r.filter((d) => d.uiId !== n)].slice(
     0,
-    _u
-  ), Rs(), r;
+    Tu
+  ), Ls(), r;
 }
-function Qr(e) {
-  zs = e, Rs();
+function Kr(e) {
+  Rs = e, Ls();
 }
-function Tu() {
-  return z().React.useSyncExternalStore(
-    Ls,
-    () => zs,
+function Iu() {
+  return $().React.useSyncExternalStore(
+    Ps,
+    () => Rs,
     () => ""
   );
 }
-function Ps(e) {
+function Os(e) {
   const t = [], n = (r) => {
     if (r == null) return;
     if (typeof r == "string") {
@@ -20635,12 +20648,12 @@ function Ps(e) {
       return;
     }
     if (typeof r != "object") return;
-    const a = Cu(r);
+    const a = Mu(r);
     if (a) {
       t.push(a);
       return;
     }
-    Zr(r) && t.push(r), Object.values(r).forEach(n);
+    Jr(r) && t.push(r), Object.values(r).forEach(n);
   };
   return n(e), Array.from(
     new Map(
@@ -20654,39 +20667,39 @@ function Ps(e) {
     ).values()
   );
 }
-function Mu(e, t) {
-  Ps(e).forEach(
-    (n) => Jr(n, t)
+function Au(e, t) {
+  Os(e).forEach(
+    (n) => Qr(n, t)
   );
 }
-function Iu(e) {
-  const t = z().React, n = t.useSyncExternalStore(Ls, yi, yi);
+function $u(e) {
+  const t = $().React, n = t.useSyncExternalStore(Ps, hi, hi);
   return t.useMemo(
     () => n.filter((r) => r.sessionId === e),
     [n, e]
   );
 }
-const Au = [], Ht = /* @__PURE__ */ new Map();
-function $u(e) {
-  Ht.set(e, (Ht.get(e) || 0) + 1);
-}
-function zu(e) {
-  const t = (Ht.get(e) || 1) - 1;
-  t > 0 ? Ht.set(e, t) : Ht.delete(e);
-}
+const zu = [], jt = /* @__PURE__ */ new Map();
 function Ru(e) {
-  return (Ht.get(e) || 0) > 0;
+  jt.set(e, (jt.get(e) || 0) + 1);
 }
-function hi(e) {
+function Lu(e) {
+  const t = (jt.get(e) || 1) - 1;
+  t > 0 ? jt.set(e, t) : jt.delete(e);
+}
+function Pu(e) {
+  return (jt.get(e) || 0) > 0;
+}
+function bi(e) {
   const t = [], n = (r) => {
     t.push(r);
     for (const a of r.children || []) n(a);
   };
   return n(e), t;
 }
-function Lu(e) {
+function Ou(e) {
   var d, c;
-  const t = hi(e), n = String(
+  const t = bi(e), n = String(
     ((c = (d = t.find(
       (u) => {
         var m;
@@ -20724,7 +20737,7 @@ function Lu(e) {
       var m;
       return ["适用场景", "假设条件"].includes(String(((m = u.props) == null ? void 0 : m.header) || ""));
     }
-  ).flatMap((u) => hi(u)).filter((u) => u.kind === "ListItem").map((u) => {
+  ).flatMap((u) => bi(u)).filter((u) => u.kind === "ListItem").map((u) => {
     var m;
     return String(((m = u.props) == null ? void 0 : m.value) || "");
   }).filter(Boolean).slice(0, 3), o = [...i, ...a].filter(
@@ -20734,15 +20747,15 @@ function Lu(e) {
   );
   return { title: n, warning: r, inputs: s, conditions: l, results: o };
 }
-function Pu({
+function Nu({
   data: e
 }) {
   var g, f;
   const t = (g = window.QwenPaw) == null ? void 0 : g.host, n = t == null ? void 0 : t.React;
   if (!n) return null;
-  const r = fd(), a = n.useRef(
+  const r = hd(), a = n.useRef(
     /* @__PURE__ */ new Map()
-  ), i = ((f = t.getCurrentSessionId) == null ? void 0 : f.call(t)) || "__current_chat__", s = Array.isArray(e.output) ? e.output : Au, l = n.useMemo(() => fs(s), [s]), o = n.useMemo(() => Ps(s), [s]);
+  ), i = ((f = t.getCurrentSessionId) == null ? void 0 : f.call(t)) || "__current_chat__", s = Array.isArray(e.output) ? e.output : zu, l = n.useMemo(() => ys(s), [s]), o = n.useMemo(() => Os(s), [s]);
   n.useEffect(() => {
     for (const h of l) {
       if (!h.ui_id || !h.tree) continue;
@@ -20763,19 +20776,19 @@ function Pu({
     [l]
   ), c = d.join("\0");
   n.useEffect(() => {
-    for (const h of d) $u(h);
+    for (const h of d) Ru(h);
     return () => {
-      for (const h of d) zu(h);
+      for (const h of d) Lu(h);
     };
   }, [c]);
   const u = n.useMemo(
     () => l.map((h) => h.ui_id).filter((h) => !!h),
     [l]
-  ), p = yd(i, u).filter(
+  ), p = bd(i, u).filter(
     (h) => (
       // Only include snapshots whose ui_id appears in this response's results
       l.some(
-        (y) => y.ui_id === h.uiId && (y.kind === "genui" || y.kind === "genui_patch" && !Ru(h.uiId))
+        (y) => y.ui_id === h.uiId && (y.kind === "genui" || y.kind === "genui_patch" && !Pu(h.uiId))
       )
     )
   ).sort((h, y) => h.updatedAt - y.updatedAt);
@@ -20802,14 +20815,14 @@ function Pu({
                 background: "var(--ant-color-bg-container, #fff)"
               }
             },
-            n.createElement(Wr, {
+            n.createElement(Zr, {
               payload: h,
               compact: !0,
               onOpenDerivation: () => {
-                const S = Jr(h, i);
-                S != null && S.uiId && Qr(S.uiId), window.dispatchEvent(
+                const k = Qr(h, i);
+                k != null && k.uiId && Kr(k.uiId), window.dispatchEvent(
                   new CustomEvent("qwenpaw:open-compute-workbench", {
-                    detail: { uiId: S == null ? void 0 : S.uiId }
+                    detail: { uiId: k == null ? void 0 : k.uiId }
                   })
                 );
               }
@@ -20822,7 +20835,7 @@ function Pu({
   const b = (h) => n.createElement(
     "div",
     {
-      key: jt(h.sessionId, h.uiId),
+      key: qt(h.sessionId, h.uiId),
       className: "qwenpaw-genui-tree",
       "data-genui-id": h.uiId,
       style: {
@@ -20839,10 +20852,10 @@ function Pu({
     n.createElement(
       "div",
       { className: "qwenpaw-genui-export-target" },
-      n.createElement(jd, {
+      n.createElement(qd, {
         node: h.tree.root,
         onValuesChange: (y) => a.current.set(h.uiId, y),
-        children: n.createElement(Jd, {
+        children: n.createElement(Kd, {
           node: h.tree.root
         })
       })
@@ -20867,8 +20880,8 @@ function Pu({
             const E = (v = y.currentTarget.closest(".qwenpaw-genui-tree")) == null ? void 0 : v.querySelector(
               ".qwenpaw-genui-export-target"
             );
-            E && ou(E, h.uiId).catch(
-              (S) => console.warn("[ugsci.genui] PNG export failed", S)
+            E && cu(E, h.uiId).catch(
+              (k) => console.warn("[ugsci.genui] PNG export failed", k)
             );
           }
         },
@@ -20884,13 +20897,13 @@ function Pu({
             const E = (v = y.currentTarget.closest(".qwenpaw-genui-tree")) == null ? void 0 : v.querySelector(
               ".qwenpaw-genui-export-target"
             );
-            E && uu(
+            E && pu(
               E,
               h.tree.root,
               a.current.get(h.uiId) || {},
               h.uiId
             ).catch(
-              (S) => console.warn("[ugsci.genui] PDF print failed", S)
+              (k) => console.warn("[ugsci.genui] PDF print failed", k)
             );
           }
         },
@@ -20906,14 +20919,14 @@ function Pu({
             const E = (v = y.currentTarget.closest(".qwenpaw-genui-tree")) == null ? void 0 : v.querySelector(
               ".qwenpaw-genui-export-target"
             );
-            E && du(
+            E && mu(
               E,
               h.tree.root,
               a.current.get(h.uiId) || {},
               h.uiId,
               h.uiId
             ).catch(
-              (S) => console.warn("[ugsci.genui] HTML export failed", S)
+              (k) => console.warn("[ugsci.genui] HTML export failed", k)
             );
           }
         },
@@ -20929,14 +20942,14 @@ function Pu({
     },
     ...p.map((h) => {
       if (!h.uiId.startsWith("ui_trc_")) return b(h);
-      const y = Lu(h.tree.root), E = y.results[0] || {
+      const y = Ou(h.tree.root), E = y.results[0] || {
         label: "计算结果",
         value: "已完成"
       };
       return n.createElement(
         "div",
         {
-          key: jt(h.sessionId, h.uiId),
+          key: qt(h.sessionId, h.uiId),
           className: "qwenpaw-derivation-inline",
           "data-trace-ui-id": h.uiId,
           style: {
@@ -21092,9 +21105,9 @@ function Pu({
     })
   );
 }
-function Ou({ payload: e }) {
+function Bu({ payload: e }) {
   var l, o;
-  const t = z().React, n = ((l = e == null ? void 0 : e.trace) == null ? void 0 : l.variables) || [], r = ((o = e == null ? void 0 : e.trace) == null ? void 0 : o.steps) || [], a = [
+  const t = $().React, n = ((l = e == null ? void 0 : e.trace) == null ? void 0 : l.variables) || [], r = ((o = e == null ? void 0 : e.trace) == null ? void 0 : o.steps) || [], a = [
     ...n.map((d, c) => ({
       id: d.name,
       label: d.symbol || d.name,
@@ -21183,12 +21196,12 @@ function Ou({ payload: e }) {
     )
   );
 }
-function Nu({
+function Hu({
   payload: e,
   compact: t = !1
 }) {
   var d;
-  const n = z().React, [r, a] = n.useState(!t), i = ((d = e == null ? void 0 : e.trace) == null ? void 0 : d.steps) || [], s = i.filter(
+  const n = $().React, [r, a] = n.useState(!t), i = ((d = e == null ? void 0 : e.trace) == null ? void 0 : d.steps) || [], s = i.filter(
     (c) => c.kind !== "bind" || c.note !== "input"
   ), o = (r ? i : s).map(
     (c, u) => n.createElement(
@@ -21307,24 +21320,24 @@ function Nu({
     ) : null
   );
 }
-const zn = "var(--ant-color-text, rgba(0,0,0,.88))", gr = "var(--ant-color-text-secondary, rgba(0,0,0,.45))", bi = "var(--ant-color-border, #d9d9d9)", fr = "var(--ant-color-bg-container, #fff)", vi = "var(--ant-color-primary, #1677ff)";
-function Bu() {
+const zn = "var(--ant-color-text, rgba(0,0,0,.88))", fr = "var(--ant-color-text-secondary, rgba(0,0,0,.45))", vi = "var(--ant-color-border, #d9d9d9)", yr = "var(--ant-color-bg-container, #fff)", Ei = "var(--ant-color-primary, #1677ff)";
+function Uu() {
   var f, h, y;
-  const e = z().React, t = ((h = (f = z()).getCurrentSessionId) == null ? void 0 : h.call(f)) || "", n = Iu(t), r = Tu(), [a, i] = e.useState(n[0]), [s, l] = e.useState("summary"), [o, d] = e.useState("steps");
+  const e = $().React, t = ((h = (f = $()).getCurrentSessionId) == null ? void 0 : h.call(f)) || "", n = $u(t), r = Iu(), [a, i] = e.useState(n[0]), [s, l] = e.useState("summary"), [o, d] = e.useState("steps");
   if (e.useEffect(() => {
     const E = n.find((v) => v.uiId === r);
     E && E !== a ? i(E) : n.some((v) => v.uiId === (a == null ? void 0 : a.uiId)) || i(n[0]);
   }, [n, r, a]), !n.length)
     return e.createElement(
       "div",
-      { style: { padding: 20, color: gr } },
+      { style: { padding: 20, color: fr } },
       "暂无推导记录。运行 UGSci 公式后可在此查看。"
     );
   const c = (a == null ? void 0 : a.payload) || n[0].payload, u = c.provenance || {}, m = c.replay, p = () => {
-    var v, S, B;
+    var v, k, B;
     const E = u.replay_token;
-    E && ((B = (S = (v = window.QwenPaw) == null ? void 0 : v.chat) == null ? void 0 : S.sendMessage) == null || B.call(
-      S,
+    E && ((B = (k = (v = window.QwenPaw) == null ? void 0 : v.chat) == null ? void 0 : k.sendMessage) == null || B.call(
+      k,
       `请调用 ugsci_replay_calculation 验证并重放以下令牌：
 ${E}`
     ));
@@ -21339,8 +21352,8 @@ ${E}`
     border: "none",
     borderRadius: 7,
     padding: "6px 8px",
-    background: E ? fr : "transparent",
-    color: E ? zn : gr,
+    background: E ? yr : "transparent",
+    color: E ? zn : fr,
     boxShadow: E ? "0 1px 4px rgba(0,0,0,.08)" : "none",
     cursor: "pointer"
   });
@@ -21378,7 +21391,7 @@ ${E}`
         ),
         e.createElement(
           "span",
-          { style: { color: gr, fontSize: 11 } },
+          { style: { color: fr, fontSize: 11 } },
           ((y = c.trace) == null ? void 0 : y.formula_name) || c.operation || "UGSci 推导"
         )
       ),
@@ -21427,17 +21440,17 @@ ${E}`
         "aria-label": "选择计算记录",
         value: (a == null ? void 0 : a.uiId) || n[0].uiId,
         onChange: (E) => {
-          Qr(E.target.value), i(
+          Kr(E.target.value), i(
             n.find((v) => v.uiId === E.target.value)
           );
         },
         style: {
           width: "100%",
           padding: "7px 9px",
-          border: `1px solid ${bi}`,
+          border: `1px solid ${vi}`,
           borderRadius: 7,
           color: zn,
-          background: fr
+          background: yr
         }
       },
       ...n.map(
@@ -21454,13 +21467,13 @@ ${E}`
     s === "summary" ? e.createElement(
       "div",
       { role: "tabpanel", style: { display: "grid", gap: 18 } },
-      e.createElement(Wr, {
+      e.createElement(Zr, {
         payload: c,
         onOpenDerivation: () => l("derivation"),
         onOpenEvidence: () => l("evidence"),
         onReplay: u.replay_token ? p : void 0
       }),
-      e.createElement(xu, { payload: c })
+      e.createElement(ku, { payload: c })
     ) : s === "derivation" ? e.createElement(
       "div",
       { role: "tabpanel", style: { display: "grid", gap: 10 } },
@@ -21479,11 +21492,11 @@ ${E}`
               onClick: () => d(E),
               "aria-pressed": o === E,
               style: {
-                border: `1px solid ${o === E ? vi : bi}`,
+                border: `1px solid ${o === E ? Ei : vi}`,
                 borderRadius: 7,
                 padding: "5px 9px",
-                background: fr,
-                color: o === E ? vi : zn,
+                background: yr,
+                color: o === E ? Ei : zn,
                 cursor: "pointer"
               }
             },
@@ -21491,15 +21504,15 @@ ${E}`
           )
         )
       ),
-      o === "flow" ? e.createElement(Ou, { payload: c }) : e.createElement(Nu, { payload: c, compact: !0 })
+      o === "flow" ? e.createElement(Bu, { payload: c }) : e.createElement(Hu, { payload: c, compact: !0 })
     ) : s === "evidence" ? e.createElement(
       "div",
       { role: "tabpanel" },
-      e.createElement(Su, { payload: c })
+      e.createElement(_u, { payload: c })
     ) : e.createElement(
       "div",
       { role: "tabpanel" },
-      e.createElement(ku, { payload: c })
+      e.createElement(Cu, { payload: c })
     )
   );
 }
@@ -21522,14 +21535,14 @@ function sn(e) {
     }
   } : (e == null ? void 0 : e.output) !== void 0 ? sn(e.output) : (e == null ? void 0 : e.content) !== void 0 ? sn(e.content) : e;
 }
-function Hu(e) {
+function ju(e) {
   var o, d, c, u, m, p, b;
-  const t = z().React, n = ((o = e == null ? void 0 : e.data) == null ? void 0 : o.content) || [], r = ((c = (d = n[1]) == null ? void 0 : d.data) == null ? void 0 : c.output) ?? ((m = (u = n[1]) == null ? void 0 : u.data) == null ? void 0 : m.content) ?? ((b = (p = n[0]) == null ? void 0 : p.data) == null ? void 0 : b.output), a = sn(r), [i, s] = t.useState(null);
+  const t = $().React, n = ((o = e == null ? void 0 : e.data) == null ? void 0 : o.content) || [], r = ((c = (d = n[1]) == null ? void 0 : d.data) == null ? void 0 : c.output) ?? ((m = (u = n[1]) == null ? void 0 : u.data) == null ? void 0 : m.content) ?? ((b = (p = n[0]) == null ? void 0 : p.data) == null ? void 0 : b.output), a = sn(r), [i, s] = t.useState(null);
   t.useEffect(() => {
-    a && s(Jr(a));
+    a && s(Qr(a));
   }, [r]);
   const l = () => {
-    i != null && i.uiId && Qr(i.uiId), window.dispatchEvent(
+    i != null && i.uiId && Kr(i.uiId), window.dispatchEvent(
       new CustomEvent("qwenpaw:open-compute-workbench", {
         detail: { uiId: i == null ? void 0 : i.uiId }
       })
@@ -21546,7 +21559,7 @@ function Hu(e) {
         background: "var(--ant-color-bg-container, #fff)"
       }
     },
-    a ? t.createElement(Wr, {
+    a ? t.createElement(Zr, {
       payload: a,
       compact: !0,
       onOpenDerivation: l
@@ -21561,13 +21574,13 @@ function Hu(e) {
     )
   );
 }
-let Et = null;
-function Uu(e, t) {
+let wt = null;
+function Du(e, t) {
   var a, i, s, l;
   const n = "ugsci";
-  Et == null || Et();
+  wt == null || wt();
   const r = [];
-  if (he("/ugsci/genui/config", {
+  if (ye("/ugsci/genui/config", {
     bypassCache: !0
   }).then((o) => {
     e.genui = { ...e.genui || {}, config: o };
@@ -21589,13 +21602,13 @@ function Uu(e, t) {
     );
   }), (a = e.chat) != null && a.toolRender) {
     r.push(
-      e.chat.toolRender(n, "emit_ui_tree", ni)
+      e.chat.toolRender(n, "emit_ui_tree", ri)
     ), r.push(
-      e.chat.toolRender(n, "emit_ui_patch", ni)
+      e.chat.toolRender(n, "emit_ui_patch", ri)
     ), r.push(
-      e.chat.toolRender(n, "list_ui_components", ri)
+      e.chat.toolRender(n, "list_ui_components", ai)
     ), r.push(
-      e.chat.toolRender(n, "get_genui_guide", ri)
+      e.chat.toolRender(n, "get_genui_guide", ai)
     );
     for (const o of [
       "ugsci_trace_calculation",
@@ -21605,47 +21618,47 @@ function Uu(e, t) {
       "ugsci_transform_formula",
       "ugsci_formula_preview"
     ])
-      r.push(e.chat.toolRender(n, o, Hu));
+      r.push(e.chat.toolRender(n, o, ju));
     console.info("[ugsci.genui] Registered emit/patch + catalog/guide cards");
   }
   return (i = e.slot) != null && i.fill && r.push(
     e.slot.fill(
       n,
       "chat.workbench.compute",
-      () => t.createElement(Bu)
+      () => t.createElement(Uu)
     )
   ), (l = (s = e.chat) == null ? void 0 : s.response) != null && l.append && (r.push(
     e.chat.response.append(
       n,
       (o) => {
         const d = () => (t.useEffect(
-          () => Mu(o.data.output),
+          () => Au(o.data.output),
           [o.data.output]
         ), null);
         return t.createElement(
-          gd,
+          yd,
           null,
           t.createElement(d),
-          t.createElement(Pu, { data: o.data })
+          t.createElement(Nu, { data: o.data })
         );
       },
       { id: "ugsci.genui.response-append", order: 50 }
     )
-  ), console.info("[ugsci.genui] Registered response.append slot")), Et = () => {
+  ), console.info("[ugsci.genui] Registered response.append slot")), wt = () => {
     var o;
     for (const d of r.reverse()) (o = d == null ? void 0 : d.dispose) == null || o.call(d);
-    if (bd(), Rd(), e.genui) {
+    if (Ed(), Pd(), e.genui) {
       const d = { ...e.genui };
       delete d.dispose, delete d.clearSession, e.genui = d;
     }
-    Et = null;
+    wt = null;
   }, e.genui = {
     ...e.genui || {},
-    dispose: Et,
-    clearSession: hd
-  }, Et;
+    dispose: wt,
+    clearSession: vd
+  }, wt;
 }
-const Ei = {
+const wi = {
   enabled: !0,
   persisted_enabled: !0,
   overridden: !1,
@@ -21654,19 +21667,19 @@ const Ei = {
   allow_actions: [],
   backend_unavailable: !0
 };
-function yr(e) {
+function hr(e) {
   const t = window.QwenPaw;
   t && (t.genui = { ...t.genui || {}, config: e });
 }
-function ju() {
-  const e = z().React, { Alert: t, Card: n, Space: r, Spin: a, Switch: i, Typography: s, message: l } = z().antd, { useEffect: o, useState: d } = e, [c, u] = d(null), [m, p] = d(!1);
+function qu() {
+  const e = $().React, { Alert: t, Card: n, Space: r, Spin: a, Switch: i, Typography: s, message: l } = $().antd, { useEffect: o, useState: d } = e, [c, u] = d(null), [m, p] = d(!1);
   o(() => {
     let g = !0, f = null;
     const h = (y = !1) => {
-      he("/ugsci/genui/config").then((E) => {
-        g && (u(E), yr(E));
+      ye("/ugsci/genui/config").then((E) => {
+        g && (u(E), hr(E));
       }).catch((E) => {
-        g && (u(Ei), yr(Ei), y && l.error(String(E)), f = setTimeout(() => h(!1), 3e4));
+        g && (u(wi), hr(wi), y && l.error(String(E)), f = setTimeout(() => h(!1), 3e4));
       });
     };
     return h(!0), () => {
@@ -21676,12 +21689,12 @@ function ju() {
   const b = async (g) => {
     p(!0);
     try {
-      const f = await he("/ugsci/genui/config", {
+      const f = await ye("/ugsci/genui/config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled: g })
       });
-      u(f), yr(f), l.success(
+      u(f), hr(f), l.success(
         f.overridden ? "设置已保存，但环境变量或插件配置正在覆盖它" : g ? "GenUI 已开启" : "GenUI 已关闭"
       );
     } catch (f) {
@@ -21743,10 +21756,10 @@ function ju() {
     )
   );
 }
-function Du({
+function Vu({
   preference: e
 }) {
-  const { React: t, antd: n } = z(), r = t.useSyncExternalStore(
+  const { React: t, antd: n } = $(), r = t.useSyncExternalStore(
     e.subscribe,
     e.get
   );
@@ -21803,8 +21816,32 @@ function Du({
     )
   );
 }
-function qu() {
-  const { React: e, antd: t, sidebarDensity: n } = z();
+function Fu({
+  preference: e
+}) {
+  const { React: t, antd: n } = $(), r = t.useSyncExternalStore(e.subscribe, e.get);
+  return t.createElement(
+    "section",
+    { "aria-labelledby": "ugsci-chat-mode", style: { marginBottom: 28 } },
+    t.createElement(n.Typography.Title, { level: 3, id: "ugsci-chat-mode" }, "聊天导航"),
+    t.createElement(
+      n.Card,
+      null,
+      t.createElement(n.Typography.Paragraph, null, "专家会话在聊天页显示会话、历史和联系人，可从联系人发起私聊或创建专家群聊。"),
+      t.createElement(n.Segmented, {
+        "aria-label": "聊天导航模式",
+        value: r,
+        options: [
+          { value: "classic", label: "经典布局" },
+          { value: "experts", label: "专家会话" }
+        ],
+        onChange: e.set
+      })
+    )
+  );
+}
+function Gu() {
+  const { React: e, antd: t, sidebarDensity: n, expertChatMode: r } = $();
   return e.createElement(
     "div",
     { style: { width: "100%" } },
@@ -21814,20 +21851,21 @@ function qu() {
       { type: "secondary", style: { marginBottom: 28 } },
       "集中管理 UGSci 的功能与偏好设置。"
     ),
-    n && e.createElement(Du, {
+    r && e.createElement(Fu, { preference: r }),
+    n && e.createElement(Vu, {
       preference: n
     }),
-    e.createElement(ju)
+    e.createElement(qu)
   );
 }
-function Vu() {
-  const { React: e } = z();
+function Wu() {
+  const { React: e } = $();
   return e.useEffect(() => {
     window.history.replaceState({}, "", "/settings/ugsci"), window.dispatchEvent(new PopStateEvent("popstate"));
   }, []), null;
 }
 let tn = null;
-function Kr() {
+function Xr() {
   return tn || (tn = (async () => {
     var r;
     const e = (r = window.QwenPaw) == null ? void 0 : r.host;
@@ -21892,7 +21930,7 @@ function Kn(e, t = {}) {
     }
   };
 }
-class Xr {
+class Yr {
   constructor(t, n, r = {}) {
     this.options = { apiBase: t, authToken: n, ...r };
   }
@@ -22009,7 +22047,7 @@ class jn extends Error {
     super(t), this.name = "ImportJobFailedError";
   }
 }
-function Fu(e, t) {
+function Zu(e, t) {
   return new Promise((n, r) => {
     const a = () => {
       clearTimeout(i), t == null || t.removeEventListener("abort", a), r(new DOMException("已停止等待导入", "AbortError"));
@@ -22019,7 +22057,7 @@ function Fu(e, t) {
     t != null && t.aborted ? a() : t == null || t.addEventListener("abort", a, { once: !0 });
   });
 }
-async function Gu(e, t, n = {}) {
+async function Ju(e, t, n = {}) {
   var l;
   if (typeof t != "string" || !t.trim())
     throw new Error("导入任务未返回有效编号，请重试");
@@ -22044,16 +22082,16 @@ async function Gu(e, t, n = {}) {
       throw new jn(
         d.error || (d.status === "cancelled" ? "导入任务已取消" : "导入失败")
       );
-    o + 1 < i && await Fu(s, r);
+    o + 1 < i && await Zu(s, r);
   }
   throw new Error("等待导入超时，后台任务可能仍在处理；请稍后重试查询");
 }
-async function Os(e, t, n = {}) {
-  return (await Gu(e, t, n)).result.id;
+async function Ns(e, t, n = {}) {
+  return (await Ju(e, t, n)).result.id;
 }
-function Wu() {
-  var S, B, N;
-  const e = z(), t = e.React, { useEffect: n, useRef: r, useState: a } = t, { Spin: i, Alert: s, Button: l } = e.antd, o = r(null), d = r(null), c = r(null), [u, m] = a(!0), [p, b] = a(null), [g, f] = a(0), [h, y] = a("正在加载三维可视化引擎…"), E = ((S = e.useSelectedAgent) == null ? void 0 : S.call(e).id) || ((B = e.getSelectedAgentId) == null ? void 0 : B.call(e)), v = ((N = e.useLocation) == null ? void 0 : N.call(e).search) ?? window.location.search;
+function Qu() {
+  var k, B, N;
+  const e = $(), t = e.React, { useEffect: n, useRef: r, useState: a } = t, { Spin: i, Alert: s, Button: l } = e.antd, o = r(null), d = r(null), c = r(null), [u, m] = a(!0), [p, b] = a(null), [g, f] = a(0), [h, y] = a("正在加载三维可视化引擎…"), E = ((k = e.useSelectedAgent) == null ? void 0 : k.call(e).id) || ((B = e.getSelectedAgentId) == null ? void 0 : B.call(e)), v = ((N = e.useLocation) == null ? void 0 : N.call(e).search) ?? window.location.search;
   return n(() => {
     const w = new AbortController();
     let x = null;
@@ -22061,40 +22099,40 @@ function Wu() {
       var H, _;
       m(!0), b(null), y("正在加载三维可视化引擎…");
       try {
-        const T = new URLSearchParams(v), $ = (H = T.get("path")) == null ? void 0 : H.trim(), F = {
+        const T = new URLSearchParams(v), z = (H = T.get("path")) == null ? void 0 : H.trim(), F = {
           agentId: T.get("agentId") || E,
           chatId: T.get("chatId") || void 0,
           projectDirOverride: T.get("projectDirOverride") || void 0
         }, C = Kn(e, F);
         let I = T.get("datasetId") || void 0;
-        if ($ && !I) {
-          const M = new Xr(
+        if (z && !I) {
+          const M = new Yr(
             C.apiBase,
             C.authToken,
             C
-          ), P = T.get("name") || $.replace(/\\/g, "/").split("/").pop() || $;
+          ), P = T.get("name") || z.replace(/\\/g, "/").split("/").pop() || z;
           y(`正在导入 ${P}…`);
           const W = T.get("root") === "workspace" ? "workspace" : "project", G = JSON.stringify([
             C.apiBase,
             C.headers,
-            $,
+            z,
             W
           ]);
           if (((_ = c.current) == null ? void 0 : _.scope) !== G) {
             c.current = null;
             const U = await M.createWorkspaceImport(
-              $,
+              z,
               W,
               P.replace(/\.[^.]+$/, ""),
               w.signal
             );
             w.signal.throwIfAborted(), c.current = { scope: G, id: U.job_id };
           }
-          I = await Os(M, c.current.id, {
+          I = await Ns(M, c.current.id, {
             signal: w.signal
           });
         }
-        const L = await Kr();
+        const L = await Xr();
         if (w.signal.aborted || !o.current) return;
         y("正在加载场景…"), x = L.mount(o.current, {
           ...C,
@@ -22169,29 +22207,29 @@ function Wu() {
     )
   );
 }
-function Zu({
+function Ku({
   jobId: e,
   file: t,
   onOpen: n,
   onRetryImport: r
 }) {
-  const a = z(), i = a.React, { useEffect: s, useRef: l, useState: o } = i, { Button: d, Alert: c } = a.antd, u = l(null), [m, p] = o("等待后台处理…"), [b, g] = o(null), [f, h] = o(null), [y, E] = o(!1), [v, S] = o(0), [B, N] = o(!1);
+  const a = $(), i = a.React, { useEffect: s, useRef: l, useState: o } = i, { Button: d, Alert: c } = a.antd, u = l(null), [m, p] = o("等待后台处理…"), [b, g] = o(null), [f, h] = o(null), [y, E] = o(!1), [v, k] = o(0), [B, N] = o(!1);
   return s(() => {
     const w = new AbortController();
     let x = null;
     g(null), N(!1), E(!1), h(null);
-    const R = Kn(a, t), H = new Xr(R.apiBase, R.authToken, R);
+    const R = Kn(a, t), H = new Yr(R.apiBase, R.authToken, R);
     return (async () => {
       try {
-        const _ = await Os(H, e, {
+        const _ = await Ns(H, e, {
           signal: w.signal,
-          onProgress: ($) => p(
-            `${$.status === "queued" ? "等待后台处理" : "正在解析数据"}（${Math.round($.progress * 100)}%）`
+          onProgress: (z) => p(
+            `${z.status === "queued" ? "等待后台处理" : "正在解析数据"}（${Math.round(z.progress * 100)}%）`
           )
         });
         if (w.signal.aborted) return;
         h(_), p("正在加载场景…");
-        const T = await Kr();
+        const T = await Xr();
         if (w.signal.aborted || !u.current) return;
         x = T.mount(u.current, {
           ...R,
@@ -22240,7 +22278,7 @@ function Zu({
     b && i.createElement(
       d,
       {
-        onClick: () => B ? r() : S((w) => w + 1),
+        onClick: () => B ? r() : k((w) => w + 1),
         style: { marginTop: 8 }
       },
       B ? "重新导入" : "重试预览"
@@ -22256,9 +22294,9 @@ function Zu({
     )
   );
 }
-function Ju(e) {
+function Xu(e) {
   var w, x, R;
-  const t = z(), n = t.React, { useEffect: r, useState: a } = n, { Button: i, Spin: s, Alert: l, Typography: o } = t.antd, d = (w = t.useNavigate) == null ? void 0 : w.call(t), c = ((x = t.useSelectedAgent) == null ? void 0 : x.call(t).id) || ((R = t.getSelectedAgentId) == null ? void 0 : R.call(t)), u = e.artifact || e.file || {}, m = {
+  const t = $(), n = t.React, { useEffect: r, useState: a } = n, { Button: i, Spin: s, Alert: l, Typography: o } = t.antd, d = (w = t.useNavigate) == null ? void 0 : w.call(t), c = ((x = t.useSelectedAgent) == null ? void 0 : x.call(t).id) || ((R = t.getSelectedAgentId) == null ? void 0 : R.call(t)), u = e.artifact || e.file || {}, m = {
     ...u,
     agentId: u.agentId || c
   }, p = m.filename || m.title || e.filename || "未命名文件", b = m.workspacePath || m.path || e.workspacePath, g = JSON.stringify([
@@ -22268,7 +22306,7 @@ function Ju(e) {
     m.agentId,
     m.chatId,
     m.projectDirOverride
-  ]), [f, h] = a(null), y = (f == null ? void 0 : f.key) === g ? f.id : null, [E, v] = a(null), [S, B] = a(0);
+  ]), [f, h] = a(null), y = (f == null ? void 0 : f.key) === g ? f.id : null, [E, v] = a(null), [k, B] = a(0);
   r(() => {
     const H = new AbortController();
     if (h(null), v(null), !b) {
@@ -22276,17 +22314,17 @@ function Ju(e) {
       return;
     }
     const _ = Kn(t, m);
-    return new Xr(_.apiBase, _.authToken, _).createWorkspaceImport(
+    return new Yr(_.apiBase, _.authToken, _).createWorkspaceImport(
       b,
       m.workspaceRoot || "project",
       p.replace(/\.[^.]+$/, ""),
       H.signal
-    ).then(($) => {
-      H.signal.aborted || h({ id: $.job_id, key: g });
-    }).catch(($) => {
-      H.signal.aborted || v($ instanceof Error ? $.message : String($));
+    ).then((z) => {
+      H.signal.aborted || h({ id: z.job_id, key: g });
+    }).catch((z) => {
+      H.signal.aborted || v(z instanceof Error ? z.message : String(z));
     }), () => H.abort();
-  }, [g, S]);
+  }, [g, k]);
   const N = (H) => {
     if (!d) {
       v("当前宿主未提供页面导航，请从侧栏打开油气可视化");
@@ -22321,7 +22359,7 @@ function Ju(e) {
       { onClick: () => B((H) => H + 1) },
       "重试导入"
     ),
-    y && n.createElement(Zu, {
+    y && n.createElement(Ku, {
       key: `${y}:${m.agentId || ""}:${m.chatId || ""}:${m.projectDirOverride || ""}`,
       jobId: y,
       file: m,
@@ -22330,10 +22368,10 @@ function Ju(e) {
     })
   );
 }
-async function Qu(e, t = {}) {
+async function Yu(e, t = {}) {
   const { scope: n, signal: r, ...a } = t;
   r == null || r.throwIfAborted();
-  const i = Kn(z(), n), s = await Kr();
+  const i = Kn($(), n), s = await Xr();
   return r == null || r.throwIfAborted(), s.mount(e, {
     ...i,
     autoLoad: !1,
@@ -22341,7 +22379,7 @@ async function Qu(e, t = {}) {
     ...a
   });
 }
-const Ns = [
+const Bs = [
   {
     extension: "egrid",
     mimeTypes: ["application/x-eclipse-grid"],
@@ -22396,22 +22434,22 @@ const Ns = [
     extension: "json",
     previewExtensions: ["well.json", "surface.json", "network.json", "json"]
   }
-], Yr = Ns;
-Ns.map(
+], ea = Bs;
+Bs.map(
   (e) => e.extension
 );
-const Ku = Yr.filter((e) => e.workspacePreview !== !1).flatMap((e) => e.previewExtensions || [e.extension]), Xu = Yr.filter((e) => e.workspacePreview !== !1).flatMap((e) => e.mimeTypes || []);
-Yr.filter((e) => !e.companionOnly).map((e) => e.extension);
-function Yu(e, t) {
+const em = ea.filter((e) => e.workspacePreview !== !1).flatMap((e) => e.previewExtensions || [e.extension]), tm = ea.filter((e) => e.workspacePreview !== !1).flatMap((e) => e.mimeTypes || []);
+ea.filter((e) => !e.companionOnly).map((e) => e.extension);
+function nm(e, t) {
   const n = "__ugsciVisualizationFrontendRegistered", r = window;
   if (r[n]) return;
   r[n] = !0, e.ugsci = {
     ...e.ugsci,
-    visualization: { version: 1, mount: Qu }
+    visualization: { version: 1, mount: Yu }
   }, e.route.add("ugsci", {
     id: "ugsci.visualization",
     path: "/oilgas-visualization",
-    component: Wu,
+    component: Qu,
     meta: {
       domain: "workspace",
       title: "油气可视化",
@@ -22424,7 +22462,7 @@ function Yu(e, t) {
     id: "ugsci.visualization",
     location: "primary.agentScoped",
     label: () => "油气可视化",
-    icon: ko,
+    icon: Co,
     route: "ugsci.visualization",
     order: 7,
     visible: () => !0
@@ -22435,11 +22473,11 @@ function Yu(e, t) {
       a.registerRenderer({
         id: "ugsci.visualization",
         name: "UGSci 油气可视化",
-        component: Ju,
+        component: Xu,
         // Generic CSV belongs to the native table preview. Pipeline/network
         // CSV remains available through an explicit visualization import.
-        extensions: Ku,
-        mimeTypes: Xu,
+        extensions: em,
+        mimeTypes: tm,
         priority: 200,
         description: "UGSci 油气三维网格、井、剖面和测井可视化"
       });
@@ -22450,13 +22488,13 @@ function Yu(e, t) {
       );
     }
 }
-const em = /* @__PURE__ */ new Set([
+const rm = /* @__PURE__ */ new Set([
   "launch_simulation",
   "check_simulation_status",
   "wait_for_simulation",
   "read_simulation_results",
   "analyze_simulation"
-]), tm = /* @__PURE__ */ new Set([
+]), am = /* @__PURE__ */ new Set([
   "plugin_call_output",
   "function_call_output",
   "tool_call_output",
@@ -22464,7 +22502,7 @@ const em = /* @__PURE__ */ new Set([
   "component_call_output",
   "tool_result"
 ]);
-function nm(e) {
+function im(e) {
   const t = /* @__PURE__ */ new Map(), n = (a, i = 0) => {
     if (!(i > 16 || a == null)) {
       if (typeof a == "string") {
@@ -22510,7 +22548,7 @@ function nm(e) {
         return;
       }
       if (!(a.role === "user" || a.role === "system")) {
-        if (tm.has(a.type)) {
+        if (am.has(a.type)) {
           const l = Array.isArray(a.content) ? a.content : [];
           [
             (s = a.data) == null ? void 0 : s.name,
@@ -22519,7 +22557,7 @@ function nm(e) {
               return (c = d == null ? void 0 : d.data) == null ? void 0 : c.name;
             }),
             a.name
-          ].some((d) => em.has(d)) && n(a);
+          ].some((d) => rm.has(d)) && n(a);
           return;
         }
         for (const l of ["output", "content", "data"])
@@ -22529,9 +22567,9 @@ function nm(e) {
   };
   return r(e), [...t.values()];
 }
-function rm({ reference: e }) {
+function sm({ reference: e }) {
   var B, N, w, x, R, H;
-  const t = z(), n = t.React, { Button: r } = t.antd, [a, i] = n.useState(!1), [s, l] = n.useState(!1), o = n.useId(), d = `${o}-details`, c = `${o}-results`, [, u] = n.useState(0), m = (B = t.useNavigate) == null ? void 0 : B.call(t), p = ((w = (N = t.useSelectedAgent) == null ? void 0 : N.call(t)) == null ? void 0 : w.id) || ((x = t.getSelectedAgentId) == null ? void 0 : x.call(t)) || "default", b = ((R = t.getCurrentSessionId) == null ? void 0 : R.call(t)) || "", g = e.agent_id || p, f = p === g, h = `数模任务 · ${e.simulator || "模拟计算"}`, y = {
+  const t = $(), n = t.React, { Button: r } = t.antd, [a, i] = n.useState(!1), [s, l] = n.useState(!1), o = n.useId(), d = `${o}-details`, c = `${o}-results`, [, u] = n.useState(0), m = (B = t.useNavigate) == null ? void 0 : B.call(t), p = ((w = (N = t.useSelectedAgent) == null ? void 0 : N.call(t)) == null ? void 0 : w.id) || ((x = t.getSelectedAgentId) == null ? void 0 : x.call(t)) || "default", b = ((R = t.getCurrentSessionId) == null ? void 0 : R.call(t)) || "", g = e.agent_id || p, f = p === g, h = `数模任务 · ${e.simulator || "模拟计算"}`, y = {
     borderRadius: "var(--app-radius, 10px)",
     minHeight: 34,
     height: "auto",
@@ -22544,7 +22582,7 @@ function rm({ reference: e }) {
     const _ = () => u((T) => T + 1);
     return window.addEventListener("qwenpaw:simulation-monitor-ready", _), () => window.removeEventListener("qwenpaw:simulation-monitor-ready", _);
   }, []);
-  const E = window.QwenPaw, v = (H = E == null ? void 0 : E.runCenter) == null ? void 0 : H.SimulationMonitor, S = () => window.dispatchEvent(
+  const E = window.QwenPaw, v = (H = E == null ? void 0 : E.runCenter) == null ? void 0 : H.SimulationMonitor, k = () => window.dispatchEvent(
     new CustomEvent("qwenpaw:open-simulation-workbench", {
       detail: { runId: e.run_id, agentId: g, sessionId: b }
     })
@@ -22646,7 +22684,7 @@ function rm({ reference: e }) {
       ),
       n.createElement(
         r,
-        { style: y, disabled: !f, onClick: S },
+        { style: y, disabled: !f, onClick: k },
         "在侧栏监测"
       ),
       m && n.createElement(
@@ -22730,23 +22768,23 @@ function rm({ reference: e }) {
     )
   );
 }
-function am({ data: e }) {
-  const t = z().React;
+function om({ data: e }) {
+  const t = $().React;
   return t.createElement(
     t.Fragment,
     null,
-    ...nm(e.output).map(
-      (n) => t.createElement(rm, { key: n.run_id, reference: n })
+    ...im(e.output).map(
+      (n) => t.createElement(sm, { key: n.run_id, reference: n })
     )
   );
 }
-function im(e, t) {
+function lm(e, t) {
   var r, a, i, s;
   (r = e.ugsciSimulationDispose) == null || r.call(e);
   const n = (s = (i = (a = e.chat) == null ? void 0 : a.response) == null ? void 0 : i.append) == null ? void 0 : s.call(
     i,
     "ugsci",
-    ({ data: l }) => t.createElement(am, { data: l }),
+    ({ data: l }) => t.createElement(om, { data: l }),
     { id: "ugsci.simulation.response-append", order: 60 }
   );
   e.ugsciSimulationDispose = () => {
@@ -22754,14 +22792,14 @@ function im(e, t) {
     return (l = n == null ? void 0 : n.dispose) == null ? void 0 : l.call(n);
   };
 }
-const nn = "/ugsci/storage-dynamics", wi = (e) => e === "injection" ? "注气" : "采气", je = (e) => e == null ? "缺测" : e.toLocaleString("zh-CN", { maximumFractionDigits: 2 }), sm = {
+const nn = "/ugsci/storage-dynamics", xi = (e) => e === "injection" ? "注气" : "采气", De = (e) => e == null ? "缺测" : e.toLocaleString("zh-CN", { maximumFractionDigits: 2 }), cm = {
   xls_row_limit: "疑似 XLS 导出截断",
   invalid_range: "数值超出合法范围",
   invalid_number: "无法识别数值",
   invalid_identity: "日期或库井标识无效",
   duplicate_identical: "相同重复已去重",
   duplicate_conflict: "重复冲突已排除"
-}, om = {
+}, dm = {
   gas: "日气量",
   hours: "生产小时",
   pressure: "井口油压",
@@ -22769,8 +22807,8 @@ const nn = "/ugsci/storage-dynamics", wi = (e) => e === "injection" ? "注气" :
   water: "日产水量",
   vent: "放空量"
 };
-function lm({ rows: e }) {
-  const t = z().React, n = [...new Set(e.map((o) => o.month))].sort(), r = n.map((o) => {
+function um({ rows: e }) {
+  const t = $().React, n = [...new Set(e.map((o) => o.month))].sort(), r = n.map((o) => {
     const d = e.filter((u) => u.month === o), c = (u) => {
       const m = d.map((p) => p[u]).filter((p) => p != null);
       return m.length ? m.reduce((p, b) => p + b, 0) : null;
@@ -22819,7 +22857,7 @@ function lm({ rows: e }) {
         fill: "currentColor",
         fontSize: "12"
       },
-      je(o * a)
+      De(o * a)
     ))),
     /* @__PURE__ */ t.createElement(
       "path",
@@ -22849,11 +22887,11 @@ function lm({ rows: e }) {
         fontSize: "12"
       },
       o.month
-    ), /* @__PURE__ */ t.createElement("rect", { x: i(d) - 3, y: "40", width: "6", height: "205", fill: "transparent" }, /* @__PURE__ */ t.createElement("title", null, o.month, " 注气 ", je(o.injection), " / 采气 ", je(o.withdrawal), " ", "万m³"))))
+    ), /* @__PURE__ */ t.createElement("rect", { x: i(d) - 3, y: "40", width: "6", height: "205", fill: "transparent" }, /* @__PURE__ */ t.createElement("title", null, o.month, " 注气 ", De(o.injection), " / 采气 ", De(o.withdrawal), " ", "万m³"))))
   ));
 }
-function cm() {
-  const e = z(), t = e.React, {
+function mm() {
+  const e = $(), t = e.React, {
     Card: n,
     Select: r,
     Input: a,
@@ -22867,46 +22905,46 @@ function cm() {
     DatePicker: m,
     InputNumber: p,
     Typography: b
-  } = e.antd, [g, f] = t.useState([]), [h, y] = t.useState(""), [E, v] = t.useState(""), [S, B] = t.useState(""), [N, w] = t.useState(""), [x, R] = t.useState(""), [H, _] = t.useState(""), [T, $] = t.useState(4), [F, C] = t.useState(30), [I, L] = t.useState(null), [M, P] = t.useState(null), [W, G] = t.useState(""), [U, Q] = t.useState(""), D = t.useRef(!0), Y = async (j) => {
+  } = e.antd, [g, f] = t.useState([]), [h, y] = t.useState(""), [E, v] = t.useState(""), [k, B] = t.useState(""), [N, w] = t.useState(""), [x, R] = t.useState(""), [H, _] = t.useState(""), [T, z] = t.useState(4), [F, C] = t.useState(30), [I, L] = t.useState(null), [M, P] = t.useState(null), [W, G] = t.useState(""), [U, Q] = t.useState(""), D = t.useRef(!0), ee = async (j) => {
     var ve;
-    const ge = await he(`${nn}/datasets`, {
+    const pe = await ye(`${nn}/datasets`, {
       bypassCache: !0
     });
     if (!D.current) return;
-    const we = ge.datasets.sort(
-      (ue, Se) => Se.created_at.localeCompare(ue.created_at)
+    const we = pe.datasets.sort(
+      (de, ke) => ke.created_at.localeCompare(de.created_at)
     );
     f(we), y(j || ((ve = we[0]) == null ? void 0 : ve.id) || "");
   };
-  t.useEffect(() => (D.current = !0, Y().catch((j) => {
+  t.useEffect(() => (D.current = !0, ee().catch((j) => {
     D.current && Q(String(j.message || j));
   }), () => {
     D.current = !1;
   }), []);
-  const ne = () => ({
+  const te = () => ({
     dataset_id: h,
-    facility: S,
+    facility: k,
     well: N,
     start: x,
     end: H,
     cycle_start_month: T,
     drop_threshold_pct: F
-  }), re = async () => {
+  }), ae = async () => {
     Q(""), G("读取并审计数据…");
     try {
-      const j = await he(`${nn}/imports`, {
+      const j = await ye(`${nn}/imports`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ input_path: E })
       });
       for (; D.current; ) {
         await new Promise((we) => setTimeout(we, 1200));
-        const ge = await he(`${nn}/imports/${j.id}`, {
+        const pe = await ye(`${nn}/imports/${j.id}`, {
           bypassCache: !0
         });
-        if (ge.status === "failed") throw new Error(ge.error);
-        if (ge.status === "completed") {
-          await Y(ge.dataset.id), L(null), B(""), w("");
+        if (pe.status === "failed") throw new Error(pe.error);
+        if (pe.status === "completed") {
+          await ee(pe.dataset.id), L(null), B(""), w("");
           break;
         }
       }
@@ -22915,18 +22953,18 @@ function cm() {
     } finally {
       D.current && G("");
     }
-  }, se = async () => {
+  }, oe = async () => {
     Q(""), G("分析注采动态…");
-    const j = ne();
+    const j = te();
     try {
-      const ge = await he(`${nn}/analyze`, {
+      const pe = await ye(`${nn}/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(j)
       });
-      D.current && (L(ge), P(j));
-    } catch (ge) {
-      D.current && Q(ge.message || String(ge));
+      D.current && (L(pe), P(j));
+    } catch (pe) {
+      D.current && Q(pe.message || String(pe));
     } finally {
       D.current && G("");
     }
@@ -22940,25 +22978,25 @@ function cm() {
           body: JSON.stringify(M)
         });
         if (!j.ok) throw new Error(await j.text());
-        const ge = URL.createObjectURL(await j.blob()), we = document.createElement("a");
-        we.href = ge, we.download = "储气库生产动态分析报告.md", we.click(), setTimeout(() => URL.revokeObjectURL(ge), 1e3);
+        const pe = URL.createObjectURL(await j.blob()), we = document.createElement("a");
+        we.href = pe, we.download = "储气库生产动态分析报告.md", we.click(), setTimeout(() => URL.revokeObjectURL(pe), 1e3);
       } catch (j) {
         Q(j.message || String(j));
       } finally {
         D.current && G("");
       }
     }
-  }, pe = g.find((j) => j.id === h), ye = (j, ge, we) => /* @__PURE__ */ t.createElement(
+  }, me = g.find((j) => j.id === h), fe = (j, pe, we) => /* @__PURE__ */ t.createElement(
     o,
     {
       size: "small",
       dataSource: j,
-      columns: ge,
+      columns: pe,
       rowKey: we,
       pagination: { pageSize: 12, showSizeChanger: !0 },
       scroll: { x: "max-content" }
     }
-  ), q = (j, ge, we) => ({ title: j, dataIndex: ge, render: we });
+  ), q = (j, pe, we) => ({ title: j, dataIndex: pe, render: we });
   return /* @__PURE__ */ t.createElement("div", { style: { padding: 24, maxWidth: 1600, margin: "0 auto" } }, /* @__PURE__ */ t.createElement(b.Title, { level: 2, style: { marginTop: 0 } }, "储气库生产动态分析"), /* @__PURE__ */ t.createElement(b.Paragraph, { type: "secondary" }, "从注采日记录到库井动态、运行阶段与复核线索。保留计量口径，每个异常可追溯到原表。"), /* @__PURE__ */ t.createElement(n, { title: "数据与分析范围", style: { marginBottom: 18 } }, /* @__PURE__ */ t.createElement(s.Compact, { style: { width: "100%", marginBottom: 16 } }, /* @__PURE__ */ t.createElement(
     a,
     {
@@ -22968,7 +23006,7 @@ function cm() {
       placeholder: "本地 XLS / XLSX / UTF-8 CSV 文件或目录的绝对路径",
       disabled: !!W
     }
-  ), /* @__PURE__ */ t.createElement(i, { onClick: re, disabled: !E.trim() || !!W }, "导入并检查")), /* @__PURE__ */ t.createElement(s, { wrap: !0, style: { marginBottom: 12 } }, /* @__PURE__ */ t.createElement(
+  ), /* @__PURE__ */ t.createElement(i, { onClick: ae, disabled: !E.trim() || !!W }, "导入并检查")), /* @__PURE__ */ t.createElement(s, { wrap: !0, style: { marginBottom: 12 } }, /* @__PURE__ */ t.createElement(
     r,
     {
       "aria-label": "数据集",
@@ -22980,7 +23018,7 @@ function cm() {
         y(j), B(""), w(""), L(null);
       },
       options: g.map((j) => ({
-        label: `${j.name} · ${je(j.records)} 条`,
+        label: `${j.name} · ${De(j.records)} 条`,
         value: j.id
       }))
     }
@@ -22988,7 +23026,7 @@ function cm() {
     r,
     {
       "aria-label": "储气库",
-      value: S,
+      value: k,
       style: { minWidth: 145 },
       disabled: !!W,
       onChange: (j) => {
@@ -22996,7 +23034,7 @@ function cm() {
       },
       options: [
         { label: "全部储气库", value: "" },
-        ...((pe == null ? void 0 : pe.facilities) || []).map((j) => ({
+        ...((me == null ? void 0 : me.facilities) || []).map((j) => ({
           label: j.facility,
           value: j.facility
         }))
@@ -23040,7 +23078,7 @@ function cm() {
       max: 12,
       value: T,
       disabled: !!W,
-      onChange: (j) => $(j || 4)
+      onChange: (j) => z(j || 4)
     }
   ), /* @__PURE__ */ t.createElement("span", null, "折算量下降筛查阈值（%）"), /* @__PURE__ */ t.createElement(
     p,
@@ -23052,7 +23090,7 @@ function cm() {
       disabled: !!W,
       onChange: (j) => C(j || 30)
     }
-  ), /* @__PURE__ */ t.createElement(i, { type: "primary", onClick: se, disabled: !h || !!W }, "分析动态"), /* @__PURE__ */ t.createElement(i, { onClick: X, disabled: !I || !!W }, "下载分析报告"))), U && /* @__PURE__ */ t.createElement(
+  ), /* @__PURE__ */ t.createElement(i, { type: "primary", onClick: oe, disabled: !h || !!W }, "分析动态"), /* @__PURE__ */ t.createElement(i, { onClick: X, disabled: !I || !!W }, "下载分析报告"))), U && /* @__PURE__ */ t.createElement(
     l,
     {
       type: "error",
@@ -23091,28 +23129,28 @@ function cm() {
         `${I.summary.facilities} / ${I.summary.wells}`,
         ""
       ],
-      ["已记录累计注气", je(I.summary.injection), "万m³"],
-      ["已记录累计采气", je(I.summary.withdrawal), "万m³"],
-      ["气量缺测日记录", je(I.summary.missing_gas), "条"],
-      ["筛查线索", je(I.summary.anomaly_count), "项"]
-    ].map(([j, ge, we]) => /* @__PURE__ */ t.createElement(n, { key: j, size: "small" }, /* @__PURE__ */ t.createElement(c, { title: j, value: ge, suffix: we })))
-  ), /* @__PURE__ */ t.createElement(n, { title: "注采月度动态", style: { marginBottom: 18 } }, /* @__PURE__ */ t.createElement(lm, { rows: I.monthly }), /* @__PURE__ */ t.createElement(b.Text, { type: "secondary" }, "未记录的一侧保持缺测。累计注采差额需要完整历史与期初库存才能参与库存核算。")), /* @__PURE__ */ t.createElement(n, null, /* @__PURE__ */ t.createElement(
+      ["已记录累计注气", De(I.summary.injection), "万m³"],
+      ["已记录累计采气", De(I.summary.withdrawal), "万m³"],
+      ["气量缺测日记录", De(I.summary.missing_gas), "条"],
+      ["筛查线索", De(I.summary.anomaly_count), "项"]
+    ].map(([j, pe, we]) => /* @__PURE__ */ t.createElement(n, { key: j, size: "small" }, /* @__PURE__ */ t.createElement(c, { title: j, value: pe, suffix: we })))
+  ), /* @__PURE__ */ t.createElement(n, { title: "注采月度动态", style: { marginBottom: 18 } }, /* @__PURE__ */ t.createElement(um, { rows: I.monthly }), /* @__PURE__ */ t.createElement(b.Text, { type: "secondary" }, "未记录的一侧保持缺测。累计注采差额需要完整历史与期初库存才能参与库存核算。")), /* @__PURE__ */ t.createElement(n, null, /* @__PURE__ */ t.createElement(
     d,
     {
       items: [
         {
           key: "coverage",
           label: "数据覆盖与质量",
-          children: /* @__PURE__ */ t.createElement(t.Fragment, null, ye(
+          children: /* @__PURE__ */ t.createElement(t.Fragment, null, fe(
             I.coverage,
             [
               q("储气库", "facility"),
-              q("方向", "mode", wi),
+              q("方向", "mode", xi),
               q("起始日期", "start"),
               q("截止日期", "end"),
-              q("记录数", "records", je),
-              q("气量缺测", "missing_gas", je),
-              q("计量量 / 万m³", "observed_volume", je)
+              q("记录数", "records", De),
+              q("气量缺测", "missing_gas", De),
+              q("计量量 / 万m³", "observed_volume", De)
             ],
             (j) => `${j.facility}-${j.mode}`
           ), /* @__PURE__ */ t.createElement(
@@ -23121,16 +23159,16 @@ function cm() {
               type: "warning",
               showIcon: !0,
               message: "分析口径与数据限制",
-              description: /* @__PURE__ */ t.createElement("ul", null, I.warnings.map((j, ge) => /* @__PURE__ */ t.createElement("li", { key: ge }, j)))
+              description: /* @__PURE__ */ t.createElement("ul", null, I.warnings.map((j, pe) => /* @__PURE__ */ t.createElement("li", { key: pe }, j)))
             }
-          ), /* @__PURE__ */ t.createElement(b.Paragraph, { style: { marginTop: 12 } }, "整个数据集导入检查：", Object.entries(I.quality.import_counts).map(([j, ge]) => `${sm[j] || j} ${ge} 项`).join("；") || "未发现已配置检查项中的问题", "。下方最多显示 100 条原表问题样例。"), ye(
+          ), /* @__PURE__ */ t.createElement(b.Paragraph, { style: { marginTop: 12 } }, "整个数据集导入检查：", Object.entries(I.quality.import_counts).map(([j, pe]) => `${cm[j] || j} ${pe} 项`).join("；") || "未发现已配置检查项中的问题", "。下方最多显示 100 条原表问题样例。"), fe(
             I.quality.examples,
             [
               q("问题", "message"),
               q(
                 "字段",
                 "field",
-                (j) => om[j] || j || "—"
+                (j) => dm[j] || j || "—"
               ),
               q("文件", "file"),
               q("表", "sheet"),
@@ -23142,23 +23180,23 @@ function cm() {
         {
           key: "cycles",
           label: "气年度与阶段",
-          children: /* @__PURE__ */ t.createElement(t.Fragment, null, ye(
+          children: /* @__PURE__ */ t.createElement(t.Fragment, null, fe(
             I.cycles,
             [
               q("储气库", "facility"),
               q("气年度", "gas_year"),
-              q("注气 / 万m³", "injection", je),
-              q("采气 / 万m³", "withdrawal", je),
-              q("净计量变化 / 万m³", "net_metered_change", je),
+              q("注气 / 万m³", "injection", De),
+              q("采气 / 万m³", "withdrawal", De),
+              q("净计量变化 / 万m³", "net_metered_change", De),
               q(
                 "水气质量比 / t/万m³",
                 "water_gas_mass_ratio",
-                je
+                De
               ),
               q("覆盖状态", "completeness")
             ],
             (j) => `${j.facility}-${j.gas_year}`
-          ), /* @__PURE__ */ t.createElement(b.Title, { level: 5 }, "近期运行阶段（按实测记录）"), ye(
+          ), /* @__PURE__ */ t.createElement(b.Title, { level: 5 }, "近期运行阶段（按实测记录）"), fe(
             I.phases_recent,
             [
               q("库", "facility"),
@@ -23183,26 +23221,26 @@ function cm() {
         {
           key: "wells",
           label: "井动态与短期基线",
-          children: /* @__PURE__ */ t.createElement(t.Fragment, null, ye(
+          children: /* @__PURE__ */ t.createElement(t.Fragment, null, fe(
             I.wells,
             [
               q("库", "facility"),
               q("井号", "well"),
-              q("方向", "mode", wi),
-              q("运行日", "active_days", je),
-              q("累计计量 / 万m³", "observed_volume", je),
+              q("方向", "mode", xi),
+              q("运行日", "active_days", De),
+              q("累计计量 / 万m³", "observed_volume", De),
               q("最近运行日期", "last_active_date"),
-              q("折算量变化 / %", "rate_change_pct", je),
-              q("井口油压变化 / %", "pressure_change_pct", je),
+              q("折算量变化 / %", "rate_change_pct", De),
+              q("井口油压变化 / %", "pressure_change_pct", De),
               q(
                 "条件性日量基线 / 万m³",
                 "forecast",
-                (j) => je(j == null ? void 0 : j.daily_volume)
+                (j) => De(j == null ? void 0 : j.daily_volume)
               ),
               q(
                 "滚动回测 MAE / 万m³",
                 "forecast",
-                (j) => je(j == null ? void 0 : j.backtest_mae)
+                (j) => De(j == null ? void 0 : j.backtest_mae)
               ),
               q("基线状态", "forecast_reason")
             ],
@@ -23212,14 +23250,14 @@ function cm() {
         {
           key: "anomalies",
           label: "复核线索",
-          children: /* @__PURE__ */ t.createElement(t.Fragment, null, /* @__PURE__ */ t.createElement(b.Paragraph, null, "共 ", je(I.summary.anomaly_count), " ", "项筛查线索，显示最近 100 项。线索需要结合现场调度与工程资料复核。"), ye(
+          children: /* @__PURE__ */ t.createElement(t.Fragment, null, /* @__PURE__ */ t.createElement(b.Paragraph, null, "共 ", De(I.summary.anomaly_count), " ", "项筛查线索，显示最近 100 项。线索需要结合现场调度与工程资料复核。"), fe(
             I.anomalies,
             [
               q("日期", "day"),
               q("库", "facility"),
               q("井号", "well"),
               q("线索", "message"),
-              q("变化 / %", "rate_change_pct", je),
+              q("变化 / %", "rate_change_pct", De),
               q(
                 "原表位置",
                 "source",
@@ -23233,7 +23271,7 @@ function cm() {
     }
   ))));
 }
-function dm() {
+function pm() {
   var l, o, d, c;
   const e = window.QwenPaw;
   if (!(e != null && e.menu) || !(e != null && e.route)) {
@@ -23242,19 +23280,19 @@ function dm() {
     );
     return;
   }
-  const t = z().React, n = "ugsci";
-  im(e, t);
+  const t = $().React, n = "ugsci";
+  lm(e, t);
   function r() {
-    return z().React.createElement(ld, { embedded: !0 });
+    return $().React.createElement(dd, { embedded: !0 });
   }
   function a() {
-    return z().React.useEffect(() => {
+    return $().React.useEffect(() => {
       window.history.replaceState({}, "", "/market?tab=ugsci"), window.dispatchEvent(new PopStateEvent("popstate"));
     }, []), null;
   }
   (o = (l = e.chat) == null ? void 0 : l.rightHeader) != null && o.add ? (e.chat.rightHeader.add(
     n,
-    t.createElement(dd),
+    t.createElement(md),
     {
       id: "ugsci.welcome-injector",
       order: -1
@@ -23263,41 +23301,41 @@ function dm() {
   ), console.info("[ugsci] WelcomePromptsInjector registered via rightHeader")) : console.warn(
     "[ugsci] QP.chat.rightHeader.add not available — agent-specific welcome prompts disabled"
   );
-  const s = (z().antdIcons || {}).ToolOutlined;
+  const s = ($().antdIcons || {}).ToolOutlined;
   e.route.add(n, {
     id: "ugsci.storage-dynamics",
     path: "/ugsci-storage-dynamics",
-    component: cm
+    component: mm
   }), e.menu.add(n, {
     id: "ugsci.storage-dynamics",
     location: "primary.agentScoped",
     label: () => "储气库动态",
-    icon: _o,
+    icon: To,
     route: "ugsci.storage-dynamics",
     order: 7
   }), e.route.add(n, {
     id: "ugsci.experts",
     path: "/ugsci-experts",
-    component: sc
+    component: lc
   }), e.menu.add(n, {
     id: "ugsci.experts",
     location: "primary.agentScoped",
     label: () => "专家·协作",
-    icon: Co,
+    icon: Mo,
     route: "ugsci.experts",
     order: 5
   }), e.route.add(n, {
     id: "ugsci.settings",
     path: "/ugsci-settings",
-    component: qu
+    component: Gu
   }), e.route.add(n, {
     id: "ugsci.genui-settings",
     path: "/ugsci-genui-settings",
-    component: Vu
+    component: Wu
   }), e.route.add(n, {
     id: "ugsci.tools-skills",
     path: "/ugsci-tools-skills",
-    component: as
+    component: is
   }), e.menu.add(n, {
     id: "ugsci.tools-skills",
     location: "primary.agentScoped",
@@ -23308,11 +23346,11 @@ function dm() {
   }), e.route.add(n, {
     id: "ugsci.capabilities",
     path: "/ugsci-capabilities",
-    component: Lc
+    component: Oc
   }), e.route.add(n, {
     id: "ugsci.skills-center",
     path: "/ugsci-skills",
-    component: Pc
+    component: Nc
   }), e.route.add(n, {
     id: "ugsci.market",
     path: "/ugsci-market",
@@ -23339,28 +23377,28 @@ function dm() {
     });
   } catch {
   }
-  Uu(e, t), Yu(e), console.info(
+  Du(e, t), nm(e), console.info(
     "[ugsci] Plugin registered: unified Tools & Skills center + compatibility routes, host-managed navigation"
   );
 }
-function zr() {
+function Rr() {
   try {
-    dm();
+    pm();
   } catch (e) {
-    console.error("[ugsci] Failed to build plugin:", e), setTimeout(zr, 500);
+    console.error("[ugsci] Failed to build plugin:", e), setTimeout(Rr, 500);
   }
 }
-var Ii;
-if ((Ii = window.QwenPaw) != null && Ii.host)
-  zr();
+var Ai;
+if ((Ai = window.QwenPaw) != null && Ai.host)
+  Rr();
 else {
   const e = setInterval(() => {
     var t;
-    (t = window.QwenPaw) != null && t.host && (clearInterval(e), zr());
+    (t = window.QwenPaw) != null && t.host && (clearInterval(e), Rr());
   }, 200);
   setTimeout(() => clearInterval(e), 1e4);
 }
-function um(e, t) {
+function gm(e, t) {
   if (e.match(/^[a-z]+:\/\//i))
     return e;
   if (e.match(/^\/\//))
@@ -23370,7 +23408,7 @@ function um(e, t) {
   const n = document.implementation.createHTMLDocument(), r = n.createElement("base"), a = n.createElement("a");
   return n.head.appendChild(r), n.body.appendChild(a), t && (r.href = t), a.href = e, a.href;
 }
-const mm = /* @__PURE__ */ (() => {
+const fm = /* @__PURE__ */ (() => {
   let e = 0;
   const t = () => (
     // eslint-disable-next-line no-bitwise
@@ -23384,27 +23422,27 @@ function ht(e) {
     t.push(e[n]);
   return t;
 }
-let Lt = null;
-function Bs(e = {}) {
-  return Lt || (e.includeStyleProperties ? (Lt = e.includeStyleProperties, Lt) : (Lt = ht(window.getComputedStyle(document.documentElement)), Lt));
+let Ot = null;
+function Hs(e = {}) {
+  return Ot || (e.includeStyleProperties ? (Ot = e.includeStyleProperties, Ot) : (Ot = ht(window.getComputedStyle(document.documentElement)), Ot));
 }
 function Dn(e, t) {
   const r = (e.ownerDocument.defaultView || window).getComputedStyle(e).getPropertyValue(t);
   return r ? parseFloat(r.replace("px", "")) : 0;
 }
-function pm(e) {
+function ym(e) {
   const t = Dn(e, "border-left-width"), n = Dn(e, "border-right-width");
   return e.clientWidth + t + n;
 }
-function gm(e) {
+function hm(e) {
   const t = Dn(e, "border-top-width"), n = Dn(e, "border-bottom-width");
   return e.clientHeight + t + n;
 }
-function Hs(e, t = {}) {
-  const n = t.width || pm(e), r = t.height || gm(e);
+function Us(e, t = {}) {
+  const n = t.width || ym(e), r = t.height || hm(e);
   return { width: n, height: r };
 }
-function fm() {
+function bm() {
   let e, t;
   try {
     t = process;
@@ -23414,7 +23452,7 @@ function fm() {
   return n && (e = parseInt(n, 10), Number.isNaN(e) && (e = 1)), e || window.devicePixelRatio || 1;
 }
 const et = 16384;
-function ym(e) {
+function vm(e) {
   (e.width > et || e.height > et) && (e.width > et && e.height > et ? e.width > e.height ? (e.height *= et / e.width, e.width = et) : (e.width *= et / e.height, e.height = et) : e.width > et ? (e.height *= et / e.width, e.width = et) : (e.width *= et / e.height, e.height = et));
 }
 function qn(e) {
@@ -23427,12 +23465,12 @@ function qn(e) {
     }, r.onerror = n, r.crossOrigin = "anonymous", r.decoding = "async", r.src = e;
   });
 }
-async function hm(e) {
+async function Em(e) {
   return Promise.resolve().then(() => new XMLSerializer().serializeToString(e)).then(encodeURIComponent).then((t) => `data:image/svg+xml;charset=utf-8,${t}`);
 }
-async function bm(e, t, n) {
+async function wm(e, t, n) {
   const r = "http://www.w3.org/2000/svg", a = document.createElementNS(r, "svg"), i = document.createElementNS(r, "foreignObject");
-  return a.setAttribute("width", `${t}`), a.setAttribute("height", `${n}`), a.setAttribute("viewBox", `0 0 ${t} ${n}`), i.setAttribute("width", "100%"), i.setAttribute("height", "100%"), i.setAttribute("x", "0"), i.setAttribute("y", "0"), i.setAttribute("externalResourcesRequired", "true"), a.appendChild(i), i.appendChild(e), hm(a);
+  return a.setAttribute("width", `${t}`), a.setAttribute("height", `${n}`), a.setAttribute("viewBox", `0 0 ${t} ${n}`), i.setAttribute("width", "100%"), i.setAttribute("height", "100%"), i.setAttribute("x", "0"), i.setAttribute("y", "0"), i.setAttribute("externalResourcesRequired", "true"), a.appendChild(i), i.appendChild(e), Em(a);
 }
 const Ye = (e, t) => {
   if (e instanceof t)
@@ -23440,67 +23478,67 @@ const Ye = (e, t) => {
   const n = Object.getPrototypeOf(e);
   return n === null ? !1 : n.constructor.name === t.name || Ye(n, t);
 };
-function vm(e) {
+function xm(e) {
   const t = e.getPropertyValue("content");
   return `${e.cssText} content: '${t.replace(/'|"/g, "")}';`;
 }
-function Em(e, t) {
-  return Bs(t).map((n) => {
+function Sm(e, t) {
+  return Hs(t).map((n) => {
     const r = e.getPropertyValue(n), a = e.getPropertyPriority(n);
     return `${n}: ${r}${a ? " !important" : ""};`;
   }).join(" ");
 }
-function wm(e, t, n, r) {
-  const a = `.${e}:${t}`, i = n.cssText ? vm(n) : Em(n, r);
+function km(e, t, n, r) {
+  const a = `.${e}:${t}`, i = n.cssText ? xm(n) : Sm(n, r);
   return document.createTextNode(`${a}{${i}}`);
 }
-function xi(e, t, n, r) {
+function Si(e, t, n, r) {
   const a = window.getComputedStyle(e, n), i = a.getPropertyValue("content");
   if (i === "" || i === "none")
     return;
-  const s = mm();
+  const s = fm();
   try {
     t.className = `${t.className} ${s}`;
   } catch {
     return;
   }
   const l = document.createElement("style");
-  l.appendChild(wm(s, n, a, r)), t.appendChild(l);
+  l.appendChild(km(s, n, a, r)), t.appendChild(l);
 }
-function xm(e, t, n) {
-  xi(e, t, ":before", n), xi(e, t, ":after", n);
+function _m(e, t, n) {
+  Si(e, t, ":before", n), Si(e, t, ":after", n);
 }
-const Si = "application/font-woff", ki = "image/jpeg", Sm = {
-  woff: Si,
-  woff2: Si,
+const ki = "application/font-woff", _i = "image/jpeg", Cm = {
+  woff: ki,
+  woff2: ki,
   ttf: "application/font-truetype",
   eot: "application/vnd.ms-fontobject",
   png: "image/png",
-  jpg: ki,
-  jpeg: ki,
+  jpg: _i,
+  jpeg: _i,
   gif: "image/gif",
   tiff: "image/tiff",
   svg: "image/svg+xml",
   webp: "image/webp"
 };
-function km(e) {
+function Tm(e) {
   const t = /\.([^./]*?)$/g.exec(e);
   return t ? t[1] : "";
 }
-function ea(e) {
-  const t = km(e).toLowerCase();
-  return Sm[t] || "";
+function ta(e) {
+  const t = Tm(e).toLowerCase();
+  return Cm[t] || "";
 }
-function _m(e) {
+function Mm(e) {
   return e.split(/,/)[1];
 }
-function Rr(e) {
+function Lr(e) {
   return e.search(/^(data:)/) !== -1;
 }
-function Cm(e, t) {
+function Im(e, t) {
   return `data:${t};base64,${e}`;
 }
-async function Us(e, t, n) {
+async function js(e, t, n) {
   const r = await fetch(e, t);
   if (r.status === 404)
     throw new Error(`Resource "${r.url}" not found`);
@@ -23516,42 +23554,42 @@ async function Us(e, t, n) {
     }, l.readAsDataURL(a);
   });
 }
-const hr = {};
-function Tm(e, t, n) {
+const br = {};
+function Am(e, t, n) {
   let r = e.replace(/\?.*/, "");
   return n && (r = e), /ttf|otf|eot|woff2?/i.test(r) && (r = r.replace(/.*\//, "")), t ? `[${t}]${r}` : r;
 }
-async function ta(e, t, n) {
-  const r = Tm(e, t, n.includeQueryParams);
-  if (hr[r] != null)
-    return hr[r];
+async function na(e, t, n) {
+  const r = Am(e, t, n.includeQueryParams);
+  if (br[r] != null)
+    return br[r];
   n.cacheBust && (e += (/\?/.test(e) ? "&" : "?") + (/* @__PURE__ */ new Date()).getTime());
   let a;
   try {
-    const i = await Us(e, n.fetchRequestInit, ({ res: s, result: l }) => (t || (t = s.headers.get("Content-Type") || ""), _m(l)));
-    a = Cm(i, t);
+    const i = await js(e, n.fetchRequestInit, ({ res: s, result: l }) => (t || (t = s.headers.get("Content-Type") || ""), Mm(l)));
+    a = Im(i, t);
   } catch (i) {
     a = n.imagePlaceholder || "";
     let s = `Failed to fetch resource: ${e}`;
     i && (s = typeof i == "string" ? i : i.message), s && console.warn(s);
   }
-  return hr[r] = a, a;
+  return br[r] = a, a;
 }
-async function Mm(e) {
+async function $m(e) {
   const t = e.toDataURL();
   return t === "data:," ? e.cloneNode(!1) : qn(t);
 }
-async function Im(e, t) {
+async function zm(e, t) {
   if (e.currentSrc) {
     const i = document.createElement("canvas"), s = i.getContext("2d");
     i.width = e.clientWidth, i.height = e.clientHeight, s == null || s.drawImage(e, 0, 0, i.width, i.height);
     const l = i.toDataURL();
     return qn(l);
   }
-  const n = e.poster, r = ea(n), a = await ta(n, r, t);
+  const n = e.poster, r = ta(n), a = await na(n, r, t);
   return qn(a);
 }
-async function Am(e, t) {
+async function Rm(e, t) {
   var n;
   try {
     if (!((n = e == null ? void 0 : e.contentDocument) === null || n === void 0) && n.body)
@@ -23560,42 +23598,42 @@ async function Am(e, t) {
   }
   return e.cloneNode(!1);
 }
-async function $m(e, t) {
-  return Ye(e, HTMLCanvasElement) ? Mm(e) : Ye(e, HTMLVideoElement) ? Im(e, t) : Ye(e, HTMLIFrameElement) ? Am(e, t) : e.cloneNode(js(e));
+async function Lm(e, t) {
+  return Ye(e, HTMLCanvasElement) ? $m(e) : Ye(e, HTMLVideoElement) ? zm(e, t) : Ye(e, HTMLIFrameElement) ? Rm(e, t) : e.cloneNode(Ds(e));
 }
-const zm = (e) => e.tagName != null && e.tagName.toUpperCase() === "SLOT", js = (e) => e.tagName != null && e.tagName.toUpperCase() === "SVG";
-async function Rm(e, t, n) {
+const Pm = (e) => e.tagName != null && e.tagName.toUpperCase() === "SLOT", Ds = (e) => e.tagName != null && e.tagName.toUpperCase() === "SVG";
+async function Om(e, t, n) {
   var r, a;
-  if (js(t))
+  if (Ds(t))
     return t;
   let i = [];
-  return zm(e) && e.assignedNodes ? i = ht(e.assignedNodes()) : Ye(e, HTMLIFrameElement) && (!((r = e.contentDocument) === null || r === void 0) && r.body) ? i = ht(e.contentDocument.body.childNodes) : i = ht(((a = e.shadowRoot) !== null && a !== void 0 ? a : e).childNodes), i.length === 0 || Ye(e, HTMLVideoElement) || await i.reduce((s, l) => s.then(() => Xn(l, n)).then((o) => {
+  return Pm(e) && e.assignedNodes ? i = ht(e.assignedNodes()) : Ye(e, HTMLIFrameElement) && (!((r = e.contentDocument) === null || r === void 0) && r.body) ? i = ht(e.contentDocument.body.childNodes) : i = ht(((a = e.shadowRoot) !== null && a !== void 0 ? a : e).childNodes), i.length === 0 || Ye(e, HTMLVideoElement) || await i.reduce((s, l) => s.then(() => Xn(l, n)).then((o) => {
     o && t.appendChild(o);
   }), Promise.resolve()), t;
 }
-function Lm(e, t, n) {
+function Nm(e, t, n) {
   const r = t.style;
   if (!r)
     return;
   const a = window.getComputedStyle(e);
-  a.cssText ? (r.cssText = a.cssText, r.transformOrigin = a.transformOrigin) : Bs(n).forEach((i) => {
+  a.cssText ? (r.cssText = a.cssText, r.transformOrigin = a.transformOrigin) : Hs(n).forEach((i) => {
     let s = a.getPropertyValue(i);
     i === "font-size" && s.endsWith("px") && (s = `${Math.floor(parseFloat(s.substring(0, s.length - 2))) - 0.1}px`), Ye(e, HTMLIFrameElement) && i === "display" && s === "inline" && (s = "block"), i === "d" && t.getAttribute("d") && (s = `path(${t.getAttribute("d")})`), r.setProperty(i, s, a.getPropertyPriority(i));
   });
 }
-function Pm(e, t) {
+function Bm(e, t) {
   Ye(e, HTMLTextAreaElement) && (t.innerHTML = e.value), Ye(e, HTMLInputElement) && t.setAttribute("value", e.value);
 }
-function Om(e, t) {
+function Hm(e, t) {
   if (Ye(e, HTMLSelectElement)) {
     const r = Array.from(t.children).find((a) => e.value === a.getAttribute("value"));
     r && r.setAttribute("selected", "");
   }
 }
-function Nm(e, t, n) {
-  return Ye(t, Element) && (Lm(e, t, n), xm(e, t, n), Pm(e, t), Om(e, t)), t;
+function Um(e, t, n) {
+  return Ye(t, Element) && (Nm(e, t, n), _m(e, t, n), Bm(e, t), Hm(e, t)), t;
 }
-async function Bm(e, t) {
+async function jm(e, t) {
   const n = e.querySelectorAll ? e.querySelectorAll("use") : [];
   if (n.length === 0)
     return e;
@@ -23620,30 +23658,30 @@ async function Bm(e, t) {
   return e;
 }
 async function Xn(e, t, n) {
-  return !n && t.filter && !t.filter(e) ? null : Promise.resolve(e).then((r) => $m(r, t)).then((r) => Rm(e, r, t)).then((r) => Nm(e, r, t)).then((r) => Bm(r, t));
+  return !n && t.filter && !t.filter(e) ? null : Promise.resolve(e).then((r) => Lm(r, t)).then((r) => Om(e, r, t)).then((r) => Um(e, r, t)).then((r) => jm(r, t));
 }
-const Ds = /url\((['"]?)([^'"]+?)\1\)/g, Hm = /url\([^)]+\)\s*format\((["']?)([^"']+)\1\)/g, Um = /src:\s*(?:url\([^)]+\)\s*format\([^)]+\)[,;]\s*)+/g;
-function jm(e) {
+const qs = /url\((['"]?)([^'"]+?)\1\)/g, Dm = /url\([^)]+\)\s*format\((["']?)([^"']+)\1\)/g, qm = /src:\s*(?:url\([^)]+\)\s*format\([^)]+\)[,;]\s*)+/g;
+function Vm(e) {
   const t = e.replace(/([.*+?^${}()|\[\]\/\\])/g, "\\$1");
   return new RegExp(`(url\\(['"]?)(${t})(['"]?\\))`, "g");
 }
-function Dm(e) {
+function Fm(e) {
   const t = [];
-  return e.replace(Ds, (n, r, a) => (t.push(a), n)), t.filter((n) => !Rr(n));
+  return e.replace(qs, (n, r, a) => (t.push(a), n)), t.filter((n) => !Lr(n));
 }
-async function qm(e, t, n, r, a) {
+async function Gm(e, t, n, r, a) {
   try {
-    const i = n ? um(t, n) : t, s = ea(t);
+    const i = n ? gm(t, n) : t, s = ta(t);
     let l;
-    return a || (l = await ta(i, s, r)), e.replace(jm(t), `$1${l}$3`);
+    return a || (l = await na(i, s, r)), e.replace(Vm(t), `$1${l}$3`);
   } catch {
   }
   return e;
 }
-function Vm(e, { preferredFontFormat: t }) {
-  return t ? e.replace(Um, (n) => {
+function Wm(e, { preferredFontFormat: t }) {
+  return t ? e.replace(qm, (n) => {
     for (; ; ) {
-      const [r, , a] = Hm.exec(n) || [];
+      const [r, , a] = Dm.exec(n) || [];
       if (!a)
         return "";
       if (a === t)
@@ -23651,32 +23689,32 @@ function Vm(e, { preferredFontFormat: t }) {
     }
   }) : e;
 }
-function qs(e) {
-  return e.search(Ds) !== -1;
+function Vs(e) {
+  return e.search(qs) !== -1;
 }
-async function Vs(e, t, n) {
-  if (!qs(e))
+async function Fs(e, t, n) {
+  if (!Vs(e))
     return e;
-  const r = Vm(e, n);
-  return Dm(r).reduce((i, s) => i.then((l) => qm(l, s, t, n)), Promise.resolve(r));
+  const r = Wm(e, n);
+  return Fm(r).reduce((i, s) => i.then((l) => Gm(l, s, t, n)), Promise.resolve(r));
 }
-async function Pt(e, t, n) {
+async function Nt(e, t, n) {
   var r;
   const a = (r = t.style) === null || r === void 0 ? void 0 : r.getPropertyValue(e);
   if (a) {
-    const i = await Vs(a, null, n);
+    const i = await Fs(a, null, n);
     return t.style.setProperty(e, i, t.style.getPropertyPriority(e)), !0;
   }
   return !1;
 }
-async function Fm(e, t) {
-  await Pt("background", e, t) || await Pt("background-image", e, t), await Pt("mask", e, t) || await Pt("-webkit-mask", e, t) || await Pt("mask-image", e, t) || await Pt("-webkit-mask-image", e, t);
+async function Zm(e, t) {
+  await Nt("background", e, t) || await Nt("background-image", e, t), await Nt("mask", e, t) || await Nt("-webkit-mask", e, t) || await Nt("mask-image", e, t) || await Nt("-webkit-mask-image", e, t);
 }
-async function Gm(e, t) {
+async function Jm(e, t) {
   const n = Ye(e, HTMLImageElement);
-  if (!(n && !Rr(e.src)) && !(Ye(e, SVGImageElement) && !Rr(e.href.baseVal)))
+  if (!(n && !Lr(e.src)) && !(Ye(e, SVGImageElement) && !Lr(e.href.baseVal)))
     return;
-  const r = n ? e.src : e.href.baseVal, a = await ta(r, ea(r), t);
+  const r = n ? e.src : e.href.baseVal, a = await na(r, ta(r), t);
   await new Promise((i, s) => {
     e.onload = i, e.onerror = t.onImageErrorHandler ? (...o) => {
       try {
@@ -23689,14 +23727,14 @@ async function Gm(e, t) {
     l.decode && (l.decode = i), l.loading === "lazy" && (l.loading = "eager"), n ? (e.srcset = "", e.src = a) : e.href.baseVal = a;
   });
 }
-async function Wm(e, t) {
-  const r = ht(e.childNodes).map((a) => Fs(a, t));
+async function Qm(e, t) {
+  const r = ht(e.childNodes).map((a) => Gs(a, t));
   await Promise.all(r).then(() => e);
 }
-async function Fs(e, t) {
-  Ye(e, Element) && (await Fm(e, t), await Gm(e, t), await Wm(e, t));
+async function Gs(e, t) {
+  Ye(e, Element) && (await Zm(e, t), await Jm(e, t), await Qm(e, t));
 }
-function Zm(e, t) {
+function Km(e, t) {
   const { style: n } = e;
   t.backgroundColor && (n.backgroundColor = t.backgroundColor), t.width && (n.width = `${t.width}px`), t.height && (n.height = `${t.height}px`);
   const r = t.style;
@@ -23704,23 +23742,23 @@ function Zm(e, t) {
     n[a] = r[a];
   }), e;
 }
-const _i = {};
-async function Ci(e) {
-  let t = _i[e];
+const Ci = {};
+async function Ti(e) {
+  let t = Ci[e];
   if (t != null)
     return t;
   const r = await (await fetch(e)).text();
-  return t = { url: e, cssText: r }, _i[e] = t, t;
+  return t = { url: e, cssText: r }, Ci[e] = t, t;
 }
-async function Ti(e, t) {
+async function Mi(e, t) {
   let n = e.cssText;
   const r = /url\(["']?([^"')]+)["']?\)/g, i = (n.match(/url\([^)]+\)/g) || []).map(async (s) => {
     let l = s.replace(r, "$1");
-    return l.startsWith("https://") || (l = new URL(l, e.url).href), Us(l, t.fetchRequestInit, ({ result: o }) => (n = n.replace(s, `url(${o})`), [s, o]));
+    return l.startsWith("https://") || (l = new URL(l, e.url).href), js(l, t.fetchRequestInit, ({ result: o }) => (n = n.replace(s, `url(${o})`), [s, o]));
   });
   return Promise.all(i).then(() => n);
 }
-function Mi(e) {
+function Ii(e) {
   if (e == null)
     return [];
   const t = [], n = /(\/\*[\s\S]*?\*\/)/gi;
@@ -23746,7 +23784,7 @@ function Mi(e) {
   }
   return t;
 }
-async function Jm(e, t) {
+async function Xm(e, t) {
   const n = [], r = [];
   return e.forEach((a) => {
     if ("cssRules" in a)
@@ -23754,7 +23792,7 @@ async function Jm(e, t) {
         ht(a.cssRules || []).forEach((i, s) => {
           if (i.type === CSSRule.IMPORT_RULE) {
             let l = s + 1;
-            const o = i.href, d = Ci(o).then((c) => Ti(c, t)).then((c) => Mi(c).forEach((u) => {
+            const o = i.href, d = Ti(o).then((c) => Mi(c, t)).then((c) => Ii(c).forEach((u) => {
               try {
                 a.insertRule(u, u.startsWith("@import") ? l += 1 : a.cssRules.length);
               } catch (m) {
@@ -23771,7 +23809,7 @@ async function Jm(e, t) {
         });
       } catch (i) {
         const s = e.find((l) => l.href == null) || document.styleSheets[0];
-        a.href != null && r.push(Ci(a.href).then((l) => Ti(l, t)).then((l) => Mi(l).forEach((o) => {
+        a.href != null && r.push(Ti(a.href).then((l) => Mi(l, t)).then((l) => Ii(l).forEach((o) => {
           s.insertRule(o, s.cssRules.length);
         })).catch((l) => {
           console.error("Error loading remote stylesheet", l);
@@ -23788,58 +23826,58 @@ async function Jm(e, t) {
       }
   }), n));
 }
-function Qm(e) {
-  return e.filter((t) => t.type === CSSRule.FONT_FACE_RULE).filter((t) => qs(t.style.getPropertyValue("src")));
+function Ym(e) {
+  return e.filter((t) => t.type === CSSRule.FONT_FACE_RULE).filter((t) => Vs(t.style.getPropertyValue("src")));
 }
-async function Km(e, t) {
+async function ep(e, t) {
   if (e.ownerDocument == null)
     throw new Error("Provided element is not within a Document");
-  const n = ht(e.ownerDocument.styleSheets), r = await Jm(n, t);
-  return Qm(r);
+  const n = ht(e.ownerDocument.styleSheets), r = await Xm(n, t);
+  return Ym(r);
 }
-function Gs(e) {
+function Ws(e) {
   return e.trim().replace(/["']/g, "");
 }
-function Xm(e) {
+function tp(e) {
   const t = /* @__PURE__ */ new Set();
   function n(r) {
     (r.style.fontFamily || getComputedStyle(r).fontFamily).split(",").forEach((i) => {
-      t.add(Gs(i));
+      t.add(Ws(i));
     }), Array.from(r.children).forEach((i) => {
       i instanceof HTMLElement && n(i);
     });
   }
   return n(e), t;
 }
-async function Ym(e, t) {
-  const n = await Km(e, t), r = Xm(e);
-  return (await Promise.all(n.filter((i) => r.has(Gs(i.style.fontFamily))).map((i) => {
+async function np(e, t) {
+  const n = await ep(e, t), r = tp(e);
+  return (await Promise.all(n.filter((i) => r.has(Ws(i.style.fontFamily))).map((i) => {
     const s = i.parentStyleSheet ? i.parentStyleSheet.href : null;
-    return Vs(i.cssText, s, t);
+    return Fs(i.cssText, s, t);
   }))).join(`
 `);
 }
-async function ep(e, t) {
-  const n = t.fontEmbedCSS != null ? t.fontEmbedCSS : t.skipFonts ? null : await Ym(e, t);
+async function rp(e, t) {
+  const n = t.fontEmbedCSS != null ? t.fontEmbedCSS : t.skipFonts ? null : await np(e, t);
   if (n) {
     const r = document.createElement("style"), a = document.createTextNode(n);
     r.appendChild(a), e.firstChild ? e.insertBefore(r, e.firstChild) : e.appendChild(r);
   }
 }
-async function Ws(e, t = {}) {
-  const { width: n, height: r } = Hs(e, t), a = await Xn(e, t, !0);
-  return await ep(a, t), await Fs(a, t), Zm(a, t), await bm(a, n, r);
-}
 async function Zs(e, t = {}) {
-  const { width: n, height: r } = Hs(e, t), a = await Ws(e, t), i = await qn(a), s = document.createElement("canvas"), l = s.getContext("2d"), o = t.pixelRatio || fm(), d = t.canvasWidth || n, c = t.canvasHeight || r;
-  return s.width = d * o, s.height = c * o, t.skipAutoScale || ym(s), s.style.width = `${d}`, s.style.height = `${c}`, t.backgroundColor && (l.fillStyle = t.backgroundColor, l.fillRect(0, 0, s.width, s.height)), l.drawImage(i, 0, 0, s.width, s.height), s;
+  const { width: n, height: r } = Us(e, t), a = await Xn(e, t, !0);
+  return await rp(a, t), await Gs(a, t), Km(a, t), await wm(a, n, r);
 }
-async function tp(e, t = {}) {
-  return (await Zs(e, t)).toDataURL();
+async function Js(e, t = {}) {
+  const { width: n, height: r } = Us(e, t), a = await Zs(e, t), i = await qn(a), s = document.createElement("canvas"), l = s.getContext("2d"), o = t.pixelRatio || bm(), d = t.canvasWidth || n, c = t.canvasHeight || r;
+  return s.width = d * o, s.height = c * o, t.skipAutoScale || vm(s), s.style.width = `${d}`, s.style.height = `${c}`, t.backgroundColor && (l.fillStyle = t.backgroundColor, l.fillRect(0, 0, s.width, s.height)), l.drawImage(i, 0, 0, s.width, s.height), s;
 }
-const np = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
+async function ap(e, t = {}) {
+  return (await Js(e, t)).toDataURL();
+}
+const ip = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
   __proto__: null,
-  toCanvas: Zs,
-  toPng: tp,
-  toSvg: Ws
+  toCanvas: Js,
+  toPng: ap,
+  toSvg: Zs
 }, Symbol.toStringTag, { value: "Module" }));

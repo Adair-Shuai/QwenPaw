@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { IAgentScopeRuntimeWebUIMessage as Message } from "@agentscope-ai/chat";
 import { getInputHistoryTexts } from "./inputMessageHistory";
+import { formatAgentOrchestrationPrompt } from "./components/agentMentionUtils";
 import {
   createHistoryMessageWindowCard,
   type HistoryWindowSnapshot,
@@ -19,6 +20,14 @@ const user = (id: string, text: string) =>
   }) as Message;
 const history = (rows: Message[][]) =>
   ({ sessionId: "chat-a", turnRows: rows }) as HistoryWindowSnapshot;
+
+it("recalls the original group question from a historical coordination request", () => {
+  const original = "@研究 你们都是谁？\n用户原始请求：原文保留";
+  const envelope = formatAgentOrchestrationPrompt(original, "", [
+    { mention: "@研究", agentId: "researcher", task: "内部调度" },
+  ]);
+  expect(getInputHistoryTexts([user("group", envelope)], null)).toEqual([original]);
+});
 
 it("unwraps the host history card and merges live inputs without duplicates", () => {
   const first = user("one", "Full input\nsecond line");

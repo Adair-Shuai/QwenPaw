@@ -16,12 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: plugins-release
+  group: oss-production-metadata
   cancel-in-progress: false
   queue: max
 
 env:
-  OSS_BUCKET: ${{ vars.OSS_BUCKET || 'qwenpaw-download' }}
+  OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
 
 jobs:
   publish:
@@ -75,21 +75,8 @@ jobs:
 
           sys.path.insert(0, "scripts/pack")
           from check_plugin_versions import OSSStore
-          from merge_plugin_index import merge_indexes
-          from patch_main_index import patch_index
+          from patch_main_index import publish_channel_indexes
 
           store = OSSStore(os.environ["OSS_BUCKET"])
-          root = Path("dist/plugins")
-          plugins = merge_indexes(
-              json.loads((root / "index.json").read_text()),
-              json.loads((root / ".published-index.json").read_text()),
-          )
-          raw = store.read("metadata/index.json")
-          main = patch_index(json.loads(raw) if raw is not None else {"version": "1.0"})
-          for key, index in (("metadata/plugins/index.json", plugins), ("metadata/index.json", main)):
-              store.bucket.put_object(
-                  key, json.dumps(index, indent=2, ensure_ascii=False).encode("utf-8"),
-                  headers={"x-oss-object-acl": "public-read",
-                           "Cache-Control": "public, max-age=60, must-revalidate"},
-              )
+          publish_channel_indexes(store, json.loads(Path("dist/plugins/index.json").read_bytes()))
           PY

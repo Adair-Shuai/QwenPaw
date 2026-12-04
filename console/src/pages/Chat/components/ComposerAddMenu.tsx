@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { setTextareaValue } from "../utils";
+import { openComposerAgentPicker, setTextareaValue } from "../utils";
 import styles from "./ComposerAddMenu.module.less";
 
 export interface ComposerCommand {
@@ -59,14 +59,16 @@ export default function ComposerAddMenu({
     if (restoreFocus) trigger.current?.focus({ preventScroll: true });
   };
   const insert = (value: string) => {
+    if (value === "@") {
+      close();
+      openComposerAgentPicker(trigger.current);
+      return;
+    }
     const sender = trigger.current?.closest(".qwenpaw-sender, .ant-sender");
     const textarea = sender?.querySelector("textarea");
     if (!(textarea instanceof HTMLTextAreaElement)) return;
     const original = textarea.value;
-    const next =
-      value === "@"
-        ? `${original}${original && !/\s$/.test(original) ? " " : ""}@`
-        : `${value} ${original.replace(/^\/[\w-]*(?:\s+|$)/, "")}`;
+    const next = `${value} ${original.replace(/^\/[\w-]*(?:\s+|$)/, "")}`;
     close();
     setTextareaValue(textarea, next);
     (

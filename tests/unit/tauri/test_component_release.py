@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import importlib.util
 import json
 import os
@@ -322,7 +323,6 @@ def test_builds_ten_direct_deltas_and_binds_signed_history(tmp_path):
     )
     history = manifest.with_name("windows-x86_64-run-10.history.json")
     assert pointer["history_size"] == history.stat().st_size
-    import hashlib
 
     assert (
         pointer["history_sha256"]
@@ -617,8 +617,6 @@ def test_history_preparation_reuses_identical_selected_components(
     monkeypatch,
     mode,
 ):
-    import hashlib
-
     prepare, private, key, selected, urls = _component_history_fixture(
         tmp_path,
         mode,
@@ -951,4 +949,61 @@ def test_pointer_promotion_orders_same_version_by_run_and_attempt(tmp_path):
         remote,
         private_key_b64=key,
         expected_target="windows-x86_64",
+    )
+
+
+def test_standalone_requires_matching_signed_host(tmp_path):
+    def release(prefix, fingerprint):
+        manifest = tmp_path / (prefix + ".json")
+        manifest.write_text(json.dumps({"host_fingerprint": fingerprint}))
+        pointer = tmp_path / (prefix + ".pointer.json")
+        pointer.write_text(
+            json.dumps(
+                {
+                    "manifest_sha256": hashlib.sha256(
+                        manifest.read_bytes(),
+                    ).hexdigest(),
+                },
+            ),
+        )
+        return manifest, pointer
+
+    check = _load_pointer_checker().check_standalone_host
+    deployed, remote = release("deployed", "old-host")
+    candidate, local = release("candidate", "old-host")
+    check(candidate, deployed, local, remote, "old-host")
+    with pytest.raises(ValueError, match="Desktop host changed"):
+        check(
+            candidate,
+            deployed,
+            local,
+            remote,
+            "different-advertised-desktop",
+        )
+    candidate, local = release("candidate", "changed-host")
+    with pytest.raises(ValueError, match="Desktop host changed"):
+        check(candidate, deployed, local, remote, "old-host")
+    deployed.write_bytes(candidate.read_bytes())
+    with pytest.raises(ValueError, match="signed pointer"):
+        check(candidate, deployed, local, remote, "old-host")
+
+
+def test_desktop_fingerprint_uses_input_list_from_published_tag(tmp_path):
+    from component_host import host_fingerprint, published_host_fingerprint
+
+    definition = tmp_path / "scripts/pack-tauri/component_host.py"
+    definition.parent.mkdir(parents=True)
+    definition.write_text(
+        'HOST_INPUTS = ("native.rs",)\n'
+        'raise RuntimeError("never run tag code")\n',
+    )
+    (tmp_path / "native.rs").write_text("released")
+    (tmp_path / "new-host-input").write_text("new")
+    assert published_host_fingerprint(tmp_path) == host_fingerprint(
+        tmp_path,
+        ["native.rs"],
+    )
+    assert published_host_fingerprint(tmp_path) != host_fingerprint(
+        tmp_path,
+        ["native.rs", "new-host-input"],
     )

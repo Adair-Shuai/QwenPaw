@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from types import SimpleNamespace
 from urllib.parse import quote
 
@@ -214,6 +215,7 @@ class AutomaticPluginUpdates:
         from .download_catalog import fetch_plugin_catalog_async
 
         catalog = await fetch_plugin_catalog_async()
+        latest = {}
         for entry in catalog.get("plugins", []):
             if self._stop.is_set():
                 return
@@ -229,9 +231,18 @@ class AutomaticPluginUpdates:
                 plugin["version"],
             ):
                 continue
+            previous = latest.get(plugin_id)
+            if previous is None or _newer(
+                entry["version"],
+                previous["version"],
+            ):
+                latest[plugin_id] = entry
+        for plugin_id, entry in latest.items():
+            if self._stop.is_set():
+                return
             await self._replace(
-                plugin,
-                source,
+                installed[plugin_id],
+                entry["install_url"],
                 entry["version"],
                 entry.get("sha256"),
             )
@@ -278,12 +289,23 @@ class AutomaticPluginUpdates:
                 parts = str(entry["id"]).removeprefix("@").split("/")
                 if len(parts) != 2 or not all(parts):
                     continue
+                revision = entry.get("commit_sha") or entry["version"]
+                if not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9._+-]*",
+                    str(revision),
+                ):
+                    continue
                 source = (
                     "https://platform.agentscope.io/plugins/"
                     f"{quote(parts[0], safe='')}/{quote(parts[1], safe='')}"
-                    "/archive/zip/master"
+                    f"/archive/zip/{quote(str(revision), safe='')}"
                 )
-                await self._replace(plugin, source, entry["version"])
+                await self._replace(
+                    plugin,
+                    source,
+                    entry["version"],
+                    entry.get("sha256"),
+                )
                 candidates.pop(plugin["id"], None)
             if not candidates or len(seen) >= data.get("total", len(seen)):
                 return

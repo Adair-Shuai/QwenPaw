@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ugsci-reservoir-io"
+version = "0.1.0"
+description = "Typed, capability-aware reservoir file I/O for Python and agents."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26,<3", "pandas>=2.2,<4", "pydantic>=2.8,<3", "filelock>=3.13,<4"]
+
+[project.optional-dependencies]
+grid = ["xtgeo>=4.27,<5"]
+arrow = ["pyarrow>=14"]
+eclipse = ["res2df>=1.3.17,<2", "resdata>=6,<7"]
+summary = ["resdata>=6,<7"]
+# Sr3Reader imports the dashboard extra even for non-plotting reads. Its
+# Dataset subclass is incompatible with the xarray 2026 constructor.
+cmg = [
+  "rsimpy[dashboard] @ git+https://github.com/TiagoCAAmorim/simpython.git@532d272ba771b9093330e8bb23ebcf8cc83335ad",
+  "xarray>=2025.1.2,<2026",
+]
+dev = ["pytest>=8,<10", "ruff>=0.12", "mypy>=1.15", "pandas-stubs", "build>=1.2", "hatchling>=1.25"]
+
+[project.scripts]
+ugsci-reservoir-io = "ugsci_reservoir_io.cli:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ugsci_reservoir_io"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/docs", "/examples", "/scripts", "/README.md", "/pyproject.toml", "/THIRD_PARTY_NOTICES.md"]
+exclude = ["**/__pycache__", "**/*.pyc", "**/.pytest_cache", "**/.cache"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["integration: uses actual optional scientific libraries"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src/ugsci_reservoir_io"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*", "xtgeo.*", "rsimpy.*", "res2df.*", "resdata.*", "opm.*"]
+ignore_missing_imports = true

@@ -5,6 +5,7 @@ Keep the input list and byte framing in sync with src-tauri/build.rs.
 Text newlines are normalized so Windows and macOS builds agree.
 """
 
+import ast
 import hashlib
 from pathlib import Path
 
@@ -51,9 +52,9 @@ HOST_INPUTS = (
 )
 
 
-def host_fingerprint(root: Path) -> str:
+def host_fingerprint(root: Path, inputs=HOST_INPUTS) -> str:
     paths = []
-    for name in HOST_INPUTS:
+    for name in inputs:
         path = root / name
         if path.is_dir():
             paths.extend(p for p in path.rglob("*") if p.is_file())
@@ -68,3 +69,26 @@ def host_fingerprint(root: Path) -> str:
         digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
         digest.update(b"\0")
     return digest.hexdigest()
+
+
+def published_host_fingerprint(root: Path) -> str:
+    """Use the input list shipped with the desktop, without executing tag code."""
+    definition = root / "scripts/pack-tauri/component_host.py"
+    tree = ast.parse(definition.read_bytes())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "HOST_INPUTS"
+            for target in node.targets
+        ):
+            inputs = ast.literal_eval(node.value)
+            if not isinstance(inputs, (list, tuple)) or not inputs:
+                break
+            if all(
+                isinstance(name, str)
+                and name
+                and (root / name).resolve().is_relative_to(root.resolve())
+                for name in inputs
+            ):
+                return host_fingerprint(root, inputs)
+            break
+    raise ValueError("Could not read the published desktop host input list")

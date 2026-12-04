@@ -2,7 +2,6 @@ import { Popover, Select, Tooltip } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import {
-  Bot,
   CheckCircle,
   ChevronDown,
   ChevronRight,
@@ -23,6 +22,7 @@ import { getAgentDisplayName } from "../../utils/agentDisplayName";
 import { useNavigate } from "react-router-dom";
 import { useAppMessage } from "../../hooks/useAppMessage";
 import { AgentStatusIndicator } from "../AgentStatusIndicator";
+import { AgentAvatar } from "../AgentAvatar";
 import { useAgentLongPress } from "./useAgentLongPress";
 import { isAgentAvailableInChat } from "../../utils/agentVisibility";
 import styles from "./index.module.less";
@@ -53,12 +53,12 @@ export default function AgentSelector({
   const [pinningAgentId, setPinningAgentId] = useState<string | null>(null);
 
   const loadAgents = useCallback(
-    async (showLoading = true, reportError = true) => {
+    async (showLoading = true, reportError = true, initial = false) => {
       try {
         if (showLoading) {
           setLoading(true);
         }
-        await refreshAgents();
+        await refreshAgents(initial ? { maxAgeMs: 3000 } : undefined);
       } catch (error) {
         console.error("Failed to load agents:", error);
         if (reportError) {
@@ -74,7 +74,7 @@ export default function AgentSelector({
   );
 
   useEffect(() => {
-    void loadAgents();
+    void loadAgents(true, true, true);
   }, [loadAgents]);
 
   const chatAgents = useMemo(
@@ -287,9 +287,7 @@ export default function AgentSelector({
             enabled={agent.enabled}
           />
         </div>
-        <div className={styles.agentOptionIcon}>
-          <Bot size={16} strokeWidth={2} />
-        </div>
+        <AgentAvatar id={agent.id} agent={agent} />
         <div className={styles.agentOptionContent}>
           <div className={styles.agentOptionName}>
             <span className={styles.agentOptionNameText}>
@@ -461,7 +459,7 @@ export default function AgentSelector({
               if (event.key === "Escape") closeCollapsedMenu();
             }}
           >
-            <Bot size={18} strokeWidth={2} />
+            <AgentAvatar id={selectedAgent} agent={currentAgentInfo} size={24} />
             {currentAgentInfo && (
               <span className={styles.collapsedStatusIndicator}>
                 <AgentStatusIndicator
@@ -581,7 +579,7 @@ export default function AgentSelector({
                     status={agent.startup_status}
                     enabled={agent.enabled}
                   />
-                  <Bot size={14} strokeWidth={2} />
+                  <AgentAvatar id={agent.id} agent={agent} size={20} />
                   <span>{getAgentDisplayName(agent, t)}</span>
                 </div>
               }
@@ -602,7 +600,7 @@ export default function AgentSelector({
                       status={agent.startup_status}
                       enabled={agent.enabled}
                     />
-                    <Bot size={14} strokeWidth={2} />
+                    <AgentAvatar id={agent.id} agent={agent} size={20} />
                     <span>{getAgentDisplayName(agent, t)}</span>
                   </div>
                 }

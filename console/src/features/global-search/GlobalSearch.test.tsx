@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { message } from "antd";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import GlobalSearch from "./GlobalSearch";
 import { SearchTrigger } from "./SearchTrigger";
@@ -229,6 +230,49 @@ it("locates a loaded message only inside the target agent and chat", async () =>
     "data-global-search-highlight",
   );
   expect(scroll).toHaveBeenCalled();
+});
+
+it("reports a stalled exact-message lookup once", async () => {
+  vi.useFakeTimers();
+  const info = vi.spyOn(message, "info");
+  try {
+    render(
+      <MemoryRouter initialEntries={["/chat/chat-a?agent=expert-a&searchMessage=stalled"]}>
+        <div data-global-search-chat="chat-a" data-global-search-agent="expert-a"
+          data-global-search-loading-message="stalled" />
+        <GlobalSearch />
+      </MemoryRouter>,
+    );
+    act(() => { vi.advanceTimersByTime(12_000); });
+    expect(info).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(info).toHaveBeenCalledExactlyOnceWith("globalSearch.locateUnavailable");
+  } finally {
+    info.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("focuses a message when a fetched history window mounts its target", async () => {
+  render(
+    <MemoryRouter
+      initialEntries={["/chat/chat-a?agent=expert-a&searchMessage=old-answer"]}
+    >
+      <div data-global-search-chat="chat-a" data-global-search-agent="expert-a">
+        <div data-history-message-window="true" data-testid="history-window" />
+      </div>
+      <GlobalSearch />
+    </MemoryRouter>,
+  );
+  const history = screen.getByTestId("history-window");
+  const navigated = vi.fn();
+  history.addEventListener("chat-history-navigated", navigated);
+  const answer = document.createElement("p");
+  answer.dataset.globalSearchMessage = "old-answer";
+  history.append(answer);
+  await waitFor(() => expect(answer).toHaveFocus());
+  expect(answer).toHaveAttribute("data-global-search-highlight", "true");
+  expect(navigated).toHaveBeenCalledTimes(1);
 });
 
 it("filters delivery results and exposes a recoverable list error in the mounted dialog", async () => {

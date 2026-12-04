@@ -5,6 +5,9 @@ import {
 
 const PROJECT_DIRECTORY_CHANGED_EVENT =
   "qwenpaw:files-project-directory-changed";
+let directoryRevision = 0;
+
+export const getProjectDirectoryRevision = () => directoryRevision;
 
 interface ProjectDirectoryChangeOptions {
   /** Persistence confirms the existing selection without discarding edits. */
@@ -15,6 +18,7 @@ export function notifyProjectDirectoryChanged(
   scope: FilesWorkspaceScope,
   options: ProjectDirectoryChangeOptions = {},
 ): void {
+  directoryRevision++;
   window.dispatchEvent(
     new CustomEvent(PROJECT_DIRECTORY_CHANGED_EVENT, {
       detail: { scopeKey: filesWorkspaceScopeKey(scope), ...options },

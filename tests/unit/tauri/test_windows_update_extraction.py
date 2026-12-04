@@ -138,7 +138,10 @@ internal static class ExtractorProbe
         int gen2 = GC.CollectionCount(2);
         var clock = Stopwatch.StartNew();
         string failure = null;
-        try { method.Invoke(null, new object[] { args[1], args[2], report }); }
+        try {
+            using (var package = File.OpenRead(args[1]))
+                method.Invoke(null, new object[] { package, args[2], report });
+        }
         catch (TargetInvocationException error) {
             failure = error.InnerException.GetType().Name + ": "
                 + error.InnerException.Message;

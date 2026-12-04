@@ -1545,3 +1545,47 @@ def test_pending_queue_serializes_independent_process_writers(tmp_path):
     rows = json.loads(path.read_text(encoding="utf-8"))["components"]
     assert set(rows) == {"first", "second", "third", "fourth"}
     assert len({row["operation_id"] for row in rows.values()}) == 4
+
+
+def test_explicit_off_disables_component_updates(monkeypatch):
+    from qwenpaw.components import service
+
+    monkeypatch.setenv("QWENPAW_COMPONENT_UPDATES", "off")
+    assert service.configured_service() is None
+
+
+def test_replaced_and_legacy_pending_pins_are_released(tmp_path, monkeypatch):
+    from qwenpaw.components import service
+
+    monkeypatch.setattr(service, "WORKING_DIR", tmp_path)
+    monkeypatch.setattr(
+        service,
+        "_PENDING_UPDATES_PATH",
+        tmp_path / "queue.json",
+    )
+    old, active = "a" * 64, "b" * 64
+    records = {}
+    for component, digest in (("changed", old), ("unchanged", active)):
+        records[component] = {
+            **service._new_pending_record(),
+            "manifest_cache": digest,
+            "artifact_sha256": digest,
+            "target_version": "1.0.0",
+        }
+        for group in ("manifests", "artifacts"):
+            folder = tmp_path / "components/cache" / group / digest
+            folder.mkdir(parents=True)
+            (folder / (".pending-" + component)).touch()
+            (folder / ".pending-orphan").touch()
+    service._store_pending_records(records)
+    service._write_pending_components(
+        {"changed"},
+        versions={"changed": "2.0.0"},
+    )
+    service._pending_snapshot()
+    for group in ("manifests", "artifacts"):
+        root = tmp_path / "components/cache" / group
+        assert not list((root / old).glob(".pending-*"))
+        assert [p.name for p in (root / active).glob(".pending-*")] == [
+            ".pending-unchanged",
+        ]

@@ -82,6 +82,7 @@ export function ToolbarMenu({
   disabled,
   children,
   iconOnly = false,
+  action,
 }) {
   const menu = useRef(null);
   const [open, setOpen] = useState(false);
@@ -137,6 +138,17 @@ export function ToolbarMenu({
           aria-label={label + "菜单"}
         >
           {children}
+          {action && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                action.onClick();
+              }}
+            >
+              {action.label}
+            </button>
+          )}
         </div>
       )}
     </details>

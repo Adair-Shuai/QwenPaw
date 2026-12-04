@@ -1060,3 +1060,30 @@ async def test_disabled_candidate_drains_retained_ledger_before_commit(
         assert loader.lifecycle.get_instance("critical-plugin") is instance
     worker_stops = True
     assert (await loader.quiesce_for_recovery("critical-plugin")).quiescent
+
+
+def test_checkout_sync_installs_only_core_bundles(monkeypatch, tmp_path):
+    source = tmp_path / "checkout" / "plugins"
+    installed = tmp_path / "profile" / "plugins"
+    for group, name, kind in [
+        ("bundle", "ugsci", "general"),
+        ("bundle", "market-only", "general"),
+        ("apps", "standalone-app", "app"),
+    ]:
+        directory = source / group / name
+        manifest = _write_plugin(directory, "1.0.0")
+        manifest.update(id=name, type=kind)
+        (directory / "plugin.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(
+        bundled,
+        "_get_bundled_plugins_dirs",
+        lambda: [source / "bundle", source / "apps"],
+    )
+    monkeypatch.setattr(
+        "qwenpaw.config.utils.get_plugins_dir",
+        lambda: installed,
+    )
+    assert bundled.ensure_bundled_plugins_installed() == ["ugsci"]
+    assert (installed / "ugsci" / "plugin.json").is_file()
+    assert not (installed / "market-only").exists()
+    assert not (installed / "standalone-app").exists()

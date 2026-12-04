@@ -40,6 +40,7 @@ from .transcript_models import (
     TranscriptUserMessagePage,
 )
 from .transcript_paging import TranscriptPageBuilder
+from .user_display_text import has_coordination_header, visible_user_text
 from .projection_rebuild import rebuild_projections
 
 _BUSY_TIMEOUT_MS = 5000
@@ -127,10 +128,14 @@ class TranscriptStore(SteerStoreMixin):
         """Return the database path owned by this store."""
         return self._path
 
+    def _read_connection(self):
+        return self.read_connection(self._path)
+
+    @staticmethod
     @contextmanager
-    def _read_connection(self) -> Iterator[sqlite3.Connection]:
-        """Open a short-lived read-only connection for page reads."""
-        uri = f"{self._path.resolve().as_uri()}?mode=ro"
+    def read_connection(path: Path) -> Iterator[sqlite3.Connection]:
+        """Open a short-lived read-only connection for projection queries."""
+        uri = f"{path.resolve().as_uri()}?mode=ro"
         connection = sqlite3.connect(uri, uri=True)
         connection.row_factory = sqlite3.Row
         connection.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
@@ -314,6 +319,8 @@ class TranscriptStore(SteerStoreMixin):
         if kind not in {"session_bound", "turn_boundary"}:
             raise ValueError("invalid provider fact kind")
         with self._transaction():
+            if self._session_row(session_id) is None:
+                raise ValueError("provider conversation session is missing")
             self._append_fact(
                 event_type=f"provider.{kind}",
                 payload=data,
@@ -785,33 +792,13 @@ class TranscriptStore(SteerStoreMixin):
                     )
                 return int(existing["context_generation"]), False
 
-            generation = int(existing["context_generation"]) if existing else 0
-            if context_generation is not None:
-                generation = context_generation
-            usage_json = existing["current_usage_json"] if existing else None
-            if current_usage is not None or exact_current_usage:
-                usage_json = (
-                    _canonical_json(current_usage)
-                    if current_usage is not None
-                    else None
-                )
-            if reset_context:
-                generation += 1
-                previous = json.loads(usage_json) if usage_json else {}
-                previous_context = previous.get("context_usage") or {}
-                usage_json = _canonical_json(
-                    {
-                        "usage": None,
-                        "context_usage": {
-                            "estimated_tokens": 0,
-                            "max_input_length": int(
-                                previous_context.get("max_input_length", 0)
-                                or 0,
-                            ),
-                            "context_usage_ratio": 0,
-                        },
-                    },
-                )
+            generation, usage_json = _runtime_generation_and_usage(
+                existing,
+                context_generation,
+                current_usage,
+                exact_current_usage,
+                reset_context,
+            )
             self._conn.execute(
                 "INSERT INTO session_runtime("
                 "session_id, context_generation, state_json, "
@@ -1197,6 +1184,8 @@ class TranscriptStore(SteerStoreMixin):
                     )
                     try:
                         for turn in running_turns:
+                            # Both stores participate in the same restore.
+                            # pylint: disable-next=protected-access
                             restored._fork_copy_turn(
                                 self._conn,
                                 turn,
@@ -1207,6 +1196,7 @@ class TranscriptStore(SteerStoreMixin):
                                 native_context=True,
                                 restore_active=True,
                             )
+                        # pylint: disable-next=protected-access
                         restored._conn.backup(self._conn)
                     finally:
                         restored.close()
@@ -1653,46 +1643,13 @@ class TranscriptStore(SteerStoreMixin):
             ):
                 raise ValueError("fork turn has no consistent runtime")
             turn_seq = int(boundary["turn_seq"])
-            boundary_event = None
-            if not native_context:
-                boundary_revision = source.execute(
-                    "SELECT r.revision_id FROM turn_context_revision t "
-                    "JOIN context_revisions r "
-                    "ON r.session_id = t.session_id "
-                    "AND r.revision_id = t.revision_id "
-                    "WHERE t.session_id = ? AND t.turn_id = ?",
-                    (source_session_id, turn_id),
-                ).fetchone()
-                if boundary_revision is None:
-                    raise ValueError("fork turn has no committed runtime")
-                boundary_event = source.execute(
-                    "SELECT seq FROM event_log "
-                    "WHERE event_type = 'runtime.committed' "
-                    "AND json_extract(payload_json, '$.revision_id') = ? "
-                    "ORDER BY seq DESC LIMIT 1",
-                    (boundary_revision["revision_id"],),
-                ).fetchone()
-                if boundary_event is None:
-                    raise ValueError("fork runtime event is missing")
-            next_legacy_source_seq = None
-            if turn_id.startswith("legacy:"):
-                next_legacy = source.execute(
-                    "SELECT turn_id FROM transcript_turns "
-                    "WHERE session_id = ? AND turn_seq > ? "
-                    "AND turn_id LIKE 'legacy:%' "
-                    "ORDER BY turn_seq LIMIT 1",
-                    (source_session_id, turn_seq),
-                ).fetchone()
-                if next_legacy is not None:
-                    next_row = source.execute(
-                        "SELECT MIN(json_extract(payload_json, "
-                        "'$.source_seq')) FROM event_log "
-                        "WHERE event_type = 'recall.entry_committed' "
-                        "AND turn_id = ?",
-                        (next_legacy["turn_id"],),
-                    ).fetchone()
-                    if next_row[0] is not None:
-                        next_legacy_source_seq = int(next_row[0])
+            boundary_event, next_legacy_source_seq = _fork_source_boundaries(
+                source,
+                source_session_id,
+                turn_id,
+                turn_seq,
+                native_context,
+            )
 
             with self._transaction():
                 timestamp = _utc_now()
@@ -2541,28 +2498,14 @@ class TranscriptStore(SteerStoreMixin):
         max_content_blocks: int = _DEFAULT_PAGE_MAX_CONTENT_BLOCKS,
     ) -> TranscriptPage | None:
         """Read a turn-, block-, and byte-bounded durable history page."""
-        if (
-            sum(
-                value is not None
-                for value in (
-                    before,
-                    after_message_id,
-                    before_message_id,
-                )
-            )
-            > 1
-        ):
-            raise ValueError("history boundaries are mutually exclusive")
-        if limit < 1 or limit > 100:
-            raise ValueError(
-                "transcript turn limit must be between 1 and 100",
-            )
-        if max_bytes < 1:
-            raise ValueError("transcript page max_bytes must be positive")
-        if max_content_blocks < 1:
-            raise ValueError(
-                "transcript page max_content_blocks must be positive",
-            )
+        _validate_page_limits(
+            before,
+            after_message_id,
+            before_message_id,
+            limit,
+            max_bytes,
+            max_content_blocks,
+        )
         with self._read_connection() as connection:
             connection.execute("BEGIN")
             session = self._session_row(session_id, connection)
@@ -2609,7 +2552,6 @@ class TranscriptStore(SteerStoreMixin):
                     snapshot_turn_seq=snapshot_turn_seq,
                     snapshot_event_seq=snapshot_event_seq,
                 )
-            turn_sql = "SELECT t.turn_seq FROM transcript_turns t "
             after_turn_seq: int | None = None
             if after_message_id is not None:
                 boundary = connection.execute(
@@ -2653,31 +2595,15 @@ class TranscriptStore(SteerStoreMixin):
                     snapshot_turn_seq=snapshot_turn_seq,
                     snapshot_event_seq=snapshot_event_seq,
                 )
-            turn_sql += "WHERE t.session_id = ? AND t.turn_seq <= ? "
-            params: list[Any] = [session_id, snapshot_turn_seq]
-            if after_turn_seq is not None:
-                turn_sql += "AND t.turn_seq > ? "
-                params.append(after_turn_seq)
-            if before is not None:
-                at_turn_boundary = (
-                    before.ordinal == 0 and before.content_before == 0
-                )
-                operator = "<" if at_turn_boundary else "<="
-                turn_sql += f"AND t.turn_seq {operator} ? "
-                params.append(before.turn_seq)
-            turn_sql += (
-                "AND EXISTS (SELECT 1 FROM transcript_messages vm "
-                "WHERE vm.session_id = t.session_id "
-                "AND vm.turn_id = t.turn_id "
-                "AND (t.status != 'running' OR vm.role = 'user')) AND "
-                + _VISIBLE_TURN_AT_SNAPSHOT
-                + "ORDER BY t.turn_seq DESC LIMIT ?"
+            candidates, selected_turns = _page_turns(
+                connection,
+                session_id,
+                snapshot_turn_seq,
+                snapshot_event_seq,
+                before,
+                after_turn_seq,
+                limit,
             )
-            params.extend([snapshot_event_seq, limit + 1])
-            candidates = connection.execute(turn_sql, params).fetchall()
-            selected_turns = [
-                int(row["turn_seq"]) for row in candidates[:limit]
-            ]
             if not selected_turns:
                 return TranscriptPage(
                     messages=[],
@@ -2754,6 +2680,103 @@ class TranscriptStore(SteerStoreMixin):
                 snapshot_turn_seq=snapshot_turn_seq,
                 snapshot_event_seq=snapshot_event_seq,
             )
+
+    def search_messages(self, **options) -> list[dict] | None:
+        return self.search_projected_messages(
+            self._path,
+            self._storage_id,
+            **options,
+        )
+
+    @classmethod
+    def search_projected_messages(
+        cls,
+        path: Path,
+        storage_id: str,
+        *,
+        session_id: str,
+        user_id: str,
+        channel: str,
+        query: str,
+        limit: int,
+        stop=None,
+    ) -> list[dict] | None:
+        """Search visible text in a snapshot without opening a writer."""
+        with cls.read_connection(path) as db:
+            if stop is not None:
+                db.set_progress_handler(stop.is_set, 2000)
+            db.execute("BEGIN")
+            try:
+                validate_database(db)
+            except (ValueError, sqlite3.OperationalError):
+                # Legacy schemas still use the established history reader.
+                return None
+            session = db.execute(
+                "SELECT * FROM transcript_sessions WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
+            if session is None:
+                return None
+            cls._assert_identity(
+                session,
+                user_id=user_id,
+                channel=channel,
+                storage_id=storage_id,
+            )
+            snapshot = db.execute(
+                "SELECT COALESCE(MAX(seq), 0) FROM event_log",
+            ).fetchone()[0]
+            db.create_function("visible_user_text", 1, visible_user_text)
+            rows = db.execute(
+                "SELECT m.message_id, m.role, (SELECT group_concat(part, "
+                "char(10)) FROM ("
+                " SELECT CASE WHEN m.role='user' THEN visible_user_text("
+                "COALESCE(json_extract(b.payload_json, '$.text'), '')) ELSE "
+                "json_extract(b.payload_json, '$.text') END AS part FROM "
+                "transcript_blocks b"
+                " WHERE b.session_id=m.session_id AND "
+                "b.message_id=m.message_id AND b.kind='text'"
+                " ORDER BY b.ordinal)) AS body "
+                "FROM transcript_turns t JOIN transcript_messages m "
+                "ON m.session_id=t.session_id AND m.turn_id=t.turn_id "
+                "WHERE t.session_id=? AND m.role IN ('user','assistant') "
+                "AND (t.status!='running' OR m.role='user') AND "
+                # Build the set of replaced turns once per search. A
+                # correlated lookup repeats the replacement scan per message.
+                "t.turn_id NOT IN (SELECT r.replaces_turn_id FROM "
+                "transcript_turns r "
+                "WHERE r.session_id=? AND r.replaces_turn_id IS NOT NULL "
+                "AND EXISTS ("
+                "SELECT 1 FROM event_log e WHERE e.turn_id=r.turn_id "
+                "AND e.event_type='turn.completed' AND e.seq<=?)) "
+                "ORDER BY t.turn_seq DESC, m.ordinal DESC",
+                (session_id, session_id, snapshot),
+            )
+            hits = []
+            visible = False
+            for row in rows:
+                if stop is not None and stop.is_set():
+                    raise InterruptedError("message search cancelled")
+                visible = True
+                text = row["body"] or ""
+                match = text.lower().find(query)
+                if match < 0:
+                    continue
+                start = max(0, match - 70)
+                excerpt = text[start : start + 240]
+                hits.append(
+                    {
+                        "message_id": row["message_id"],
+                        "role": row["role"],
+                        "excerpt": ("…" if start else "")
+                        + excerpt
+                        + ("…" if start + len(excerpt) < len(text) else ""),
+                    },
+                )
+                if len(hits) == limit:
+                    break
+            # Empty/unprojected external and legacy sessions may still hydrate.
+            return hits if visible else None
 
     def get_user_message_text(
         self,
@@ -2935,6 +2958,18 @@ class TranscriptStore(SteerStoreMixin):
                     ).fetchone()[0]
                     or ""
                 )
+                if offset == 1 and has_coordination_header(text):
+                    # Only generated text candidates need their original-input
+                    # boundary resolved before taking the bounded preview.
+                    raw = connection.execute(
+                        "SELECT json_extract(payload_json, '$.text') "
+                        "FROM transcript_blocks WHERE session_id = ? "
+                        "AND message_id = ? AND ordinal = ?",
+                        (session_id, message_id, ordinal),
+                    ).fetchone()[0]
+                    original = visible_user_text(raw)
+                    offset += len(raw) - len(original)
+                    text = original[:1024]
                 for char in text:
                     if char.isspace():
                         whitespace = bool(preview)
@@ -2991,6 +3026,160 @@ class TranscriptStore(SteerStoreMixin):
                 return
             self._closed = True
             self._conn.close()
+
+
+def _validate_page_limits(
+    before,
+    after_message_id,
+    before_message_id,
+    limit,
+    max_bytes,
+    max_content_blocks,
+):
+    if (
+        sum(
+            value is not None
+            for value in (
+                before,
+                after_message_id,
+                before_message_id,
+            )
+        )
+        > 1
+    ):
+        raise ValueError("history boundaries are mutually exclusive")
+    if limit < 1 or limit > 100:
+        raise ValueError(
+            "transcript turn limit must be between 1 and 100",
+        )
+    if max_bytes < 1:
+        raise ValueError("transcript page max_bytes must be positive")
+    if max_content_blocks < 1:
+        raise ValueError(
+            "transcript page max_content_blocks must be positive",
+        )
+
+
+def _runtime_generation_and_usage(
+    existing,
+    context_generation,
+    current_usage,
+    exact_current_usage,
+    reset_context,
+):
+    generation = int(existing["context_generation"]) if existing else 0
+    if context_generation is not None:
+        generation = context_generation
+    usage_json = existing["current_usage_json"] if existing else None
+    if current_usage is not None or exact_current_usage:
+        usage_json = (
+            _canonical_json(current_usage)
+            if current_usage is not None
+            else None
+        )
+    if reset_context:
+        generation += 1
+        previous = json.loads(usage_json) if usage_json else {}
+        previous_context = previous.get("context_usage") or {}
+        usage_json = _canonical_json(
+            {
+                "usage": None,
+                "context_usage": {
+                    "estimated_tokens": 0,
+                    "max_input_length": int(
+                        previous_context.get("max_input_length", 0) or 0,
+                    ),
+                    "context_usage_ratio": 0,
+                },
+            },
+        )
+    return generation, usage_json
+
+
+def _fork_source_boundaries(
+    source,
+    source_session_id,
+    turn_id,
+    turn_seq,
+    native_context,
+):
+    boundary_event = None
+    if not native_context:
+        boundary_revision = source.execute(
+            "SELECT r.revision_id FROM turn_context_revision t "
+            "JOIN context_revisions r "
+            "ON r.session_id = t.session_id "
+            "AND r.revision_id = t.revision_id "
+            "WHERE t.session_id = ? AND t.turn_id = ?",
+            (source_session_id, turn_id),
+        ).fetchone()
+        if boundary_revision is None:
+            raise ValueError("fork turn has no committed runtime")
+        boundary_event = source.execute(
+            "SELECT seq FROM event_log "
+            "WHERE event_type = 'runtime.committed' "
+            "AND json_extract(payload_json, '$.revision_id') = ? "
+            "ORDER BY seq DESC LIMIT 1",
+            (boundary_revision["revision_id"],),
+        ).fetchone()
+        if boundary_event is None:
+            raise ValueError("fork runtime event is missing")
+    next_legacy_source_seq = None
+    if turn_id.startswith("legacy:"):
+        next_legacy = source.execute(
+            "SELECT turn_id FROM transcript_turns "
+            "WHERE session_id = ? AND turn_seq > ? "
+            "AND turn_id LIKE 'legacy:%' "
+            "ORDER BY turn_seq LIMIT 1",
+            (source_session_id, turn_seq),
+        ).fetchone()
+        if next_legacy is not None:
+            next_row = source.execute(
+                "SELECT MIN(json_extract(payload_json, "
+                "'$.source_seq')) FROM event_log "
+                "WHERE event_type = 'recall.entry_committed' "
+                "AND turn_id = ?",
+                (next_legacy["turn_id"],),
+            ).fetchone()
+            if next_row[0] is not None:
+                next_legacy_source_seq = int(next_row[0])
+    return boundary_event, next_legacy_source_seq
+
+
+def _page_turns(
+    connection,
+    session_id,
+    snapshot_turn_seq,
+    snapshot_event_seq,
+    before,
+    after_turn_seq,
+    limit,
+):
+    turn_sql = (
+        "SELECT t.turn_seq FROM transcript_turns t "
+        "WHERE t.session_id = ? AND t.turn_seq <= ? "
+    )
+    params: list[Any] = [session_id, snapshot_turn_seq]
+    if after_turn_seq is not None:
+        turn_sql += "AND t.turn_seq > ? "
+        params.append(after_turn_seq)
+    if before is not None:
+        at_turn_boundary = before.ordinal == 0 and before.content_before == 0
+        operator = "<" if at_turn_boundary else "<="
+        turn_sql += f"AND t.turn_seq {operator} ? "
+        params.append(before.turn_seq)
+    turn_sql += (
+        "AND EXISTS (SELECT 1 FROM transcript_messages vm "
+        "WHERE vm.session_id = t.session_id "
+        "AND vm.turn_id = t.turn_id "
+        "AND (t.status != 'running' OR vm.role = 'user')) AND "
+        + _VISIBLE_TURN_AT_SNAPSHOT
+        + "ORDER BY t.turn_seq DESC LIMIT ?"
+    )
+    params.extend([snapshot_event_seq, limit + 1])
+    candidates = connection.execute(turn_sql, params).fetchall()
+    selected_turns = [int(row["turn_seq"]) for row in candidates[:limit]]
+    return candidates, selected_turns
 
 
 __all__ = [

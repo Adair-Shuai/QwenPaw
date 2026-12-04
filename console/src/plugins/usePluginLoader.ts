@@ -90,11 +90,20 @@ function isHarnessFrontend(plugin: FrontendPluginInfo): boolean {
   );
 }
 
+function navigationPlugin(plugin: FrontendPluginInfo): boolean {
+  return plugin.id === "ugsci" || plugin.id === "flowforge";
+}
+
 function canExecute(plugin: FrontendPluginInfo): boolean {
+  const bundledEntry =
+    navigationPlugin(plugin) &&
+    plugin.status === "starting" &&
+    plugin.frontend_entry === "ui/dist/index.js?bundled=1" &&
+    !isHarnessFrontend(plugin);
   if (
     !plugin.frontend_entry ||
     plugin.enabled === false ||
-    (plugin.status !== undefined && plugin.status !== "active")
+    (plugin.status !== undefined && plugin.status !== "active" && !bundledEntry)
   )
     return false;
   const catalog = harnessRegistry.getSnapshot();
@@ -273,6 +282,7 @@ async function executeFrontendPlugin(
 /** Load every installed frontend plugin during Console startup. */
 export async function loadAllPlugins(
   beforeExecute?: Promise<unknown>,
+  waitForNavigation?: (registered: Promise<unknown>) => Promise<void>,
 ): Promise<PluginLoadSummary> {
   watchChanges();
   const request = ++intentSequence;
@@ -283,6 +293,45 @@ export async function loadAllPlugins(
   } catch (error) {
     console.warn("[PluginLoader] failed to fetch plugin list:", error);
     return { loaded: 0, failed: [] };
+  }
+  if (request !== manifestRequest) return { loaded: 0, failed: [] };
+  const schedule = (plugin: FrontendPluginInfo) => {
+    if ((pluginIntents.get(plugin.id) ?? 0) > request) return Promise.resolve();
+    pluginIntents.set(plugin.id, request);
+    const revision = plugin.frontend_revision || plugin.version || "0";
+    const entryUrl = resolveUrl(plugin.id, plugin.frontend_entry!);
+    const prefetched =
+      loadedPluginRevisions.get(plugin.id) === revision
+        ? undefined
+        : fetchPluginScript(
+            `${entryUrl}${
+              entryUrl.includes("?") ? "&" : "?"
+            }v=${encodeURIComponent(revision)}`,
+          );
+    return enqueue(plugin.id, async () => {
+      await beforeExecute;
+      if (request !== manifestRequest) return;
+      await executeFrontendPlugin(plugin, {}, prefetched);
+    });
+  };
+
+  // On first paint the two primary navigation plugins get the network and
+  // main thread first. Use the same per-revision execution queue as reloads.
+  const earlyLoads = new Map<string, Promise<void>>();
+  if (waitForNavigation) {
+    for (const plugin of plugins) {
+      if (
+        navigationPlugin(plugin) &&
+        !isHarnessFrontend(plugin) &&
+        canExecute(plugin)
+      ) {
+        // Start the shared UI imports alongside the first navigation script.
+        // executePluginScript still waits for them before evaluating it.
+        if (!earlyLoads.size) void loadHostUiDependencies().catch(() => {});
+        earlyLoads.set(plugin.id, schedule(plugin));
+      }
+    }
+    await waitForNavigation(Promise.allSettled(earlyLoads.values()));
   }
   if (plugins.some(isHarnessFrontend))
     await refreshHarnessCatalog().catch(() => {});
@@ -311,25 +360,9 @@ export async function loadAllPlugins(
         if (pluginIntents.get(id) === request) clearRuntime(id);
       });
     });
-  const loads = loadable.map((plugin) => {
-    if ((pluginIntents.get(plugin.id) ?? 0) > request) return Promise.resolve();
-    pluginIntents.set(plugin.id, request);
-    const revision = plugin.frontend_revision || plugin.version || "0";
-    const entryUrl = resolveUrl(plugin.id, plugin.frontend_entry!);
-    const prefetched =
-      loadedPluginRevisions.get(plugin.id) === revision
-        ? undefined
-        : fetchPluginScript(
-            `${entryUrl}${
-              entryUrl.includes("?") ? "&" : "?"
-            }v=${encodeURIComponent(revision)}`,
-          );
-    return enqueue(plugin.id, async () => {
-      await beforeExecute;
-      if (request !== manifestRequest) return;
-      await executeFrontendPlugin(plugin, {}, prefetched);
-    });
-  });
+  const loads = loadable.map(
+    (plugin) => earlyLoads.get(plugin.id) ?? schedule(plugin),
+  );
   const [results] = await Promise.all([
     Promise.allSettled(loads),
     Promise.all(removals),

@@ -39,6 +39,7 @@ export interface RefreshUpdatesResult {
   hasCoreUpdate: boolean;
   /** False when a desktop-core update is present and components were skipped. */
   componentsChecked: boolean;
+  componentsDisabled?: boolean;
   componentCount: number;
   components: ComponentUpdateItem[];
   version: string;
@@ -100,12 +101,14 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
   const samplesRef = useRef<{ t: number; downloaded: number }[]>([]);
   const cachedVersionRef = useRef<string | null>(null);
   const cacheProbeIdRef = useRef(0);
+  const componentsDisabledRef = useRef(false);
   const componentUpdatesRef = useRef<ComponentUpdateItem[]>([]);
   const compatibleDesktopVersionRef = useRef<string | null>(null);
 
   const refreshComponentUpdates = useCallback(async (): Promise<number> => {
     try {
       const result = await api.checkComponentUpdates();
+      componentsDisabledRef.current = result.enabled === false;
       compatibleDesktopVersionRef.current =
         result.compatible_desktop_version ?? null;
       componentUpdatesRef.current = result.updates;
@@ -196,6 +199,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
           available: componentCount > 0,
           hasCoreUpdate: false,
           componentsChecked: true,
+          componentsDisabled: componentsDisabledRef.current,
           componentCount,
           components: componentUpdatesRef.current,
           version: "",
@@ -229,6 +233,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
                 available: componentCount > 0,
                 hasCoreUpdate: false,
                 componentsChecked: true,
+                componentsDisabled: componentsDisabledRef.current,
                 componentCount,
                 components: componentUpdatesRef.current,
                 version: "",
@@ -279,6 +284,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
         available: componentCount > 0,
         hasCoreUpdate: false,
         componentsChecked: true,
+        componentsDisabled: componentsDisabledRef.current,
         componentCount,
         components: componentUpdatesRef.current,
         version: "",

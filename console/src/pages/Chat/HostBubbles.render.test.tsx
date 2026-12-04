@@ -20,9 +20,12 @@ import {
   HostResponseCard,
 } from "./HostBubbles";
 import { TurnForkAction } from "./TurnForkAction";
+import { ExpertGroupPresentation } from "../../utils/expertChatModePreference";
+import { ExpertRetryContext } from "./expertRetry";
 import type { CopyableResponse } from "./utils";
 import styles from "./HostBubbles.module.less";
 import { TurnFilesScopeProvider } from "../../features/files-workspace/TurnFilesScope";
+import { SessionModelControlContext } from "../../features/thinking/sessionModelControl";
 import { turnFilesApi } from "../../api/modules/turnFiles";
 import * as assistantMarkdown from "./AssistantMarkdown";
 import { ChatScalar, ChatList } from "../../plugins/registry/slotKeys";
@@ -199,6 +202,63 @@ beforeEach(() => {
   extensions.scalar = {};
   extensions.lists = {};
   localStorage.clear();
+});
+
+it.each(["live", "history"])("distinguishes interrupted calls and genuine expert text in %s group results", async (mode) => {
+  const messages = ([
+    ["reply", "completed", "success", "[SESSION: review[1]]\n\n(No response received)"],
+    ["cancel", "completed", "interrupted", "[SESSION: interrupted]\n\nPartial result"],
+    ["stop", mode === "live" ? "cancelled" : "canceled", "", ""],
+    ["missing", "completed", "success", "Agent [missing] not exists"],
+    ["starting", "in_progress", "", ""],
+  ]).flatMap(([id, status, state, text]) => {
+    const tool = {name:"chat_with_agent", call_id:id};
+    return [
+      {id, type:"plugin_call", status:"completed", role:"assistant", content:[{type:"data", data:{ ...tool, arguments:JSON.stringify({to_agent:" '" + id + "' ", text:"Who are you?"})}}]},
+      {id:id+"-out", type:"plugin_call_output", status, role:"tool", content:[{type:"data", data:{ ...tool, state, output:mode === "live" ? text : JSON.stringify([{type:"text",text}])}}]},
+    ];
+  });
+  render(provider(<ExpertGroupPresentation.Provider value="default">
+    <HostResponseCard id="group" data={{id:"response",status:"completed",output:messages}} isLast/>
+  </ExpertGroupPresentation.Provider>,"Default"));
+  expect(within(screen.getByRole("region",{name:"reply"})).getByText("(No response received)")).toBeVisible();
+  for (const id of ["cancel","stop"])
+    expect(within(screen.getByRole("region",{name:id})).getByText("expertChat.interruptedReply")).toBeVisible();
+  expect(within(screen.getByRole("region",{name:"missing"})).getByText("expertChat.failedReply")).toBeVisible();
+  expect(screen.queryByRole("region",{name:"starting"})).toBeNull();
+});
+
+it("attributes only correlated expert replies and groups empty attempts with one targeted retry", async () => {
+  const tool = (type: string, callId: string, data: Record<string, unknown>) => ({
+    id: type + callId, role: type === "plugin_call" ? "assistant" : "tool",
+    type, status: "completed", content: [{type: "data", data: {call_id: callId, name: "chat_with_agent", ...data}}],
+  });
+  const call = (id: string, target: string) => tool("plugin_call", id, { arguments: JSON.stringify({to_agent: target, text: "introduce yourself"}) });
+  const output = (id: string, text: string) => tool("plugin_call_output", id, { output: text, state: "success" });
+  const empty = "[SESSION: qa]\n\n(No text content in response)";
+  const retry = vi.fn().mockResolvedValue(undefined);
+  const answer = {id:"summary", type:"message", role:"assistant", status:"completed",
+    content:[{type:"text",text:"The coordinator's explanation is separate.",status:"completed"}]};
+  const messages = [
+    call("1","reviewer"), output("1",empty), call("2","reviewer"), output("2",empty),
+    call("3","engineer"), output("3",JSON.stringify([{type:"text",text:"[SESSION: engineer]\n\nI study reservoirs."}])),
+    output("unmatched","[SESSION: other]\n\nUnbound output"), answer,
+  ];
+  render(provider(<ExpertRetryContext.Provider value={retry}>
+    <ExpertGroupPresentation.Provider value="default">
+      <HostResponseCard id="turn-card" data={{ id:"turn",status:"completed",output:messages }} isLast/>
+    </ExpertGroupPresentation.Provider>
+  </ExpertRetryContext.Provider>,"Default"));
+  const qa = within(await screen.findByRole("region",{name:"reviewer"}));
+  expect(qa.getByText("expertChat.emptyReply")).toBeVisible();
+  expect(screen.getAllByRole("region", {name:"reviewer"})).toHaveLength(1);
+  const engineer = within(screen.getByRole("region",{name:"engineer"}));
+  expect(engineer.getByText("I study reservoirs.")).toBeVisible();
+  expect(engineer.queryByText(/coordinator|SESSION|Unbound output/)).toBeNull();
+  expect(screen.getByText("expertChat.coordinatorSummary")).toBeVisible();
+  fireEvent.click(qa.getByRole("button",{name:"expertChat.retryExpert"}));
+  await waitFor(() => expect(retry).toHaveBeenCalledWith("reviewer","introduce yourself","turn-card"));
+  expect(qa.getByRole("button",{name:"expertChat.retrySent"})).toBeDisabled();
 });
 
 it.each(["live", "history"])(
@@ -1259,6 +1319,40 @@ it("uses supplied assistant motion for active tools and static results after the
     "data-assistant-state",
     "ready",
   );
+});
+
+it("opens only this chat's model settings for verified provider failures without retrying", () => {
+  const open = vi.fn();
+  const scope = { kind: "session" as const, agentId: "owner", sessionId: "runtime", chatId: "chat" };
+  const view = (error: { code: string; message: string }, available = true) => provider(
+    <TurnFilesScopeProvider value={scope}>
+      <SessionModelControlContext.Provider value={available ? { current: { open } } : null}>
+        <HostResponseCard id="direct" data={{
+          id: "direct", status: "failed", output: [], error,
+        }} />
+      </SessionModelControlContext.Provider>
+    </TurnFilesScopeProvider>,
+  );
+  const dedicated = {code: "MODEL_PROVIDER_DISABLED", message: "Provider is disabled"};
+  const { rerender } = render(view(dedicated));
+  fireEvent.click(screen.getByRole("button", {name: "expertChat.viewSessionModel"}));
+  expect(open.mock.calls).toEqual([[scope]]);
+  rerender(view({code: "PROVIDER_ERROR", message: "Provider is disabled [dump: /private/local.json]"}));
+  expect(screen.getByText("expertChat.providerDisabledReason")).toBeVisible();
+  expect(screen.queryByText(/private\/local/)).toBeNull();
+  rerender(view(dedicated, false));
+  expect(screen.getByText("expertChat.providerDisabledReason")).toBeVisible();
+  expect(screen.queryByRole("button", {name: "expertChat.viewSessionModel"})).toBeNull();
+  for (const error of [
+    {code: "TOOL_ERROR", message: "Provider is disabled"},
+    {code: "PROVIDER_ERROR", message: "Provider is disabled for a document"},
+    {code: "UNKNOWN_AGENT_ERROR", message: "Unknown error"},
+  ]) {
+    rerender(view(error));
+    expect(screen.getByText(error.message)).toBeVisible();
+    expect(screen.queryByRole("button", {name: "expertChat.viewSessionModel"})).toBeNull();
+  }
+  expect(open).toHaveBeenCalledTimes(1);
 });
 
 it("keeps an errored provisional response terminal after a later response completes", () => {

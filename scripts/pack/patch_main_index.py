@@ -30,6 +30,57 @@ def patch_index(index: dict) -> dict:
     return index
 
 
+def publish_channel_indexes(store, new_index: dict) -> None:
+    """Publish under the shared metadata lock, restoring failed changes."""
+    from merge_plugin_index import merge_indexes
+
+    plugin_key = "metadata/plugins/index.json"
+    main_key = "metadata/index.json"
+    previous = {key: store.read(key) for key in (plugin_key, main_key)}
+    old_plugins = previous[plugin_key]
+    old_main = previous[main_key]
+    plugins = merge_indexes(
+        new_index, json.loads(old_plugins) if old_plugins is not None else {}
+    )
+    main_index = json.loads(old_main) if old_main is not None else {"version": "1.0"}
+    old_product = main_index.get("products", {}).get("plugins")
+    patch_index(main_index)
+    changes = [(plugin_key, plugins)]
+    if old_product != main_index["products"]["plugins"]:
+        changes.append((main_key, main_index))
+
+    headers = {
+        "x-oss-object-acl": "public-read",
+        "Cache-Control": "public, max-age=60, must-revalidate",
+    }
+    attempted = []
+    try:
+        for key, index in changes:
+            payload = json.dumps(index, indent=2, ensure_ascii=False).encode()
+            attempted.append(key)
+            store.bucket.put_object(key, payload, headers=headers)
+            if store.read(key) != payload:
+                raise RuntimeError(f"Catalog read-back mismatch for {key}")
+    except Exception as publish_error:
+        errors = []
+        for key in reversed(attempted):
+            try:
+                original = previous[key]
+                if original is None:
+                    store.bucket.delete_object(key)
+                else:
+                    store.bucket.put_object(key, original, headers=headers)
+                if store.read(key) != original:
+                    raise RuntimeError("restored bytes did not verify") from publish_error
+            except Exception as exc:
+                errors.append(f"{key}: {exc}")
+        if errors:
+            raise RuntimeError(
+                "Catalog restore failed: " + ", ".join(errors)
+            ) from publish_error
+        raise
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="Patch main metadata index with plugins product entry.",

@@ -116,6 +116,7 @@ class TranscriptCatalog:
         self._closed = False
         self._recover_orphaned_turns = recover_orphaned_turns
         self._handles: dict[str, _SessionHandle] = {}
+        self._search_readers: dict[str, int] = {}
         self._staged_deletions: set[str] = set()
         self._conn = sqlite3.connect(
             str(self._path),
@@ -198,7 +199,7 @@ class TranscriptCatalog:
         retained = None
         if path.exists():
             try:
-                chats = JsonChatRepository(path)._load_sync().chats
+                chats = JsonChatRepository(path).load_sync().chats
                 retained = {chat.storage_id for chat in chats}
             except (OSError, ValueError, json.JSONDecodeError):
                 logger.error(
@@ -243,7 +244,7 @@ class TranscriptCatalog:
         try:
             chats = (
                 JsonChatRepository(path)
-                ._load_sync(
+                .load_sync(
                     verify_bindings=True,
                 )
                 .chats
@@ -383,15 +384,14 @@ class TranscriptCatalog:
             target = self._store_path(storage_id)
             # Publish new recording databases only after identity commits.
             # Otherwise restart can register a pristine file from chats.json.
-            staging = (
+            with (
                 TemporaryDirectory(
                     prefix=".recording-",
                     dir=self._transcript_dir,
                 )
                 if initialize_identity and not target.exists()
                 else nullcontext(None)
-            )
-            with staging as directory:
+            ) as directory:
                 path = Path(directory) / target.name if directory else target
                 store = TranscriptStore(path, storage_id=storage_id)
                 try:
@@ -1105,6 +1105,53 @@ class TranscriptCatalog:
                 max_content_blocks=max_content_blocks,
             )
 
+    def search_messages(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+        channel: str,
+        query: str,
+        limit: int,
+        stop=None,
+    ) -> list[dict] | None:
+        """
+        Lease only the read projection; deletion and close wait for readers.
+        """
+        # UGSci merge guard: searching a catalog must not initialize a write
+        # store for every chat. The read lease still coordinates with deletion.
+        with self._condition:
+            if self._closed:
+                raise RuntimeError("transcript catalog is closed")
+            row = self._catalog_row(
+                session_id=session_id,
+                user_id=user_id,
+                channel=channel,
+            )
+            if row is None or row["storage_id"] in self._staged_deletions:
+                return None
+            storage_id = str(row["storage_id"])
+            self._search_readers[storage_id] = (
+                self._search_readers.get(storage_id, 0) + 1
+            )
+        try:
+            return TranscriptStore.search_projected_messages(
+                self._store_path(storage_id),
+                storage_id,
+                session_id=session_id,
+                user_id=user_id,
+                channel=channel,
+                query=query,
+                limit=limit,
+                stop=stop,
+            )
+        finally:
+            with self._condition:
+                self._search_readers[storage_id] -= 1
+                if not self._search_readers[storage_id]:
+                    del self._search_readers[storage_id]
+                self._condition.notify_all()
+
     def get_user_message_text(
         self,
         *,
@@ -1422,7 +1469,9 @@ class TranscriptCatalog:
                 return None
             storage_id = str(row["storage_id"])
             handle = self._handles.get(storage_id)
-            while handle is not None and handle.active > 0:
+            while (
+                handle is not None and handle.active > 0
+            ) or self._search_readers.get(storage_id):
                 self._condition.wait()
                 handle = self._handles.get(storage_id)
             if handle is not None:
@@ -1715,7 +1764,9 @@ class TranscriptCatalog:
                 return
             self._closed = True
             self._condition.notify_all()
-            while any(handle.active > 0 for handle in self._handles.values()):
+            while self._search_readers or any(
+                handle.active > 0 for handle in self._handles.values()
+            ):
                 self._condition.wait()
             handles = list(self._handles.values())
             self._handles.clear()

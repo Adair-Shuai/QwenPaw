@@ -7,7 +7,9 @@ import hashlib
 import math
 import os
 from pathlib import Path
+import subprocess
 import sys
+from functools import lru_cache
 import zipfile
 from email.parser import BytesParser
 
@@ -17,6 +19,7 @@ from packaging.tags import sys_tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
+from ..utils.io_utils import run_async_to_completion
 from .models import Release
 
 
@@ -31,13 +34,58 @@ def host_python() -> str:
     return sys.executable
 
 
+@lru_cache(maxsize=2)
+def _interpreter_metadata(executable: str, modified: int):
+    """Cache offline installer tags and markers by interpreter."""
+    del modified
+    if executable == sys.executable:
+        return default_environment(), set(map(str, sys_tags()))
+    probe = (
+        "import json; "
+        "from pip._vendor.packaging.markers import default_environment; "
+        "from pip._vendor.packaging.tags import sys_tags; "
+        "print(json.dumps([default_environment(), "
+        "list(map(str, sys_tags()))]))"
+    )
+    try:
+        result = subprocess.run(
+            [executable, "-I", "-c", probe],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+            creationflags=0x08000000 if os.name == "nt" else 0,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(
+            f"无法读取桌面 Python 的版本和 wheel 兼容标签，请检查 {executable} 及其 pip 安装",
+        ) from exc
+    markers, tags = json.loads(result.stdout)
+    return markers, set(tags)
+
+
+def interpreter_metadata():
+    executable = host_python()
+    return _interpreter_metadata(
+        executable,
+        Path(executable).stat().st_mtime_ns,
+    )
+
+
 def python_path(environment: Path) -> Path:
     return environment / (
         "Scripts/python.exe" if os.name == "nt" else "bin/python"
     )
 
 
-async def command(args: list[str], timeout: int = 600):
+async def command(
+    args: list[str],
+    timeout: int = 600,
+    *,
+    cancel_file: Path | None = None,
+):
+    if cancel_file is not None and cancel_file.exists():
+        raise InterruptedError("专家安装已取消")
     process = await asyncio.create_subprocess_exec(
         *args,
         stdout=asyncio.subprocess.PIPE,
@@ -49,31 +97,51 @@ async def command(args: list[str], timeout: int = 600):
         },
         creationflags=0x08000000 if os.name == "nt" else 0,
     )
+    communication = asyncio.create_task(process.communicate())
     try:
-        output, _ = await asyncio.wait_for(process.communicate(), timeout)
+        async with asyncio.timeout(timeout):
+            while cancel_file is not None and not communication.done():
+                await asyncio.wait({communication}, timeout=0.25)
+                if cancel_file is not None and cancel_file.exists():
+                    raise InterruptedError("专家安装已取消")
+            output, _ = await asyncio.shield(communication)
     except BaseException:
-        if process.returncode is None:
-            # pip --python can have a child interpreter. Stop it before the
-            # installer releases its environment lock or cleans partial files.
-            import psutil
-
-            try:
-                children = psutil.Process(process.pid).children(recursive=True)
-                for child in reversed(children):
-                    try:
-                        child.kill()
-                    except psutil.NoSuchProcess:
-                        pass
-                psutil.wait_procs(children, timeout=5)
-            except psutil.NoSuchProcess:
-                pass
-            process.kill()
-        await process.wait()
+        await run_async_to_completion(
+            _stop_process_tree(process, communication),
+        )
         raise
     if process.returncode:
         raise ValueError(
             "运行环境准备失败: " + output.decode(errors="replace")[-3000:],
         )
+
+
+async def _stop_process_tree(process, communication):
+    def stop_children():
+        import psutil
+
+        try:
+            children = psutil.Process(process.pid).children(recursive=True)
+        except psutil.NoSuchProcess:
+            return
+        for child in reversed(children):
+            try:
+                child.kill()
+            except psutil.NoSuchProcess:
+                pass
+        psutil.wait_procs(children, timeout=5)
+
+    try:
+        if process.returncode is None:
+            await asyncio.to_thread(stop_children)
+    finally:
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        await asyncio.gather(communication, return_exceptions=True)
+        await process.wait()
 
 
 async def prepare_environment(
@@ -84,7 +152,11 @@ async def prepare_environment(
     validate_wheels(package, release)
     executable = python_path(environment)
     installer = host_python()
-    await command([installer, "-m", "venv", "--without-pip", str(environment)])
+    cancel_file = environment.parent / "cancel.json"
+    await command(
+        [installer, "-m", "venv", "--without-pip", str(environment)],
+        cancel_file=cancel_file,
+    )
     # Install only signed local wheels, never an index or sdist.
     # A missing transitive dependency therefore fails rather than leaking into
     # the host site-packages or compiling code on the user's computer.
@@ -109,6 +181,7 @@ async def prepare_environment(
             *[arg for folder in folders for arg in ("--find-links", folder)],
             *[str(package / wheel) for wheel in release.wheels],
         ],
+        cancel_file=cancel_file,
     )
 
 
@@ -119,10 +192,13 @@ def validate_wheels(package: Path, release: Release):
     --no-deps after this closed-set validation, including propagated extras.
     """
     distributions = {}
-    tags = set(sys_tags())
+    markers, tags = interpreter_metadata()
     for wheel in release.wheels:
         name, version, _, wheel_tags = parse_wheel_filename(Path(wheel).name)
-        if not tags.intersection(wheel_tags) or name in distributions:
+        if (
+            not tags.intersection(map(str, wheel_tags))
+            or name in distributions
+        ):
             raise ValueError("Duplicate or incompatible wheel")
         with zipfile.ZipFile(package / wheel) as archive:
             entries = [
@@ -148,7 +224,7 @@ def validate_wheels(package: Path, release: Release):
                 req = Requirement(raw)
                 if req.marker and not any(
                     req.marker.evaluate(
-                        {**default_environment(), "extra": extra},
+                        {**markers, "extra": extra},
                     )
                     for extra in extras[name]
                 ):

@@ -1,6 +1,7 @@
 import type { IAgentScopeRuntimeWebUIMessage } from "@agentscope-ai/chat";
 import { extractClientMessageId } from "../../utils/clientMessageId";
 import type { HistoryUserMessage } from "./historyMessageWindowStore";
+import { visibleUserText } from "./readOrchestrationPrompt";
 
 export function activeUserAtScrollPosition(
   users: Array<{ id: string; top: number }>,
@@ -55,6 +56,7 @@ export function getNavigationUsers(
     )?.data as
       | {
           created_at?: number;
+          assignmentDetails?: string;
           input?: Array<{
             metadata?: { qwenpaw_client_message_id?: string };
             content?: Array<{ text?: string; filename?: string }>;
@@ -68,7 +70,13 @@ export function getNavigationUsers(
         clientMessageId: extractClientMessageId(request?.input?.[0]?.metadata),
         preview: (request?.input ?? [])
           .flatMap((input) => input.content ?? [])
-          .map((content) => content.text || content.filename || "")
+          .map((content) =>
+            content.text
+              ? request?.assignmentDetails
+                ? content.text
+                : visibleUserText(content.text)
+              : content.filename || "",
+          )
           .join(" ")
           .replace(/\s+/g, " ")
           .trim()

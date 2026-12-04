@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Discovery precision, public identity and request-scoped execution."""
+
 # pylint: disable=protected-access
 
 import json
@@ -10,18 +11,129 @@ from unittest.mock import AsyncMock
 
 import pytest
 from agentscope.agent import Agent
-from agentscope.message import ToolCallBlock, ToolResultState
+from agentscope.message import ToolCallBlock, ToolResultState, UserMsg
 from agentscope.state import AgentState
 
 from qwenpaw.app.workspace.local_workspace import QwenPawLocalWorkspace
+from qwenpaw.agents.tools import office_tools
 from qwenpaw.governance.policy import GovernanceAction, GovernanceDecision
 from qwenpaw.governance.tool_registry import DEFAULT_REGISTRY
+from qwenpaw.runtime.builder import AgentBuilder
+from qwenpaw.runtime.message_convert import _request_input_to_msgs
 from qwenpaw.runtime.tool_discovery import DiscoveryToolkit
 from qwenpaw.runtime.tool_registry import ToolDescriptor, ToolRegistry
 from qwenpaw.drivers.adapters.agentscope_tool import DriverCapabilityTool
 from qwenpaw.drivers.capabilities import DriverCapability, CapabilityExposure
+from qwenpaw.schemas import FileContent, ImageContent, Message, Role
 
 from .test_tool_discovery import CatalogTool, invoke, names
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["text", "attachment", "file_url", "image", "unrelated"],
+)
+async def test_local_office_requests_expose_first_turn_tools(tmp_path, entry):
+    if entry in {"attachment", "file_url", "image"}:
+        part = {
+            "attachment": FileContent(
+                filename="report.docx",
+                file_url="/api/turn-files/opaque-id",
+            ),
+            "file_url": FileContent(file_url="file:///uploads/report.xlsx"),
+            "image": ImageContent(image_url="file:///uploads/chart.png"),
+        }[entry]
+        input_msgs = _request_input_to_msgs(
+            [Message(role=Role.USER, content=[part])],
+        )
+    else:
+        text = "核对Word文档格式" if entry == "text" else "读取普通文件并总结"
+        input_msgs = [UserMsg(name="user", content=text)]
+    registry = ToolRegistry()
+    for func in (
+        office_tools.office_view_document,
+        office_tools.office_validate_document,
+        office_tools.office_create_document,
+    ):
+        registry.register(func._tool_descriptor)
+    config = SimpleNamespace(
+        coding_mode=SimpleNamespace(enabled=False),
+        tools=SimpleNamespace(
+            builtin_tools={
+                "office_create_document": SimpleNamespace(enabled=False),
+            },
+        ),
+    )
+    ctx = SimpleNamespace(
+        input_msgs=input_msgs,
+        extras={},
+        workspace=SimpleNamespace(
+            local_workspace=QwenPawLocalWorkspace(
+                tool_registry=registry,
+                workdir=tmp_path,
+            ),
+        ),
+    )
+    toolkit = await AgentBuilder().build_toolkit(
+        config,
+        ctx=ctx,
+        workspace_dir=str(tmp_path),
+        extra_tools=[CatalogTool(f"other_tool_{i}") for i in range(30)],
+    )
+    model_input = await Agent(
+        name="test",
+        system_prompt="Test",
+        model=None,
+        toolkit=toolkit,
+    )._prepare_model_input()
+    exposed = set(names(model_input["tools"]))
+    expected = entry in {"text", "attachment", "file_url"}
+    assert ("office_validate_document" in exposed) is expected
+    assert ("office_view_document" in exposed) is expected
+    assert "office_create_document" not in exposed
+    assert "search_tools" in exposed
+    assert len(exposed) <= 24
+    assert (
+        "routine verification" in await toolkit.get_skill_instructions()
+    ) is expected
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("检查 Word 文档格式", "office_validate_document"),
+        ("验证 DOCX 排版截图", "office_view_screenshot"),
+    ],
+)
+async def test_chinese_office_intents_find_matching_tools(
+    tmp_path,
+    query,
+    expected,
+):
+    registry = ToolRegistry()
+    for func in (
+        office_tools.office_create_document,
+        office_tools.office_view_document,
+        office_tools.office_validate_document,
+        office_tools.office_view_screenshot,
+    ):
+        registry.register(func._tool_descriptor)
+    workspace = QwenPawLocalWorkspace(tool_registry=registry, workdir=tmp_path)
+    toolkit = DiscoveryToolkit(
+        tools=[
+            *await workspace.list_tools(),
+            CatalogTool("write_file", "Write text to a file"),
+            CatalogTool("send_file_to_user", "Send a document to the user"),
+        ],
+    )
+    result = await invoke(
+        toolkit,
+        AgentState(),
+        "search_tools",
+        query=query,
+        limit=1,
+    )
+    assert result["tools"][0]["name"] == expected
 
 
 @pytest.mark.parametrize(
@@ -157,8 +269,6 @@ async def test_original_driver_names_resolve_to_their_public_binding(raw_name):
 async def test_discovery_overview_contains_only_request_available_namespaces(
     monkeypatch,
 ):
-    from qwenpaw.runtime.builder import AgentBuilder
-
     remote = []
     for name in ("server-alpha", "server-beta"):
         remote.append(

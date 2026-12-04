@@ -272,6 +272,7 @@ class AgentRequest(BaseModel):
         default=None,
     )
     _channel_actor_unknown: bool = PrivateAttr(default=False)
+    _conversation_workspace: Any = PrivateAttr(default=None)
 
     @model_validator(mode="before")
     @classmethod
@@ -279,10 +280,12 @@ class AgentRequest(BaseModel):
         if isinstance(value, dict) and (
             "_channel_control_state" in value
             or "_channel_actor_unknown" in value
+            or "_conversation_workspace" in value
         ):
             value = dict(value)
             value.pop("_channel_control_state", None)
             value.pop("_channel_actor_unknown", None)
+            value.pop("_conversation_workspace", None)
         return value
 
 

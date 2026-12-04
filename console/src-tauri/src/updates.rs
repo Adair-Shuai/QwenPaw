@@ -84,7 +84,8 @@ async fn run_install(app: AppHandle) {
             .ok()
             .map(|meta| cached_artifact_path(&dir, &meta))
     });
-    install_verified(&app, Some(update), bytes, artifact).await;
+    let version = update.version.clone();
+    install_verified(&app, Some(update), bytes, artifact, version).await;
 }
 
 #[tauri::command]
@@ -205,7 +206,7 @@ async fn run_cached_install(app: AppHandle) {
     } else {
         None
     };
-    install_verified(&app, update, bytes, Some(artifact_path)).await;
+    install_verified(&app, update, bytes, Some(artifact_path), meta.version).await;
 }
 
 async fn install_verified(
@@ -213,6 +214,7 @@ async fn install_verified(
     update: Option<tauri_plugin_updater::Update>,
     bytes: Vec<u8>,
     artifact: Option<std::path::PathBuf>,
+    version: String,
 ) {
     if let Err(err) = ensure_macos_update_location(app) {
         return emit_error(app, "install", &err);
@@ -232,12 +234,12 @@ async fn install_verified(
 
     #[cfg(windows)]
     let result = {
-        let _ = (update, bytes);
-        install_cached_windows(app, artifact.as_deref(), &installation)
+        let _ = update;
+        install_cached_windows(app, artifact.as_deref(), &bytes, &version, &installation)
     };
     #[cfg(not(windows))]
     let result = {
-        let _ = artifact;
+        let _ = (artifact, version);
         match update {
             Some(update) => update.install(bytes).map_err(|err| {
                 emit_updater_error(app, "install", &err);
@@ -256,28 +258,44 @@ async fn install_verified(
 }
 
 #[cfg(windows)]
+fn lock_verified_windows_artifact(
+    exe_path: &std::path::Path,
+    verified: &[u8],
+) -> Result<(std::fs::File, String), String> {
+    use sha2::{Digest, Sha256};
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Deny write/delete sharing through process creation. Both installers
+    // consume the same file whose digest was bound to the signed bytes.
+    let mut locked = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ
+        .open(exe_path)
+        .map_err(|err| err.to_string())?;
+    let mut disk = Sha256::new();
+    std::io::copy(&mut locked, &mut disk).map_err(|err| err.to_string())?;
+    let digest = disk.finalize();
+    if digest != Sha256::digest(verified) {
+        return Err("Downloaded update changed before installation".into());
+    }
+    Ok((locked, format!("{digest:x}")))
+}
+
+#[cfg(windows)]
 fn install_cached_windows(
     app: &AppHandle,
     exe_path: Option<&std::path::Path>,
+    verified: &[u8],
+    version: &str,
     installation: &coordination::Installation,
 ) -> Result<(), ()> {
     let Some(exe_path) = exe_path else {
         return Err(emit_error(app, "install", &"Missing downloaded installer"));
     };
-    let is_zip = std::fs::File::open(exe_path)
-        .and_then(|mut file| {
-            use std::io::Read;
-            let mut magic = [0u8; 4];
-            file.read_exact(&mut magic)?;
-            Ok(magic[0..2] == *b"PK")
-        })
+    let (_locked, digest) = lock_verified_windows_artifact(exe_path, verified)
         .map_err(|err| emit_error(app, "install", &err))?;
-    let result = if is_zip {
-        let cache_dir = cached_update_dir(app)
-            .ok_or_else(|| emit_error(app, "install", &"Missing update cache"))?;
-        let meta =
-            read_cached_update_meta(&cache_dir).map_err(|err| emit_error(app, "install", &err))?;
-        launch_windows_update_assistant(app, exe_path, &meta, installation)
+    let result = if verified.starts_with(b"PK") {
+        launch_windows_update_assistant(app, exe_path, &digest, version, installation)
     } else {
         windows::launch_installer(exe_path, installation)
     }
@@ -380,13 +398,14 @@ fn ensure_macos_update_location(app: &AppHandle) -> Result<(), String> {
 fn launch_windows_update_assistant(
     app: &AppHandle,
     artifact_path: &std::path::Path,
-    meta: &cache::UpdateMeta,
+    digest: &str,
+    version: &str,
     installation: &coordination::Installation,
 ) -> Result<(), String> {
     use std::time::{Duration, Instant};
     use tauri::Manager;
 
-    if meta.sha256.len() != 64 {
+    if digest.len() != 64 {
         return Err("cached update has no valid SHA-256 for the update assistant".into());
     }
     let resource_dir = app
@@ -410,9 +429,9 @@ fn launch_windows_update_assistant(
         .arg("--package")
         .arg(artifact_path)
         .arg("--sha256")
-        .arg(&meta.sha256)
+        .arg(digest)
         .arg("--version")
-        .arg(&meta.version)
+        .arg(version)
         .arg("--parent-pid")
         .arg(std::process::id().to_string())
         .arg("--ready-file")
@@ -432,7 +451,7 @@ fn launch_windows_update_assistant(
             log::info!(
                 "[updates] Windows update assistant ready pid={} version={}",
                 child.id(),
-                meta.version
+                version
             );
             return Ok(());
         }
@@ -455,8 +474,26 @@ fn launch_windows_update_assistant(
 fn launch_windows_update_assistant(
     _app: &AppHandle,
     _artifact_path: &std::path::Path,
-    _meta: &cache::UpdateMeta,
+    _digest: &str,
+    _version: &str,
     _installation: &coordination::Installation,
 ) -> Result<(), String> {
     Err("Windows update assistant is unavailable on this platform".into())
+}
+
+#[cfg(all(windows, test))]
+mod verified_handoff_tests {
+    use super::lock_verified_windows_artifact;
+
+    #[test]
+    fn only_verified_content_is_handed_off_and_remains_read_locked() {
+        let temp = crate::test_support::TestDirectory::new();
+        let file = temp.child("cached-package");
+        std::fs::write(&file, b"test fixture").unwrap();
+        assert!(lock_verified_windows_artifact(&file, b"different fixture").is_err());
+        let (lease, _) = lock_verified_windows_artifact(&file, b"test fixture").unwrap();
+        assert!(std::fs::OpenOptions::new().write(true).open(&file).is_err());
+        drop(lease);
+        assert!(std::fs::OpenOptions::new().write(true).open(&file).is_ok());
+    }
 }

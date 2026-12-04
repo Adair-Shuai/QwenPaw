@@ -7,12 +7,17 @@ import io
 import json
 import subprocess
 import zipfile
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
+from qwenpaw.app.chats.manager import ChatManager
+from qwenpaw.app.chats.models import ChatSpec, ChatsFile
+from qwenpaw.app.chats.repo.json_repo import JsonChatRepository
+from qwenpaw.app.chats.session import SafeJSONSession
 from qwenpaw.turn_files import scanner
 from qwenpaw.turn_files.store import TurnFileStore, get_store
 from qwenpaw.app.routers import turn_files as router
@@ -993,3 +998,121 @@ def test_legacy_capacity_diagnostics_are_normalized_without_rewriting_evidence(
     corrected = store.get_turn(capture.id, session_id="session-a")
     assert corrected["incomplete"] and len(corrected["warnings"]) == 100
     assert "scan_warnings" not in corrected
+
+
+async def test_origin_chat_can_preview_legacy_assignment_files_after_follow_up(
+    directories,
+    tmp_path,
+    monkeypatch,
+):
+    workspace, project = directories
+    expert_dir = tmp_path / "expert"
+    expert_dir.mkdir()
+    created = datetime.now(timezone.utc) - timedelta(minutes=1)
+    identity = {
+        "session_id": "1795351396489-example",
+        "user_id": "user-a",
+        "channel": "console",
+    }
+    origin = ChatSpec(
+        **identity,
+        id="origin-chat",
+        meta={"console_placeholder_name": "@Expert"},
+        created_at=created,
+        last_finished_at=datetime.now(timezone.utc),
+    )
+    expert = ChatSpec(
+        **identity,
+        id="expert-chat",
+        created_at=created + timedelta(seconds=1),
+        last_finished_at=created + timedelta(seconds=2),
+    )
+    owner_repo = JsonChatRepository(workspace / "chats.json")
+    expert_repo = JsonChatRepository(expert_dir / "chats.json")
+    await owner_repo.save(ChatsFile(chats=[origin]))
+    await expert_repo.save(ChatsFile(chats=[expert]))
+    for directory in (workspace, expert_dir):
+        await SafeJSONSession(
+            str(directory / "sessions"),
+        ).seed_session_state(**identity, state={"agent": {"state": {}}})
+    config = SimpleNamespace(
+        agents=SimpleNamespace(
+            profiles={
+                key: SimpleNamespace(workspace_dir=str(path), enabled=True)
+                for key, path in (
+                    ("agent-a", workspace),
+                    ("expert", expert_dir),
+                )
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        "qwenpaw.app.chats.resolver.load_config",
+        lambda: config,
+    )
+
+    legacy_store = get_store(expert_dir)
+    capture = start(legacy_store, project, **identity, agent_id="expert")
+    (project / "report.txt").write_bytes(b"expert report")
+    old_turn = legacy_store.finish(capture)
+    file_id = old_turn["files"][0]["id"]
+    store = get_store(workspace)
+    current = store.finish(
+        start(store, project, **identity, response_id="follow-up"),
+    )
+
+    # A legacy copy sorts ahead of both rows. The current manifest must still
+    # win by ID before the merged result is sorted and paginated.
+    duplicate = dict(
+        current,
+        started_at="9999",
+        agent_id="expert",
+        _user_id=identity["user_id"],
+        _channel=identity["channel"],
+    )
+    manifest_path = (
+        legacy_store.directory / "turns" / (current["id"] + ".json")
+    )
+    manifest_path.write_text(json.dumps(duplicate), encoding="utf-8")
+
+    async def resolve(_request):
+        return SimpleNamespace(
+            agent_id="agent-a",
+            workspace_dir=workspace,
+            chat_manager=ChatManager(repo=owner_repo),
+        )
+
+    monkeypatch.setattr(router, "get_agent_for_request", resolve)
+    app = FastAPI()
+    app.include_router(router.router)
+    base = "/workspace/turn-files"
+    params = {"session_id": origin.session_id}
+    headers = {"X-Agent-Id": "agent-a", "X-Chat-Id": origin.id}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        for offset, turn in enumerate((current, old_turn)):
+            response = await client.get(
+                base,
+                params={**params, "limit": 1, "offset": offset},
+                headers=headers,
+            )
+            assert response.status_code == 200
+            assert [row["id"] for row in response.json()["turns"]] == [
+                turn["id"],
+            ]
+            assert (
+                response.json()["turns"][0]["started_at"] == turn["started_at"]
+            )
+            assert response.json()["has_more"] is (offset == 0)
+        path = f"{base}/{old_turn['id']}/files/{file_id}"
+        response = await client.get(path, params=params, headers=headers)
+        assert response.status_code == 200
+        assert response.content == b"expert report"
+        wrong_chat = await client.get(
+            path,
+            params=params,
+            headers={**headers, "X-Chat-Id": expert.id},
+        )
+        assert wrong_chat.status_code == 404

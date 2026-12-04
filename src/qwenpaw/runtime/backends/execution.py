@@ -480,6 +480,7 @@ class BackendExecution:
         cwd = Path(cwd) if cwd is not None else self._workspace_dir
         from ...turn_files.lifecycle import begin_turn_files, terminal_status
 
+        owner = getattr(request, "_conversation_workspace", None)
         tracker = None
         error = None
         status = "completed"
@@ -516,10 +517,19 @@ class BackendExecution:
                             tracker = await begin_turn_files(
                                 workspace_dir=self._workspace_dir,
                                 request=request,
-                                agent_id=self._agent_id,
+                                agent_id=getattr(
+                                    owner,
+                                    "agent_id",
+                                    self._agent_id,
+                                ),
                                 response_id=item.id,
                                 project_dirs=capture_dirs,
                                 track_tools=True,
+                                archive_workspace_dir=getattr(
+                                    owner,
+                                    "workspace_dir",
+                                    None,
+                                ),
                             )
                             if tracker is not None and capture_warning:
                                 tracker.capture.before.warn(capture_warning)
@@ -575,7 +585,8 @@ class BackendExecution:
 
             config = await asyncio.to_thread(load_agent_config, self._agent_id)
             session_dirs = None
-            manager = getattr(self._workspace, "chat_manager", None)
+            owner = getattr(request, "_conversation_workspace", None)
+            manager = getattr(owner or self._workspace, "chat_manager", None)
             if manager is not None:
                 chat_id = await manager.get_chat_id_by_session(
                     getattr(request, "session_id", ""),
@@ -626,9 +637,15 @@ class BackendExecution:
     # pylint: disable-next=too-many-branches,too-many-statements
     async def _produce(self, entry, request, settings, cwd):
         ephemeral = is_ephemeral_request(request)
-        store = None if ephemeral else self._store
-        session_bridge = None if ephemeral else self._session_bridge
         session_id = str(request.session_id)
+        owner = getattr(request, "_conversation_workspace", None)
+        store = self._store
+        session_bridge = self._session_bridge
+        if owner is not None:
+            store = getattr(owner, "transcript_store", None)
+            session_bridge = HarnessSessionBridge(owner.session)
+        if ephemeral:
+            store = session_bridge = None
         user_id = str(getattr(request, "user_id", "") or session_id)
         channel = str(getattr(request, "channel", "") or "")
         async with self._invocation(
@@ -665,11 +682,11 @@ class BackendExecution:
             text_stream, tool_stream = TextStream(response), ToolStream(
                 response,
             )
-            identity = dict(
-                session_id=session_id,
-                user_id=user_id,
-                channel=channel,
-            )
+            identity = {
+                "session_id": session_id,
+                "user_id": user_id,
+                "channel": channel,
+            }
             request_context = getattr(request, "request_context", None) or {}
             turn_id = request_context.get(TRANSCRIPT_TURN_ID_CONTEXT_KEY)
             event_stream = None

@@ -1508,6 +1508,7 @@ def create_hub_app(  # pylint: disable=too-many-statements
         try:
             async with httpx.AsyncClient(
                 transport=proxy_transport,
+                trust_env=False,
             ) as client:
                 upstream = await client.get(
                     target,
@@ -1625,20 +1626,7 @@ def create_hub_app(  # pylint: disable=too-many-statements
             query=request.url.query.encode("utf-8"),
         )
         proxy_config = app.state.hub_config.control_plane.proxy
-        content_length = request.headers.get("content-length")
-        if content_length is not None:
-            try:
-                declared_size = int(content_length)
-            except ValueError:
-                declared_size = 0
-            if declared_size > proxy_config.max_request_size_bytes:
-                raise HTTPException(
-                    status_code=413,
-                    detail=(
-                        f"Request body exceeds the configured "
-                        f"{proxy_config.max_request_size_mb} MiB limit"
-                    ),
-                )
+        _check_declared_request_size(request, proxy_config)
         internal_token = await run_in_threadpool(
             credential_vault.get_runtime_secret,
             tenant_id=record.tenant_id,
@@ -1694,6 +1682,7 @@ def create_hub_app(  # pylint: disable=too-many-statements
         client = httpx.AsyncClient(
             timeout=timeout,
             transport=proxy_transport,
+            trust_env=False,
         )
         request_complete = asyncio.Event()
         try:
@@ -1789,6 +1778,22 @@ def create_hub_app(  # pylint: disable=too-many-statements
             status_code=upstream.status_code,
             headers=response_headers,
         )
+
+    def _check_declared_request_size(request, proxy_config):
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                declared_size = int(content_length)
+            except ValueError:
+                declared_size = 0
+            if declared_size > proxy_config.max_request_size_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail=(
+                        f"Request body exceeds the configured "
+                        f"{proxy_config.max_request_size_mb} MiB limit"
+                    ),
+                )
 
     @app.websocket("/api/{path:path}")
     async def personal_runtime_websocket_proxy(

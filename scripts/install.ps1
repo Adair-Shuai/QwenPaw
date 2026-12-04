@@ -202,16 +202,17 @@ if ([version]$Matches[1] -lt [version]"0.13.4") {
 }
 
 # ── Step 2: Create / update virtual environment ──────────────────────────────
+$VenvPython = Join-Path $QwenpawVenv "Scripts\python.exe"
 if (Test-Path $QwenpawVenv) {
-    Write-Info "Existing environment found, upgrading..."
+    if (-not (Test-Path $VenvPython)) { Stop-WithError "Missing interpreter in $QwenpawVenv" }
+    & $VenvPython -c 'import sys; sys.exit(not (sys.prefix != sys.base_prefix and (3, 11) <= sys.version_info[:2] < (3, 14)))'
+    if ($LASTEXITCODE -ne 0) { Stop-WithError "Existing environment requires repair or migration to Python $PythonVersion at $QwenpawVenv" }
+    Write-Info "Upgrading the existing environment with its plugin dependencies..."
 } else {
     Write-Info "Creating Python $PythonVersion environment..."
+    uv venv $QwenpawVenv --python $PythonVersion --quiet --seed
+    if ($LASTEXITCODE -ne 0) { Stop-WithError "Failed to create virtual environment" }
 }
-
-uv venv $QwenpawVenv --python $PythonVersion --quiet --clear --seed
-if ($LASTEXITCODE -ne 0) { Stop-WithError "Failed to create virtual environment" }
-
-$VenvPython = Join-Path $QwenpawVenv "Scripts\python.exe"
 if (-not (Test-Path $VenvPython)) { Stop-WithError "Failed to create virtual environment" }
 
 $pyVersion = & $VenvPython --version 2>&1

@@ -68,10 +68,15 @@ function recoverableLazy(
   };
 }
 
-// All page modules, keyed relative to this file (src/utils/).
+// UGSci merge guard (docs/FORK_FEATURE_REGRESSION.md): route entry points only.
+// Including every helper under pages/ makes Vite
+// emit individual chunks for chat hooks, bubbles and even pure utilities.
 // e.g. "../pages/Settings/Debug/index.tsx"
 const PAGE_MODULES = import.meta.glob<ComponentType<unknown>>(
-  ["../pages/**/*.{ts,tsx}", "!../pages/**/*.test.{ts,tsx}"],
+  [
+    "../pages/*/index.{ts,tsx}",
+    "../pages/{Agent,Control,Settings}/*/index.{ts,tsx}",
+  ],
   { import: "default" },
 );
 

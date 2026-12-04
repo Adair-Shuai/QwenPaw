@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from qwenpaw.app.chats.api import (
     get_chat_thinking,
+    get_default_thinking,
     set_chat_model,
     set_chat_thinking,
 )
@@ -23,6 +24,8 @@ from qwenpaw.app.chats.manager import ChatManager
 from qwenpaw.app.chats.models import ChatSpec
 from qwenpaw.app.chats.repo import JsonChatRepository
 from qwenpaw.config.config import AgentProfileConfig, ModelSlotConfig
+from qwenpaw.providers.model_info import ModelInfo
+from qwenpaw.providers.openai_provider import OpenAIProvider
 from qwenpaw.providers.thinking import ThinkingControl, ThinkingPreference
 from qwenpaw.schemas import AgentRequest
 from qwenpaw.services.session_thinking import (
@@ -323,6 +326,60 @@ async def test_inherit_uses_agent_preference():
         )
     assert view[f"effective"][f"level"] == f"high"
     assert view[f"source"] == f"agent"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["agent", "global", "session"])
+async def test_saved_chat_model_can_resolve_discovery_metadata(
+    tmp_path,
+    source,
+):
+    provider = OpenAIProvider(
+        id="test-provider",
+        name="Test Provider",
+        discovered_models=[
+            ModelInfo(id="alias", name="Discovered Chat Model"),
+        ],
+    )
+    selected = ModelSlotConfig(provider_id=provider.id, model="alias")
+    config = AgentProfileConfig(
+        id="agent",
+        name="Agent",
+        active_model=selected if source == "agent" else None,
+    )
+    workspace = SimpleNamespace(agent_id=config.id)
+    manager = ChatManager(repo=JsonChatRepository(tmp_path / "chats.json"))
+    chat = await manager.create_chat(ChatSpec(session_id="saved", user_id="u"))
+    if source == "session":
+        await manager.set_session_model(chat.id, selected.model_dump())
+    assert provider.get_model_info(selected.model) is None
+
+    with (
+        patch(
+            "qwenpaw.services.session_thinking.load_agent_config",
+            return_value=config,
+        ),
+        patch(
+            "qwenpaw.services.session_thinking.ProviderManager.get_instance",
+        ) as factory,
+    ):
+        factory.return_value.get_active_model.return_value = (
+            selected if source == "global" else None
+        )
+        factory.return_value.get_provider.return_value = provider
+        view = await get_chat_thinking(chat.id, manager, workspace)
+        assert view["model_source"] == source
+        assert view["model_key"] == f"{provider.id}:{selected.model}"
+        assert view["model_name"] == "Discovered Chat Model"
+        if source != "session":
+            default_view = await get_default_thinking(workspace=workspace)
+            assert default_view == view
+        preview = await get_default_thinking(
+            provider_id=provider.id,
+            model=selected.model,
+            workspace=workspace,
+        )
+        assert preview["model"] is None
 
 
 @pytest.mark.asyncio

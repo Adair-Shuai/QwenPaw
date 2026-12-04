@@ -17,7 +17,11 @@ from qwenpaw.exceptions import ModelNotFoundException
 
 from ..config.config import ModelSlotConfig, ModelType
 from ..constant import EnvVarLoader, SECRET_DIR
-from ..exceptions import ModelAdditionError, ProviderError
+from ..exceptions import (
+    ModelAdditionError,
+    ProviderDisabledError,
+    ProviderError,
+)
 from ..utils.logging import sanitize_log_value
 from ..utils.io_utils import (
     get_sync_path_lock,
@@ -202,7 +206,7 @@ class ProviderManager(
         self,
         include_unselected_models: bool = False,
     ) -> List[ProviderInfo]:
-        """List provider metadata, optionally including stored model defaults."""
+        """List provider metadata and optional stored model defaults."""
         providers = [
             *self.builtin_providers.values(),
             *self.custom_providers.values(),
@@ -362,7 +366,7 @@ class ProviderManager(
         provider_id: str,
         config: Dict | Callable[[Provider], Dict],
     ) -> bool:
-        """Persist changes, resolving state-dependent fields under the save lock."""
+        """Resolve state-dependent fields under the save lock and persist."""
         provider_id = self._normalize_provider_id(provider_id)
         lock = self._provider_save_locks.setdefault(
             provider_id,
@@ -679,7 +683,7 @@ class ProviderManager(
                 message=f"Provider '{provider_id}' not found.",
             )
         if not provider.enabled:
-            raise ProviderError(message=f"Provider is disabled")
+            raise ProviderDisabledError(provider)
         provider.validate_model_selection(model_id, model_type)
         if model_type == "decision":
             from .typesafe_provider import (
@@ -1189,7 +1193,7 @@ class ProviderManager(
             return probe_result
 
         # Preparing a plugin endpoint can publish its new connection.
-        async with provider._multimodal_probe(model_id) as probe:
+        async with provider.multimodal_probe(model_id) as probe:
             result = await self._mutate_provider_async(
                 provider_id,
                 probe_model,
@@ -1279,6 +1283,6 @@ class ProviderManager(
                 message=f"Active provider '{model.provider_id}' not found.",
             )
         if not provider.enabled:
-            raise ProviderError(message=f"Provider is disabled")
+            raise ProviderDisabledError(provider)
         provider.validate_chat_model(model.model)
         return provider.get_chat_model_instance(model.model)

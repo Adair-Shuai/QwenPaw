@@ -38,6 +38,20 @@ requireCases("src/plugins/storageLedger.test.tsx", [
 requireCases("src/plugins/surfaceNetwork.test.tsx", [
   "inspects linked pipes and reverses flow with the selected operating case",
   "opens the station compressor in the shared equipment register and filters its symbols",
+  "builds a blank station model from the palette with explicit ports and bends and reopens it locally",
+  "validates spatial properties and applies pressure to just the active case with undo",
+  "retains a conflicted drawing as an exportable draft and retries only that drawing",
+  "inspects linked pipes and reverses flow with the selected operating case",
+  "switches to expanded 3D layout while the drawing keeps its original ENU properties",
+  "separates coincident equipment and uses schematic bends without altering the model",
+  "drags a well with its pipe and measurement, keeps edits per drawing, and undoes the drag in one step",
+  "zooms around the pointer, pans at the fitted scale, and restores the drawing extent",
+  "draws a new pipe by dragging to an endpoint and rejects duplicate and self connections",
+  "places equipment, deletes linked data with confirmation, and round-trips the edited model",
+  "opens the station compressor in the shared equipment register and filters its symbols",
+  "switches the equipment symbol scheme across the register and schematic and restores it on reopening",
+  "binds all original network kit symbols and GLB assets to the equipment register and schematic",
+  "imports and switches between custom symbol schemes with per-device fallback and rejects invalid imports",
   "links sensor tags to measured and modeled values and excludes boundary flows",
   "reads the WLP link without replacing the active network drawing",
   "keeps the selected sensor and case across table tabs, drawing focus and reference pages",
@@ -136,6 +150,8 @@ const suites = {
     "src/pages/Chat/completionNotice.test.ts",
     "src/pages/Chat/HostBubbles.render.test.tsx",
     "src/pages/Chat/QuoteSelection.integration.test.tsx",
+    "src/pages/Chat/inputMessageHistory.test.ts",
+    "src/pages/Chat/components/ExpertModelRepair.test.tsx",
     "src/pages/Chat/components/ApprovalToggle.test.tsx",
     "src/pages/Chat/components/MessageQueuePanel.test.tsx",
     "src/pages/Chat/hooks/useChatRouteResolution.test.tsx",
@@ -173,6 +189,7 @@ const suites = {
     "src/stores/agentStore.test.ts",
     "src/pages/Chat/ChatRouteGate.test.tsx",
     "src/pages/Chat/chatRoutePrefetch.test.ts",
+    "src/features/project-directory/loadSessionProjectDirs.test.ts",
     "src/stores/sessionListStore.test.ts",
     "src/styles/uiFontSizeCoverage.test.ts",
     "src/utils/communityAuthorization.test.ts",
@@ -870,7 +887,7 @@ const documentFormsTests = readFileSync(
   "utf8",
 );
 for (const title of [
-  "imports Excel, edits the real form, requires review and confirmation, then previews generated Word with the host Office component",
+  "imports Excel, edits the real form, generates without manual confirmation, then previews generated Word with the host Office component",
   "automatically loads the five bundled templates and downloads their blank Excel kit",
   "organizes projects into seven stages and keeps material versions and submission details on the packaged page",
   "reviews shared project differences before selectively updating a stage form and protects unsaved edits",
@@ -880,7 +897,8 @@ for (const title of [
   "fills selection opinion and upload fields with shared project references and previews generated files",
   "links selection opinion facts to approval and candidate fields while preserving authored findings",
   "edits inline opinion prose and pastes plain text without detached reference blocks or HTML",
-  "groups negotiation content into five ordered tabs without duplicating fields and keeps recipients, drafts and issue navigation",
+  "keeps five negotiation groups and edits the shared timeline without losing drafts or issue navigation",
+  "shows approved invited units as references and opens their source stage",
   "uses workflow tabs in %s without shared reference blocks and preserves drafts through validation and attachments",
   "keeps template management, Excel transfers and saving in the live stage toolbar without losing drafts",
   "restores the live stage header and its actions after returning from overview and basic information",
@@ -916,6 +934,7 @@ const settingsTests = readFileSync(
 for (const title of [
   "opens packaged UGSci settings in Settings Center and persists the GenUI switch",
   "changes sidebar density from packaged settings without remounting navigation",
+  "switches expert chat navigation from packaged settings and restores classic mode",
   "redirects the old GenUI address into UGSci settings",
   "keeps GenUI settings disabled when the backend is unavailable",
 ]) {
@@ -1008,6 +1027,9 @@ requireCases("src/pages/Chat/fileReferenceMarkdown.test.ts", [
   "preserves long non-file tokens while recognizing the following filename",
 ]);
 requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "opens only this chat's model settings for verified provider failures without retrying",
+  "attributes only correlated expert replies and groups empty attempts with one targeted retry",
+  "distinguishes interrupted calls and genuine expert text in %s group results",
   "shows numbered web citations and unique sources in a %s assistant response",
   "bounds the mounted response card before measuring long markdown content",
   "keeps numeric ranges literal in the mounted assistant response",
@@ -1106,6 +1128,7 @@ requireCases("src/layouts/Sidebar.test.tsx", [
   "registers Workflows after Experts against the optional FlowForge route",
 ]);
 requireCases("src/layouts/Sidebar.render.test.tsx", [
+  "reuses the expanded history pane for the expert directory",
   "focuses the More panel without highlighting the first shortcut in %s",
   "keeps visualization full width through late registration and restores the saved sidebar in $pageStyle with collapse $savedCollapsed",
   "opens visualization from the rail and restores mounted conversation and plugin drafts on return",
@@ -1167,9 +1190,21 @@ requireCases("src/layouts/Sidebar.render.test.tsx", [
   "groups More shortcuts and keeps settings in the account menu",
 ]);
 requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "keeps automation in history and opens only linked subtasks from the active expert group",
+  "keeps legacy inter-agent handoffs in history and resumes the user's own contact thread",
+  "preserves the single expert when editing a %s retry bubble in a group",
+  "preserves the expert sidebar and its filter while a newer click supersedes a pending session switch",
+  "shows the original question in the expert sidebar while a group awaits replies",
+  "retries only the failed group member with its original turn and rejects duplicate or stale admission",
+  "reconciles expert history in place on focus and ignores clicks on the open chat",
   "UGSci fork feature: home common tasks fill the mounted composer without starting execution",
   "UGSci fork feature: composer approvals follow the active session and disappear on the home route",
   "UGSci fork feature: prototype Agent action opens real mention choices without submitting the draft",
+]);
+requireCases("src/pages/Chat/tests/sessionCacheStaleness.test.ts", [
+  "reuses idle history after five minutes only with recent matching list confirmation",
+  "requires fresh history when the account changes after an idle confirmation",
+  "re-fetches messages when the backend updated_at advances",
 ]);
 requireCases("src/components/UgsciAssistantVisual.test.tsx", [
   "replaces animated SVG images immediately when the system motion preference changes",
@@ -1196,6 +1231,9 @@ requireCases("src/pages/Chat/components/ExecutionProcess.test.tsx", [
   "supports keyboard disclosure and never counts delivered arguments as completed execution",
 ]);
 requireCases("src/pages/Chat/sessionApi/sessionApi.test.ts", [
+  "locates an older assistant message through scoped bounded turn pages",
+  "cancels exact message lookup before reading the next page",
+  "leaves current history intact when an exact message is missing",
   "restores the exact response attempt and client identity for persisted turn files",
 ]);
 requireCases(
@@ -1330,6 +1368,7 @@ requireCases("src/plugins/expertFilesWorkspace.test.tsx", [
   "preserves core prompt protection and rolls back failed immediate mount updates",
 ]);
 requireCases("src/plugins/expertAvatar.test.ts", [
+  "shares the expert center artwork and saved colors across mounted agent avatars",
   "reuses bounded SVG templates and invalidates every rendered recipe input",
   "evicts old templates by count and text budget and bypasses oversized entries",
   "preserves mounted SVG nodes during unrelated updates and refreshes changed colors",
@@ -1353,6 +1392,9 @@ requireCases("src/pages/Coding/MarkdownFileNavigation.integration.test.tsx", [
 requireCases("src/pages/Chat/components/ChatHome.test.tsx", [
   "resumes real recent sessions and updates scoped approval and running states",
   "inserts common tasks into the current composer without sending or replacing its draft",
+]);
+requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "distinguishes a saved empty conversation from the new-task welcome",
 ]);
 requireCases("src/pages/Chat/components/ApprovalQueueOverlay.test.tsx", [
   "mounts real approval controls in the composer anchor and removes them when resolved",
@@ -1488,6 +1530,8 @@ requireCases("src/api/modules/plugin.test.ts", [
   "preserves a signed shared-dependency operation for the existing confirmation flow",
 ]);
 requireCases("src/plugins/usePluginUpdateSync.test.tsx", [
+  "mounts the shell with both bundled navigation routes before a slow unrelated app",
+  "releases the shell when the startup manifest stalls",
   "loads background app updates through the mounted provider without restarting the page",
   "keeps the current app during network failure and synchronizes after reconnect",
   "waits for initial readiness and releases polling on unmount",
@@ -1552,6 +1596,9 @@ requireCases("src/pages/Chat/answerQuotes.test.ts", [
   "preserves quotes through mention dispatch, attachment transport, retry and edit reconstruction",
   "persists an archived file reference without its media credentials",
 ]);
+requireCases("src/pages/Chat/agentMentionSubmission.test.ts", [
+  "keeps the group instruction and attachment on an image-only turn",
+]);
 requireCases("src/pages/Chat/components/AnswerQuoteComposer.test.tsx", [
   "quotes rendered text and code independently while preserving draft and plugin inputs",
   "rejects non-answer, cross-message and interactive selections and dismisses stale menus",
@@ -1567,6 +1614,17 @@ requireCases("src/pages/Chat/components/MessageEditResend.inline.test.tsx", [
 ]);
 
 console.log(`Fork feature inventory verified: ${files.length} suites.`);
+requireCases("src/pages/Chat/inputMessageHistory.test.ts", [
+  "recalls the original group question from a historical coordination request",
+]);
+requireCases("src/features/global-search/messageSearchIndex.test.ts", [
+  "indexes each expert user block by its original text, preserving assistant text",
+  "reuses full message text across queries only for the same authorized topic revision",
+  "does not index a cancelled, failed or incomplete history as a complete scan",
+  "uses advertised batch search and reads full history only for unresolved legacy topics",
+  "searches 101 uncached topics across both message batches",
+  "shares six network slots across owners and never starts queued reads after cancellation",
+]);
 requireCases("src/features/global-search/GlobalSearch.test.tsx", [
   "searches real scoped APIs from the mounted dialog and opens an exact message without changing the draft",
   "cancels obsolete searches and keeps the query when reopening with the keyboard",
@@ -1650,7 +1708,16 @@ requireCases("src/plugins/flowForgeRunInspector.test.tsx", [
   "isolates late record responses after switching runs and aborts the old event request",
 ]);
 
+requireCases("src/pages/Chat/components/ExpertModelRepair.test.tsx", [
+  "repairs only a correlated disabled-provider expert and waits for an explicit scoped retry",
+  "keeps model repair open when the saved expert model is no longer available",
+  "can select an available model when the global model is disabled",
+  "verifies inheritance even if a concurrent expert override selects the same model",
+  "discards a late model save acknowledgement after the active owner changes",
+]);
 requireCases("src/features/thinking/SessionThinking.test.tsx", [
+  "opens the current session model picker without saving or accepting another chat's failure",
+  "explains chat-only edits even when the effective model comes from the agent",
   "does not reload session thinking when only notifications change",
   "reports a pending thinking load failure through current notifications",
 ]);
@@ -1963,6 +2030,7 @@ requireCases("src/layouts/useSidebarSessionListData.test.ts", [
 ]);
 requireCases("src/pages/Chat/sdkSessionLifecycle.integration.test.tsx", [
   "restores the mounted sidebar history after an empty SDK reload without changing the selected agent",
+  "reopens a first-turn assignment in the original chat (preloaded=%s)",
 ]);
 
 requireCases("src/notifications/DesktopWindowFrame.test.tsx", [
@@ -2030,16 +2098,57 @@ requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
   "attaches an externally started run without remounting the chat",
   "keeps the new session guard after an old reconnect fails",
   "keeps a run that starts while external-run history is loading",
+  "resizes the mounted conversation, remembers its width and restores the selected layout",
+  "keeps classic chat as default and opens real expert conversation history without replacing the active sender",
+  "opens the last selected expert while other directories and contact creation are pending",
+  "discards an unconsumed expert directory when the account changes",
+  "shares one missing preview route probe and keeps legacy summaries inside the owning expert",
+  "keeps denied and missing preview records out of the legacy reader",
+  "creates an expert group and a separate topic with the same membership on the mounted page",
+  "routes a saved expert group through mounted chat admission and preserves explicit direct assignment",
+  "continues the original group with available members after explicit admission",
+  "admits the final route when another navigation supersedes an agent switch",
+  "preserves the scoped search message when resolving another expert's topic",
 ]);
 requireCases("src/pages/Chat/components/AnswerQuoteComposer.test.tsx", [
   "keeps keyboard quoting bound to the active scope and focused action",
+  "confirms selected answer text locally and returns to its exact source",
+  "preserves multiline user text and ignores ordinary mentions of the dispatch marker",
 ]);
 
 requireCases("src/plugins/marketLoading.test.tsx", [
+  "searches available skill providers and only paginates providers with more results",
   "repairs an installed expert through the mounted market without recreating it",
   "opens scoped expert recovery actions and rejects unknown destinations",
   "installs a signed expert package through the mounted market and resumes a failed job",
   "blocks expert package creation when the signed installation plan is rejected",
+]);
+
+requireCases("src/pages/Chat/messageDisplay.test.ts", [
+  "shows the finished expert result ahead of its deduplicated collaboration record",
+]);
+
+requireCases("src/pages/Chat/ChatRouteGate.test.tsx", [
+  "shows an idle chat shell while its verified history is still loading",
+  "resolves the active account again before prefetching a cold route",
+]);
+requireCases("src/pages/Chat/chatRoutePrefetch.test.ts", [
+  "rejects a claimed in-flight response after %s changes even if transport ignores abort",
+  "expires an unclaimed completed response",
+]);
+requireCases("src/pages/Chat/sessionApi/sessionApi.test.ts", [
+  "refreshes current server messages even when a previous route prefetched history",
+]);
+requireCases("src/features/project-directory/loadSessionProjectDirs.test.ts", [
+  "isolates pending directory reads when the %s changes but chat IDs match",
+  "shares an overlapping directory read and revalidates a changed binding",
+]);
+requireCases("src/features/files-workspace/FilesDrawer.test.tsx", [
+  "opens and closes the session workspace without rerendering the chat transcript",
+]);
+requireCases("src/stores/agentStore.test.ts", [
+  "reuses the startup directory for the selector and refreshes on explicit requests",
+  "discards a late directory and reads fresh agents after the account changes",
 ]);
 
 if (!process.argv.includes("--check")) {

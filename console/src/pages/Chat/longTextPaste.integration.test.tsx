@@ -389,16 +389,9 @@ describe("long-text paste with the installed SDK", () => {
       const upload = vi.fn<UploadRequest>();
       const submit = vi.fn();
       const enqueue = vi.fn();
-      const beforeSubmit = vi.fn(
-        async (
-          _data: Parameters<
-            NonNullable<
-              NonNullable<
-                IAgentScopeRuntimeWebUIOptions["sender"]
-              >["beforeSubmit"]
-            >
-          >[0],
-        ) => ({ proceed: !steer, clear: true }),
+      type Sender = NonNullable<IAgentScopeRuntimeWebUIOptions["sender"]>;
+      const beforeSubmit = vi.fn<NonNullable<Sender["beforeSubmit"]>>(
+        async () => ({ proceed: !steer, clear: true }),
       );
       render(
         <Composer

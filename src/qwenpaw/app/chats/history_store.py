@@ -205,6 +205,15 @@ class TranscriptHistoryStore:
             ),
         )
 
+    def search_messages(self, **options) -> list[dict] | None:
+        search = getattr(self._transcript_store, "search_messages", None)
+        if search is None:
+            return None
+        try:
+            return search(**options)
+        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+            raise ConversationHistoryError("message search failed") from exc
+
     def get_user_message_text(
         self,
         *,

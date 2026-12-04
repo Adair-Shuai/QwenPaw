@@ -811,6 +811,16 @@ class TestOfficeViewDocument:
         mock_run.assert_called_once()
 
     @pytest.mark.asyncio
+    @patch("qwenpaw.agents.tools.office_tools._run_officecli")
+    async def test_text_mode_reads_saved_content(self, mock_run):
+        from qwenpaw.agents.tools.office_tools import office_view_document
+
+        mock_run.return_value = {"success": True, "data": "Saved content"}
+        chunk = await office_view_document("test.docx", "text")
+        assert json.loads(chunk.content[0].text)["data"] == "Saved content"
+        assert mock_run.call_args.args[-1] == "text"
+
+    @pytest.mark.asyncio
     @patch("qwenpaw.agents.tools.office_tools._officecli_available")
     @patch("qwenpaw.agents.tools.office_tools.asyncio.create_subprocess_exec")
     @patch("qwenpaw.agents.tools.office_tools.get_current_workspace_dir")
@@ -868,6 +878,41 @@ class TestOfficeViewDocument:
 
 class TestOfficeViewScreenshot:
     """Tests for office_view_screenshot."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("render", [None, "native"])
+    async def test_screenshot_defaults_to_html_and_supports_native(
+        self,
+        monkeypatch,
+        tmp_path,
+        render,
+    ):
+        from qwenpaw.agents.tools import office_tools
+
+        monkeypatch.setattr(office_tools, "_officecli_available", lambda: True)
+        monkeypatch.setattr(
+            office_tools,
+            "get_current_workspace_dir",
+            lambda: tmp_path,
+        )
+        communicate = AsyncMock(
+            return_value=subprocess.CompletedProcess(
+                args=[],
+                returncode=1,
+                stderr=b"test render failure",
+            ),
+        )
+        monkeypatch.setattr(
+            office_tools,
+            "_communicate_officecli",
+            communicate,
+        )
+        args = {} if render is None else {"render": render}
+        await office_tools.office_view_screenshot("test.docx", 2, **args)
+        cmd, _ = communicate.call_args.args
+        assert cmd[cmd.index("--render") + 1] == (render or "html")
+        assert cmd[cmd.index("--page") + 1] == "2"
+        assert not list(tmp_path.glob("office_screenshot_*.png"))
 
     @pytest.mark.asyncio
     @patch("qwenpaw.agents.tools.office_tools._officecli_available")

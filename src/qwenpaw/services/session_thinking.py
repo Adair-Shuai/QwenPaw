@@ -210,6 +210,12 @@ async def thinking_view(
             if provider is None or not provider.enabled:
                 return None, None, ThinkingControl(), None, None, None
         info = provider.get_model_info(slot.model)
+        # A saved choice can still be routable after it becomes a discovery
+        # entry. A new session override still requires a configured model.
+        if info is None and (
+            model_override is None or model_override == session_model(meta)
+        ):
+            info = provider.get_discovered_model_info(slot.model)
         if info is None or getattr(info, "model_type", "chat") == "decision":
             return None, None, ThinkingControl(), None, None, None
         name = info.name

@@ -26,10 +26,22 @@ await build({
 });
 const out = path.join(root, "deliverables/surface-network");
 fs.mkdirSync(out, { recursive: true });
+const kitModels = path.join(here, "ui/network-kit/models");
+const networkKitModels = Object.fromEntries(
+  fs
+    .readdirSync(kitModels)
+    .filter((name) => name.endsWith(".glb"))
+    .map((name) => [
+      path.basename(name, ".glb"),
+      fs.readFileSync(path.join(kitModels, name)).toString("base64"),
+    ]),
+);
 const preview = await build({
   ...options,
   stdin: {
-    contents: `import React from "react";import {createRoot} from "react-dom/client";window.QwenPaw={host:{React},registerRoutes:(_,routes)=>createRoot(document.getElementById("root")).render(React.createElement(routes[0].component))};require("./src/app.jsx");`,
+    contents: `import React from "react";import {createRoot} from "react-dom/client";window.QwenPaw={host:{React,networkKitModels:${JSON.stringify(
+      networkKitModels,
+    )}},registerRoutes:(_,routes)=>createRoot(document.getElementById("root")).render(React.createElement(routes[0].component))};require("./src/app.jsx");`,
     resolveDir: here,
   },
   write: false,
