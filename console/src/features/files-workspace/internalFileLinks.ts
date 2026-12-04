@@ -56,7 +56,7 @@ export function parseInternalFileLink(
     : segments;
   if (
     !path ||
-    /[\u0000-\u001f\u007f]/.test(path) ||
+    Array.from(path).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) ||
     path.startsWith("//") ||
     (absolute && !allowAbsolutePaths) ||
     (!absolute && /^[a-z]:/i.test(path)) ||

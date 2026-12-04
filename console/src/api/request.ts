@@ -100,6 +100,7 @@ function buildHeaders(method?: string, extra?: HeadersInit): Headers {
 }
 
 export interface RequestOptions extends RequestInit {
+  onResponseHeaders?: (headers: Headers) => void;
   /** Request timeout in milliseconds. Defaults to 30000 (30 seconds). */
   timeout?: number;
   /** Number of retry attempts on timeout. Defaults to 0 (no retry). */
@@ -147,6 +148,7 @@ export async function request<T = unknown>(
     retries = DEFAULT_RETRIES,
     retryDelay = DEFAULT_RETRY_DELAY_MS,
     signal: callerSignal,
+    onResponseHeaders,
     ...fetchOptions
   } = options;
 
@@ -209,6 +211,7 @@ export async function request<T = unknown>(
         throw new ApiError(finalMessage, response.status, parsed.reason);
       }
 
+      onResponseHeaders?.(response.headers);
       if (response.status === 204) {
         return undefined as T;
       }

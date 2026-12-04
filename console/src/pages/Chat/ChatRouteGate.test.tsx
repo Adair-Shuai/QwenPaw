@@ -145,6 +145,19 @@ describe("ChatRouteGate", () => {
     );
   });
 
+  it("shows an idle chat shell while its verified history is still loading", async () => {
+    const pending = deferred<ChatHistory>();
+    vi.spyOn(chatApi, "resolveChat").mockResolvedValue({
+      agent_id: "a",
+      chat: chat("idle"),
+    });
+    vi.mocked(prefetchChatHistory).mockClear().mockReturnValue(pending.promise);
+    mount(`/chat/${TARGET}`);
+    expect(await screen.findByText("Chat page")).toBeVisible();
+    expect(prefetchChatHistory).toHaveBeenCalledTimes(1);
+    pending.resolve(history());
+  });
+
   it("retries only the current failed route", async () => {
     const next = "33333333-3333-4333-8333-333333333333";
     const resolve = vi
@@ -191,4 +204,30 @@ describe("ChatRouteGate", () => {
     );
     expect(screen.queryByText("chat.sessionLoadFailed")).toBeNull();
   });
+  it("resolves the active account again before prefetching a cold route", async () => {
+    const oldAccount = deferred<{ agent_id: string; chat: ChatSpec }>();
+    const activeAccount = deferred<{ agent_id: string; chat: ChatSpec }>();
+    const resolve = vi
+      .spyOn(chatApi, "resolveChat")
+      .mockReturnValueOnce(oldAccount.promise)
+      .mockReturnValueOnce(activeAccount.promise);
+    vi.mocked(prefetchChatHistory).mockClear();
+    mount(`/chat/${TARGET}`);
+    act(() => window.dispatchEvent(new Event("qwenpaw:auth-changed")));
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+    await act(async () =>
+      oldAccount.resolve({ agent_id: "old", chat: chat() }),
+    );
+    expect(prefetchChatHistory).not.toHaveBeenCalled();
+    await act(async () => {
+      activeAccount.resolve({ agent_id: "b", chat: chat() });
+    });
+    expect(prefetchChatHistory).toHaveBeenCalledOnce();
+    expect(prefetchChatHistory).toHaveBeenCalledWith(
+      TARGET,
+      "b",
+      expect.any(AbortSignal),
+    );
+  });
+
 });

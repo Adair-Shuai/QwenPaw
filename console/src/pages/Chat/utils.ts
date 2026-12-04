@@ -473,3 +473,14 @@ export function setTextareaValue(textarea: HTMLTextAreaElement, value: string) {
   const event = new Event("input", { bubbles: true });
   textarea.dispatchEvent(event);
 }
+
+
+/** Use the mounted SDK sender so plain and rich input share mention admission. */
+export function openComposerAgentPicker(trigger: HTMLElement | null) {
+  const sender = trigger?.closest(".qwenpaw-sender, .ant-sender");
+  const input = sender?.querySelector("textarea");
+  if (!(input instanceof HTMLTextAreaElement)) return;
+  const separator = input.value && !/\s$/.test(input.value) ? " " : "";
+  setTextareaValue(input, input.value + separator + "@");
+  (sender?.querySelector<HTMLElement>('[contenteditable="true"]') ?? input).focus({preventScroll: true});
+}

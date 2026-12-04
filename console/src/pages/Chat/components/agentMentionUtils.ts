@@ -187,6 +187,17 @@ export function buildMultiAgentOrchestrationPrompt(
       .trim(),
   }));
   const globalContext = text.slice(0, matches[0]?.start ?? text.length).trim();
+  return {
+    prompt: formatAgentOrchestrationPrompt(text, globalContext, assignments),
+    assignments,
+  };
+}
+
+export function formatAgentOrchestrationPrompt(
+  text: string,
+  globalContext: string,
+  assignments: readonly AgentAssignment[],
+): string {
   const assignmentLines = assignments.map(
     (assignment, index) =>
       `${index + 1}. ${assignment.mention}（agent_id: ${
@@ -210,7 +221,7 @@ export function buildMultiAgentOrchestrationPrompt(
     "- 所有指派完成后，由你汇总结果、核对衔接关系并向用户给出最终答复。",
     `用户原始请求：${text}`,
   ].join("\n");
-  return { prompt, assignments };
+  return prompt;
 }
 
 export function extractAgentMention(

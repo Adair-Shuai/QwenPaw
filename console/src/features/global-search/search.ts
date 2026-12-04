@@ -1,6 +1,8 @@
 import { request } from "../../api/request";
 import type { ChatSpec, ChatHistory } from "../../api/types";
 import type { TurnFilesResponse } from "../../api/modules/turnFiles";
+import { indexMessages, type MessageSearchIndex } from "./messageSearchIndex";
+export { textContent } from "./messageSearchIndex";
 
 export type SearchKind = "all" | "chat" | "message" | "file" | "artifact";
 export interface SearchResult {
@@ -23,14 +25,23 @@ export interface SearchSnapshot {
   failed: number;
   limited: boolean;
 }
-export const textContent = (value: unknown): string => {
-  if (typeof value === "string") return value;
-  if (!Array.isArray(value)) return "";
-  return value
-    .filter((v) => v?.type === "text" && typeof v.text === "string")
-    .map((v) => v.text)
-    .join("\n");
-};
+/** Share six HTTP slots between catalogs and full histories across all owners. */
+export function createSearchRequestPool(signal: AbortSignal): typeof request {
+  const waiting: (() => void)[] = [];
+  let active = 0;
+  return async <T>(path: string, options?: Parameters<typeof request>[1]) => {
+    if (active < 6) active++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      signal.throwIfAborted();
+      return await request<T>(path, options);
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+}
 export function excerpt(text: string, query: string, length = 260): string {
   const match = text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase());
   const start = Math.max(0, match - 70);
@@ -48,9 +59,12 @@ export async function searchWorkspace(options: {
   days: number;
   limit: number;
   signal: AbortSignal;
+  messageIndex?: MessageSearchIndex;
+  read?: typeof request;
   onProgress: (snapshot: SearchSnapshot) => void;
 }): Promise<void> {
   const { signal, agentId, kind } = options;
+  const read = options.read ?? request;
   const headers = { "X-Agent-Id": agentId };
   const query = options.query.trim().toLocaleLowerCase();
   const matches = (text: string) => text.toLocaleLowerCase().includes(query);
@@ -65,11 +79,19 @@ export async function searchWorkspace(options: {
     if (!signal.aborted)
       options.onProgress({ ...state, results: [...state.results] });
   };
-  const chats = await request<ChatSpec[]>(
+  let supportsMessageSearch = false;
+  const chats = await read<ChatSpec[]>(
     `/chats?include_app_owned=false${
       options.archived ? "" : "&archived=false"
     }`,
-    { headers, signal },
+    {
+      headers,
+      signal,
+      onResponseHeaders: (response) => {
+        supportsMessageSearch =
+          response.get("X-QwenPaw-Message-Search") === "1";
+      },
+    },
   );
   if (signal.aborted) return;
   const since = options.days ? Date.now() - options.days * 86400000 : 0;
@@ -77,6 +99,9 @@ export async function searchWorkspace(options: {
     .filter(
       (c) =>
         c.id &&
+        (options.archived || !(c.archived || c.archived_at)) &&
+        // Some older servers ignore include_app_owned on the list endpoint.
+        !(c.meta?.pawapp as { app_id?: string } | undefined)?.app_id &&
         (!since || Date.parse(c.updated_at || c.created_at || "") >= since),
     )
     .sort((a, b) =>
@@ -113,34 +138,101 @@ export async function searchWorkspace(options: {
     publish();
     return;
   }
-  const batch = eligible.slice(0, options.limit);
+  let batch = eligible.slice(0, options.limit);
   state.limited = state.limited || batch.length < eligible.length;
   publish();
+  if (
+    supportsMessageSearch &&
+    options.messageIndex &&
+    kind === "message" &&
+    query.length <= 512 &&
+    batch.length
+  ) {
+    const topics = new Map(batch.map((chat) => [chat.id, chat]));
+    const missing = batch.filter(
+      (chat) => !options.messageIndex?.get(agentId, chat),
+    );
+    const handled = new Set<string>();
+    for (let offset = 0; offset < missing.length; offset += 100) {
+      if (signal.aborted) return;
+      const chunk = missing.slice(offset, offset + 100);
+      const result = await read<{
+        hits: {
+          chat_id: string;
+          message_id: string;
+          role: "user" | "assistant";
+          excerpt: string;
+        }[];
+        fallback_ids: string[];
+        scanned: number;
+        failed: number;
+        limited: boolean;
+      }>("/chats/search/messages", {
+        method: "POST",
+        headers,
+        signal,
+        body: JSON.stringify({
+          query,
+          chat_ids: chunk.map((chat) => chat.id),
+        }),
+      });
+      if (signal.aborted) return;
+      for (const hit of result.hits) {
+        const chat = topics.get(hit.chat_id);
+        if (!chat) continue;
+        push({
+          ...base(chat),
+          kind: "message",
+          key: `message:${chat.id}:${hit.message_id}`,
+          title: hit.excerpt,
+          text: hit.excerpt,
+          messageId: hit.message_id,
+          role: hit.role,
+        });
+      }
+      state.failed += result.failed;
+      state.limited ||= result.limited;
+      const fallback = new Set(result.fallback_ids);
+      for (const chat of chunk) {
+        if (!fallback.has(chat.id)) handled.add(chat.id);
+      }
+      state.scanned += result.scanned;
+      publish();
+    }
+    batch = batch.filter((chat) => !handled.has(chat.id));
+  }
   let cursor = 0;
   await Promise.all(
-    Array.from({ length: 3 }, async () => {
+    Array.from({ length: options.read ? 6 : 3 }, async () => {
       while (cursor < batch.length && !signal.aborted) {
         const chat = batch[cursor++];
         if (kind === "all" || kind === "message") {
           try {
-            const history = await request<ChatHistory>(
-              `/chats/${encodeURIComponent(chat.id)}?include_app_owned=false`,
-              { headers, signal },
-            );
-            for (const [index, msg] of Array.from(
-              (history.messages || []).entries(),
-            ).reverse()) {
-              if (msg.role !== "user" && msg.role !== "assistant") continue;
-              const text = textContent(msg.content);
-              if (text && matches(text))
+            let messages = options.messageIndex?.get(agentId, chat);
+            if (!messages) {
+              const history = await read<ChatHistory>(
+                `/chats/${encodeURIComponent(chat.id)}?include_app_owned=false`,
+                { headers, signal },
+              );
+              if (signal.aborted) return;
+              messages = indexMessages(history);
+              if (history.history?.has_more) state.limited = true;
+              else if (
+                history.status !== "running" &&
+                !history.history?.migration_pending
+              )
+                options.messageIndex?.set(agentId, chat, messages);
+            }
+            for (const msg of messages) {
+              if (msg.folded.includes(query))
                 push({
                   ...base(chat),
-                  key: `message:${chat.id}:${index}`,
+                  key: `message:${chat.id}:${msg.ordinal}`,
                   kind: "message",
-                  title: excerpt(text, query, 240),
+                  title: excerpt(msg.text, query, 240),
                   role: msg.role,
-                  text: excerpt(text, query, 4000),
-                  messageId: typeof msg.id === "string" ? msg.id : undefined,
+                  text: excerpt(msg.text, query, 4000),
+                  messageId: msg.id,
                 });
             }
           } catch {
@@ -155,7 +247,7 @@ export async function searchWorkspace(options: {
               chat_id: chat.id,
               limit: "100",
             });
-            const page = await request<TurnFilesResponse>(
+            const page = await read<TurnFilesResponse>(
               `/agents/${encodeURIComponent(
                 agentId,
               )}/workspace/turn-files?${params}`,

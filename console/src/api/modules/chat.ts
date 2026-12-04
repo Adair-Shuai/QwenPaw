@@ -161,6 +161,7 @@ export const chatApi = {
     archived?: boolean;
     include_app_owned?: boolean;
     agentId?: string;
+    signal?: AbortSignal;
   }) => {
     const searchParams = new URLSearchParams();
     if (params?.user_id) searchParams.append("user_id", params.user_id);
@@ -174,16 +175,18 @@ export const chatApi = {
       );
     const query = searchParams.toString();
     const path = `/chats${query ? `?${query}` : ""}`;
-    return params?.agentId
+    return params?.agentId || params?.signal
       ? request<ChatSpec[]>(path, {
-          headers: { "X-Agent-Id": params.agentId },
+          ...(params.agentId && { headers: { "X-Agent-Id": params.agentId } }),
+          ...(params.signal && { signal: params.signal }),
         })
       : request<ChatSpec[]>(path);
   },
 
-  createChat: (chat: Partial<ChatSpec>) =>
+  createChat: (chat: Partial<ChatSpec>, agentId?: string) =>
     request<ChatSpec>("/chats", {
       method: "POST",
+      ...(agentId ? { headers: { "X-Agent-Id": agentId } } : {}),
       body: JSON.stringify(chat),
     }),
 
@@ -208,6 +211,7 @@ export const chatApi = {
       signal?: AbortSignal;
       include_app_owned?: boolean;
       agentId?: string;
+      priority?: RequestPriority;
     },
   ) => {
     const searchParams = new URLSearchParams({ full_history: "false" });
@@ -221,6 +225,7 @@ export const chatApi = {
       `/chats/${encodeURIComponent(chatId)}${query ? `?${query}` : ""}`,
       {
         signal: options?.signal,
+        ...(options?.priority && {priority: options.priority}),
         headers: options?.agentId
           ? { "X-Agent-Id": options.agentId }
           : undefined,

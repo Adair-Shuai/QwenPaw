@@ -36,7 +36,7 @@ const code = execFileSync(
   ],
   { cwd: process.cwd(), encoding: "utf8" },
 );
-const module = { exports: {} as { RunMonitor: React.ComponentType<any> } };
+const module = { exports: {} as { RunMonitor: React.ComponentType<Record<string, unknown>> } };
 new Function("require", "module", "exports", code)(
   (name: string) => {
     if (name === "react") return React;
@@ -48,6 +48,15 @@ new Function("require", "module", "exports", code)(
 );
 const { RunMonitor } = module.exports;
 
+let testHost: {
+  host: {
+    useLocale: () => string;
+    getApiUrl: (path: string) => string;
+    getApiToken: () => string;
+    getSelectedAgentId: () => string;
+  };
+  workspace: { loadPreview?: ReturnType<typeof vi.fn> };
+};
 let language = "zh";
 let fetchMock: ReturnType<typeof vi.fn>;
 let loadPreview: ReturnType<typeof vi.fn>;
@@ -100,7 +109,7 @@ const record = (overrides: Record<string, unknown> = {}) => ({
           },
           { name: "第二行", zero: 1, enabled: true },
         ],
-      ],
+      ] as readonly unknown[],
     },
     legacy: {
       id: "legacy",
@@ -190,13 +199,13 @@ beforeEach(() => {
   language = "zh";
   loadPreview = vi.fn(
     async () =>
-      function Preview({ artifact }: any) {
+      function Preview({ artifact }: { artifact: unknown }) {
         return (
           <pre data-testid="host-file-preview">{JSON.stringify(artifact)}</pre>
         );
       },
   );
-  (window as any).QwenPaw = {
+  testHost = {
     host: {
       useLocale: () => language,
       getApiUrl: (path: string) => `/api${path}`,
@@ -205,6 +214,7 @@ beforeEach(() => {
     },
     workspace: { loadPreview },
   };
+  vi.stubGlobal("QwenPaw", testHost);
   fetchMock = vi.fn(async (url: string) =>
     String(url).endsWith("/events")
       ? new Response(new ReadableStream({ start() {} }))
@@ -228,7 +238,7 @@ describe("FlowForge mounted run analytics and result views", () => {
     const run = record();
     run.node_details.model.outputs = [
       [{ name: "原始 English", zero: 0, enabled: false }],
-    ] as any;
+    ];
     const view = mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
     const panel = outputPanel();
@@ -243,7 +253,7 @@ describe("FlowForge mounted run analytics and result views", () => {
     const updated = structuredClone(run);
     updated.node_details.model.outputs = [
       { message: "更新后的中文 English", zero: 0, enabled: false },
-    ] as any;
+    ];
     view.props.api.mockImplementation(async (path: string) =>
       path === "/flowforge/runs" ? [] : structuredClone(updated),
     );
@@ -358,7 +368,7 @@ describe("FlowForge mounted run analytics and result views", () => {
     run.node_details.model.outputs = Array.from(
       { length: 1005 },
       (_, index) => ({ row: index, name: `业务行 English ${index}` }),
-    ) as any;
+    );
     mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
     const panel = outputPanel();
@@ -393,7 +403,7 @@ describe("FlowForge mounted run analytics and result views", () => {
         file_path: "C:\\data\\中文 report.json",
         download_url: "https://remote.invalid/private.json",
       },
-    ] as any;
+    ];
     mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
     expect(loadPreview).not.toHaveBeenCalled();
@@ -435,7 +445,7 @@ describe("FlowForge mounted run analytics and result views", () => {
 
   it("previews desktop SDK API files across origins while keeping record URLs and credentials scoped", async () => {
     expect(window.location.origin).toBe("https://tauri.localhost");
-    (window as any).QwenPaw.host.getApiUrl = (path: string) =>
+    testHost.host.getApiUrl = (path: string) =>
       `http://127.0.0.1:58223/api${path}`;
     const run = record();
     run.node_details.model.outputs = [
@@ -443,7 +453,7 @@ describe("FlowForge mounted run analytics and result views", () => {
         file_path: "C:/work/桌面.json",
         download_url: "http://127.0.0.1:58224/api/files/preview/wrong.json",
       },
-    ] as any;
+    ];
     mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
     chooseView(outputPanel(), "文件");
@@ -481,7 +491,7 @@ describe("FlowForge mounted run analytics and result views", () => {
     ] as const) {
       const run = record({ run_id: `slots-${classType}` });
       run.node_details.model.class_type = classType;
-      run.node_details.model.outputs = outputs as any;
+      run.node_details.model.outputs = outputs;
       const view = mount(run);
       await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
       const panel = outputPanel();
@@ -512,7 +522,7 @@ describe("FlowForge mounted run analytics and result views", () => {
   });
 
   it("resets output views and slots when switching observed nodes and closes the previous node file loader", async () => {
-    let finish!: (value: React.ComponentType<any>) => void;
+    let finish!: (value: React.ComponentType<{ artifact: unknown }>) => void;
     loadPreview.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -522,14 +532,14 @@ describe("FlowForge mounted run analytics and result views", () => {
     const run = record();
     run.node_details.model.outputs = [
       [{ 名称: "English row", zero: 0, enabled: false }],
-    ] as any;
-    (run.node_details as any).artifact = {
+    ];
+    Object.assign(run.node_details, { artifact: {
       id: "artifact",
       label: "Artifact file",
       outputs: [{ path: "/tmp/artifact.pdf" }],
       status: "success",
-    };
-    (run.node_statuses as any).artifact = "success";
+    } });
+    Object.assign(run.node_statuses, { artifact: "success" });
     mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
     const original = outputPanel();
@@ -572,7 +582,7 @@ describe("FlowForge mounted run analytics and result views", () => {
   });
 
   it("closes an old slot file preview and ignores its late loader after choosing another observed slot", async () => {
-    let finish!: (value: React.ComponentType<any>) => void;
+    let finish!: (value: React.ComponentType<{ artifact: unknown }>) => void;
     loadPreview.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -583,7 +593,7 @@ describe("FlowForge mounted run analytics and result views", () => {
     run.node_details.model.outputs = [
       { path: "/tmp/slot-zero.pdf" },
       { path: "/tmp/slot-one.pdf" },
-    ] as any;
+    ];
     mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
     const panel = outputPanel();
@@ -609,7 +619,7 @@ describe("FlowForge mounted run analytics and result views", () => {
 
   it("keeps failed host preview loading visible and retryable while legacy records without agent context stay disabled", async () => {
     const run = record();
-    run.node_details.model.outputs = [{ path: "/tmp/report.pdf" }] as any;
+    run.node_details.model.outputs = [{ path: "/tmp/report.pdf" }];
     loadPreview.mockRejectedValueOnce(new Error("loader unavailable"));
     const view = mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
@@ -624,7 +634,7 @@ describe("FlowForge mounted run analytics and result views", () => {
     expect(await screen.findByTestId("host-file-preview")).toBeVisible();
     expect(loadPreview).toHaveBeenCalledTimes(2);
     const old = record({ run_id: "legacy-run", agent_id: undefined });
-    old.node_details.model.outputs = [{ path: "/tmp/report.pdf" }] as any;
+    old.node_details.model.outputs = [{ path: "/tmp/report.pdf" }];
     view.rerender(
       <RunMonitor
         {...view.props}
@@ -645,9 +655,9 @@ describe("FlowForge mounted run analytics and result views", () => {
   });
 
   it("translates a file preview availability error live without repeating a file request", async () => {
-    (window as any).QwenPaw.workspace.loadPreview = undefined;
+    testHost.workspace.loadPreview = undefined;
     const run = record();
-    run.node_details.model.outputs = [{ path: "./reports/中文.json" }] as any;
+    run.node_details.model.outputs = [{ path: "./reports/中文.json" }];
     const view = mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
     chooseView(outputPanel(), "文件");
@@ -674,7 +684,7 @@ describe("FlowForge mounted run analytics and result views", () => {
   });
 
   it("ignores a late preview resolver after switching runs and keeps arbitrary remote links as recorded text", async () => {
-    let finish!: (value: React.ComponentType<any>) => void;
+    let finish!: (value: React.ComponentType<{ artifact: unknown }>) => void;
     loadPreview.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -682,7 +692,7 @@ describe("FlowForge mounted run analytics and result views", () => {
         }),
     );
     const run = record();
-    run.node_details.model.outputs = [{ path: "/tmp/old.pdf" }] as any;
+    run.node_details.model.outputs = [{ path: "/tmp/old.pdf" }];
     const view = mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });
     chooseView(outputPanel(), "文件");
@@ -692,7 +702,7 @@ describe("FlowForge mounted run analytics and result views", () => {
     fresh.node_details.model.outputs = [
       "https://remote.invalid/result.json",
       "javascript:alert(1)",
-    ] as any;
+    ];
     view.rerender(
       <RunMonitor
         {...view.props}

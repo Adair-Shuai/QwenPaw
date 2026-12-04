@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AgentSummary } from "../api/types/agents";
 import { agentsApi } from "../api/modules/agents";
+import { getApiToken, getApiUrl, isAuthStorageChange } from "../api/config";
 import { menuRegistry } from "../plugins/registry/store";
 
 /**
@@ -19,12 +20,29 @@ const LAST_USED_AGENT_KEY = "qwenpaw-last-used-agent";
 export interface RefreshAgentsOptions {
   /** Re-query after waiting for any in-flight refresh (used after creation). */
   force?: boolean;
+  /** Reuse the startup read only for the selector's initial mount. */
+  maxAgeMs?: number;
 }
 
 /** Returns true for temporary local session ids like 1785114733908-0l0jmai. */
 const isLocalTimestamp = (id: string): boolean => /^\d+-[a-z0-9]+$/.test(id);
 
-let agentRefreshPromise: Promise<void> | null = null;
+let agentRefresh:
+  | { url: string; token: string; promise: Promise<void> }
+  | undefined;
+let lastRead: { at: number; url: string; token: string } | undefined;
+let accountRevision = 0;
+function invalidateRefresh() {
+  accountRevision += 1;
+  agentRefresh = undefined;
+  lastRead = undefined;
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("qwenpaw:auth-changed", invalidateRefresh);
+  window.addEventListener("storage", (event) => {
+    if (isAuthStorageChange(event, agentRefresh?.token ?? lastRead?.token)) invalidateRefresh();
+  });
+}
 
 interface AgentStore {
   selectedAgent: string;
@@ -105,28 +123,43 @@ export const useAgentStore = create<AgentStore>()(
 
       refreshAgents: async (options) => {
         const force = options?.force === true;
-        if (agentRefreshPromise !== null) {
-          if (!force) return agentRefreshPromise;
+        const url = getApiUrl("/agents");
+        const token = getApiToken();
+        const revision = accountRevision;
+        const isCurrent = () =>
+          revision === accountRevision &&
+          url === getApiUrl("/agents") &&
+          token === getApiToken();
+        if (
+          !force &&
+          options?.maxAgeMs &&
+          lastRead?.url === url &&
+          lastRead.token === token &&
+          Date.now() - lastRead.at < options.maxAgeMs
+        )
+          return;
+        if (agentRefresh?.url === url && agentRefresh.token === token) {
+          if (!force) return agentRefresh.promise;
 
           // A creation can race with the initial sidebar refresh. Wait for
           // that stale request, then perform a new request so the just-created
           // agent is present before callers select it.
-          const pending = agentRefreshPromise;
+          const pending = agentRefresh;
           try {
-            await pending;
+            await pending.promise;
           } catch {
             // The forced request below gets a chance to recover from failure.
           }
           // Another forced caller may already have started the fresh request.
           // Reuse it instead of issuing a third request.
-          if (agentRefreshPromise !== pending) {
-            if (agentRefreshPromise) return agentRefreshPromise;
-            // The original request completed and cleared the shared promise;
-            // continue below and start the required fresh request.
-          }
+          if (!isCurrent()) return;
+          if (agentRefresh && agentRefresh !== pending)
+            return agentRefresh.promise;
         }
 
         const request = agentsApi.listAgents().then((response) => {
+          if (!isCurrent()) return;
+          lastRead = { at: Date.now(), url, token };
           const fetchedAgents = response.agents;
           const currentSelected = get().selectedAgent;
           // If the currently selected agent no longer exists in the backend,
@@ -151,12 +184,12 @@ export const useAgentStore = create<AgentStore>()(
             set({ agents: fetchedAgents });
           }
         });
-        agentRefreshPromise = request;
+        agentRefresh = { url, token, promise: request };
         try {
           await request;
         } finally {
-          if (agentRefreshPromise === request) {
-            agentRefreshPromise = null;
+          if (agentRefresh?.promise === request) {
+            agentRefresh = undefined;
           }
         }
       },

@@ -1,0 +1,568 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
+import { chatApi } from "../../../api/modules/chat";
+import { getApiToken, getApiUrl, isAuthStorageChange } from "../../../api/config";
+import {
+  listExpertChats,
+  takeExpertDirectory,
+} from "../../../features/expert-chat/directoryPrefetch";
+import type { AgentSummary, ChatSpec } from "../../../api/types";
+import { useAgentStore } from "../../../stores/agentStore";
+import {
+  findSessionByReference,
+  SESSION_LIST_REFRESH_EVENT,
+  useSessionListStore,
+} from "../../../stores/sessionListStore";
+import { getAgentDisplayName } from "../../../utils/agentDisplayName";
+import { isAgentAvailableInChat } from "../../../utils/agentVisibility";
+import { createClientMessageId } from "../../../utils/clientMessageId";
+import { buildChatPath } from "../../../utils/sessionRoute";
+import {
+  captureAgentMentionContext,
+  getSubmittedAgentMention,
+  withExpertGroupDispatch,
+} from "../agentMentionSubmission";
+import type { AgentMentionModesSnapshot } from "../components/agentMentionModes";
+import { extractLeadingCommandName } from "../components/skillSuggestions";
+import type { ExpertChatEntry } from "../components/ExpertChatNavigation";
+import { readOrchestrationPrompt } from "../readOrchestrationPrompt";
+
+interface ExpertGroup {
+  id: string;
+  name: string;
+  members: string[];
+}
+
+function getGroup(meta?: Record<string, unknown>): ExpertGroup | undefined {
+  const value = meta?.ugsci_expert_group as Partial<ExpertGroup> | undefined;
+  if (
+    value &&
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    Array.isArray(value.members) &&
+    value.members.length &&
+    value.members.every((id) => typeof id === "string" && id.length)
+  )
+    return value as ExpertGroup;
+}
+
+type ReadDirectory = (owner: string) => Promise<ChatSpec[]>;
+
+interface WorkspaceEntry extends ExpertChatEntry {
+  group?: ExpertGroup;
+}
+
+const NO_MEMBERS: string[] = [];
+const NO_AGENTS: AgentSummary[] = [];
+
+export function captureExpertGroupMentionContext(
+  text: string,
+  agents: AgentSummary[],
+  displayName: (agent: AgentSummary) => string,
+  context: Record<string, unknown> | undefined,
+  modes: AgentMentionModesSnapshot | undefined,
+  memberIds: readonly string[],
+  originalText = text,
+) {
+  const retry = getSubmittedAgentMention(context);
+  if (retry?.retryAgentId) {
+    const prefix = text.endsWith(originalText)
+      ? text.slice(0, text.length - originalText.length)
+      : "";
+    const task =
+      readOrchestrationPrompt(retry.requestText)?.text === originalText
+        ? retry.retryTask ?? originalText
+        : originalText;
+    return withExpertGroupDispatch(
+      context ?? {},
+      originalText,
+      [retry.retryAgentId],
+      prefix,
+      task,
+    );
+  }
+  const explicit = captureAgentMentionContext(
+    text,
+    agents,
+    displayName,
+    context,
+    modes,
+  );
+  if (
+    !memberIds.length ||
+    getSubmittedAgentMention(explicit) ||
+    extractLeadingCommandName(originalText)
+  )
+    return explicit;
+
+  // The loop selector may have prefixed the original input with "/goal ".
+  // The command parser needs that prefix at the start of the final wire text.
+  const command = text !== originalText && extractLeadingCommandName(text);
+  const prefix = command ? "/" + command + " " : "";
+  return withExpertGroupDispatch(explicit, originalText, memberIds, prefix);
+}
+
+export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
+  const { selectedAgent, agents: storedAgents } = useAgentStore();
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const agents = useMemo(
+    () =>
+      enabled
+        ? (storedAgents || NO_AGENTS).filter(
+            (agent) => agent.enabled && isAgentAvailableInChat(agent),
+          )
+        : NO_AGENTS,
+    [enabled, storedAgents],
+  );
+  const [catalog, setCatalog] = useState(() => new Map<string, ChatSpec[]>());
+  const directory = useRef<ReadDirectory | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [version, setVersion] = useState(0);
+  const [focusRevision, setFocusRevision] = useState(0);
+  const refreshing = useRef(false);
+  const accountEpoch = useRef(0);
+  const activeDirectory = useRef<AbortController>();
+  const onRetry = useCallback(() => {
+    activeDirectory.current?.abort();
+    setCatalog(new Map());
+    setVersion((previous) => previous + 1);
+  }, []);
+  const ownerKey = JSON.stringify(agents.map((agent) => agent.id));
+  const account = accountEpoch.current;
+  const visit = useMemo(
+    () => ({ enabled, chatId, ownerKey, selectedAgent, account }),
+    [enabled, chatId, ownerKey, selectedAgent, account],
+  );
+  const currentVisit = useRef<object | null>(visit);
+  currentVisit.current = visit;
+  useEffect(() => {
+    currentVisit.current = visit;
+    return () => {
+      if (currentVisit.current === visit) currentVisit.current = null;
+    };
+  }, [visit]);
+  const selection = useRef(0);
+  const creating = useRef(new Map<string, Promise<ChatSpec>>());
+  const registered = useSessionListStore((state) =>
+    chatId && useAgentStore.getState().selectedAgent === selectedAgent
+      ? findSessionByReference(
+          state.sessions,
+          chatId,
+          state.resolvedRouteSession,
+        )
+      : undefined,
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    let api = getApiUrl("/chats");
+    let token = getApiToken();
+    const changeAccount = () => {
+      api = getApiUrl("/chats");
+      token = getApiToken();
+      ++accountEpoch.current;
+      ++selection.current;
+      directory.current = null;
+      creating.current.clear();
+      onRetry();
+    };
+    const onFocus = () => {
+      if (api !== getApiUrl("/chats") || token !== getApiToken()) {
+        changeAccount();
+      } else if (!refreshing.current) {
+        // Reconcile each owner's catalog in place, preserving the visible rows
+        // and their revision-keyed previews while the same account is active.
+        refreshing.current = true;
+        setFocusRevision((previous) => previous + 1);
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (isAuthStorageChange(event, token)) changeAccount();
+    };
+    window.addEventListener("qwenpaw:auth-changed", changeAccount);
+    window.addEventListener("storage", onStorage);
+    document.addEventListener(SESSION_LIST_REFRESH_EVENT, onRetry);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("qwenpaw:auth-changed", changeAccount);
+      window.removeEventListener("storage", onStorage);
+      document.removeEventListener(SESSION_LIST_REFRESH_EVENT, onRetry);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [enabled, onRetry]);
+
+  const toEntry = useCallback(
+    (chat: ChatSpec, agentId: string): WorkspaceEntry => {
+      const owner = agents.find((agent) => agent.id === agentId);
+      // Existing channel and automated tasks stay accessible in History.
+      // Opening a contact resumes only that expert's Console conversations.
+      const consoleChat =
+        (!chat.channel || chat.channel === "console") &&
+        (!chat.source || chat.source === "chat");
+      // Older chat_with_agent releases used the ordinary source. Match the
+      // generated runtime ID against both owners, never the editable title.
+      const handoffPrefix = chat.user_id + ":to:" + agentId + ":";
+      const legacyHandoff =
+        consoleChat &&
+        !!chat.user_id &&
+        chat.session_id?.startsWith(handoffPrefix) &&
+        /^\d{13}:[a-f0-9]{8}$/.test(chat.session_id.slice(handoffPrefix.length));
+      const ordinary = consoleChat && !legacyHandoff;
+      const group = ordinary ? getGroup(chat.meta) : undefined;
+      const historyKind = ordinary
+        ? undefined
+        : chat.source === "cron"
+        ? chat.session_id?.startsWith("simulation:")
+          ? "simulation"
+          : "cron"
+        : chat.source === "subagent" || legacyHandoff
+        ? "subagent"
+        : "channel";
+      return {
+        agentId,
+        group,
+        historyKind,
+        channel: chat.channel,
+        userId: chat.user_id,
+        sessionId: chat.session_id,
+        parentSessionId: chat.parent_session_id,
+        rootSessionId: chat.root_session_id,
+        id: chat.id,
+        title: chat.name || t("chat.newChat", "新对话"),
+        updatedAt: [chat.updated_at, chat.last_finished_at, chat.created_at]
+          .filter((stamp): stamp is string => !!stamp)
+          .sort()
+          .pop(),
+        pinned: chat.pinned,
+        archived: chat.archived,
+        conversationId: group
+          ? "group:" + group.id
+          : ordinary
+          ? "agent:" + agentId
+          : "chat:" + chat.id,
+        conversationTitle:
+          group?.name ||
+          (ordinary && owner ? getAgentDisplayName(owner, t) : chat.name),
+        kind: group ? "group" : "direct",
+      };
+    },
+    [agents, t],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    activeDirectory.current = controller;
+    const { signal } = controller;
+    const owners = JSON.parse(ownerKey) as string[];
+    if (!enabled || !owners.length) {
+      refreshing.current = false;
+      setCatalog(new Map());
+      setFailed([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    refreshing.current = true;
+    setFailed([]);
+    const requests = new Map<string, Promise<ChatSpec[]>>();
+    function read(owner: string) {
+      const previous = requests.get(owner);
+      if (previous) return previous;
+      const pending = (
+        takeExpertDirectory(owner, signal) || listExpertChats(owner, signal)
+      )
+        .then((chats) => {
+          if (!signal.aborted)
+            setCatalog((old) => new Map(old).set(owner, chats));
+          return chats;
+        })
+        .catch((error: unknown) => {
+          if (!signal.aborted) {
+            setCatalog((old) => new Map(old).set(owner, []));
+            setFailed((old) => [...old, owner]);
+          }
+          throw error;
+        });
+      requests.set(owner, pending);
+      return pending;
+    }
+    directory.current = read;
+    let cursor = 0;
+    async function worker() {
+      while (!signal.aborted && cursor < owners.length) {
+        const owner = owners[cursor++];
+        await read(owner).catch(() => undefined);
+      }
+    }
+    void Promise.all(
+      Array.from({ length: Math.min(4, owners.length) }, worker),
+    ).then(() => {
+      if (!signal.aborted) {
+        refreshing.current = false;
+        setLoading(false);
+      }
+    });
+    return () => {
+      controller.abort();
+      directory.current = null;
+    };
+  }, [ownerKey, enabled, version, focusRevision]);
+
+  const sessions = useMemo(
+    () =>
+      agents
+        .flatMap((agent) =>
+          (catalog.get(agent.id) || []).map((chat) => toEntry(chat, agent.id)),
+        )
+        .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || "")),
+    [catalog, agents, toEntry],
+  );
+  const canonicalId = registered?.realId || registered?.id || chatId;
+  const active = sessions.find(
+    (entry) => entry.agentId === selectedAgent && entry.id === canonicalId,
+  );
+  const group = active ? active.group : getGroup(registered?.meta);
+  const activeGroupMemberIds = group?.members || NO_MEMBERS;
+  const unavailable = activeGroupMemberIds.filter(
+    (id) =>
+      !(storedAgents || NO_AGENTS).some(
+        (agent) =>
+          agent.id === id && agent.enabled && isAgentAvailableInChat(agent),
+      ),
+  );
+  const [continued, setContinued] = useState<{ visit: typeof visit; missing: string }>();
+  const missing = JSON.stringify(unavailable);
+  const canContinue = unavailable.length > 0 && storedAgents?.some(
+    (agent) => agent.id === selectedAgent && agent.enabled && isAgentAvailableInChat(agent),
+  );
+  const continuing = canContinue && continued?.visit === visit && continued.missing === missing;
+  const ready =
+    (!unavailable.length || !!continuing) &&
+    (!enabled || !chatId || chatId === "new" || !!(registered || active));
+  const loadError = unavailable.length
+    ? t("expertChat.missingMembers", {
+        defaultValue: "群成员不可用：{{names}}",
+        names: unavailable.join(", "),
+      })
+    : failed.length
+    ? t("expertChat.listFailed", {
+        defaultValue: "无法加载会话：{{names}}",
+        names: failed.join(", "),
+      })
+    : undefined;
+
+  const onOpenSession = (
+    requested: ExpertChatEntry,
+    resumeConversation = false,
+  ) => {
+    ++selection.current;
+    const rememberedId =
+      resumeConversation && requested.conversationId
+        ? useAgentStore.getState().lastChatIdByAgent?.[requested.agentId]
+        : undefined;
+    const remembered =
+      rememberedId &&
+      sessions.find(
+        (candidate) =>
+          candidate.id === rememberedId &&
+          !candidate.archived &&
+          candidate.agentId === requested.agentId &&
+          candidate.conversationId === requested.conversationId,
+      );
+    const entry = remembered || requested;
+    if (
+      entry.id === chatId &&
+      entry.agentId === selectedAgent &&
+      !entry.messageId &&
+      !new URLSearchParams(search).has("searchMessage")
+    ) return;
+    const params = new URLSearchParams({ agent: entry.agentId });
+    if (
+      import.meta.env.DEV &&
+      new URLSearchParams(search).get("previewLayout") === "experts"
+    ) {
+      params.set("previewLayout", "experts");
+    }
+    if (entry.messageId) params.set("searchMessage", entry.messageId);
+    navigate(buildChatPath(entry.id) + "?" + params.toString());
+  };
+
+  const create = async (
+    owner: string,
+    title: string,
+    descriptor?: ExpertGroup,
+    intent = ++selection.current,
+    key = createClientMessageId(),
+  ) => {
+    if (!title.trim() || !agents.some((agent) => agent.id === owner))
+      throw new Error(
+        t("expertChat.invalidSession", "请选择可用专家并填写名称"),
+      );
+    let pending = creating.current.get(key);
+    if (!pending) {
+      pending = chatApi
+        .createChat(
+          {
+            session_id: createClientMessageId(),
+            user_id: "default",
+            channel: "console",
+            name: title.trim(),
+            meta: descriptor ? { ugsci_expert_group: descriptor } : {},
+          },
+          owner,
+        )
+        .then((chat) => {
+          if (account !== accountEpoch.current) return chat;
+          document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT));
+          if (currentVisit.current === visit) {
+            setCatalog((old) =>
+              new Map(old).set(owner, [
+                chat,
+                ...(old.get(owner) || []).filter(
+                  (entry) => entry.id !== chat.id,
+                ),
+              ]),
+            );
+          }
+          return chat;
+        })
+        .finally(() => {
+          if (creating.current.get(key) === pending)
+            creating.current.delete(key);
+        });
+      creating.current.set(key, pending);
+    }
+    try {
+      const chat = await pending;
+      if (currentVisit.current === visit && selection.current === intent)
+        onOpenSession(toEntry(chat, owner));
+    } catch (error) {
+      if (currentVisit.current === visit && selection.current === intent)
+        throw error;
+    }
+  };
+
+  const onOpenContact = async (agentId: string) => {
+    const intent = ++selection.current;
+    const agent = agents.find((item) => item.id === agentId);
+    if (!agent || !directory.current) return;
+    let chats: ChatSpec[];
+    for (;;) {
+      const read: ReadDirectory | null = directory.current;
+      if (
+        !read ||
+        currentVisit.current !== visit ||
+        selection.current !== intent
+      )
+        return;
+      try {
+        // Prioritize a clicked contact even when its background slot is queued.
+        chats = await read(agentId);
+      } catch {
+        if (read !== directory.current) continue;
+        if (currentVisit.current !== visit || selection.current !== intent)
+          return;
+        throw new Error(
+          t("expertChat.retryHistory", "请等待或重新加载专家的历史会话"),
+        );
+      }
+      if (read === directory.current) break;
+    }
+    if (currentVisit.current !== visit || selection.current !== intent) return;
+    const entries = chats
+      .map((chat) => toEntry(chat, agentId))
+      .filter(
+        (entry) =>
+          !entry.archived && entry.conversationId === "agent:" + agentId,
+      )
+      .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+    const rememberedId = useAgentStore.getState().lastChatIdByAgent?.[agentId];
+    const existing =
+      entries.find((entry) => entry.id === rememberedId) || entries[0];
+    if (existing) {
+      onOpenSession(existing);
+      return;
+    }
+    await create(
+      agentId,
+      getAgentDisplayName(agent, t),
+      undefined,
+      intent,
+      "contact:" + agentId,
+    );
+  };
+  const onCreateGroup = (
+    name: string,
+    memberIds: string[],
+    coordinatorId = selectedAgent,
+  ) => {
+    const members = [...new Set(memberIds)].filter(
+      (id) => id !== coordinatorId,
+    );
+    if (
+      !members.length ||
+      members.some((id) => !agents.some((agent) => agent.id === id))
+    )
+      return Promise.reject(
+        new Error(
+          t("expertChat.invalidMembers", "请至少选择一位可用的协作专家"),
+        ),
+      );
+    return create(coordinatorId, name, {
+      id: createClientMessageId(),
+      name: name.trim(),
+      members,
+    });
+  };
+  const onNewTopic = (title: string) => {
+    if (!ready || unavailable.length)
+      return Promise.reject(
+        new Error(
+          t("expertChat.retryHistory", "请等待或重新加载专家的历史会话"),
+        ),
+      );
+    return create(selectedAgent, title, group);
+  };
+  const currentExpert = agents.find((agent) => agent.id === selectedAgent);
+  return {
+    activeConversationTitle:
+      (active?.historyKind && active.title) ||
+      group?.name ||
+      (currentExpert ? getAgentDisplayName(currentExpert, t) : undefined),
+    activeHistoryKind: active?.historyKind,
+    ready,
+    activeGroupMemberIds: continuing
+      ? activeGroupMemberIds.filter((id) => !unavailable.includes(id))
+      : activeGroupMemberIds,
+    continueWithAvailable: canContinue && !continuing
+      ? () => setContinued({ visit, missing })
+      : undefined,
+    coordinatorOnly: unavailable.length === activeGroupMemberIds.length,
+    navigationProps: {
+      agents,
+      sessions,
+      directoryRevision: version,
+      currentAgentId: selectedAgent,
+      currentSessionId: canonicalId,
+      ready: ready && !unavailable.length,
+      loading: loading && !catalog.size,
+      loadError,
+      onRetry: () => {
+        onRetry();
+        if (unavailable.length)
+          void useAgentStore
+            .getState()
+            .refreshAgents({ force: true })
+            .catch(() => undefined);
+      },
+      onOpenSession,
+      onOpenContact,
+      onCreateGroup,
+      onNewTopic,
+    },
+  };
+}

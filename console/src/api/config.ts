@@ -59,6 +59,18 @@ export function getApiToken(): string {
   return typeof TOKEN !== "undefined" ? TOKEN : "";
 }
 
+/** A clear event does not identify its removed keys. Bearer-token clients can
+ * compare with the token that owned their read. Hosted clients use cookies. */
+export function isAuthStorageChange(
+  event: StorageEvent,
+  observedToken: string | undefined,
+): boolean {
+  if (event.storageArea && event.storageArea !== window.localStorage) return false;
+  if (event.key === AUTH_TOKEN_KEY) return true;
+  if (event.key !== null) return false;
+  return isPlatformWebApp || (observedToken !== undefined && observedToken !== getApiToken());
+}
+
 /**
  * Store the auth token in localStorage after login.
  */

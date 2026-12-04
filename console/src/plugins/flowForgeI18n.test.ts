@@ -197,7 +197,7 @@ describe("FlowForge interface language resources", () => {
     const missing: string[] = [];
     const inspect = (value: unknown, file: string) => {
       if (!value || typeof value !== "object") return;
-      const node = value as Record<string, any>;
+      const node = value as { type?: string; callee?: { name?: string }; arguments?: { type: string; value: string }[] };
       if (
         node.type === "CallExpression" &&
         node.callee?.name === "t" &&

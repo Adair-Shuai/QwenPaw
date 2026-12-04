@@ -54,6 +54,44 @@ describe("running session discovery", () => {
     sessionApi.resetForTests();
   });
 
+  it("retains the current list read on unrelated storage clear and isolates explicit account changes", async () => {
+    const pending = deferred<ChatSpec[]>();
+    const list = vi
+      .spyOn(api, "listChats")
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce([createdChat("new-account")]);
+    const first = sessionApi.getSessionList();
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    const shared = sessionApi.getSessionList();
+    expect(list).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event("qwenpaw:auth-changed"));
+    const fresh = await sessionApi.getSessionList();
+    expect(fresh.map((row) => row.id)).toEqual(["new-account"]);
+    expect(list).toHaveBeenCalledTimes(2);
+    pending.resolve([createdChat("old-account")]);
+    expect(await Promise.all([first, shared])).toEqual([[], []]);
+    expect(sessionApi.getBackendSessionId("new-account")).toBe("runtime-new-account");
+    expect(sessionApi.getBackendSessionId("old-account")).toBe("old-account");
+  });
+
+  it("drops a pending list when clearing storage removes the account token", async () => {
+    const key = "qwenpaw_auth_token";
+    const previous = localStorage.getItem(key);
+    const pending = deferred<ChatSpec[]>();
+    vi.spyOn(api, "listChats").mockReturnValueOnce(pending.promise);
+    try {
+      localStorage.setItem(key, "old-account");
+      const oldList = sessionApi.getSessionList();
+      localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+      pending.resolve([createdChat("old")]);
+      await expect(oldList).resolves.toEqual([]);
+    } finally {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+  });
+
   it("preserves running discovery and confirmed forks across stale lists and owners", async () => {
     const listChats = vi
       .spyOn(api, "listChats")
@@ -138,6 +176,18 @@ describe("createSession owner-epoch singleflight", () => {
 
     expect(prefetched).toHaveBeenCalledOnce();
     expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it("refreshes current server messages even when a previous route prefetched history", async () => {
+    const chatId = "refreshed-route-chat";
+    const older = { messages: [msg({ id: "before-update" })], status: "idle" } as ChatHistory;
+    const newer = { messages: [msg({ id: "after-update" })], status: "idle" } as ChatHistory;
+    vi.spyOn(chatApi, "getChat").mockResolvedValue(older);
+    const fetch = vi.spyOn(api, "getChat").mockResolvedValue(newer);
+    await prefetchChatHistory(chatId, "A", new AbortController().signal);
+    const fresh = await sessionApi.refreshSession(chatId);
+    expect(fresh?.messages[0].id).toBe("after-update");
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it.each([false, true])(
@@ -532,6 +582,55 @@ describe("durable transcript pagination", () => {
       id: "user-1",
       role: "user",
     });
+  });
+
+  it("locates an older assistant message through scoped bounded turn pages", async () => {
+    const chatId = "77777777-7777-4777-8777-777777777777";
+    const messageId = "assistant-3";
+    const page = (id: string, turn: string, next_before: string | null) => ({
+      messages: [msg({ id, role: "assistant", metadata: {
+        qwenpaw_transcript_position: { turn_id: turn, turn_seq: 3, ordinal: 1 },
+      } })],
+      has_more: !!next_before,
+      next_before,
+    });
+    const get = vi.spyOn(api, "getChatMessages")
+      .mockResolvedValueOnce(page("answer-4", "turn-4", null))
+      .mockResolvedValueOnce(page("later-in-turn", "turn-3", "previous-fragment"))
+      .mockResolvedValueOnce(page(messageId, "turn-3", "older-turn"));
+    const signal = new AbortController().signal;
+    const result = await sessionApi.loadHistoryAtAnchor(chatId, { messageId }, messageId, signal);
+    expect(result.messages.length).toBeGreaterThan(0);
+    const scope = { agentId: "A", limit: 1, include_app_owned: false, signal };
+    expect(get.mock.calls).toEqual([
+      [chatId, { ...scope, after_message_id: messageId }],
+      [chatId, { ...scope, before_message_id: "answer-4" }],
+      [chatId, { ...scope, before: "previous-fragment" }],
+    ]);
+  });
+
+  it("cancels exact message lookup before reading the next page", async () => {
+    const chatId = "77777777-7777-4777-8777-777777777777";
+    const messageId = "old-message";
+    const controller = new AbortController();
+    const pending = deferred<Awaited<ReturnType<typeof api.getChatMessages>>>();
+    const get = vi.spyOn(api, "getChatMessages").mockReturnValueOnce(pending.promise);
+    const jump = sessionApi.loadHistoryAtAnchor(chatId, { messageId }, messageId, controller.signal);
+    controller.abort();
+    pending.resolve({ messages: [], has_more: false, next_before: null });
+    await expect(jump).rejects.toMatchObject({ name: "AbortError" });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(sessionApi.isBrowsingHistory(chatId)).toBe(false);
+  });
+
+  it("leaves current history intact when an exact message is missing", async () => {
+    const chatId = "77777777-7777-4777-8777-777777777777";
+    const messageId = "missing";
+    vi.spyOn(api, "getChatMessages")
+      .mockResolvedValueOnce({ messages: [], has_more: false, next_before: null })
+      .mockResolvedValueOnce({ messages: [msg({ id: "another" })], has_more: false, next_before: null });
+    await expect(sessionApi.loadHistoryAtAnchor(chatId, { messageId })).rejects.toThrow("unavailable");
+    expect(sessionApi.isBrowsingHistory(chatId)).toBe(false);
   });
 
   it("keeps an anchor opened while a latest refresh is in flight", async () => {

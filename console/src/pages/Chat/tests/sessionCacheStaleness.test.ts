@@ -134,4 +134,71 @@ describe("SessionApi converted-cache staleness on updated_at change (#6131)", ()
       "default",
     );
   });
+
+  it("reuses idle history after five minutes only with recent matching list confirmation", async () => {
+    const id = "44444444-4444-4444-8444-444444444444";
+    const spec = makeChatSpec(id, T0);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    const list = vi.spyOn(api, "listChats").mockResolvedValue([spec]);
+    const history = vi.spyOn(api, "getChat").mockResolvedValue(makeHistory([]));
+    await sessionApi.getSessionList();
+    await sessionApi.getSession(id);
+    clock.mockReturnValue(6 * 60_000);
+    await sessionApi.getSessionList();
+    await sessionApi.getSession(id);
+    expect(history).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(7 * 60_000);
+    await sessionApi.getSession(id);
+    expect(history).toHaveBeenCalledTimes(2);
+    clock.mockReturnValue(13 * 60_000);
+    await sessionApi.getSessionList();
+    list.mockRejectedValueOnce(new Error("access denied"));
+    await expect(sessionApi.getSessionList()).rejects.toThrow("access denied");
+    await sessionApi.getSession(id);
+    expect(history).toHaveBeenCalledTimes(3);
+    clock.mockReturnValue(44 * 60_000);
+    await sessionApi.getSessionList();
+    await sessionApi.getSession(id);
+    expect(history).toHaveBeenCalledTimes(4);
+    clock.mockReturnValue(50 * 60_000);
+    list.mockResolvedValue([{ ...spec, updated_at: T1 }]);
+    await sessionApi.getSessionList();
+    await sessionApi.getSession(id);
+    expect(history).toHaveBeenCalledTimes(5);
+  });
+
+  it("isolates pending history and the SDK preload when accounts share a chat ID", async () => {
+    const id = "77777777-7777-4777-8777-777777777777";
+    let finish!: (history: ChatHistory) => void;
+    const history = vi.spyOn(api, "getChat")
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValue(makeHistory([]));
+    const old = sessionApi.getSession(id);
+    window.dispatchEvent(new Event("qwenpaw:auth-changed"));
+    await sessionApi.refreshSession(id);
+    await sessionApi.preloadSession(id);
+    finish(makeHistory([{ role: "assistant", text: "old account" }]));
+    await expect(old).rejects.toMatchObject({ name: "AbortError" });
+    await sessionApi.getSession(id);
+    expect(history).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event("qwenpaw:auth-changed"));
+    await sessionApi.getSession(id);
+    expect(history).toHaveBeenCalledTimes(3);
+  });
+
+  it("requires fresh history when the account changes after an idle confirmation", async () => {
+    const id = "55555555-5555-4555-8555-555555555555";
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    vi.spyOn(api, "listChats").mockResolvedValue([makeChatSpec(id, T0)]);
+    const history = vi.spyOn(api, "getChat").mockResolvedValue(makeHistory([]));
+    await sessionApi.getSessionList();
+    await sessionApi.getSession(id);
+    clock.mockReturnValue(6 * 60_000);
+    await sessionApi.getSessionList();
+    window.dispatchEvent(new Event("qwenpaw:auth-changed"));
+    // The new account may have the same chat IDs and revision timestamps.
+    await sessionApi.getSessionList();
+    await sessionApi.getSession(id);
+    expect(history).toHaveBeenCalledTimes(2);
+  });
 });

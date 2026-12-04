@@ -247,7 +247,7 @@ describe("ToolsPage load recovery", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("alert")).toHaveTextContent("tools.loadError");
     expect(screen.getByText("tools.requiresConfig")).toBeInTheDocument();
-    expect(screen.getByRole("switch")).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "common.enable plugin_tool" })).not.toBeChecked();
     fireEvent.click(retry);
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
@@ -258,7 +258,7 @@ describe("ToolsPage load recovery", () => {
       screen.getByRole("switch", { name: "common.enable plugin_tool" }),
     );
     expect(harness.toggleTool).toHaveBeenCalledWith("plugin_tool");
-    expect(await screen.findByRole("switch")).toBeChecked();
+    expect(await screen.findByRole("switch", { name: "common.disable plugin_tool" })).toBeChecked();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

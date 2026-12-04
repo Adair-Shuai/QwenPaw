@@ -54,6 +54,30 @@ describe("Agent mention submission snapshots", () => {
     ).toEqual(input(text));
   });
 
+  it("keeps the group instruction and attachment on an image-only turn", () => {
+    const context = captureAgentMentionContext(
+      "@reviewer @researcher",
+      agents,
+      displayName,
+    );
+    const image = { type: "image", image_url: "/images/test.png" };
+    const body = applyChatPayloadTransforms(
+      { input: [{ role: "user", content: [image] }], request_context: context },
+      "default",
+      undefined,
+      [],
+    );
+    expect(body.input).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: getSubmittedAgentMention(context)?.requestText },
+          image,
+        ],
+      },
+    ]);
+  });
+
   it("keeps collaboration after the composer is cleared and another mode is selected", () => {
     setAgentMentionMode("reviewer", "collaborate");
     const context = captureAgentMentionContext(

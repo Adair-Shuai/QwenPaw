@@ -80,7 +80,7 @@ describe("Sidebar overflow layout", () => {
     const ruleStart = stylesSource.indexOf(".navigationScroll {");
     const rule = stylesSource.slice(
       ruleStart,
-      stylesSource.indexOf(".inboxItem {", ruleStart),
+      stylesSource.indexOf("\n}", ruleStart) + 2,
     );
 
     expect(rule).toContain("scrollbar-width: thin;");

@@ -42,7 +42,15 @@ const code = execFileSync(
   ],
   { cwd: process.cwd(), encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
 );
-const module = { exports: {} as Record<string, any> };
+type FixtureApi = (path: string, options?: RequestInit) => Promise<unknown>;
+type Panel = React.ComponentType<Record<string, unknown>>;
+const module = { exports: {} as {
+  RunHistory: Panel;
+  RunMonitor: Panel;
+  RunComparison: Panel;
+  valueDifferences: (left: unknown, right: unknown) => { path: string }[];
+  useWorkflowIdentity: (api: FixtureApi) => { identity?: string; error?: string };
+} };
 new Function("require", "module", "exports", code)(
   (name: string) => {
     if (name === "react") return React;
@@ -99,7 +107,7 @@ function record(id: string, revision = 1) {
 let language = "zh";
 beforeEach(() => {
   language = "zh";
-  (window as any).QwenPaw = { host: { useLocale: () => language } };
+  vi.stubGlobal("QwenPaw", { host: { useLocale: () => language } });
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response(new ReadableStream({ start() {} }))),
@@ -116,7 +124,7 @@ describe("FlowForge recorded run comparison and debug panel", () => {
   it("compares immutable run inputs outputs and configuration while retaining zero and masking credentials", async () => {
     const left = record("run-before", 1),
       right = record("run-after", 2);
-    const api = vi.fn(async (path: string, _options?: RequestInit) =>
+    const api = vi.fn<FixtureApi>(async (path) =>
       path.endsWith("run-before") ? left : right,
     );
     render(
@@ -166,7 +174,7 @@ describe("FlowForge recorded run comparison and debug panel", () => {
     const old = new Promise((resolve) => {
       resolveOld = resolve;
     });
-    const api = vi.fn(async (path: string, _options?: RequestInit) =>
+    const api = vi.fn<FixtureApi>(async (path) =>
       path.includes("old") ? old : record(path.split("/").pop()!, 2),
     );
     const view = render(
@@ -214,7 +222,7 @@ describe("FlowForge recorded run comparison and debug panel", () => {
 
   it("filters real run history and compares two selected saved runs", async () => {
     const records = [record("run-before", 1), record("run-after", 2)];
-    const api = vi.fn(async (path: string, _options?: RequestInit) =>
+    const api = vi.fn<FixtureApi>(async (path) =>
       path === "/flowforge/runs"
         ? records
         : records.find((item) => path.endsWith(item.run_id)),
@@ -288,7 +296,7 @@ describe("FlowForge recorded run comparison and debug panel", () => {
   it("keeps docked monitoring and actual record callbacks alive while collapsed and switches its interface language", async () => {
     const item = record("run-current");
     const onRecord = vi.fn();
-    const api = vi.fn(async (path: string, _options?: RequestInit) =>
+    const api = vi.fn<FixtureApi>(async (path) =>
       path === "/flowforge/runs" ? [] : item,
     );
     const props = {
@@ -329,14 +337,14 @@ describe("FlowForge recorded run comparison and debug panel", () => {
   });
 });
 
-function IdentityProbe({ api }: { api: any }) {
+function IdentityProbe({ api }: { api: FixtureApi }) {
   const { identity, error } = useWorkflowIdentity(api);
   return <output>{identity ?? error ?? "pending"}</output>;
 }
 describe("workflow account scope", () => {
   it("keeps draft identity stable across token refresh and isolates a late account response", async () => {
-    let name = "甲";
-    const api = vi.fn(async (path: string, _options?: RequestInit) =>
+    const name = "甲";
+    const api = vi.fn<FixtureApi>(async (path) =>
       path === "/auth/status"
         ? { enabled: true }
         : { valid: true, username: name },

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import React from "react";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { AgentAvatar } from "../components/AgentAvatar";
+import * as hostSdk from "./hostSdk/fetch";
+import { saveExpertPresentation } from "../../../plugins/bundle/ugsci/ui/src/expert/expertPresentation";
 import { ExpertAvatar } from "../../../plugins/bundle/ugsci/ui/src/components/avatars";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,6 +19,38 @@ afterEach(() => {
 });
 
 describe("UGSci expert avatar artwork", () => {
+  it("shares the expert center artwork and saved colors across mounted agent avatars", async () => {
+    const previous = window.QwenPaw;
+    const agent = { id: "avatar-test", name: "油藏工程师", description: "" };
+    const recipe = matchExpertAvatar(agent.name);
+    let presentation = {
+      revision: 1, display_name: agent.name, category: null, specialty: "", summary: "",
+      avatar: { ...recipe, colors: { shell: "#125634" } },
+    };
+    const read = vi.spyOn(hostSdk, "hostFetch").mockImplementation(async () => Response.json(presentation));
+    window.QwenPaw = { ...previous, host: { ...previous?.host, React, getApiUrl: (path: string) => path, getApiToken: () => "",
+      fetch: async () => Response.json(presentation) } } as typeof window.QwenPaw;
+    const pair = () => React.createElement(React.Fragment, {},
+      React.createElement(AgentAvatar, { id: agent.id, agent }),
+      React.createElement(AgentAvatar, { id: agent.id, agent }),
+      React.createElement(ExpertAvatar, { recipe: presentation.avatar, name: agent.name }),
+    );
+    try {
+      const view = render(pair());
+      const shells = () => [...view.container.querySelectorAll('[data-avatar-part="shell"]')].map(node => node.outerHTML);
+      await waitFor(() => expect(new Set(shells()).size).toBe(1));
+      expect(shells()).toHaveLength(3);
+      expect(shells()[0]).toContain("#125634");
+      expect(read).toHaveBeenCalledTimes(1);
+      presentation = { ...presentation, revision: 2, avatar: { ...recipe, colors: { shell: "#3645af" } } };
+      await act(async () => { await saveExpertPresentation(agent.id, presentation); });
+      view.rerender(pair());
+      await waitFor(() => expect(shells().every(shell => shell.includes("#3645af"))).toBe(true));
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      window.QwenPaw = previous;
+    }
+  });
   it("reuses bounded SVG templates and invalidates every rendered recipe input", () => {
     const spy = vi.spyOn(avatarKit, "render");
     const recipe = {

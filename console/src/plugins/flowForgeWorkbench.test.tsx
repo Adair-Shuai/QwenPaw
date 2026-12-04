@@ -74,6 +74,24 @@ const useFlowStore = compiled.exports.useStoreApi as unknown as () => {
     >;
   };
 };
+type ChatTurn = {
+  id: string;
+  status: string;
+  prompt: string;
+  base_flow?: FlowDocument;
+  applied?: FlowDocument;
+  proposal?: { flow: FlowDocument; [key: string]: unknown };
+  [key: string]: unknown;
+};
+
+type FixtureChat = { id: string; title: string; messages: ChatTurn[] };
+
+function latestTurn(chat: FixtureChat) {
+  const turn = chat.messages[chat.messages.length - 1];
+  if (!turn) throw new Error("Expected a previous assistant turn");
+  return turn;
+}
+
 type AuthoringRequest = {
   prompt: string;
   flow: FlowDocument;
@@ -1992,16 +2010,16 @@ describe("FlowForge layered toolbar", () => {
 });
 
 function concurrentAssistantApi(document = twoNodes()) {
-  const chats: Record<string, any> = {
+  const chats: Record<string, FixtureChat> = {
     "chat-1": { id: "chat-1", title: "第一个会话", messages: [] },
   };
-  const requests: any[] = [];
+  const requests: (AuthoringRequest & { chat_id?: string })[] = [];
   const pending: Record<
     string,
     {
       resolve: (value: unknown) => void;
       reject: (error: Error) => void;
-      request: any;
+      request: AuthoringRequest;
     }
   > = {};
   let saved = structuredClone(document);
@@ -2042,11 +2060,11 @@ function concurrentAssistantApi(document = twoNodes()) {
         });
       }
       if (url.endsWith("/apply")) {
-        const turn = chats[id].messages.at(-1);
+        const turn = latestTurn(chats[id]);
         const body = JSON.parse(String(options?.body));
         if (body.expected_revision !== saved.revision)
           throw Object.assign(new Error("版本已变化"), { status: 409 });
-        saved = { ...turn.proposal.flow, revision: (saved.revision || 0) + 1 };
+        saved = { ...turn.proposal!.flow, revision: (saved.revision || 0) + 1 };
         turn.applied = structuredClone(saved);
         return structuredClone(saved);
       }
@@ -2060,7 +2078,7 @@ function concurrentAssistantApi(document = twoNodes()) {
     chats,
     finish(id: string) {
       const operation = pending[id];
-      const turn = chats[id].messages.at(-1);
+      const turn = latestTurn(chats[id]);
       const next = structuredClone(operation.request.flow);
       const nodeId = operation.request.selected_node_ids?.[0] || "source";
       next.nodes[nodeId].label = `${id} 的修改`;
@@ -2086,7 +2104,7 @@ function concurrentAssistantApi(document = twoNodes()) {
       operation.resolve(structuredClone(chats[id]));
     },
     fail(id: string) {
-      Object.assign(chats[id].messages.at(-1), {
+      Object.assign(latestTurn(chats[id]), {
         status: "failed",
         error: `${id} 模型暂时不可用`,
       });
@@ -2097,9 +2115,9 @@ function concurrentAssistantApi(document = twoNodes()) {
 
 describe("FlowForge persistent assistant", () => {
   it("restores messages and unsent text after remount and keeps chatting after apply", async () => {
-    let chat: any = { id: "chat-one", title: "持续会话", messages: [] };
+    const chat: FixtureChat = { id: "chat-one", title: "持续会话", messages: [] };
     let saved = structuredClone(flow);
-    const requests: any[] = [];
+    const requests: (AuthoringRequest & { chat_id?: string })[] = [];
     let otherConversationIsNewer = false;
     let releaseReply!: (value: unknown) => void;
     const baseApi = apiFor(saved);
@@ -2114,8 +2132,8 @@ describe("FlowForge persistent assistant", () => {
       if (url.endsWith("/experience")) return [];
       if (url === `/flowforge/flows/${flow.id}`) return structuredClone(saved);
       if (url.endsWith("/apply")) {
-        saved = { ...chat.messages.at(-1).proposal.flow, revision: 2 };
-        chat.messages.at(-1).applied = saved;
+        saved = { ...latestTurn(chat).proposal!.flow, revision: 2 };
+        latestTurn(chat).applied = saved;
         return saved;
       }
       if (url.endsWith("/messages")) {
@@ -2202,11 +2220,11 @@ describe("FlowForge persistent assistant", () => {
     );
     expect(requests[1].flow.revision).toBe(2);
     expect(requests).toHaveLength(2);
-    expect(chat.messages[0].applied.revision).toBe(2);
+    expect(chat.messages[0].applied?.revision).toBe(2);
   });
 
   it("checks each restored proposal against its own canvas and expert", async () => {
-    const chat: any = { id: "chat-baselines", title: "逐轮校验", messages: [] };
+    const chat: FixtureChat = { id: "chat-baselines", title: "逐轮校验", messages: [] };
     const baseApi = apiFor();
     const api = vi.fn(async (url: string, options?: RequestInit) => {
       if (url.endsWith("/conversations"))
@@ -2263,7 +2281,7 @@ describe("FlowForge persistent assistant", () => {
     });
     fireEvent.click(panel.getByRole("button", { name: "发送" }));
     await panel.findByText("方案 2");
-    expect(chat.messages[1].base_flow.nodes.model.inputs.prompt).toBe(
+    expect(chat.messages[1].base_flow!.nodes.model.inputs.prompt).toBe(
       "后来的手工修改",
     );
     let applyButtons = panel.getAllByRole("button", { name: "应用并保存" });
@@ -2305,10 +2323,10 @@ describe("FlowForge persistent assistant", () => {
     async (locale) => {
       language = locale;
       const text = (zh: string, en: string) => (locale === "zh" ? zh : en);
-      Object.assign((window as any).QwenPaw.host, { ReactMarkdown, remarkGfm });
-      const chat: any = { id: "quoted-chat", title: "节点讨论", messages: [] };
+      Object.assign(window.QwenPaw.host, { ReactMarkdown, remarkGfm });
+      const chat: FixtureChat = { id: "quoted-chat", title: "节点讨论", messages: [] };
       const other = { id: "other-chat", title: "另一段对话", messages: [] };
-      const requests: any[] = [];
+      const requests: (AuthoringRequest & { chat_id?: string })[] = [];
       const baseApi = apiFor(twoNodes());
       const api = vi.fn(async (url: string, options?: RequestInit) => {
         if (url.endsWith("/conversations"))

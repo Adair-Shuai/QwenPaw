@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Bot, Users } from "lucide-react";
 import type { AgentSummary } from "../../../api/types/agents";
 import { AgentStatusIndicator } from "../../../components/AgentStatusIndicator";
+import { AgentAvatar } from "../../../components/AgentAvatar";
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
 import type { AgentMentionMode } from "./agentMentionModes";
 
@@ -193,7 +194,7 @@ const AgentMentionPopup: React.FC<AgentMentionPopupProps> = ({
               status={agent.startup_status}
               enabled={agent.enabled}
             />
-            <Bot size={14} strokeWidth={2} />
+            <AgentAvatar id={agent.id} agent={agent} size={24} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div
                 style={{

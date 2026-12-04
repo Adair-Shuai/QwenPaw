@@ -90,6 +90,43 @@ describe("agentStore", () => {
     expect(mocks.listAgents).toHaveBeenCalledTimes(2);
   });
 
+  it("reuses the startup directory for the selector and refreshes on explicit requests", async () => {
+    const refresh = useAgentStore.getState().refreshAgents;
+    mocks.listAgents.mockResolvedValue({ agents: [mockAgent("default")] });
+    await refresh();
+    await refresh({ maxAgeMs: 3000 });
+    expect(mocks.listAgents).toHaveBeenCalledTimes(1);
+    await refresh({ force: true, maxAgeMs: 3000 });
+    expect(mocks.listAgents).toHaveBeenCalledTimes(2);
+  });
+
+  it("discards a late directory and reads fresh agents after the account changes", async () => {
+    const refresh = useAgentStore.getState().refreshAgents;
+    const tokenKey = "qwenpaw_auth_token";
+    const originalToken = localStorage.getItem(tokenKey);
+    let finish!: (value: { agents: AgentSummary[] }) => void;
+    mocks.listAgents
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ agents: [mockAgent("second")] });
+    try {
+      localStorage.setItem(tokenKey, "first-account");
+      const oldRequest = refresh();
+      localStorage.setItem(tokenKey, "second-account");
+      await refresh({ maxAgeMs: 3000 });
+      finish({ agents: [mockAgent("first")] });
+      await oldRequest;
+      expect(mocks.listAgents).toHaveBeenCalledTimes(2);
+      expect(useAgentStore.getState().agents).toEqual([mockAgent("second")]);
+    } finally {
+      if (originalToken === null) localStorage.removeItem(tokenKey);
+      else localStorage.setItem(tokenKey, originalToken);
+    }
+  });
+
   it("force refresh re-queries after an in-flight stale refresh", async () => {
     let resolveInitial!: (value: { agents: AgentSummary[] }) => void;
     mocks.listAgents

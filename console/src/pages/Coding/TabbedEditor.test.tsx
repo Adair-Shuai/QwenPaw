@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useEffect, type ComponentProps } from "react";
+import { useEffect, useRef, type ComponentProps } from "react";
 import TabbedEditor from "./TabbedEditor";
 import "../../components/Workspace/renderers/MarkdownRenderer";
 import { useCodingTabsStore } from "../../stores/codingTabsStore";
@@ -32,16 +32,17 @@ const clipboardMocks = vi.hoisted(() => ({
 vi.mock("../../monacoSetup", () => ({}));
 
 vi.mock("@monaco-editor/react", () => ({
-  default: ({
+  default: function MockEditor({
     value,
     onMount,
   }: {
     value: string;
     onMount?: (editor: unknown) => void;
-  }) => {
+  }) {
+    const initialOnMount = useRef(onMount);
     useEffect(() => {
       if (navigationMocks.enabled)
-        onMount?.({
+        initialOnMount.current?.({
           getModel: () => ({
             getLineCount: () => 80,
             getLineMaxColumn: () => 40,

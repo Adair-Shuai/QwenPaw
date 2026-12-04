@@ -394,7 +394,8 @@ vi.mock("@/api/modules/agent", () => ({
   TranscriptionError: class TranscriptionError extends Error {},
 }));
 
-vi.mock("@/api/config", () => ({
+vi.mock("@/api/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/config")>()),
   getApiUrl: mockGetApiUrl,
   getApiToken: vi.fn(() => ""),
 }));

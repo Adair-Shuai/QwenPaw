@@ -1,0 +1,380 @@
+.nav {
+  position: relative;
+  display: flex;
+  flex: 0 0 clamp(176px, 18vw, 244px);
+  min-width: 0;
+  min-height: 0;
+  color: var(--app-text);
+  background: var(--app-shell-bg);
+  border-inline-end: 1px solid var(--app-border-subtle);
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  padding: 12px 10px;
+  gap: 8px;
+  box-sizing: border-box;
+}
+.heading,
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.heading strong {
+  font-size: 14px;
+}
+.mobileToggle {
+  display: none;
+}
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.82fr;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--app-fill-subtle);
+}
+.nav button:not(:global(.ant-btn)) {
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.tabs button,
+.row,
+.contact,
+.mobileToggle {
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+}
+.tabs button {
+  font-size: 12px;
+  min-width: 0;
+  min-height: var(--app-hit-desktop, 32px);
+  padding: 2px;
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--app-surface);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 8%);
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.list > small {
+  display: block;
+  padding: 8px;
+  color: var(--app-text-secondary);
+}
+.row,
+.contact {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 8px;
+  padding: 9px 7px;
+  &:hover {
+    background: var(--app-fill-subtle);
+  }
+  &[aria-current="true"] {
+    background: var(--app-nav-selected-bg);
+  }
+  svg {
+    flex-shrink: 0;
+  }
+  > span:last-child {
+    min-width: 0;
+    flex: 1;
+  }
+  strong,
+  small {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  strong {
+    font-size: 13px;
+    font-weight: 550;
+  }
+  small {
+    font-size: 12px;
+    color: var(--app-text-secondary);
+  }
+}
+.contact {
+  padding: 6px;
+}
+.formField,
+.people {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+.people {
+  max-height: 42vh;
+  overflow: auto;
+}
+@media (max-width: 900px) {
+  .nav {
+    flex: 0 0 36px;
+  }
+  .mobileToggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: flex-start;
+    width: 36px;
+    padding: 8px 0;
+    font-size: 0;
+  }
+  .panel {
+    display: none;
+  }
+  .nav[data-expanded="true"] .panel {
+    position: absolute;
+    z-index: 12;
+    inset-block: 0;
+    inset-inline-start: 36px;
+    display: flex;
+    width: min(260px, 75vw);
+    background: var(--app-surface);
+    border-inline-end: 1px solid var(--app-border);
+    box-shadow: 6px 2px 20px rgb(0 0 0 / 10%);
+  }
+}
+.conclusion {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--app-border);
+  p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+:global([data-expert-directory-slot]) {
+  .nav {
+    flex: 1;
+    border: 0;
+  }
+  .mobileToggle {
+    display: none;
+  }
+  .panel {
+    display: flex;
+    padding: 0;
+  }
+}
+
+/* Shared identity and directory treatments for the optional expert layout. */
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 10px;
+  > [data-expert-avatar], > [data-expert-avatar] svg {
+    max-width: 100%;
+    max-height: 100%;
+  }
+  &[data-tone="group"] {
+    color: var(--app-text);
+    background: var(--app-surface);
+  }
+}
+.roleMark {
+  width: 86%;
+  height: 86%;
+  background-color: currentColor;
+  mask: center / contain no-repeat;
+}
+.memberChoice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.panel {
+  gap: 9px;
+}
+.heading {
+  padding: 4px 2px;
+}
+.heading strong {
+  font-size: 18px;
+  letter-spacing: -0.035em;
+}
+.heading :global(.ant-btn) {
+  border-radius: 7px;
+  font-size: 11px;
+}
+.tabs {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--app-text) 7%, var(--app-shell-bg));
+}
+.tabs button {
+  border-radius: 6px;
+}
+.searchBox:global(.ant-input-affix-wrapper) {
+  min-height: 31px;
+  padding-inline: 9px;
+  border-radius: 8px;
+}
+.listHeading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 13px 6px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+.historyDisclosure {
+  cursor: pointer;
+  padding: 7px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+.row {
+  gap: 9px;
+  padding: 9px 7px;
+  min-height: 54px;
+  border-radius: 9px;
+}
+.row[aria-current="true"] {
+  background: color-mix(in srgb, #4a9070 17%, var(--app-shell-bg));
+}
+.rowText {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.rowTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+.rowTop time {
+  flex: none;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text-secondary);
+}
+.row small {
+  font-size: 11px;
+}
+.contact {
+  min-height: 37px;
+  padding: 5px 7px;
+  gap: 8px;
+}
+.contact strong {
+  flex: 1;
+  min-width: 0;
+}
+.contact > span:last-child {
+  flex: none;
+}
+.contact .avatar,
+.memberList .avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+.conversationHeading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.headingText {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.headingText strong,
+.headingText small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.headingText strong {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--app-text);
+}
+.headingText small,
+.memberList small {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--app-text-secondary);
+}
+.memberList {
+  min-width: 175px;
+  max-height: 45vh;
+  overflow: auto;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.memberList li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 0;
+}
+.memberList small {
+  margin-inline-start: auto;
+}
+.headerButton {
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+}
+@media (max-width: 760px) {
+  .headingText strong {
+    font-size: 14px;
+  }
+  .conversationHeading {
+    gap: 5px;
+  }
+  .conversationHeading .avatar {
+    display: none;
+  }
+  .headerButton.headerButton {
+    width: 36px;
+    height: 36px;
+    padding-inline: 0;
+    justify-content: center;
+  }
+  .headerButton .headerButtonLabel {
+    display: none;
+  }
+}
+
+.composerMention {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  order: 1;
+  padding-inline: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--app-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}

@@ -170,6 +170,9 @@ const suites = {
     "src/plugins/usePluginLoader.test.ts",
     "src/plugins/hostUiDependencies.test.ts",
     "src/stores/sessionAttentionStore.test.ts",
+    "src/stores/agentStore.test.ts",
+    "src/pages/Chat/ChatRouteGate.test.tsx",
+    "src/pages/Chat/chatRoutePrefetch.test.ts",
     "src/stores/sessionListStore.test.ts",
     "src/styles/uiFontSizeCoverage.test.ts",
     "src/utils/communityAuthorization.test.ts",
@@ -217,7 +220,11 @@ const suites = {
     "src/features/thinking/SessionThinking.test.tsx",
     "src/features/thinking/SessionThinking.saving.test.tsx",
   ],
-  globalSearch: ["src/features/global-search/GlobalSearch.test.tsx"],
+  sessionHistoryFreshness: ["src/pages/Chat/tests/sessionCacheStaleness.test.ts"],
+  globalSearch: [
+    "src/features/global-search/GlobalSearch.test.tsx",
+    "src/features/global-search/messageSearchIndex.test.ts",
+  ],
   deploymentConfiguration: ["vite.config.test.ts"],
   skillImport: ["src/pages/Agent/Skills/useSkills.paths.test.ts"],
   turnFileDelivery: [
