@@ -48,6 +48,8 @@ GitHub Release 已公开而后续索引切换失败时，使用 `allow_published
 | UGSci、科研扩展、FlowForge、OpenUI、运行中心 | 选择插件 ID，使用插件清单版本，只构建所选扩展。签名组件面向已有安装。市场上架另走插件流程；FlowForge 也有同时更新两种渠道的专用入口。 |
 | Python、Node、Java 运行时、Python 依赖、NeqSim、OfficeCLI、Computer Use 辅助程序 | 选择对应组件并提供目标平台可信的 Desktop Build run ID，只暂存、验包和发布选中层。Python 依赖沿用内容摘要版本。 |
 
+例如，已部署新指纹的桌面版本若为 `v2.3.1-beta.4`，可先用 `release_version=v2.3.1-beta.4`、`component_id=backend`、`component_version=2.3.1b4.post1` 验证第一个 Python 补丁。下一次同基线修复递增为 `.post2`，避免占用下一个桌面版本号。
+
 两个平台都选择时，先备齐并回读两侧不可变产物，再切换更新指针。逐平台发布只改变所选平台。相同组件版本不能改写成另一份内容。客户端沿用“检查更新”、差量下载与签名全量恢复。
 
 首次部署时，将工作流、脚本、对应产品源码和用例一起同步到默认发布分支，先发一次包含新宿主指纹和启动握手的完整桌面版。此后普通聊天页面改动随 `backend` 交付。原生壳实际嵌入的启动页、共享翻译、启动资源和依赖锁有变化时仍须完整桌面升级。
