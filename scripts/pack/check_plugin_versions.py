@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify immutable plugin release artifacts."""
+"""Verify plugin versions against built and published artifacts."""
 
 from __future__ import annotations
 
@@ -18,7 +18,11 @@ import zipfile
 
 from packaging.version import Version
 
-from generate_plugin_metadata import KIND_DIRS, content_digest, _format_size
+from generate_plugin_metadata import (
+    KIND_DIRS,
+    _format_size,
+    content_digest,
+)
 
 
 def _packing(root):
@@ -67,6 +71,58 @@ def _archive_identity(payload, kind):
         return record
 
 
+def _plugin_archives(root):
+    for path in sorted(root.rglob("*.zip")):
+        kind = path.parent.parent.name
+        if kind in KIND_DIRS:
+            yield path, kind
+
+
+def _archive_versions(root):
+    plugins = {}
+    for path, kind in _plugin_archives(root):
+        try:
+            record = _archive_identity(path.read_bytes(), kind)
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            zipfile.BadZipFile,
+        ) as exc:
+            raise ValueError(f"Invalid plugin archive {path}: {exc}") from exc
+        key = (kind, record["plugin_id"])
+        if key in plugins:
+            raise ValueError(
+                f"Duplicate plugin archive for {'/'.join(key)} in {root}"
+            )
+        plugins[key] = (Version(record["version"]), record["content_sha256"])
+    if not plugins:
+        raise ValueError(f"No plugin ZIPs found in {root}")
+    return plugins
+
+
+def compare_release_archives(base_root: Path, candidate_root: Path) -> None:
+    """Check built plugin ZIPs without contacting OSS."""
+    baseline = _archive_versions(base_root)
+    candidate = _archive_versions(candidate_root)
+    conflicts = []
+    for kind, plugin_id in sorted(baseline.keys() & candidate.keys()):
+        old_version, old_digest = baseline[kind, plugin_id]
+        new_version, new_digest = candidate[kind, plugin_id]
+        if new_version < old_version:
+            reason = "version decreased"
+        elif new_version == old_version and new_digest != old_digest:
+            reason = "content changed without a bump"
+        else:
+            continue
+        conflicts.append(
+            f"{kind}/{plugin_id} ({old_version} -> {new_version}): {reason}"
+        )
+    if conflicts:
+        raise ValueError("\n".join(conflicts))
+
+
 def _mcp_wheel_payload(wheel):
     """Use the same identity for the market ZIP and the inert wheel resource."""
     prefix = "qwenpaw/plugins/bundled/optional/mcp/"
@@ -89,6 +145,30 @@ def _mcp_wheel_payload(wheel):
     return buffer.getvalue()
 
 
+def _legacy_channel_host(wheel):
+    metadata_names = [
+        name
+        for name in wheel.namelist()
+        if name.endswith(".dist-info/METADATA")
+    ]
+    if len(metadata_names) == 1:
+        metadata = BytesParser().parsebytes(
+            wheel.read(metadata_names[0])
+        )
+        if metadata.get("Name", "").lower() == "qwenpaw":
+            if (
+                Version(metadata["Version"])
+                >= Version("2.3.0b1")
+                or "qwenpaw/plugins/official_channel_catalog.py"
+                in wheel.namelist()
+            ):
+                raise ValueError(
+                    "Bundled channel index missing"
+                )
+            return True
+    return False
+
+
 def _release_candidates(root, project_root):
     candidates = []
     legacy_host = False
@@ -97,10 +177,8 @@ def _release_candidates(root, project_root):
         candidates.append((_archive_identity(payload, kind), payload, path))
 
     if root.is_dir():
-        for path in sorted(root.rglob("*.zip")):
-            kind = path.parent.parent.name
-            if kind in KIND_DIRS:
-                add(path.read_bytes(), kind, path)
+        for path, kind in _plugin_archives(root):
+            add(path.read_bytes(), kind, path)
         for path in sorted(root.rglob("*.whl")):
             with zipfile.ZipFile(path) as wheel:
                 mcp = _mcp_wheel_payload(wheel)
@@ -108,26 +186,7 @@ def _release_candidates(root, project_root):
                     add(mcp, "protocol")
                 index_name = "qwenpaw/official_channels/index.json"
                 if index_name not in wheel.namelist():
-                    metadata_names = [
-                        name
-                        for name in wheel.namelist()
-                        if name.endswith(".dist-info/METADATA")
-                    ]
-                    if len(metadata_names) == 1:
-                        metadata = BytesParser().parsebytes(
-                            wheel.read(metadata_names[0])
-                        )
-                        if metadata.get("Name", "").lower() == "qwenpaw":
-                            if (
-                                Version(metadata["Version"])
-                                >= Version("2.3.0b1")
-                                or "qwenpaw/plugins/official_channel_catalog.py"
-                                in wheel.namelist()
-                            ):
-                                raise ValueError(
-                                    "Bundled channel index missing"
-                                )
-                            legacy_host = True
+                    legacy_host = _legacy_channel_host(wheel) or legacy_host
                     continue
                 index = json.loads(wheel.read(index_name))
                 for row in index["plugins"]:
@@ -191,6 +250,29 @@ def check_release(
         history = json.loads(raw) if raw is not None else {}
         if not isinstance(history, dict):
             raise ValueError("Invalid published plugin index")
+    identities, public = _release_identities(candidates, identity_prefix, store)
+    if dry_run:
+        print(
+            f"Verified {len(identities)} plugin release identities (dry run)"
+        )
+        return
+    if store is None:
+        raise ValueError("Release identity store is required")
+    for key, record in identities.items():
+        payload = json.dumps(
+            record, sort_keys=True, separators=(",", ":")
+        ).encode()
+        actual = store.create(key, payload)
+        if json.loads(actual) != record:
+            raise ValueError(
+                f"{record['plugin_id']}: concurrent version content conflict"
+            )
+    if publish:
+        _publish_plugin_archives(artifacts_root, public, store, history)
+    print(f"Verified {len(identities)} immutable plugin release identities")
+
+
+def _release_identities(candidates, identity_prefix, store):
     identities = {}
     public = []
     for record, payload, path in candidates:
@@ -219,57 +301,43 @@ def check_release(
                     f"{identity}: existing artifact has different content"
                 )
             public.append((path, object_key, record, old_zip or payload))
-    if dry_run:
-        print(
-            f"Verified {len(identities)} plugin release identities (dry run)"
-        )
-        return
-    if store is None:
-        raise ValueError("Release identity store is required")
-    for key, record in identities.items():
-        payload = json.dumps(
-            record, sort_keys=True, separators=(",", ":")
-        ).encode()
-        actual = store.create(key, payload)
-        if json.loads(actual) != record:
+    return identities, public
+
+
+def _publish_plugin_archives(artifacts_root, public, store, history):
+    indexes = []
+    for path in artifacts_root.rglob("index.json"):
+        index = json.loads(path.read_text())
+        if index.get("product") == "plugins":
+            indexes.append((path, index))
+    for path, key, record, payload in public:
+        actual = store.create(key, payload, public=True)
+        if _archive_identity(actual, record["kind"]) != record:
             raise ValueError(
-                f"{record['plugin_id']}: concurrent version content conflict"
+                f"{record['plugin_id']}: concurrent artifact content conflict"
             )
-    if publish:
-        indexes = []
-        for path in artifacts_root.rglob("index.json"):
-            index = json.loads(path.read_text())
-            if index.get("product") == "plugins":
-                indexes.append((path, index))
-        for path, key, record, payload in public:
-            actual = store.create(key, payload, public=True)
-            if _archive_identity(actual, record["kind"]) != record:
-                raise ValueError(
-                    f"{record['plugin_id']}: concurrent artifact content conflict"
+        # Preserve the real published ZIP's integrity metadata on retries.
+        path.write_bytes(actual)
+        for _, index in indexes:
+            entry = index.get("files", {}).get(path.stem)
+            if entry is not None:
+                entry.update(
+                    sha256=hashlib.sha256(actual).hexdigest(),
+                    size_bytes=len(actual),
+                    size=_format_size(len(actual)),
                 )
-            # Preserve the real published ZIP's integrity metadata on retries.
-            path.write_bytes(actual)
-            for _, index in indexes:
-                entry = index.get("files", {}).get(path.stem)
-                if entry is not None:
-                    entry.update(
-                        sha256=hashlib.sha256(actual).hexdigest(),
-                        size_bytes=len(actual),
-                        size=_format_size(len(actual)),
-                    )
-        for path, index in indexes:
-            path.write_text(
-                json.dumps(index, indent=2) + "\n", encoding="utf-8"
-            )
-        (artifacts_root / ".published-index.json").write_text(
-            json.dumps(history, indent=2) + "\n",
-            encoding="utf-8",
+    for path, index in indexes:
+        path.write_text(
+            json.dumps(index, indent=2) + "\n", encoding="utf-8"
         )
-    print(f"Verified {len(identities)} immutable plugin release identities")
+    (artifacts_root / ".published-index.json").write_text(
+        json.dumps(history, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
-class OSSStore:
-    """CI-only adapter. Missing keys are distinct from authorization failures."""
+class CatalogStore:
+    """Read and update catalog objects without bucket-administration access."""
 
     def __init__(self, bucket_name):
         import oss2
@@ -286,16 +354,23 @@ class OSSStore:
             endpoint,
             bucket_name,
         )
-        self._versioned = self.bucket.get_bucket_versioning().status in {
-            "Enabled",
-            "Suspended",
-        }
 
     def read(self, key):
         try:
             return self.bucket.get_object(key).read()
         except self.oss.exceptions.NoSuchKey:
             return None
+
+
+class OSSStore(CatalogStore):
+    """Publish immutable artifacts using the bucket versioning policy."""
+
+    def __init__(self, bucket_name):
+        super().__init__(bucket_name)
+        self._versioned = self.bucket.get_bucket_versioning().status in {
+            "Enabled",
+            "Suspended",
+        }
 
     def create(self, key, data, *, public=False):
         headers = {}
@@ -331,6 +406,9 @@ class OSSStore:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    compare = commands.add_parser("compare-release-archives")
+    compare.add_argument("--base-root", type=Path, required=True)
+    compare.add_argument("--candidate-root", type=Path, required=True)
     release = commands.add_parser("release")
     release.add_argument("--artifacts-root", type=Path, required=True)
     release.add_argument("--project-root", type=Path)
@@ -338,28 +416,50 @@ def main():
         "--identity-prefix", default="metadata/plugins/release-identities"
     )
     release.add_argument(
-        "--bucket", default=os.environ.get("OSS_BUCKET", "qwenpaw-download")
+        "--bucket", default=os.environ.get("OSS_BUCKET", "ugsci-download")
     )
-    release.add_argument("--publish", action="store_true")
+    mode = release.add_mutually_exclusive_group()
+    mode.add_argument("--publish", action="store_true")
+    mode.add_argument("--check-only", action="store_true")
     release.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    if args.command == "compare-release-archives":
+        try:
+            compare_release_archives(args.base_root, args.candidate_root)
+        except (OSError, ValueError) as exc:
+            print(f"::error::{exc}", file=sys.stderr)
+            return 1
+        return 0
+    bucket = args.bucket
+    access_key_id = os.environ.get("OSS_ACCESS_KEY_ID")
+    offline = args.dry_run and not access_key_id
+    if args.check_only:
+        access_key_secret = os.environ.get("OSS_ACCESS_KEY_SECRET")
+        offline = offline and not access_key_secret
+        if not offline and not (
+            access_key_id
+            and access_key_secret
+            and os.environ.get("OSS_ENDPOINT")
+        ):
+            release.error("OSS credentials are required for preflight")
+        if offline:
+            print(
+                "Read-only plugin preflight (offline; OSS history not checked)"
+            )
+        else:
+            print("Read-only plugin preflight against OSS")
     try:
-        store = (
-            None
-            if args.dry_run and not os.environ.get("OSS_ACCESS_KEY_ID")
-            else lambda: OSSStore(args.bucket)
-        )
         check_release(
             args.artifacts_root,
-            store,
+            None if offline else lambda: OSSStore(bucket),
             project_root=args.project_root,
             identity_prefix=args.identity_prefix,
             publish=args.publish,
-            dry_run=args.dry_run,
+            dry_run=args.dry_run or args.check_only,
             baseline=json.loads(
                 Path(__file__)
                 .with_name("channel_release_baseline.json")
-                .read_text()
+                .read_text(encoding="utf-8")
             ),
         )
     except (

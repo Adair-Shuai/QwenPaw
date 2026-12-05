@@ -1,0 +1,84 @@
+name: Verify image tools against installed desktop
+
+on:
+  workflow_call:
+    inputs:
+      plugin_id:
+        required: true
+        type: string
+    outputs:
+      selected_sha256:
+        value: ${{ jobs.pack.outputs.selected_sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    outputs:
+      selected_sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r scripts/pack/channel-contract-requirements.txt
+      - id: pack
+        env:
+          SELECTED: ${{ inputs.plugin_id }}
+        run: |
+          set -euo pipefail
+          mkdir verify-zips
+          for id in gpt-image2-tool qwen-image-tool; do
+            python scripts/pack/generate_plugin_metadata.py --plugins-root plugins --dist "pack/$id" --metadata-out "pack/$id/index.json" --cdn-prefix /files/plugins --exclude-apps --only "$id"
+            python scripts/pack/upload_plugin_artifacts.py --check --root "pack/$id" --bucket validation --reject-apps --expect-id "$id"
+            cp pack/"$id"/tool/"$id"/*.zip verify-zips/
+          done
+          sha256sum verify-zips/"$SELECTED"-*.zip | awk '{print "sha256=" $1}' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-client-inputs
+          path: verify-zips/*.zip
+          if-no-files-found: error
+  verify:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            machine: amd64
+          - runner: macos-15
+            machine: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: fc3c7358a1a295fdcd5299f0537fcb36c2d0fb4e
+          path: host
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-client-inputs
+          path: verify-zips
+      - name: Install released desktop dependencies and exercise the four registered tools
+        shell: pwsh
+        env:
+          EXPECTED_MACHINE: ${{ matrix.machine }}
+        run: |
+          python -c "import os,platform; assert platform.machine().lower() == os.environ['EXPECTED_MACHINE'], platform.machine()"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install --no-deps --require-hashes -r host/requirements-desktop.lock
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install --no-deps ./host
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PYTHONPATH = (Resolve-Path host/src).Path
+          $zips = @(Get-ChildItem verify-zips -Filter '*.zip' | ForEach-Object FullName)
+          python scripts/pack/verify_image_tools_on_host.py --host-src $env:PYTHONPATH --expected-version 2.3.1b3 @zips
