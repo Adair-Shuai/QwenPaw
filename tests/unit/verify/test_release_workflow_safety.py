@@ -2487,7 +2487,7 @@ def test_standalone_host_verification_precedes_oss_upload():
     upload = names.index("Upload immutable component artifacts first")
     assert resolve < checkout < verify < upload
     assert all(
-        steps[n]["if"] == "inputs.upload_to_oss || inputs.component_id"
+        steps[n]["if"] == "inputs.upload_to_oss || env.SELECTED_COMPONENT != ''"
         for n in (resolve, checkout, verify)
     )
     assert (

@@ -10,6 +10,7 @@ concurrency:
   # Serialize independent market index updates.
   group: oss-production-metadata
   cancel-in-progress: false
+  queue: max
 
 env:
   PLUGIN_DIR: plugins/apps/qwenpaw-creator

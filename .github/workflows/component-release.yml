@@ -55,10 +55,10 @@ on:
   workflow_dispatch:
     inputs:
       component_id:
-        description: "Single signed component (empty builds the existing group)"
+        description: "Single signed component or the complete group"
         type: choice
-        default: ""
-        options: ["", backend, python-runtime, python-packages, java-runtime, node-runtime, neqsim, officecli, computer-use-helper, ugsci, ugsci_research, flowforge, qwenpaw-openui, qwenpaw-run-center]
+        default: all
+        options: [all, backend, python-runtime, python-packages, java-runtime, node-runtime, neqsim, officecli, computer-use-helper, ugsci, ugsci_research, flowforge, qwenpaw-openui, qwenpaw-run-center]
       component_version:
         description: "New directory component version (required for source-only backend, omit for python-packages)"
         type: string
@@ -126,7 +126,7 @@ jobs:
         target: ${{ fromJSON((inputs.target == '' || inputs.target == 'all') && '["windows-x86_64","macos-aarch64"]' || format('["{0}"]', inputs.target)) }}
     runs-on: ubuntu-latest
     env:
-      SELECTED_COMPONENT: ${{ inputs.component_id }}
+      SELECTED_COMPONENT: ${{ inputs.component_id != 'all' && inputs.component_id || '' }}
       COMPONENT_VERSION: ${{ inputs.component_version }}
       COMPONENT_BASE_URL: ${{ vars.COMPONENT_BASE_URL || 'https://ugsci-download.oss-cn-beijing.aliyuncs.com' }}
       # This must stay byte-for-byte aligned with the trust root embedded in
@@ -149,7 +149,6 @@ jobs:
       - name: Select component source
         id: plan
         env:
-          SELECTED: ${{ inputs.component_id }}
           INCLUDE_DESKTOP: ${{ inputs.include_desktop_components }}
           WINDOWS_RUN: ${{ inputs.windows_desktop_artifacts_run_id }}
           MACOS_RUN: ${{ inputs.macos_desktop_artifacts_run_id }}
@@ -158,14 +157,14 @@ jobs:
             windows-x86_64) DESKTOP_RUN="$WINDOWS_RUN" ;;
             macos-aarch64) DESKTOP_RUN="$MACOS_RUN" ;;
           esac
-          case "$SELECTED" in
+          case "$SELECTED_COMPONENT" in
             backend) if [ -n "$DESKTOP_RUN" ]; then mode=desktop; else mode=backend; fi ;;
             python-runtime|python-packages|java-runtime|node-runtime|neqsim|officecli|computer-use-helper) mode=desktop ;;
             ugsci|ugsci_research|flowforge|qwenpaw-openui|qwenpaw-run-center) mode=plugins ;;
             "") if [ "$INCLUDE_DESKTOP" = true ]; then mode=desktop; else mode=plugins; fi ;;
-            *) echo "::error::Unknown signed component: $SELECTED"; exit 1 ;;
+            *) echo "::error::Unknown signed component: $SELECTED_COMPONENT"; exit 1 ;;
           esac
-          if [ -n "$COMPONENT_VERSION" ] && { [ "$mode" = plugins ] || [ -z "$SELECTED" ] || [ "$SELECTED" = python-packages ]; }; then
+          if [ -n "$COMPONENT_VERSION" ] && { [ "$mode" = plugins ] || [ -z "$SELECTED_COMPONENT" ] || [ "$SELECTED_COMPONENT" = python-packages ]; }; then
             echo "::error::Only a selected versioned directory component accepts component_version"; exit 1
           fi
           if [ "$mode" = backend ] && [ -z "$COMPONENT_VERSION" ]; then
@@ -174,7 +173,7 @@ jobs:
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
       - name: Resolve current desktop release for this platform
-        if: inputs.upload_to_oss || inputs.component_id
+        if: inputs.upload_to_oss || env.SELECTED_COMPONENT != ''
         id: published-desktop
         env:
           OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
@@ -196,7 +195,7 @@ jobs:
           PY
 
       - name: Check out the advertised desktop sources
-        if: inputs.upload_to_oss || inputs.component_id
+        if: inputs.upload_to_oss || env.SELECTED_COMPONENT != ''
         uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ steps.published-desktop.outputs.tag }}
@@ -452,7 +451,7 @@ jobs:
             -k '${{ secrets.OSS_ACCESS_KEY_SECRET }}' -L CH
 
       - name: Verify standalone release against the published desktop host
-        if: inputs.upload_to_oss || inputs.component_id
+        if: inputs.upload_to_oss || env.SELECTED_COMPONENT != ''
         env:
           OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
           COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
@@ -476,7 +475,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ (inputs.component_id || !inputs.include_desktop_components || inputs.upload_to_oss) && 'standalone-component' || 'component-release' }}-${{ matrix.target }}
+          name: ${{ (env.SELECTED_COMPONENT != '' || !inputs.include_desktop_components || inputs.upload_to_oss) && 'standalone-component' || 'component-release' }}-${{ matrix.target }}
           path: component-release/
           overwrite: true
           if-no-files-found: error

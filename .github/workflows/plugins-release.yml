@@ -16,6 +16,7 @@ on:
 concurrency:
   group: oss-production-metadata
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: write

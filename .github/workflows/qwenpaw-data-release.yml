@@ -15,6 +15,7 @@ concurrency:
   # Shared with plugins-release.yml so index merges never run concurrently.
   group: oss-production-metadata
   cancel-in-progress: false
+  queue: max
 
 env:
   PLUGIN_DIR: plugins/apps/qwenpaw-data
