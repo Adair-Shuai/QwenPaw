@@ -172,7 +172,11 @@ describe("AppCenter update lifecycle", () => {
           restart_required: false,
         });
       }
-      if (url.endsWith("/frontend_plugin"))
+      if (
+        new URL(url, window.location.origin).pathname.endsWith(
+          "/frontend_plugin",
+        )
+      )
         return json([
           {
             id: "demo",

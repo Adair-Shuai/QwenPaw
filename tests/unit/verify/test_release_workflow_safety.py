@@ -824,7 +824,7 @@ def test_windows_native_ui_verification_survives_missing_cdp() -> None:
         REPO_ROOT / "scripts" / "verify" / "launch_tauri_windows.ps1"
     ).read_text(encoding="utf-8")
 
-    assert "if ($env:CDP_URL) {" in action
+    assert "if (-not [string]::IsNullOrWhiteSpace($env:CDP_URL)) {" in action
     assert '$verifyArgs += @("--cdp-url", $env:CDP_URL)' in action
     assert 'throw "CDP is required' not in launcher
     assert '$cdpUrl = ""' in launcher

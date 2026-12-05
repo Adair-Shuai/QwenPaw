@@ -77,7 +77,11 @@ describe("background plugin UI synchronization", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       if (!online) throw new Error("offline");
       const url = String(input);
-      if (url.endsWith("/frontend_plugin")) {
+      if (
+        new URL(url, window.location.origin).pathname.endsWith(
+          "/frontend_plugin",
+        )
+      ) {
         return Response.json(
           enabled
             ? [
@@ -216,7 +220,9 @@ describe("background plugin UI synchronization", () => {
       finish = done;
     });
     vi.mocked(fetch).mockImplementation(async (input) =>
-      String(input).endsWith("/frontend_plugin")
+      new URL(String(input), window.location.origin).pathname.endsWith(
+        "/frontend_plugin",
+      )
         ? manifest
         : Response.json({ state: "ready" }),
     );

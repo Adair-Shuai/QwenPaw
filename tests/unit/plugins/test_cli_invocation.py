@@ -1285,6 +1285,8 @@ def test_cli_cleanup_keeps_memory_implementations_unloaded(tmp_path):
 
     import qwenpaw
 
+    from .timing import WAIT_TIMEOUT
+
     plugin = tmp_path / "plugins" / "import-boundary"
     plugin.mkdir(parents=True)
     (tmp_path / "config.json").write_text("{}", encoding="utf-8")
@@ -1312,7 +1314,8 @@ def build(call):
     @click.option('--fail', is_flag=True)
     def status(fail):
         click.echo('ready')
-        print('Plugin callback reached its end', file=sys.__stderr__, flush=True)
+        print('Plugin callback reached its end',
+              file=sys.__stderr__, flush=True)
         if fail:
             raise click.ClickException('requested failure')
     return status
@@ -1333,7 +1336,8 @@ from time import monotonic
 started_at = monotonic()
 
 def report(phase):
-    print(f"{monotonic() - started_at:.2f}s {phase}", file=sys.stderr, flush=True)
+    elapsed = monotonic() - started_at
+    print(f"{elapsed:.2f}s {phase}", file=sys.stderr, flush=True)
 
 report("Importing the CLI")
 sys.path.insert(0, sys.argv[1])

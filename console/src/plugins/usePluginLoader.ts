@@ -437,7 +437,14 @@ function loadFrontendPlugin(
       options.expectedType === "app" ? pluginId : undefined,
     );
     const plugin = plugins.find((item) => item.id === pluginId);
-    if (options.expectedType === "app") requirePawAppFrontend(pluginId, plugin);
+    if (options.expectedType === "app") {
+      try {
+        requirePawAppFrontend(pluginId, plugin);
+      } catch (error) {
+        clearRuntime(pluginId);
+        throw error;
+      }
+    }
     if (plugin && isHarnessFrontend(plugin))
       await refreshHarnessCatalog().catch(() => {});
     if (!plugin || !canExecute(plugin)) {

@@ -404,8 +404,9 @@ export function toDisplayUrl(url: string | undefined): string {
   // them through filePreviewUrl would corrupt the URL and break rendering
   // of historical messages on session reload.
   if (url.startsWith("data:")) return url;
-  if (url.startsWith("file://")) url = url.replace("file://", "");
-  return chatApi.filePreviewUrl(url.startsWith("/") ? url : `/${url}`);
+  // Legacy console attachments use /media/ as a workspace-relative URL.
+  // Native file URLs and drive paths are normalized by the preview API.
+  return chatApi.filePreviewUrl(url.startsWith("/media/") ? url.slice(1) : url);
 }
 
 function resolveContentItemUrl(

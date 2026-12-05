@@ -29,22 +29,44 @@ jobs:
           python -m pip install --upgrade "pip>=26.2.2"
           python -m pip install --upgrade "certifi>=2026.10.19"
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
       - name: Set up Node (for console build)
         uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: "npm"
-          cache-dependency-path: console/package-lock.json
+          cache: "pnpm"
+          cache-dependency-path: console/pnpm-lock.yaml
 
       - name: Build console frontend
         run: |
-          cd console && npm ci && npm run build
+          cd console && pnpm install --frozen-lockfile && pnpm run build
 
       - name: Copy console build into package
         run: |
           rm -rf src/qwenpaw/console/*
           mkdir -p src/qwenpaw/console
           cp -R console/dist/* src/qwenpaw/console/
+
+      - name: Build and stage bundled OpenUI runtime
+        shell: bash
+        run: |
+          npm --prefix plugins/bundle/qwenpaw-openui/frontend ci
+          npm --prefix plugins/bundle/qwenpaw-openui/frontend test
+          python scripts/pack-tauri/stage_bundled_plugins.py --repo . --dest .codex-tmp/wheel-plugin-stage
+          cp -R .codex-tmp/wheel-plugin-stage/qwenpaw-openui src/qwenpaw/plugins_bundle/
+          test -s src/qwenpaw/plugins_bundle/qwenpaw-openui/dist/index.js
+          test -s src/qwenpaw/plugins_bundle/qwenpaw-openui/dist/system-prompt.txt
+
+      - name: Build bundled Run Center frontend
+        run: |
+          npm --prefix plugins/bundle/qwenpaw-run-center/ui ci
+          npm --prefix plugins/bundle/qwenpaw-run-center/ui run build
+          python scripts/sync_run_center_bundle.py --sync
+          test -s src/qwenpaw/plugins_bundle/qwenpaw-run-center/ui/dist/index.js
 
       - name: Bundle docs into package
         run: |

@@ -117,7 +117,11 @@ describe("frontend plugin loader", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (url) => {
         const path = String(url);
-        if (path.endsWith("/frontend_plugin")) {
+        if (
+          new URL(path, window.location.origin).pathname.endsWith(
+            "/frontend_plugin",
+          )
+        ) {
           return jsonResponse([
             {
               ...plugin("active-harness", "general"),
@@ -208,7 +212,7 @@ describe("frontend plugin loader", () => {
     );
 
     await expect(loadPawApp("notes")).rejects.toThrow(
-      "PawApp frontend plugin not found",
+      "PawApp frontend plugin is unavailable: notes",
     );
   });
 
@@ -361,7 +365,9 @@ describe("frontend plugin loader", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (url) =>
-        String(url).endsWith("/frontend_plugin")
+        new URL(String(url), window.location.origin).pathname.endsWith(
+          "/frontend_plugin",
+        )
           ? jsonResponse([plugin("broken", "app")])
           : new Response("bundle"),
       );
@@ -423,7 +429,9 @@ describe("frontend plugin loader", () => {
         )}`,
     );
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
-      String(url).endsWith("/frontend_plugin")
+      new URL(String(url), window.location.origin).pathname.endsWith(
+        "/frontend_plugin",
+      )
         ? jsonResponse([plugin("notes", "app")])
         : new Response("bundle"),
     );
@@ -526,7 +534,9 @@ describe("frontend plugin loader", () => {
         }),
       )
       .mockImplementation(async (url) =>
-        String(url).endsWith("/frontend_plugin")
+        new URL(String(url), window.location.origin).pathname.endsWith(
+          "/frontend_plugin",
+        )
           ? jsonResponse([plugin("notes", "app")])
           : new Response("bundle"),
       );
