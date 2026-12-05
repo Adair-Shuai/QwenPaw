@@ -1,0 +1,114 @@
+{
+  "samples_ms": {
+    "candidate": [
+      {
+        "first_row": 4204,
+        "contacts": 21,
+        "history": 14,
+        "group_dialog": 42,
+        "transcript": 379,
+        "workspace": 76
+      },
+      {
+        "first_row": 1904,
+        "contacts": 22,
+        "history": 13,
+        "group_dialog": 42,
+        "transcript": 388,
+        "workspace": 75
+      },
+      {
+        "first_row": 1997,
+        "contacts": 22,
+        "history": 22,
+        "group_dialog": 46,
+        "transcript": 412,
+        "workspace": 79
+      },
+      {
+        "first_row": 2064,
+        "contacts": 21,
+        "history": 14,
+        "group_dialog": 43,
+        "transcript": 416,
+        "workspace": 77
+      },
+      {
+        "first_row": 2159,
+        "contacts": 20,
+        "history": 14,
+        "group_dialog": 46,
+        "transcript": 419,
+        "workspace": 81
+      }
+    ],
+    "baseline": [
+      {
+        "first_row": 4525,
+        "contacts": 18,
+        "history": 26,
+        "group_dialog": 42,
+        "transcript": 413,
+        "workspace": 74
+      },
+      {
+        "first_row": 2146,
+        "contacts": 22,
+        "history": 14,
+        "group_dialog": 43,
+        "transcript": 465,
+        "workspace": 82
+      },
+      {
+        "first_row": 1932,
+        "contacts": 20,
+        "history": 13,
+        "group_dialog": 43,
+        "transcript": 404,
+        "workspace": 81
+      },
+      {
+        "first_row": 2103,
+        "contacts": 19,
+        "history": 13,
+        "group_dialog": 41,
+        "transcript": 372,
+        "workspace": 71
+      },
+      {
+        "first_row": 1909,
+        "contacts": 23,
+        "history": 14,
+        "group_dialog": 43,
+        "transcript": 406,
+        "workspace": 75
+      }
+    ]
+  },
+  "median_ms": {
+    "candidate": {
+      "first_row": 2064,
+      "contacts": 21,
+      "history": 14,
+      "group_dialog": 43,
+      "transcript": 412,
+      "workspace": 77
+    },
+    "baseline": {
+      "first_row": 2103,
+      "contacts": 20,
+      "history": 14,
+      "group_dialog": 43,
+      "transcript": 406,
+      "workspace": 75
+    }
+  },
+  "limits_ms": {
+    "first_row": 2523.6,
+    "contacts": 52,
+    "history": 46,
+    "group_dialog": 75,
+    "transcript": 487.2,
+    "workspace": 107
+  }
+}
