@@ -618,7 +618,10 @@ jobs:
       - name: Verify candidate with shipped desktop updater
         shell: bash
         run: |
-          python -m pip install packaging cryptography httpx python-dotenv
+          sed -En 's/^(packaging|cryptography|httpx|python-dotenv|pyyaml)(==[0-9A-Za-z.+-]+).*/\1\2/p' \
+            published-desktop/requirements-desktop.lock > "$RUNNER_TEMP/client-requirements.txt"
+          test "$(wc -l < "$RUNNER_TEMP/client-requirements.txt")" -eq 5
+          python -m pip install -r "$RUNNER_TEMP/client-requirements.txt"
           python scripts/pack-tauri/verify_installed_component_upgrade.py \
             --desktop-source published-desktop --release candidate-release \
             --target "$NATIVE_TARGET" --component "$SELECTED_COMPONENT" --base-url "$COMPONENT_BASE_URL"

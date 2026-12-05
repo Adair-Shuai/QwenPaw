@@ -1163,6 +1163,7 @@ def test_installed_client_preserves_user_import_and_rejects_tampered_update(
     import random
     import shutil
     import httpx
+    monkeypatch.syspath_prepend(str(ROOT / "src"))
     from qwenpaw import distribution
     from qwenpaw.components import update
     from verify_installed_component_upgrade import verify_upgrade, local_object
@@ -1176,7 +1177,7 @@ def test_installed_client_preserves_user_import_and_rejects_tampered_update(
     monkeypatch.setattr(update, "detect_target", lambda: target)
     for setting in ("QWENPAW_WORKING_DIR", "QWENPAW_COMPONENT_PROTOCOL",
                     "QWENPAW_TAURI_RESOURCE_DIR", "QWENPAW_HOST_FINGERPRINT"):
-        monkeypatch.delenv(setting, raising=False)
+        monkeypatch.setenv(setting, "")
     release = tmp_path / "new"
     old = tmp_path / "old"
     for sequence, output in enumerate([old, release], start=1):
