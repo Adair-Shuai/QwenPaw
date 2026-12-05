@@ -452,7 +452,7 @@ def test_resumed_artifacts_must_match_release_commit_and_metadata() -> None:
         ".github/workflows/desktop-build.yml|.github/workflows/release.yml"
         in components
     )
-    assert "Desktop artifacts cannot cross product change" in components
+    assert "python scripts/pack/verify_desktop_artifact_reuse.py" in components
     assert 'expected_job="build-desktop / ${expected_job}"' in components
 
 
@@ -2104,3 +2104,203 @@ def test_application_version_preparation_commits_and_repacks_real_artifact(
         ],
     )
     assert json.loads(published_manifest)["version"] == "1.0.1"
+
+
+def test_standalone_host_verification_precedes_oss_upload():
+    steps = yaml.safe_load(_workflow("component-release.yml"))["jobs"][
+        "build-components"
+    ]["steps"]
+    names = [s.get("name") for s in steps]
+    resolve = names.index("Resolve current desktop release for this platform")
+    checkout = names.index("Check out the advertised desktop sources")
+    verify = names.index(
+        "Verify standalone release against the published desktop host",
+    )
+    upload = names.index("Upload immutable component artifacts first")
+    assert resolve < checkout < verify < upload
+    assert all(
+        steps[n]["if"] == "inputs.upload_to_oss || env.SELECTED_COMPONENT != ''"
+        for n in (resolve, checkout, verify)
+    )
+    assert (
+        steps[checkout]["with"]["ref"]
+        == "refs/tags/${{ steps.published-desktop.outputs.tag }}"
+    )
+    assert steps[upload]["if"] == "inputs.upload_to_oss"
+    guard = steps[verify]
+    assert "merge_standalone_release.py" in guard["run"]
+    assert (
+        guard["env"]["COMPONENT_SIGNING_PRIVATE_KEY"]
+        == "${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}"
+    )
+    assert (
+        "--desktop-source .published-desktop --standalone-manifests"
+        in guard["run"]
+    )
+    assert '--local "$pointer" --remote "$remote_pointer"' in guard["run"]
+
+
+def test_standalone_two_platform_promotion_recovers_uncertain_second_write(
+    tmp_path, monkeypatch
+):
+    import base64
+    import os
+    import shutil
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+
+    workflow = yaml.safe_load(_workflow("component-release.yml"))
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts/pack-tauri"))
+    from component_common import canonical_json
+
+    job = workflow["jobs"]["promote-standalone"]
+    assert job["needs"] == ["build-components", "verify-installed-client"]
+    assert "needs.verify-installed-client.result == 'success'" in job["if"]
+    command = job["steps"][-1]["run"]
+    script = tmp_path / "run.sh"
+    # Map remote object names onto files and fail after the second pointer write.
+    mock = r"""
+ossutil() {
+  local from="${2:-}" to="${3:-}"
+  from="${from#oss://bucket/}"; to="${to#oss://bucket/}"
+  case "$1" in
+    config) return 0 ;;
+    rm) rm -f "$from"; return ;;
+    cp) cp "$from" "$to" || return
+        if [[ "$from" == *staging-* && "$to" == *macos-aarch64.current.json && -f fail-once ]]; then
+          rm fail-once; return 1
+        fi ;;
+    *) return 1 ;;
+  esac
+}
+python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
+"""
+    script.write_text(mock + command, encoding="utf-8", newline="\n")
+    key = Ed25519PrivateKey.generate()
+
+    def encode(data):
+        return base64.b64encode(data).decode("ascii")
+
+    targets = ["windows-x86_64", "macos-aarch64"]
+    live = tmp_path / "metadata/components/stable"
+    live.mkdir(parents=True)
+    for target in targets:
+        pair = (
+            tmp_path
+            / "verified-pointers"
+            / ("pending-component-pointer-" + target)
+        )
+        pair.mkdir(parents=True)
+        for i, side in enumerate(("before", "after"), 1):
+            pointer = {
+                "schema_version": 1,
+                "target": target,
+                "release_id": side,
+                "release_sequence": i,
+                "release_attempt": 1,
+                "release_version": "2.3.1b3",
+            }
+            unsigned = canonical_json(pointer)
+            pointer["signature"] = encode(key.sign(unsigned))
+            (pair / (side + ".json")).write_text(json.dumps(pointer))
+        shutil.copyfile(
+            pair / "before.json", live / (target + ".current.json")
+        )
+    environment = {
+        **os.environ,
+        "AUDIT_PYTHON": Path(sys.executable).as_posix(),
+        "AUDIT_ROOT": REPO_ROOT.as_posix(),
+        "OSS_ENDPOINT": "local",
+        "OSS_ACCESS_KEY_ID": "test",
+        "OSS_ACCESS_KEY_SECRET": "test",
+        "OSS_BUCKET": "bucket",
+        "COMPONENT_SIGNING_PUBLIC_KEY": encode(
+            key.public_key().public_bytes_raw()
+        ),
+        "COMPONENT_SIGNING_PRIVATE_KEY": encode(key.private_bytes_raw()),
+        "RUNNER_TEMP": ".",
+        "SELECTED_TARGET": "all",
+        "GITHUB_RUN_ID": "1",
+        "GITHUB_RUN_ATTEMPT": "1",
+    }
+    bash = (
+        str(
+            Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+            / "Git/bin/bash.exe"
+        )
+        if os.name == "nt"
+        else "bash"
+    )
+    (tmp_path / "fail-once").touch()
+    for exit_code, expected in ((1, "before"), (0, "after"), (0, "after")):
+        result = subprocess.run(
+            [bash, script.name],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == exit_code, result.stderr
+        assert not (tmp_path / "fail-once").exists(), result.stderr
+        assert all(
+            json.loads((live / (t + ".current.json")).read_bytes())[
+                "release_id"
+            ]
+            == expected
+            for t in targets
+        )
+
+
+@pytest.mark.parametrize(
+    "status,files,accepted",
+    [
+        ("ahead", [{"filename": "RELEASING_zh.md"}], True),
+        ("ahead", [{"filename": "tests/unit/test_release.py"}], True),
+        ("ahead", [{"filename": "docs/notes.md", "status": "renamed",
+                    "previous_filename": "docs/previous.md"}], True),
+        ("ahead", [{"filename": "RELEASING.md", "status": "renamed",
+                    "previous_filename": "src/qwenpaw/app.py"}], False),
+        ("ahead", [{"filename": "tests/test.py", "status": "renamed"}], False),
+        ("ahead", [{"filename": "scripts/pack-tauri/build_python_layers.py"}], False),
+        ("ahead", [{"filename": "scripts/pack-tauri/macos_dmg.py"}], False),
+        ("ahead", [{"filename": ".github/workflows/desktop-build.yml"}], False),
+        ("ahead", [{"filename": "docs/readme.md"}] * 300, False),
+        ("ahead", [], False),
+        ("ahead", None, False),
+        ("identical", [], True),
+        ("behind", [{"filename": "RELEASING_zh.md"}], False),
+    ],
+)
+def test_standalone_desktop_artifact_source_attests_every_product_path(
+    status, files, accepted,
+):
+    comparison = {"status": status}
+    if files is not None:
+        comparison["files"] = files
+    result = subprocess.run(
+        [sys.executable, "scripts/pack/verify_desktop_artifact_reuse.py"],
+        cwd=REPO_ROOT,
+        input=json.dumps(comparison),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert (result.returncode == 0) is accepted, result.stderr
+    if not accepted:
+        assert "Build desktop artifacts from the selected commit" in result.stderr
+
+
+def test_native_component_clients_gate_selected_ugsci_and_backend_promotions():
+    jobs = yaml.safe_load(_workflow("component-release.yml"))["jobs"]
+    native = jobs["verify-installed-client"]
+    assert native["needs"] == "build-components"
+    assert native["if"] == "inputs.component_id == 'ugsci' || inputs.component_id == 'backend'"
+    assert "windows-latest" in native["runs-on"] and "macos-15" in native["runs-on"]
+    checkouts = [step["with"] for step in native["steps"] if step.get("uses") == "actions/checkout@v4"]
+    assert checkouts[-1]["ref"] == "refs/tags/${{ steps.desktop.outputs.tag }}"
+    assert "verify_installed_component_upgrade.py" in native["steps"][-1]["run"]
+    assert "verify-installed-client" in jobs["promote-standalone"]["needs"]
+    assert "inputs.upload_to_oss" in jobs["promote-standalone"]["if"]

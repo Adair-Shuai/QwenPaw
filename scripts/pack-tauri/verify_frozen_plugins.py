@@ -45,7 +45,7 @@ def _safe_entry(root: Path, value: object, label: str) -> Path | None:
     return target
 
 
-def verify(root: Path) -> None:
+def verify(root: Path, *, only: str = "") -> None:
     if not root.is_dir():
         raise ValueError(f"bundled plugin directory is missing: {root}")
     seen: set[str] = set()
@@ -105,7 +105,9 @@ def verify(root: Path) -> None:
                 raise ValueError(
                     f"plugin {plugin_id} is missing required payload: {required}",
                 )
-    missing = CRITICAL_PLUGINS - seen
+    if only and seen != {only}:
+        raise ValueError(f"Expected only bundled component {only}")
+    missing = ({only} if only else CRITICAL_PLUGINS) - seen
     if missing:
         raise ValueError(
             "critical bundled plugins are missing: "
@@ -369,6 +371,7 @@ def main() -> int:
     )
     parser.add_argument("plugins_bundle", nargs="?", type=Path)
     parser.add_argument("--archive", type=Path)
+    parser.add_argument("--only", default="")
     args = parser.parse_args()
     if bool(args.plugins_bundle) == bool(args.archive):
         parser.error(
@@ -378,7 +381,7 @@ def main() -> int:
         if args.archive:
             verify_archive(args.archive)
         else:
-            verify(args.plugins_bundle)
+            verify(args.plugins_bundle, only=args.only)
     except (
         OSError,
         ValueError,

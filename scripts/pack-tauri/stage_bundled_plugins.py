@@ -152,12 +152,16 @@ def stage_bundled_plugins(
     repo: Path,
     destination: Path,
     plugin_roots: tuple[str, ...] | None = None,
+    *,
+    only: str = "",
 ) -> list[str]:
     """Replace destination with the complete selected runtime plugin set."""
     shutil.rmtree(destination, ignore_errors=True)
     destination.mkdir(parents=True, exist_ok=True)
     staged: list[str] = []
     for source in discover_bundled_plugins(repo, plugin_roots=plugin_roots):
+        if only and plugin_id(source) != only:
+            continue
         target = destination / source.name
         for source_file in iter_runtime_files(source):
             relative = source_file.relative_to(source)
@@ -166,6 +170,8 @@ def stage_bundled_plugins(
             shutil.copy2(source_file, target_file)
         identifier = plugin_id(target)
         staged.append(identifier)
+    if only and staged != [only]:
+        raise ValueError(f"Bundled component unavailable: {only}")
     return staged
 
 
@@ -175,6 +181,7 @@ def main() -> int:
     parser.add_argument("--dest", type=Path)
     parser.add_argument("--list-sources", action="store_true")
     parser.add_argument("--plugin-roots", nargs="*", default=None)
+    parser.add_argument("--only", default="")
     args = parser.parse_args()
     repo = args.repo.resolve()
     plugin_roots = tuple(args.plugin_roots) if args.plugin_roots else None
@@ -191,6 +198,7 @@ def main() -> int:
         repo,
         args.dest.resolve(),
         plugin_roots=plugin_roots,
+        only=args.only,
     )
     print("Bundled plugins: " + ", ".join(staged))
     return 0

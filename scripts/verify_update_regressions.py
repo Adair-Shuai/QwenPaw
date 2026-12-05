@@ -82,6 +82,9 @@ SUITES = (
     "tests/unit/verify/test_unit_sharding.py",
 )
 REQUIRED_CASES = {
+    "tests/unit/tauri/test_stage_desktop_components.py": {
+        "test_standalone_backend_updates_published_python_and_preserves_launcher",
+    },
     "tests/unit/scripts/test_macos_packaging.py": (
         "test_launcher_uses_real_top_level_app",
         "test_signing_skips_debug_symbols_and_keeps_native_signatures",
@@ -378,6 +381,10 @@ REQUIRED_CASES = {
         "test_core_release_resumes_from_the_origin_repository",
     },
     "tests/unit/verify/test_release_workflow_safety.py": {
+        "test_native_component_clients_gate_selected_ugsci_and_backend_promotions",
+        "test_standalone_desktop_artifact_source_attests_every_product_path",
+        "test_standalone_host_verification_precedes_oss_upload",
+        "test_standalone_two_platform_promotion_recovers_uncertain_second_write",
         "test_clean_release_and_frontend_checks_build_openui_runtime",
         "test_reusable_plugin_build_matches_release_artifact_scope",
         "test_plugin_pack_jobs_install_channel_contract_dependencies",
@@ -420,6 +427,10 @@ REQUIRED_CASES = {
         "test_publication_gate_rejects_apps_in_signed_update_payloads",
     },
     "tests/unit/tauri/test_component_release.py": {
+        "test_installed_client_preserves_user_import_and_rejects_tampered_update",
+        "test_standalone_requires_matching_signed_host",
+        "test_desktop_fingerprint_uses_input_list_from_published_tag",
+        "test_standalone_release_preserves_signed_baseline_and_rejects_identity_conflicts",
         "test_builds_ten_direct_deltas_and_binds_signed_history",
         "test_history_preparation_reuses_identical_selected_components",
     },

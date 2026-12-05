@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import importlib.util
 import json
 import os
@@ -952,3 +953,273 @@ def test_pointer_promotion_orders_same_version_by_run_and_attempt(tmp_path):
         private_key_b64=key,
         expected_target="windows-x86_64",
     )
+
+
+def test_standalone_requires_matching_signed_host(tmp_path):
+    def release(prefix, fingerprint):
+        manifest = tmp_path / (prefix + ".json")
+        manifest.write_text(json.dumps({"host_fingerprint": fingerprint}))
+        pointer = tmp_path / (prefix + ".pointer.json")
+        pointer.write_text(
+            json.dumps(
+                {
+                    "manifest_sha256": hashlib.sha256(
+                        manifest.read_bytes(),
+                    ).hexdigest(),
+                },
+            ),
+        )
+        return manifest, pointer
+
+    check = _load_pointer_checker().check_standalone_host
+    deployed, remote = release("deployed", "old-host")
+    candidate, local = release("candidate", "old-host")
+    check(candidate, deployed, local, remote, "old-host")
+    with pytest.raises(ValueError, match="Desktop host changed"):
+        check(
+            candidate,
+            deployed,
+            local,
+            remote,
+            "different-advertised-desktop",
+        )
+    candidate, local = release("candidate", "changed-host")
+    with pytest.raises(ValueError, match="Desktop host changed"):
+        check(candidate, deployed, local, remote, "old-host")
+    deployed.write_bytes(candidate.read_bytes())
+    with pytest.raises(ValueError, match="signed pointer"):
+        check(candidate, deployed, local, remote, "old-host")
+
+
+def test_desktop_fingerprint_uses_input_list_from_published_tag(tmp_path):
+    from component_host import host_fingerprint, published_host_fingerprint
+
+    definition = tmp_path / "scripts/pack-tauri/component_host.py"
+    definition.parent.mkdir(parents=True)
+    definition.write_text(
+        'HOST_INPUTS = ("native.rs",)\n'
+        'raise RuntimeError("never run tag code")\n',
+    )
+    (tmp_path / "native.rs").write_text("released")
+    (tmp_path / "new-host-input").write_text("new")
+    assert published_host_fingerprint(tmp_path) == host_fingerprint(
+        tmp_path,
+        ["native.rs"],
+    )
+    assert published_host_fingerprint(tmp_path) != host_fingerprint(
+        tmp_path,
+        ["native.rs", "new-host-input"],
+    )
+
+
+def test_standalone_release_preserves_signed_baseline_and_rejects_identity_conflicts(
+    tmp_path,
+):
+    from merge_standalone_release import merge_release
+    from verify_component_release import verify_release
+
+    key = Ed25519PrivateKey.generate()
+    private_key = base64.b64encode(key.private_bytes_raw()).decode()
+    public_key = base64.b64encode(key.public_key().public_bytes_raw()).decode()
+    target = "windows-x86_64"
+    base_url = "https://oss.example"
+    builder = _load()
+
+    def build(label, versions, sequence):
+        root = tmp_path / label
+        for name, version in versions.items():
+            plugin = root / "staged" / name
+            plugin.mkdir(parents=True)
+            if name == "python-packages":
+                (plugin / "component.json").write_text(
+                    json.dumps(
+                        {
+                            "schema_version": 1,
+                            "id": name,
+                            "version": version,
+                            "install_scope": "desktop-runtime",
+                            "preserve": [],
+                        }
+                    )
+                )
+                (plugin / "package.py").write_text("value = " + repr(label))
+                continue
+            (plugin / "plugin.json").write_text(
+                json.dumps(
+                    {
+                        "id": name,
+                        "version": version,
+                        "entry": {"backend": "plugin.py"},
+                    }
+                )
+            )
+            (plugin / "plugin.py").write_text("value = " + repr(label))
+        manifest = builder.build_release(
+            root / "staged",
+            root / "release",
+            target=target,
+            product="qwenpaw",
+            channel="stable",
+            core_min_version="2.2.2b9",
+            release_version="2.3.1b3",
+            base_url=base_url,
+            private_key_b64=private_key,
+            release_sequence=sequence,
+            release_id=label,
+        )
+        verify_release(
+            root / "release",
+            manifest,
+            target=target,
+            base_url=base_url,
+            public_key=public_key,
+        )
+        return manifest, manifest.with_name(target + ".current.json")
+
+    baseline, baseline_pointer = build(
+        "first",
+        {
+            "alpha": "1.0",
+            "bravo": "2.0",
+            "python-packages": "0+sha.ffffffffffffffff",
+        },
+        10,
+    )
+    old = json.loads(baseline.read_bytes())
+
+    def merge(manifest, pointer, selected):
+        merge_release(
+            manifest,
+            baseline,
+            pointer,
+            baseline_pointer,
+            old["host_fingerprint"],
+            private_key=private_key,
+            target=target,
+            component_id=selected,
+            history_count=10,
+        )
+
+    for version, error in [
+        ("0.9", "downgrade"),
+        ("1.0", "different contents"),
+    ]:
+        staged, pointer = build("v" + version, {"alpha": version}, 12)
+        with pytest.raises(ValueError, match=error):
+            merge(staged, pointer, "alpha")
+    deps, dep_pointer = build(
+        "deps", {"python-packages": "0+sha.aaaaaaaaaaaaaaaa"}, 12
+    )
+    merge(deps, dep_pointer, "python-packages")
+    merged_deps = json.loads(deps.read_bytes())["components"]
+    assert (
+        merged_deps["python-packages"]["version"] == "0+sha.aaaaaaaaaaaaaaaa"
+    )
+    assert merged_deps["alpha"] == old["components"]["alpha"]
+    staged, pointer = build("patch", {"alpha": "1.1"}, 11)
+    with pytest.raises(ValueError, match="exactly the selected"):
+        merge(staged, pointer, "bravo")
+    incoming = json.loads(staged.read_bytes())["components"]["alpha"]
+    merge(staged, pointer, "alpha")
+    current = json.loads(staged.read_bytes())
+    assert current["components"] == {
+        "alpha": incoming,
+        "bravo": old["components"]["bravo"],
+        "python-packages": old["components"]["python-packages"],
+    }
+    assert {
+        k: v
+        for k, v in current.items()
+        if k not in {"components", "generated_at"}
+    } == {
+        k: v for k, v in old.items() if k not in {"components", "generated_at"}
+    }
+    signed = json.loads(pointer.read_bytes())
+    history = staged.with_name(f"{target}-patch.history.json")
+    for path, field in [(staged, "manifest"), (history, "history")]:
+        assert (
+            signed[field + "_sha256"]
+            == hashlib.sha256(path.read_bytes()).hexdigest()
+        )
+        key.public_key().verify(
+            base64.b64decode(signed[field + "_signature"]), path.read_bytes()
+        )
+    assert (
+        json.loads(history.read_bytes())["releases"][0]["manifest_sha256"]
+        == signed["manifest_sha256"]
+    )
+    _load_pointer_checker().check_promotion(
+        pointer,
+        baseline_pointer,
+        private_key_b64=private_key,
+        expected_target=target,
+    )
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_installed_client_preserves_user_import_and_rejects_tampered_update(
+    tmp_path, monkeypatch, incremental,
+):
+    import random
+    import shutil
+    import httpx
+    from qwenpaw import distribution
+    from qwenpaw.components import update
+    from verify_installed_component_upgrade import verify_upgrade, local_object
+
+    target = "windows-x86_64"
+    base_url = "https://oss.example"
+    signer = Ed25519PrivateKey.generate()
+    key = base64.b64encode(signer.private_bytes_raw()).decode()
+    monkeypatch.setattr(distribution, "COMPONENT_PUBLIC_KEY",
+                        base64.b64encode(signer.public_key().public_bytes_raw()).decode())
+    monkeypatch.setattr(update, "detect_target", lambda: target)
+    for setting in ("QWENPAW_WORKING_DIR", "QWENPAW_COMPONENT_PROTOCOL",
+                    "QWENPAW_TAURI_RESOURCE_DIR", "QWENPAW_HOST_FINGERPRINT"):
+        monkeypatch.delenv(setting, raising=False)
+    release = tmp_path / "new"
+    old = tmp_path / "old"
+    for sequence, output in enumerate([old, release], start=1):
+        source = tmp_path / f"stage{sequence}" / "ugsci"
+        ui = source / "ui/dist"
+        ui.mkdir(parents=True)
+        (ui / "index.js").write_text("const plugin = true;")
+        (ui / "viewer-runtime.js").write_bytes(random.Random(42).randbytes(20_000))
+        descriptor = dict(id="ugsci", version=f"0.8.{sequence}",
+                          entry={"frontend": "ui/dist/index.js"},
+                          component_update={"preserve": ["visualization/data"]})
+        (source / "plugin.json").write_text(json.dumps(descriptor))
+        manifest = _load().build_release(
+            source.parent, output, product="qwenpaw", channel="stable", target=target,
+            core_min_version="2.2.2b9", release_version="2.3.1b3", protocol_version=2,
+            release_sequence=sequence, release_id=f"seq-{sequence}", base_url=base_url,
+            private_key_b64=key, base_root=tmp_path/"stage1" if incremental and sequence == 2 else None,
+        )
+        if sequence == 1:
+            baseline = release / "installed-client-baseline"
+            baseline.mkdir(parents=True)
+            shutil.copyfile(manifest, baseline / "manifest.json")
+            shutil.copyfile(manifest.with_suffix(".json.sig"), baseline / "manifest.json.sig")
+            shutil.copyfile(manifest.with_name(target + ".current.json"), baseline / "before.json")
+
+    actual_client = httpx.Client
+    def make_client(*args, **kwargs):
+        if "transport" not in kwargs:
+            def serve(request):
+                return httpx.Response(200, stream=httpx.ByteStream(local_object(old, str(request.url)).read_bytes()))
+            kwargs["transport"] = httpx.MockTransport(serve)
+        return actual_client(*args, **kwargs)
+    monkeypatch.setattr(httpx, "Client", make_client)
+    entry = json.loads(manifest.read_bytes())["components"]["ugsci"]
+    assert bool(entry["deltas"]) == incremental
+    for attempt in (1, 2):
+        work = tmp_path / f"client{attempt}"
+        work.mkdir()
+        if attempt == 1:
+            verify_upgrade(ROOT, release, work, "ugsci", target, base_url)
+        else:
+            path = local_object(release, entry["full"]["url"])
+            raw = path.read_bytes()
+            path.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+            with pytest.raises(update.ComponentUpdateError, match="sha256 mismatch"):
+                verify_upgrade(ROOT, release, work, "ugsci", target, base_url)
