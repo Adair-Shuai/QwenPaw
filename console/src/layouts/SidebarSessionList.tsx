@@ -64,6 +64,7 @@ import type { ChatGroup } from "../api/types/chat";
 import { useAppMessage } from "../hooks/useAppMessage";
 import { useSessionAttention } from "../hooks/useSessionAttention";
 import { useAgentStore } from "../stores/agentStore";
+import sessionApi from "../pages/Chat/sessionApi";
 import styles from "./sidebarSessionList.module.less";
 
 /**
@@ -116,6 +117,7 @@ interface VirtualRowData {
   flatRows: FlatRow[];
   unseenSessionIds: ReadonlySet<string>;
   currentSessionId: string | undefined;
+  switchingSessionId: string | null;
   editingSessionId: string | null;
   editValue: string;
   t: ReturnType<typeof useTranslation>["t"];
@@ -247,6 +249,10 @@ const VirtualRow = React.memo(function VirtualRow({
               session.realId === data.currentSessionId)
           }
           disabled={false}
+          opening={
+            session.id === data.switchingSessionId ||
+            session.realId === data.switchingSessionId
+          }
           editing={isEditing}
           editValue={isEditing ? data.editValue : undefined}
           onClick={data.handleSessionClick}
@@ -284,7 +290,7 @@ export default function SidebarSessionList({
   onSessionClick: onSessionClickProp,
 }: SidebarSessionListProps = {}) {
   const { t } = useTranslation();
-  const { message } = useAppMessage();
+  const { message, modal } = useAppMessage();
   const selectedAgent = useAgentStore((state) => state.selectedAgent);
   const location = useLocation();
   const currentSessionId = getSessionIdFromPath(location.pathname) ?? undefined;
@@ -398,6 +404,7 @@ export default function SidebarSessionList({
   const {
     sortedSessions,
     loading,
+    switchingSessionId,
     editingSessionId,
     editValue,
     handleSessionClick,
@@ -413,6 +420,33 @@ export default function SidebarSessionList({
     currentSessionId,
     onSessionClick,
   });
+
+  const confirmDeleteSession = useCallback(
+    (sessionId: string) => {
+      const session = sortedSessions.find((item) => item.id === sessionId);
+      if (!session) return;
+      const owner = sessionApi.getActiveOwner();
+      modal.confirm({
+        title: t("confirmation.deleteSession"),
+        content: t("confirmation.deleteConversationHint", {
+          name: session.name || t("chat.newChat"),
+        }),
+        okText: t("confirmation.deleteSession"),
+        cancelText: t("common.cancel"),
+        okButtonProps: { danger: true },
+        autoFocusButton: "cancel",
+        onOk: async () => {
+          if (!sessionApi.isActiveOwner(owner)) return;
+          try {
+            await handleDelete(sessionId);
+          } catch {
+            message.error(t("sessions.deleteFailed"));
+          }
+        },
+      });
+    },
+    [sortedSessions, modal, t, handleDelete, message],
+  );
 
   const unseenSessionIds = useSessionAttention(
     selectedAgent,
@@ -475,7 +509,9 @@ export default function SidebarSessionList({
           "chat.groups.deleteHint",
           "Conversations will return to their built-in group.",
         ),
+        okText: t("confirmation.deleteGroup"),
         okButtonProps: { danger: true },
+        autoFocusButton: "cancel",
         onOk: async () => {
           await deleteGroup(groupId);
           await refreshSessions();
@@ -813,12 +849,13 @@ export default function SidebarSessionList({
       flatRows,
       unseenSessionIds,
       currentSessionId,
+      switchingSessionId,
       editingSessionId,
       editValue,
       t,
       handleSessionClick,
       handleEditStart,
-      handleDelete,
+      handleDelete: confirmDeleteSession,
       handleArchiveToggle,
       handlePinToggle,
       handleMove,
@@ -837,12 +874,13 @@ export default function SidebarSessionList({
       flatRows,
       unseenSessionIds,
       currentSessionId,
+      switchingSessionId,
       editingSessionId,
       editValue,
       t,
       handleSessionClick,
       handleEditStart,
-      handleDelete,
+      confirmDeleteSession,
       handleArchiveToggle,
       handlePinToggle,
       handleMove,

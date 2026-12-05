@@ -22,11 +22,12 @@ import {
 import { TurnForkAction } from "./TurnForkAction";
 import { ExpertGroupPresentation } from "../../utils/expertChatModePreference";
 import { ExpertRetryContext } from "./expertRetry";
-import type { CopyableResponse } from "./utils";
 import styles from "./HostBubbles.module.less";
 import { TurnFilesScopeProvider } from "../../features/files-workspace/TurnFilesScope";
 import { SessionModelControlContext } from "../../features/thinking/sessionModelControl";
 import { turnFilesApi } from "../../api/modules/turnFiles";
+import { getApiUrl } from "../../api/config";
+import { contentToRequestParts, type CopyableResponse } from "./utils";
 import * as assistantMarkdown from "./AssistantMarkdown";
 import { ChatScalar, ChatList } from "../../plugins/registry/slotKeys";
 import {
@@ -92,7 +93,9 @@ vi.mock("@agentscope-ai/chat/lib/Bubble", () => ({
       cards,
     }: {
       cards?: Array<{
-        data: { content?: string } | Array<{ name?: string; url?: string }>;
+        data:
+          | { content?: string }
+          | Array<{ name?: string; url?: string; src?: string }>;
       }>;
     }) => (
       <div>
@@ -100,7 +103,7 @@ vi.mock("@agentscope-ai/chat/lib/Bubble", () => ({
           <span key={index}>
             {Array.isArray(card.data)
               ? card.data.map((file) => (
-                  <a key={file.url} href={file.url}>
+                  <a key={file.url || file.src} href={file.url || file.src}>
                     {file.name}
                   </a>
                 ))
@@ -148,7 +151,11 @@ vi.mock(
   }),
 );
 
-function provider(children: ReactNode, nickOrFork?: string | boolean, avatar = "/qwenpaw.png") {
+function provider(
+  children: ReactNode,
+  nickOrFork?: string | boolean,
+  avatar = "/qwenpaw.png",
+) {
   const fork = nickOrFork === true;
   const nick = typeof nickOrFork === "string" ? nickOrFork : undefined;
   return (
@@ -204,61 +211,187 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-it.each(["live", "history"])("distinguishes interrupted calls and genuine expert text in %s group results", async (mode) => {
-  const messages = ([
-    ["reply", "completed", "success", "[SESSION: review[1]]\n\n(No response received)"],
-    ["cancel", "completed", "interrupted", "[SESSION: interrupted]\n\nPartial result"],
-    ["stop", mode === "live" ? "cancelled" : "canceled", "", ""],
-    ["missing", "completed", "success", "Agent [missing] not exists"],
-    ["starting", "in_progress", "", ""],
-  ]).flatMap(([id, status, state, text]) => {
-    const tool = {name:"chat_with_agent", call_id:id};
-    return [
-      {id, type:"plugin_call", status:"completed", role:"assistant", content:[{type:"data", data:{ ...tool, arguments:JSON.stringify({to_agent:" '" + id + "' ", text:"Who are you?"})}}]},
-      {id:id+"-out", type:"plugin_call_output", status, role:"tool", content:[{type:"data", data:{ ...tool, state, output:mode === "live" ? text : JSON.stringify([{type:"text",text}])}}]},
-    ];
-  });
-  render(provider(<ExpertGroupPresentation.Provider value="default">
-    <HostResponseCard id="group" data={{id:"response",status:"completed",output:messages}} isLast/>
-  </ExpertGroupPresentation.Provider>,"Default"));
-  expect(within(screen.getByRole("region",{name:"reply"})).getByText("(No response received)")).toBeVisible();
-  for (const id of ["cancel","stop"])
-    expect(within(screen.getByRole("region",{name:id})).getByText("expertChat.interruptedReply")).toBeVisible();
-  expect(within(screen.getByRole("region",{name:"missing"})).getByText("expertChat.failedReply")).toBeVisible();
-  expect(screen.queryByRole("region",{name:"starting"})).toBeNull();
-});
+it.each(["live", "history"])(
+  "distinguishes interrupted calls and genuine expert text in %s group results",
+  async (mode) => {
+    const messages = [
+      [
+        "reply",
+        "completed",
+        "success",
+        "[SESSION: review[1]]\n\n(No response received)",
+      ],
+      [
+        "cancel",
+        "completed",
+        "interrupted",
+        "[SESSION: interrupted]\n\nPartial result",
+      ],
+      ["stop", mode === "live" ? "cancelled" : "canceled", "", ""],
+      ["missing", "completed", "success", "Agent [missing] not exists"],
+      ["starting", "in_progress", "", ""],
+    ].flatMap(([id, status, state, text]) => {
+      const tool = { name: "chat_with_agent", call_id: id };
+      return [
+        {
+          id,
+          type: "plugin_call",
+          status: "completed",
+          role: "assistant",
+          content: [
+            {
+              type: "data",
+              data: {
+                ...tool,
+                arguments: JSON.stringify({
+                  to_agent: " '" + id + "' ",
+                  text: "Who are you?",
+                }),
+              },
+            },
+          ],
+        },
+        {
+          id: id + "-out",
+          type: "plugin_call_output",
+          status,
+          role: "tool",
+          content: [
+            {
+              type: "data",
+              data: {
+                ...tool,
+                state,
+                output:
+                  mode === "live"
+                    ? text
+                    : JSON.stringify([{ type: "text", text }]),
+              },
+            },
+          ],
+        },
+      ];
+    });
+    render(
+      provider(
+        <ExpertGroupPresentation.Provider value="default">
+          <HostResponseCard
+            id="group"
+            data={{ id: "response", status: "completed", output: messages }}
+            isLast
+          />
+        </ExpertGroupPresentation.Provider>,
+        "Default",
+      ),
+    );
+    expect(
+      within(screen.getByRole("region", { name: "reply" })).getByText(
+        "(No response received)",
+      ),
+    ).toBeVisible();
+    for (const id of ["cancel", "stop"])
+      expect(
+        within(screen.getByRole("region", { name: id })).getByText(
+          "expertChat.interruptedReply",
+        ),
+      ).toBeVisible();
+    expect(
+      within(screen.getByRole("region", { name: "missing" })).getByText(
+        "expertChat.failedReply",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("region", { name: "starting" })).toBeNull();
+  },
+);
 
 it("attributes only correlated expert replies and groups empty attempts with one targeted retry", async () => {
-  const tool = (type: string, callId: string, data: Record<string, unknown>) => ({
-    id: type + callId, role: type === "plugin_call" ? "assistant" : "tool",
-    type, status: "completed", content: [{type: "data", data: {call_id: callId, name: "chat_with_agent", ...data}}],
+  const tool = (
+    type: string,
+    callId: string,
+    data: Record<string, unknown>,
+  ) => ({
+    id: type + callId,
+    role: type === "plugin_call" ? "assistant" : "tool",
+    type,
+    status: "completed",
+    content: [
+      {
+        type: "data",
+        data: { call_id: callId, name: "chat_with_agent", ...data },
+      },
+    ],
   });
-  const call = (id: string, target: string) => tool("plugin_call", id, { arguments: JSON.stringify({to_agent: target, text: "introduce yourself"}) });
-  const output = (id: string, text: string) => tool("plugin_call_output", id, { output: text, state: "success" });
+  const call = (id: string, target: string) =>
+    tool("plugin_call", id, {
+      arguments: JSON.stringify({
+        to_agent: target,
+        text: "introduce yourself",
+      }),
+    });
+  const output = (id: string, text: string) =>
+    tool("plugin_call_output", id, { output: text, state: "success" });
   const empty = "[SESSION: qa]\n\n(No text content in response)";
   const retry = vi.fn().mockResolvedValue(undefined);
-  const answer = {id:"summary", type:"message", role:"assistant", status:"completed",
-    content:[{type:"text",text:"The coordinator's explanation is separate.",status:"completed"}]};
+  const answer = {
+    id: "summary",
+    type: "message",
+    role: "assistant",
+    status: "completed",
+    content: [
+      {
+        type: "text",
+        text: "The coordinator's explanation is separate.",
+        status: "completed",
+      },
+    ],
+  };
   const messages = [
-    call("1","reviewer"), output("1",empty), call("2","reviewer"), output("2",empty),
-    call("3","engineer"), output("3",JSON.stringify([{type:"text",text:"[SESSION: engineer]\n\nI study reservoirs."}])),
-    output("unmatched","[SESSION: other]\n\nUnbound output"), answer,
+    call("1", "reviewer"),
+    output("1", empty),
+    call("2", "reviewer"),
+    output("2", empty),
+    call("3", "engineer"),
+    output(
+      "3",
+      JSON.stringify([
+        { type: "text", text: "[SESSION: engineer]\n\nI study reservoirs." },
+      ]),
+    ),
+    output("unmatched", "[SESSION: other]\n\nUnbound output"),
+    answer,
   ];
-  render(provider(<ExpertRetryContext.Provider value={retry}>
-    <ExpertGroupPresentation.Provider value="default">
-      <HostResponseCard id="turn-card" data={{ id:"turn",status:"completed",output:messages }} isLast/>
-    </ExpertGroupPresentation.Provider>
-  </ExpertRetryContext.Provider>,"Default"));
-  const qa = within(await screen.findByRole("region",{name:"reviewer"}));
+  render(
+    provider(
+      <ExpertRetryContext.Provider value={retry}>
+        <ExpertGroupPresentation.Provider value="default">
+          <HostResponseCard
+            id="turn-card"
+            data={{ id: "turn", status: "completed", output: messages }}
+            isLast
+          />
+        </ExpertGroupPresentation.Provider>
+      </ExpertRetryContext.Provider>,
+      "Default",
+    ),
+  );
+  const qa = within(await screen.findByRole("region", { name: "reviewer" }));
   expect(qa.getByText("expertChat.emptyReply")).toBeVisible();
-  expect(screen.getAllByRole("region", {name:"reviewer"})).toHaveLength(1);
-  const engineer = within(screen.getByRole("region",{name:"engineer"}));
+  expect(screen.getAllByRole("region", { name: "reviewer" })).toHaveLength(1);
+  const engineer = within(screen.getByRole("region", { name: "engineer" }));
   expect(engineer.getByText("I study reservoirs.")).toBeVisible();
   expect(engineer.queryByText(/coordinator|SESSION|Unbound output/)).toBeNull();
   expect(screen.getByText("expertChat.coordinatorSummary")).toBeVisible();
-  fireEvent.click(qa.getByRole("button",{name:"expertChat.retryExpert"}));
-  await waitFor(() => expect(retry).toHaveBeenCalledWith("reviewer","introduce yourself","turn-card"));
-  expect(qa.getByRole("button",{name:"expertChat.retrySent"})).toBeDisabled();
+  fireEvent.click(qa.getByRole("button", { name: "expertChat.retryExpert" }));
+  await waitFor(() =>
+    expect(retry).toHaveBeenCalledWith(
+      "reviewer",
+      "introduce yourself",
+      "turn-card",
+    ),
+  );
+  expect(
+    qa.getByRole("button", { name: "expertChat.retrySent" }),
+  ).toBeDisabled();
 });
 
 it.each(["live", "history"])(
@@ -803,7 +936,9 @@ describe("merged host bubbles behavior", () => {
         />,
       ),
     );
-    fireEvent.click(view.getByRole("button", { name: "chat.messageDisplay.stepsCompleted" }));
+    fireEvent.click(
+      view.getByRole("button", { name: "chat.messageDisplay.stepsCompleted" }),
+    );
     expect(view.getAllByText(/^bounded-reason-/)).toHaveLength(32);
     expect(view.queryByText("bounded-reason-199")).toBeNull();
   });
@@ -1323,34 +1458,62 @@ it("uses supplied assistant motion for active tools and static results after the
 
 it("opens only this chat's model settings for verified provider failures without retrying", () => {
   const open = vi.fn();
-  const scope = { kind: "session" as const, agentId: "owner", sessionId: "runtime", chatId: "chat" };
-  const view = (error: { code: string; message: string }, available = true) => provider(
-    <TurnFilesScopeProvider value={scope}>
-      <SessionModelControlContext.Provider value={available ? { current: { open } } : null}>
-        <HostResponseCard id="direct" data={{
-          id: "direct", status: "failed", output: [], error,
-        }} />
-      </SessionModelControlContext.Provider>
-    </TurnFilesScopeProvider>,
-  );
-  const dedicated = {code: "MODEL_PROVIDER_DISABLED", message: "Provider is disabled"};
+  const scope = {
+    kind: "session" as const,
+    agentId: "owner",
+    sessionId: "runtime",
+    chatId: "chat",
+  };
+  const view = (error: { code: string; message: string }, available = true) =>
+    provider(
+      <TurnFilesScopeProvider value={scope}>
+        <SessionModelControlContext.Provider
+          value={available ? { current: { open } } : null}
+        >
+          <HostResponseCard
+            id="direct"
+            data={{
+              id: "direct",
+              status: "failed",
+              output: [],
+              error,
+            }}
+          />
+        </SessionModelControlContext.Provider>
+      </TurnFilesScopeProvider>,
+    );
+  const dedicated = {
+    code: "MODEL_PROVIDER_DISABLED",
+    message: "Provider is disabled",
+  };
   const { rerender } = render(view(dedicated));
-  fireEvent.click(screen.getByRole("button", {name: "expertChat.viewSessionModel"}));
+  fireEvent.click(
+    screen.getByRole("button", { name: "expertChat.viewSessionModel" }),
+  );
   expect(open.mock.calls).toEqual([[scope]]);
-  rerender(view({code: "PROVIDER_ERROR", message: "Provider is disabled [dump: /private/local.json]"}));
+  rerender(
+    view({
+      code: "PROVIDER_ERROR",
+      message: "Provider is disabled [dump: /private/local.json]",
+    }),
+  );
   expect(screen.getByText("expertChat.providerDisabledReason")).toBeVisible();
   expect(screen.queryByText(/private\/local/)).toBeNull();
   rerender(view(dedicated, false));
   expect(screen.getByText("expertChat.providerDisabledReason")).toBeVisible();
-  expect(screen.queryByRole("button", {name: "expertChat.viewSessionModel"})).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "expertChat.viewSessionModel" }),
+  ).toBeNull();
   for (const error of [
-    {code: "TOOL_ERROR", message: "Provider is disabled"},
-    {code: "PROVIDER_ERROR", message: "Provider is disabled for a document"},
-    {code: "UNKNOWN_AGENT_ERROR", message: "Unknown error"},
+    { code: "TOOL_ERROR", message: "Provider is disabled" },
+    { code: "PROVIDER_ERROR", message: "Provider is disabled for a document" },
+    { code: "UNKNOWN_AGENT_ERROR", message: "Unknown error" },
   ]) {
     rerender(view(error));
     expect(screen.getByText(error.message)).toBeVisible();
-    expect(screen.queryByRole("button", {name: "expertChat.viewSessionModel"})).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "expertChat.viewSessionModel" }),
+    ).toBeNull();
   }
   expect(open).toHaveBeenCalledTimes(1);
 });
@@ -1530,7 +1693,76 @@ it("renders a committed steer as a separate user row between assistant segments"
   );
 });
 
-it("keeps the original assistant DOM mounted when the first steer is accepted", async () => {
+it.each([false, true])(
+  "renders committed steer attachments (history=%s)",
+  (history) => {
+    vi.spyOn(assistantMarkdown, "AssistantMarkdown").mockImplementation(
+      ({ content }) => <span>{content}</span>,
+    );
+    setAssistantMessageDisplayPreference("expanded");
+    const output = [
+      {
+        id: "a1",
+        role: "assistant",
+        content: [{ type: "text", text: "before steer" }],
+        metadata: { after_user_message_id: "u1" },
+      },
+      {
+        id: "s1",
+        role: "user",
+        content: [
+          { type: "text", text: "change direction" },
+          { type: "image", image_url: "/media/183b00d_image.png" },
+        ],
+        metadata: {
+          input_kind: "steer",
+          client_message_id: "c1",
+          timestamp: "2026-11-27T06:37:14.385Z",
+        },
+      },
+      {
+        id: "a2",
+        role: "assistant",
+        content: [{ type: "text", text: "after steer" }],
+        metadata: { after_user_message_id: "s1" },
+      },
+    ].map((m) => ({ ...m, type: "message", status: "completed" }));
+    const view = render(
+      provider(
+        <HostResponseCard
+          id="turn"
+          data={
+            {
+              id: "r",
+              status: "completed",
+              output,
+              metadata: { qwenpaw_history: history },
+            } as never
+          }
+        />,
+      ),
+    );
+    expect(view.getByLabelText("chat.steer.user").textContent).toContain(
+      "change direction",
+    );
+    expect(
+      view.getByLabelText("chat.steer.user").querySelector("a"),
+    ).toHaveAttribute(
+      "href",
+      getApiUrl("/files/preview/media/183b00d_image.png"),
+    );
+    expect(output[1].content[1]).toMatchObject({
+      image_url: "/media/183b00d_image.png",
+    });
+    expect(view.getAllByTestId("response-actions")).toHaveLength(1);
+    expect(view.getByTestId("request-actions")).toHaveAttribute(
+      "data-created-at",
+      String(Date.parse("2026-11-27T06:37:14.385Z") / 1000),
+    );
+  },
+);
+
+it("keeps streaming content and all attachment previews through steer receipt states", async () => {
   const { useSteerStore } = await import("../../stores/steerStore");
   vi.spyOn(assistantMarkdown, "AssistantMarkdown").mockImplementation(
     ({ content }) => <span>{content}</span>,
@@ -1555,30 +1787,99 @@ it("keeps the original assistant DOM mounted when the first steer is accepted", 
       },
     ],
   };
+  const content = [
+    { type: "text", text: "fix next step" },
+    { type: "image", image_url: "C:/media/clipboard.png" },
+    { type: "file", file_url: "/media/report.pdf", file_name: "report.pdf" },
+    { type: "file", file_url: "/media/report.docx", file_name: "report.docx" },
+    { type: "file", file_url: "/media/report.xlsx", file_name: "report.xlsx" },
+    { type: "file", file_url: "/media/archive.zip", file_name: "archive.zip" },
+    { type: "audio", data: "/media/audio.mp3" },
+    { type: "video", video_url: "/media/video.mp4" },
+  ];
+  const originalContent = structuredClone(content);
+  const expectedUrls = [
+    "C:/media/clipboard.png",
+    "media/report.pdf",
+    "media/report.docx",
+    "media/report.xlsx",
+    "media/archive.zip",
+    "media/audio.mp3",
+    "media/video.mp4",
+  ].map((path) => getApiUrl(`/files/preview/${path}`));
+  const chat = (response: ReactNode) =>
+    provider(
+      <>
+        <div data-testid="previous-user">
+          <HostRequestCard
+            data={{
+              input: [
+                { role: "user", content: contentToRequestParts(content) },
+              ],
+            }}
+          />
+        </div>
+        {response}
+      </>,
+    );
   const view = render(
-    provider(<HostResponseCard id="t-stable" data={data as never} />),
+    chat(<HostResponseCard id="t-stable" data={data as never} />),
   );
   const original = view.getByText("original running text");
-  act(() =>
-    useSteerStore.getState().merge("scope-stable", [
-      {
-        turn_id: "t-stable",
-        client_message_id: "c",
-        user_message_id: "s1",
-        content: [{ type: "text", text: "fix next step" }],
-        status: "accepted",
-        revision: 1,
-        append_seq: 1,
-      },
-    ]),
+  const previousLinks = Array.from(
+    view.getByTestId("previous-user").querySelectorAll("a"),
   );
+  expect(previousLinks.map((a) => a.getAttribute("href"))).toEqual(
+    expectedUrls,
+  );
+  for (const [revision, status] of [
+    "submitting",
+    "unknown",
+    "accepted",
+    "applied",
+    "sync_failed",
+    "failed",
+  ].entries()) {
+    act(() =>
+      useSteerStore.getState().merge("scope-stable", [
+        {
+          turn_id: "t-stable",
+          client_message_id: "c",
+          user_message_id:
+            status === "submitting" || status === "unknown" ? "" : "s1",
+          content,
+          status,
+          revision,
+          append_seq: 1,
+        },
+      ]),
+    );
+    const row = view.getByLabelText("chat.steer.user");
+    expect(
+      Array.from(row.querySelectorAll("a"), (a) => a.getAttribute("href")),
+    ).toEqual(expectedUrls);
+    const currentLinks = Array.from(
+      view.getByTestId("previous-user").querySelectorAll("a"),
+    );
+    expect(currentLinks.map((a) => a.getAttribute("href"))).toEqual(
+      expectedUrls,
+    );
+    currentLinks.forEach((link, index) =>
+      expect(link).toBe(previousLinks[index]),
+    );
+    expect(content).toEqual(originalContent);
+    expect(
+      useSteerStore.getState().receipts["scope-stable"][0].content,
+    ).toEqual(originalContent);
+    expect(view.getByText("original running text")).toBe(original);
+  }
   expect(view.getByText("original running text")).toBe(original);
   expect(view.getByLabelText("chat.steer.user").textContent).toContain(
     "fix next step",
   );
   expect(view.getAllByTestId("response-actions")).toHaveLength(1);
   view.rerender(
-    provider(
+    chat(
       <HostResponseCard
         id="t-stable"
         data={{ ...data, status: "canceled" } as never}
@@ -1594,7 +1895,7 @@ it("keeps the original assistant DOM mounted when the first steer is accepted", 
   ).toBeTruthy();
   expect(view.getByText("original running text")).toBe(original);
   view.rerender(
-    provider(
+    chat(
       <HostResponseCard
         id="t-stable"
         data={
@@ -1612,7 +1913,7 @@ it("keeps the original assistant DOM mounted when the first steer is accepted", 
   expect(view.getAllByTestId("response-actions")).toHaveLength(1);
   act(() => setAssistantMessageDisplayPreference("result-collapsed"));
   view.rerender(
-    provider(
+    chat(
       <HostResponseCard
         id="t-stable"
         data={
@@ -1635,7 +1936,9 @@ it("keeps the original assistant DOM mounted when the first steer is accepted", 
       />,
     ),
   );
-  expect(view.getAllByRole("button", { name: "chat.messageDisplay.stepsCanceled" })).toHaveLength(1);
+  expect(
+    view.getAllByRole("button", { name: "chat.messageDisplay.stepsCanceled" }),
+  ).toHaveLength(1);
   expect(view.queryByText("interrupted")).toBeNull();
 });
 
@@ -1784,7 +2087,7 @@ it.each([false, true])(
     );
     expect(view.getByRole("link", { name: "probe.txt" })).toHaveAttribute(
       "href",
-      "/media/probe.txt",
+      getApiUrl("/files/preview/media/probe.txt"),
     );
     expect(view.getAllByText("interrupted")).toHaveLength(1);
     expect(view.queryByTestId("response-actions")).toBeNull();

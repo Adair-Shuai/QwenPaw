@@ -19,6 +19,7 @@ import type { ExtendedSession } from "../../../stores/sessionListStore";
 import NativeRequestBuilder from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/Request/Builder";
 import i18n from "../../../i18n";
 import { useSessionListStore } from "../../../stores/sessionListStore";
+import { sessionSwitch } from "../../../stores/sessionSwitchStore";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -70,7 +71,9 @@ describe("running session discovery", () => {
     expect(list).toHaveBeenCalledTimes(2);
     pending.resolve([createdChat("old-account")]);
     expect(await Promise.all([first, shared])).toEqual([[], []]);
-    expect(sessionApi.getBackendSessionId("new-account")).toBe("runtime-new-account");
+    expect(sessionApi.getBackendSessionId("new-account")).toBe(
+      "runtime-new-account",
+    );
     expect(sessionApi.getBackendSessionId("old-account")).toBe("old-account");
   });
 
@@ -90,6 +93,36 @@ describe("running session discovery", () => {
       if (previous === null) localStorage.removeItem(key);
       else localStorage.setItem(key, previous);
     }
+  });
+
+  it("旧预加载的非取消错误不能释放新切换的轮询锁", async () => {
+    const first = sessionApi.startNewSwitch();
+    const pending = deferred<never>();
+    vi.spyOn(sessionApi, "getSession").mockReturnValueOnce(pending.promise);
+    const preload = sessionApi.preloadSession("old", first.signal);
+    const second = sessionApi.startNewSwitch();
+    pending.reject(new Error("late network failure"));
+    await expect(preload).rejects.toMatchObject({ name: "AbortError" });
+    sessionApi.finishSessionSwitch(first);
+    expect(sessionApi.isSessionSwitching).toBe(true);
+    expect(second.signal.aborted).toBe(false);
+    sessionApi.finishSessionSwitch(second);
+    expect(sessionApi.isSessionSwitching).toBe(false);
+  });
+
+  it("换 Agent 同步清理切换意图并作废旧提交版本", () => {
+    const version = sessionSwitch.begin({
+      owner: sessionApi.getActiveOwner(),
+      sourcePath: "/chat/a",
+      targetId: "b",
+      targetName: "B",
+      controller: sessionApi.startNewSwitch(),
+    });
+    sessionApi.setActiveAgent("B");
+    expect(version.controller.signal.aborted).toBe(true);
+    expect(sessionSwitch.canSubmit()).toBe(true);
+    expect(sessionSwitch.canSubmit(version.requestId)).toBe(false);
+    expect(sessionApi.isSessionSwitching).toBe(false);
   });
 
   it("preserves running discovery and confirmed forks across stale lists and owners", async () => {
@@ -180,8 +213,14 @@ describe("createSession owner-epoch singleflight", () => {
 
   it("refreshes current server messages even when a previous route prefetched history", async () => {
     const chatId = "refreshed-route-chat";
-    const older = { messages: [msg({ id: "before-update" })], status: "idle" } as ChatHistory;
-    const newer = { messages: [msg({ id: "after-update" })], status: "idle" } as ChatHistory;
+    const older = {
+      messages: [msg({ id: "before-update" })],
+      status: "idle",
+    } as ChatHistory;
+    const newer = {
+      messages: [msg({ id: "after-update" })],
+      status: "idle",
+    } as ChatHistory;
     vi.spyOn(chatApi, "getChat").mockResolvedValue(older);
     const fetch = vi.spyOn(api, "getChat").mockResolvedValue(newer);
     await prefetchChatHistory(chatId, "A", new AbortController().signal);
@@ -288,6 +327,46 @@ describe("createSession owner-epoch singleflight", () => {
       "chat-one",
     ]);
   });
+
+  it.each([false, true])(
+    "keeps the created Chat without activating it after a sidebar switch (canceled=%s)",
+    async (cancel) => {
+      const pending = deferred<ChatSpec>();
+      const create = vi
+        .spyOn(api, "createChat")
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(createdChat("retry-chat"));
+      const selected = vi.fn();
+      sessionApi.onSessionCreated = selected;
+      const result = sessionApi.createSession({ name: "first message" });
+      const rejected = expect(result).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      const intent = sessionSwitch.begin({
+        owner: sessionApi.getActiveOwner(),
+        sourcePath: "/chat",
+        targetId: "existing-chat",
+        targetName: "Existing chat",
+        controller: sessionApi.startNewSwitch(),
+      });
+      if (cancel) {
+        sessionSwitch.cancel(intent.requestId);
+        const retry = await sessionApi.createSession({ name: "retry" });
+        expect(retry.session.id).toBe("retry-chat");
+        expect(create).toHaveBeenCalledTimes(2);
+      }
+
+      pending.resolve(createdChat("saved-chat"));
+      await rejected;
+      sessionApi.activateCreatedSession("saved-chat");
+
+      expect(selected).not.toHaveBeenCalled();
+      expect(sessionSwitch.isCurrent(intent.requestId)).toBe(!cancel);
+      expect(useSessionListStore.getState().sessions).toContainEqual(
+        expect.objectContaining({ id: "saved-chat" }),
+      );
+    },
+  );
 
   it("publishes a newly created Chat in Today before any list refresh", async () => {
     const now = new Date().toISOString();
@@ -588,18 +667,36 @@ describe("durable transcript pagination", () => {
     const chatId = "77777777-7777-4777-8777-777777777777";
     const messageId = "assistant-3";
     const page = (id: string, turn: string, next_before: string | null) => ({
-      messages: [msg({ id, role: "assistant", metadata: {
-        qwenpaw_transcript_position: { turn_id: turn, turn_seq: 3, ordinal: 1 },
-      } })],
+      messages: [
+        msg({
+          id,
+          role: "assistant",
+          metadata: {
+            qwenpaw_transcript_position: {
+              turn_id: turn,
+              turn_seq: 3,
+              ordinal: 1,
+            },
+          },
+        }),
+      ],
       has_more: !!next_before,
       next_before,
     });
-    const get = vi.spyOn(api, "getChatMessages")
+    const get = vi
+      .spyOn(api, "getChatMessages")
       .mockResolvedValueOnce(page("answer-4", "turn-4", null))
-      .mockResolvedValueOnce(page("later-in-turn", "turn-3", "previous-fragment"))
+      .mockResolvedValueOnce(
+        page("later-in-turn", "turn-3", "previous-fragment"),
+      )
       .mockResolvedValueOnce(page(messageId, "turn-3", "older-turn"));
     const signal = new AbortController().signal;
-    const result = await sessionApi.loadHistoryAtAnchor(chatId, { messageId }, messageId, signal);
+    const result = await sessionApi.loadHistoryAtAnchor(
+      chatId,
+      { messageId },
+      messageId,
+      signal,
+    );
     expect(result.messages.length).toBeGreaterThan(0);
     const scope = { agentId: "A", limit: 1, include_app_owned: false, signal };
     expect(get.mock.calls).toEqual([
@@ -614,8 +711,15 @@ describe("durable transcript pagination", () => {
     const messageId = "old-message";
     const controller = new AbortController();
     const pending = deferred<Awaited<ReturnType<typeof api.getChatMessages>>>();
-    const get = vi.spyOn(api, "getChatMessages").mockReturnValueOnce(pending.promise);
-    const jump = sessionApi.loadHistoryAtAnchor(chatId, { messageId }, messageId, controller.signal);
+    const get = vi
+      .spyOn(api, "getChatMessages")
+      .mockReturnValueOnce(pending.promise);
+    const jump = sessionApi.loadHistoryAtAnchor(
+      chatId,
+      { messageId },
+      messageId,
+      controller.signal,
+    );
     controller.abort();
     pending.resolve({ messages: [], has_more: false, next_before: null });
     await expect(jump).rejects.toMatchObject({ name: "AbortError" });
@@ -627,9 +731,19 @@ describe("durable transcript pagination", () => {
     const chatId = "77777777-7777-4777-8777-777777777777";
     const messageId = "missing";
     vi.spyOn(api, "getChatMessages")
-      .mockResolvedValueOnce({ messages: [], has_more: false, next_before: null })
-      .mockResolvedValueOnce({ messages: [msg({ id: "another" })], has_more: false, next_before: null });
-    await expect(sessionApi.loadHistoryAtAnchor(chatId, { messageId })).rejects.toThrow("unavailable");
+      .mockResolvedValueOnce({
+        messages: [],
+        has_more: false,
+        next_before: null,
+      })
+      .mockResolvedValueOnce({
+        messages: [msg({ id: "another" })],
+        has_more: false,
+        next_before: null,
+      });
+    await expect(
+      sessionApi.loadHistoryAtAnchor(chatId, { messageId }),
+    ).rejects.toThrow("unavailable");
     expect(sessionApi.isBrowsingHistory(chatId)).toBe(false);
   });
 

@@ -44,6 +44,7 @@ import { useRoutes } from "../../plugins/registry/hooks";
 import { PawAppAccessGate } from "../../plugins/PawAppAccessGate";
 import {
   loadPawApp,
+  PawAppStartingError,
   reloadPawApp,
   reloadFrontendPlugin,
   unloadFrontendPlugin,
@@ -259,12 +260,14 @@ export default function AppCenterPage() {
     try {
       await loadPawApp(app.id, target);
     } catch (error) {
-      message.error(
-        error instanceof Error
-          ? error.message
-          : t("appCenter.appLoadFailed", "Failed to load app"),
-      );
-      return;
+      if (!(error instanceof PawAppStartingError)) {
+        message.error(
+          error instanceof Error
+            ? error.message
+            : t("appCenter.appLoadFailed", "Failed to load app"),
+        );
+        return;
+      }
     }
     const latest = appsRef.current.find((item) => item.id === app.id);
     if (!latest || !canOpenApp(latest)) return;
@@ -324,7 +327,8 @@ export default function AppCenterPage() {
           `This will delete the app directory of "${app.name}". ` +
           "This cannot be undone.",
       }),
-      okText: t("appCenter.uninstall", "卸载"),
+      okText: t("confirmation.uninstallApp"),
+      autoFocusButton: "cancel",
       okButtonProps: { danger: true },
       cancelText: t("common.cancel", "Cancel"),
       onOk: async () => {
@@ -460,7 +464,10 @@ export default function AppCenterPage() {
 
         <div className={styles.embedFrame}>
           {activeApp ? (
-            <PawAppAccessGate appId={activeApp.id} loadEntry>
+            <PawAppAccessGate
+              appId={activeApp.id}
+              entryPage={appTarget(activeApp)}
+            >
               {AppComponent ? (
                 <ChunkErrorBoundary resetKey={activeApp.id}>
                   <AppComponent />

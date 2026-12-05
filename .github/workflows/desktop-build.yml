@@ -354,6 +354,30 @@ jobs:
             Set-Content -LiteralPath (Join-Path $verifyLogRoot 'NO_LOGS_FOUND.txt') -Value 'No desktop verification logs were produced.' -Encoding UTF8
           }
 
+      - name: Collect desktop verify logs (Tauri Windows)
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          $logDir = Join-Path $env:RUNNER_TEMP "qwenpaw-desktop-logs"
+          New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+          $workingDir = Join-Path $env:USERPROFILE ".qwenpaw"
+          $config = Get-Content console/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $nativeLogs = Join-Path $env:LOCALAPPDATA "$($config.identifier)\logs"
+          $logs = @(
+            (Join-Path $workingDir "desktop.log"),
+            (Join-Path $workingDir "runtime\shared\launcher.log")
+          )
+          $logs += @(Get-ChildItem $nativeLogs -Filter "*.log*" `
+            -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty FullName)
+          foreach ($log in $logs) {
+            if (Test-Path $log -PathType Leaf) {
+              Copy-Item $log $logDir -Force -ErrorAction Continue
+            }
+          }
+          exit 0
+
       - name: Upload desktop verify logs (Tauri Windows)
         if: failure()
         uses: actions/upload-artifact@v4

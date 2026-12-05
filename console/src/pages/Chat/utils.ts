@@ -408,6 +408,49 @@ export function toDisplayUrl(url: string | undefined): string {
   return chatApi.filePreviewUrl(url.startsWith("/") ? url : `/${url}`);
 }
 
+function resolveContentItemUrl(
+  c: Record<string, unknown>,
+): Record<string, unknown> {
+  if (c.type === "image" && c.image_url) {
+    return { ...c, image_url: toDisplayUrl(c.image_url as string) };
+  }
+  if (c.type === "audio" && c.data) {
+    return { ...c, data: toDisplayUrl(c.data as string) };
+  }
+  if (c.type === "video" && c.video_url) {
+    return { ...c, video_url: toDisplayUrl(c.video_url as string) };
+  }
+  if (c.type === "file" && (c.file_url || c.file_id)) {
+    return {
+      ...c,
+      file_url: toDisplayUrl((c.file_url as string) || (c.file_id as string)),
+      file_name: (c.filename as string) || (c.file_name as string) || "file",
+    };
+  }
+  return c;
+}
+
+/** Map backend message content to request card content (text + image + file). */
+export function contentToRequestParts(
+  content: unknown,
+): Array<Record<string, unknown>> {
+  if (typeof content === "string") {
+    return [{ type: "text", text: content, status: "created" }];
+  }
+  if (!Array.isArray(content)) {
+    return [{ type: "text", text: String(content || ""), status: "created" }];
+  }
+  const parts = (content as Array<Record<string, unknown>>)
+    .map(resolveContentItemUrl)
+    .map((c) => ({ ...c, status: "created" }));
+
+  if (parts.length === 0) {
+    return [{ type: "text", text: "", status: "created" }];
+  }
+
+  return parts;
+}
+
 // ---------------------------------------------------------------------------
 // DOM utilities
 // ---------------------------------------------------------------------------
@@ -474,7 +517,6 @@ export function setTextareaValue(textarea: HTMLTextAreaElement, value: string) {
   textarea.dispatchEvent(event);
 }
 
-
 /** Use the mounted SDK sender so plain and rich input share mention admission. */
 export function openComposerAgentPicker(trigger: HTMLElement | null) {
   const sender = trigger?.closest(".qwenpaw-sender, .ant-sender");
@@ -482,5 +524,7 @@ export function openComposerAgentPicker(trigger: HTMLElement | null) {
   if (!(input instanceof HTMLTextAreaElement)) return;
   const separator = input.value && !/\s$/.test(input.value) ? " " : "";
   setTextareaValue(input, input.value + separator + "@");
-  (sender?.querySelector<HTMLElement>('[contenteditable="true"]') ?? input).focus({preventScroll: true});
+  (
+    sender?.querySelector<HTMLElement>('[contenteditable="true"]') ?? input
+  ).focus({ preventScroll: true });
 }

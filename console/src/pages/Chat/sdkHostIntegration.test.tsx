@@ -35,7 +35,10 @@ import { chatExtensions } from "@/plugins/registry/chatExtensions";
 import { composer } from "@/plugins/hostSdk/composer";
 import { ApiError } from "@/api/request";
 import type { ChatSpec } from "@/api";
-import type { IAgentScopeRuntimeWebUIMessage, IAgentScopeRuntimeWebUIRef } from "@agentscope-ai/chat";
+import type {
+  IAgentScopeRuntimeWebUIMessage,
+  IAgentScopeRuntimeWebUIRef,
+} from "@agentscope-ai/chat";
 import sessionApi from "./sessionApi";
 import { historyMessageWindow } from "./historyMessageWindowStore";
 import { useStoppedTurnsStore } from "./stoppedTurns";
@@ -88,7 +91,9 @@ const {
   mockExecutionCancel: vi.fn(),
   mockExecutionGetActiveRun: vi.fn(),
   mockExecutionResume: vi.fn(),
-  mockSdkRunListeners: new Set<Parameters<IAgentScopeRuntimeWebUIRef["execution"]["subscribe"]>[0]>(),
+  mockSdkRunListeners: new Set<
+    Parameters<IAgentScopeRuntimeWebUIRef["execution"]["subscribe"]>[0]
+  >(),
   mockFilePreviewUrl: vi.fn((f: string) => `/preview/${f}`),
   mockGetApiUrl: vi.fn((p: string) => `http://localhost:3000${p}`),
   mockSelectedAgent: vi.fn(() => "default"),
@@ -200,24 +205,38 @@ const testRunEvent = {
 
 vi.mock("@agentscope-ai/chat", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agentscope-ai/chat")>()),
-  AgentScopeRuntimeWebUI: forwardRef<IAgentScopeRuntimeWebUIRef, CapturedChatProps>((props, ref) => {
-    useImperativeHandle(ref, () => ({
-      execution: {
-        cancel: mockExecutionCancel,
-        getActiveRun: mockExecutionGetActiveRun,
-        resume: mockExecutionResume,
-        subscribe: (listener: Parameters<IAgentScopeRuntimeWebUIRef["execution"]["subscribe"]>[0]) => {
-          mockSdkRunListeners.add(listener);
-          return () => { mockSdkRunListeners.delete(listener); };
-        },
-      },
-      messages: {
-        ...mockSdkMessages,
-        removeAllMessages: vi.fn(),
-        updateMessage: vi.fn(),
-      },
-      input: { submit: vi.fn() },
-    }) as unknown as IAgentScopeRuntimeWebUIRef, []);
+  AgentScopeRuntimeWebUI: forwardRef<
+    IAgentScopeRuntimeWebUIRef,
+    CapturedChatProps
+  >((props, ref) => {
+    useImperativeHandle(
+      ref,
+      () =>
+        ({
+          execution: {
+            cancel: mockExecutionCancel,
+            getActiveRun: mockExecutionGetActiveRun,
+            resume: mockExecutionResume,
+            subscribe: (
+              listener: Parameters<
+                IAgentScopeRuntimeWebUIRef["execution"]["subscribe"]
+              >[0],
+            ) => {
+              mockSdkRunListeners.add(listener);
+              return () => {
+                mockSdkRunListeners.delete(listener);
+              };
+            },
+          },
+          messages: {
+            ...mockSdkMessages,
+            removeAllMessages: vi.fn(),
+            updateMessage: vi.fn(),
+          },
+          input: { submit: vi.fn() },
+        }) as unknown as IAgentScopeRuntimeWebUIRef,
+      [],
+    );
     capturedOptions = props.options as unknown as CapturedChatOptions;
     useEffect(() => {
       const id = props.options?.session?.currentSessionId;
@@ -3577,7 +3596,7 @@ describe("ChatPage coverage", () => {
     { route: "/chat/test-session", ok: true },
     { route: "/chat", ok: true },
   ])(
-    "clears the submitted draft before transport and keeps later edits ($route, ok=$ok)",
+    "keeps later edits while direct submission is in flight ($route, ok=$ok)",
     async ({ route, ok }) => {
       renderWithProviders(<ChatPage />, {
         initialEntries: [route],
@@ -3598,13 +3617,13 @@ describe("ChatPage coverage", () => {
         ),
       );
       localStorage.setItem(key, "submitted-draft");
-      expect(
-        await capturedOptions!.sender.beforeSubmit({
-          query: "hello",
-          fileList: [],
-        }),
-      ).toMatchObject({ proceed: true, clear: true });
-      expect(localStorage.getItem(key)).toBeNull();
+      const admission = await capturedOptions!.sender.beforeSubmit({
+        query: "hello",
+        fileList: [],
+      });
+      expect(admission).toMatchObject({ proceed: true });
+      expect(admission).not.toHaveProperty("clear", true);
+      expect(localStorage.getItem(key)).toBe("submitted-draft");
       let finish!: (response: Response) => void;
       global.fetch = vi.fn(
         () =>
@@ -3612,11 +3631,13 @@ describe("ChatPage coverage", () => {
             finish = resolve;
           }),
       );
+      if (typeof admission !== "object") throw new Error("Expected admission");
       const request = capturedOptions!.api.fetch({
+        ...admission,
         input: [{ role: "user", content: "hello" }],
       });
       await waitFor(() => expect(finish).toBeDefined());
-      expect(localStorage.getItem(key)).toBeNull();
+      expect(localStorage.getItem(key)).toBe("submitted-draft");
       localStorage.setItem(key, "newer-draft");
       await act(async () => {
         finish({ ok, status: ok ? 200 : 503, body: null } as Response);
@@ -3658,7 +3679,9 @@ describe("ChatPage coverage", () => {
     expect(finish).toBeDefined();
     localStorage.setItem(key, "newer-draft");
     finish({ status: "idle" });
-    expect(await submission).toMatchObject({ proceed: true, clear: true });
+    const admission = await submission;
+    expect(admission).toMatchObject({ proceed: true });
+    expect(admission).not.toHaveProperty("clear", true);
     expect(localStorage.getItem(key)).toBe("newer-draft");
     localStorage.removeItem(key);
   });
@@ -3669,7 +3692,7 @@ describe("ChatPage coverage", () => {
         <div className="sender">
           <textarea aria-label="composer" />
         </div>
-        <ChatPage />
+        <RouteHarness />
       </>
     );
   }
@@ -3681,6 +3704,43 @@ describe("ChatPage coverage", () => {
     }
     return textarea;
   }
+
+  it("imports a prompt link into a new draft and removes only q", async () => {
+    localStorage.clear();
+    const { getDraftStorageKey } = await import("./chatInputDraft");
+    const previousKey = getDraftStorageKey("default");
+    const previousDraft = JSON.stringify({
+      value: "my previous draft",
+      selectionStart: 0,
+      selectionEnd: 0,
+    });
+    localStorage.setItem(previousKey, previousDraft);
+
+    const prompt = "请接手 A+B & C\nhttps://example.test/?p=1#task";
+    const utils = await import("./utils");
+    const actual = await vi.importActual<typeof utils>("./utils");
+    await vi
+      .mocked(utils.setTextareaValue)
+      .withImplementation(actual.setTextareaValue, async () => {
+        renderWithProviders(<ComposerHarness />, {
+          initialEntries: [`/chat?q=${encodeURIComponent(prompt)}&source=demo`],
+        });
+
+        await waitFor(() => expect(composerTextarea()).toHaveValue(prompt));
+        expect(screen.getByTestId("chat-path")).toHaveTextContent(
+          "/chat?source=demo",
+        );
+        expect(localStorage.getItem(previousKey)).toBe(previousDraft);
+        const importedKey = getDraftStorageKey("default");
+        expect(importedKey).not.toBe(previousKey);
+
+        const textarea = composerTextarea();
+        textarea.value = "edited draft";
+        fireEvent.input(textarea);
+        expect(localStorage.getItem(importedKey)).toContain("edited draft");
+      });
+    localStorage.clear();
+  });
 
   it("binds the visible draft to SDK snapshots and rejects a result after more typing", async () => {
     localStorage.clear();

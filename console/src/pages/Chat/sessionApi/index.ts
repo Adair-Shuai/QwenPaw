@@ -18,7 +18,7 @@ import api, {
   type Message,
   type TranscriptPosition,
 } from "../../../api";
-import { toDisplayUrl } from "../utils";
+import { contentToRequestParts } from "../utils";
 import { useAgentStore } from "../../../stores/agentStore";
 import {
   extractTurnUsageFromOutputMessages,
@@ -26,7 +26,11 @@ import {
   type TurnUsageSnapshot,
 } from "../turnUsage";
 import { takeChatHistoryPrefetch } from "../chatRoutePrefetch";
-import { getApiToken, getApiUrl, isAuthStorageChange } from "../../../api/config";
+import {
+  getApiToken,
+  getApiUrl,
+  isAuthStorageChange,
+} from "../../../api/config";
 import { useTurnUsageStore } from "../turnUsageStore";
 import { useMessageQueueStore } from "../../../stores/messageQueueStore";
 import i18n from "../../../i18n";
@@ -40,6 +44,10 @@ import {
   syncSessionsGlobal,
   useSessionListStore,
 } from "../../../stores/sessionListStore";
+import {
+  sessionSwitch,
+  useSessionSwitchStore,
+} from "../../../stores/sessionSwitchStore";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -57,7 +65,11 @@ window.addEventListener("storage", (event) => {
 });
 const historyScope = () => {
   lastHistoryToken = getApiToken();
-  return JSON.stringify([historyAuthEpoch, getApiUrl("/chats"), lastHistoryToken]);
+  return JSON.stringify([
+    historyAuthEpoch,
+    getApiUrl("/chats"),
+    lastHistoryToken,
+  ]);
 };
 const ROLE_TOOL = "tool";
 const ROLE_USER = "user";
@@ -420,46 +432,6 @@ const extractTextFromContent = (content: unknown): string => {
     .join("\n");
 };
 
-function resolveContentItemUrl(c: ContentItem): ContentItem {
-  if (c.type === "image" && c.image_url) {
-    return { ...c, image_url: toDisplayUrl(c.image_url as string) };
-  }
-  if (c.type === "audio" && c.data) {
-    return { ...c, data: toDisplayUrl(c.data as string) };
-  }
-  if (c.type === "video" && c.video_url) {
-    return { ...c, video_url: toDisplayUrl(c.video_url as string) };
-  }
-  if (c.type === "file" && (c.file_url || c.file_id)) {
-    return {
-      ...c,
-      file_url: toDisplayUrl((c.file_url as string) || (c.file_id as string)),
-      file_name: (c.filename as string) || (c.file_name as string) || "file",
-    };
-  }
-  return c;
-}
-
-/** Map backend message content to request card content (text + image + file). */
-function contentToRequestParts(
-  content: unknown,
-): Array<Record<string, unknown>> {
-  if (typeof content === "string") {
-    return [{ type: "text", text: content, status: "created" }];
-  }
-  if (!Array.isArray(content)) {
-    return [{ type: "text", text: String(content || ""), status: "created" }];
-  }
-  const parts = (content as ContentItem[])
-    .map(resolveContentItemUrl)
-    .map((c) => ({ ...c, status: "created" }));
-
-  if (parts.length === 0) {
-    return [{ type: "text", text: "", status: "created" }];
-  }
-
-  return parts;
-}
 function normalizeOutputMessageContent(content: unknown): unknown {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) {
@@ -648,7 +620,12 @@ function buildUserCard(
  */
 const buildResponseCard = (
   outputMessages: OutputMessage[],
-  terminal?: { status?: string; error?: unknown; finished_at?: string; response_id?: string },
+  terminal?: {
+    status?: string;
+    error?: unknown;
+    finished_at?: string;
+    response_id?: string;
+  },
   turnId?: string,
   userTimestamp = 0,
   history = false,
@@ -691,7 +668,8 @@ const buildResponseCard = (
       {
         code: CARD_RESPONSE,
         data: {
-          id: terminal?.response_id ||
+          id:
+            terminal?.response_id ||
             (turnId ? `history-response:${turnId}` : `response_${stableId}`),
           client_message_id: clientMessageId,
           output: normalizedMessages,
@@ -787,7 +765,12 @@ const convertMessages = (
 
   while (i < len) {
     let terminal:
-      | { status?: string; error?: unknown; finished_at?: string; response_id?: string }
+      | {
+          status?: string;
+          error?: unknown;
+          finished_at?: string;
+          response_id?: string;
+        }
       | undefined;
     let userTimestamp = 0;
     let turnId: string | undefined;
@@ -827,7 +810,10 @@ const convertMessages = (
           ?.input_kind !== "steer"
       ) {
         const marker = user ? steeringMarker(message) : undefined;
-        if (!marker || (steeringRunId !== undefined && marker.run_id !== steeringRunId))
+        if (
+          !marker ||
+          (steeringRunId !== undefined && marker.run_id !== steeringRunId)
+        )
           break;
         steeringRunId = marker.run_id;
         supplements.push(message);
@@ -1238,7 +1224,11 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
    *  within that epoch. */
   private sessionResultCache: Map<
     string,
-    { session: IAgentScopeRuntimeWebUISession; owner: SessionOwnerToken; scope: string }
+    {
+      session: IAgentScopeRuntimeWebUISession;
+      owner: SessionOwnerToken;
+      scope: string;
+    }
   > = new Map();
 
   // ---------------------------------------------------------------------------
@@ -1767,7 +1757,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
       // A stale completion must look like an abort on the error path too:
       // a plain network/backend rejection would otherwise be handled as a
       // failure of the CURRENT switch and select the old agent's session.
-      if (!this.isActiveOwner(owner)) {
+      if (signal?.aborted || !this.isActiveOwner(owner)) {
         throw new DOMException("Aborted", "AbortError");
       }
       // Don't reset switching state on abort — the new switch owns the lock
@@ -1780,7 +1770,8 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
   }
 
   /** Called when a switch completes (or is superseded). */
-  finishSessionSwitch(): void {
+  finishSessionSwitch(controller?: AbortController): void {
+    if (controller && this.switchAbortController !== controller) return;
     this.switchAbortController?.abort();
     this.isSessionSwitching = false;
     this.switchAbortController = null;
@@ -1908,6 +1899,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
   /** Share only pending creation within an owner epoch, never a completed Chat. */
   private sessionCreationRequest: {
     owner: SessionOwnerToken;
+    switchVersion: number;
     promise: Promise<IAgentScopeRuntimeWebUICreateSessionResult>;
   } | null = null;
 
@@ -1920,6 +1912,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
    */
   setActiveAgent(agentId: string): SessionOwnerToken {
     if (this.activeOwner.agentId === agentId) return this.activeOwner;
+    sessionSwitch.cancel();
     this.activeOwner = { agentId, generation: this.activeOwner.generation + 1 };
     // Drop shared in-flight work and short-lived caches from the previous
     // epoch so the new agent never awaits or reuses them. The underlying
@@ -2039,6 +2032,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
    * pristine page-load state so tests cannot leak state into each other.
    */
   resetForTests(): void {
+    sessionSwitch.cancel();
     this.visibleSessionId = undefined;
     this.activeOwner = { agentId: "", generation: 0 };
     this.setResolvedRouteSession(null);
@@ -2477,7 +2471,8 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
             chat.session_id === cached.session.sessionId &&
             chat.user_id === cached.session.userId &&
             chat.channel === cached.session.channel
-          ) cached.confirmedAt = now;
+          )
+            cached.confirmedAt = now;
         }
         return this.applyChatsToSessionList(chats);
       } catch (error) {
@@ -2506,8 +2501,13 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     const owner = this.getActiveOwner();
     const scope = historyScope();
     const inFlight = this.sessionRequests.get(sessionId);
-    if (inFlight?.scope === scope) await inFlight.promise.catch(() => undefined);
-    if (signal?.aborted || scope !== historyScope() || !this.isActiveOwner(owner))
+    if (inFlight?.scope === scope)
+      await inFlight.promise.catch(() => undefined);
+    if (
+      signal?.aborted ||
+      scope !== historyScope() ||
+      !this.isActiveOwner(owner)
+    )
       return undefined;
     const backendId = this.getRealIdForSession(sessionId) || sessionId;
     this.sessionResultCache.delete(sessionId);
@@ -2552,7 +2552,8 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
 
     try {
       const session = await requestPromise;
-      if (signal?.aborted || scope !== historyScope()) throw new DOMException("Aborted", "AbortError");
+      if (signal?.aborted || scope !== historyScope())
+        throw new DOMException("Aborted", "AbortError");
       const extendedSession = session as ExtendedSession;
       const realId = extendedSession.realId || null;
       if (
@@ -2640,7 +2641,8 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
         signal,
         include_app_owned: false,
       }));
-    if (scope !== historyScope()) throw new DOMException("Aborted", "AbortError");
+    if (scope !== historyScope())
+      throw new DOMException("Aborted", "AbortError");
     const historyPage = chatHistory.history ?? {
       has_more: false,
       next_before: null,
@@ -2884,8 +2886,13 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
   ): Promise<IAgentScopeRuntimeWebUICreateSessionResult> {
     const owner = this.getActiveOwner();
     const visit = this.creationVisit;
+    const switchVersion = useSessionSwitchStore.getState().version;
+    if (!sessionSwitch.canSubmit(switchVersion)) {
+      throw new DOMException("Session creation superseded", "AbortError");
+    }
     if (
       this.sessionCreationRequest &&
+      this.sessionCreationRequest.switchVersion === switchVersion &&
       this.isActiveOwner(this.sessionCreationRequest.owner)
     ) {
       return this.sessionCreationRequest.promise;
@@ -2903,6 +2910,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
 
     const entry = {
       owner,
+      switchVersion,
       promise:
         (async (): Promise<IAgentScopeRuntimeWebUICreateSessionResult> => {
           const runtimeSessionId = `${Date.now()}-${randomBase36(7)}`;
@@ -2928,6 +2936,13 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
             sessionId: chat.session_id || runtimeSessionId,
           };
           this.sessionList.unshift(extended);
+          if (!sessionSwitch.canSubmit(switchVersion)) {
+            // The Chat exists on the server, but the SDK must not select it.
+            this.sessionListRequest = null;
+            this._prevReturnedList = [...this.sessionList];
+            syncSessionsGlobal(this._prevReturnedList);
+            throw new DOMException("Session creation superseded", "AbortError");
+          }
           this.pendingCreatedSessions.add(chat.id);
           return { sessions: [...this.sessionList], session: extended };
         })(),

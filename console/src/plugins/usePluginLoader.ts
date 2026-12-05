@@ -41,6 +41,10 @@ interface FrontendPluginInfo {
 const loadedPluginRevisions = new Map<string, string>();
 let observedManifestRevision = "";
 
+export class PawAppStartingError extends Error {
+  name = "PawAppStartingError";
+}
+
 const loadingPlugins = new Map<string, Promise<void>>();
 const pendingRequests = new Map<
   string,
@@ -150,11 +154,20 @@ function resolveUrl(pluginId: string, apiPath: string): string {
   return getApiUrl(`frontend_plugin/${pluginId}/files/${apiPath}`);
 }
 
-async function fetchFrontendPlugins(): Promise<FrontendPluginInfo[]> {
-  const response = await fetch(getApiUrl("/frontend_plugin"), {
+async function fetchFrontendPlugins(
+  pawAppId?: string,
+): Promise<FrontendPluginInfo[]> {
+  const query = pawAppId ? `?pawapp_id=${encodeURIComponent(pawAppId)}` : "";
+  const response = await fetch(getApiUrl(`/frontend_plugin${query}`), {
     headers: authHeaders(),
   });
   if (!response.ok) {
+    if (pawAppId && response.status === 503) {
+      const body = await response.json().catch(() => null);
+      if (body?.detail?.code === "PAWAPP_DISCOVERING") {
+        throw new PawAppStartingError(`PawApp is starting: ${pawAppId}`);
+      }
+    }
     throw new Error(`Failed to list frontend plugins (${response.status})`);
   }
   return response.json();
@@ -163,6 +176,37 @@ async function fetchFrontendPlugins(): Promise<FrontendPluginInfo[]> {
 /** Fetch authenticated scripts before evaluating them once. An evaluation
  * error can follow partial registration, so it must never trigger a second
  * import of the same code. Direct import is only a pre-evaluation fallback. */
+function requirePawAppFrontend(pluginId: string, plugin?: FrontendPluginInfo) {
+  if (!plugin?.frontend_entry || plugin.plugin_type !== "app") {
+    throw new Error(`PawApp frontend plugin not found: ${pluginId}`);
+  }
+  if (
+    plugin.status === "registered" &&
+    plugin.enabled !== false &&
+    !isHarnessFrontend(plugin)
+  ) {
+    throw new PawAppStartingError(`PawApp is starting: ${pluginId}`);
+  }
+  if (
+    plugin.enabled === false ||
+    (plugin.status !== undefined && plugin.status !== "active")
+  ) {
+    throw new Error(`PawApp frontend plugin is unavailable: ${pluginId}`);
+  }
+}
+
+export async function checkPawAppFrontend(
+  appId: string,
+  entryPage: string,
+): Promise<void> {
+  if (hasAppRoute(appId, entryPage)) return;
+  const plugins = await fetchFrontendPlugins(appId);
+  requirePawAppFrontend(
+    appId,
+    plugins.find((plugin) => plugin.id === appId),
+  );
+}
+
 async function executePluginScript(
   entryUrl: string,
   version?: string,
@@ -389,8 +433,11 @@ function loadFrontendPlugin(
   const intent = ++intentSequence;
   pluginIntents.set(pluginId, intent);
   const promise = enqueue(pluginId, async () => {
-    const plugins = await fetchFrontendPlugins();
+    const plugins = await fetchFrontendPlugins(
+      options.expectedType === "app" ? pluginId : undefined,
+    );
     const plugin = plugins.find((item) => item.id === pluginId);
+    if (options.expectedType === "app") requirePawAppFrontend(pluginId, plugin);
     if (plugin && isHarnessFrontend(plugin))
       await refreshHarnessCatalog().catch(() => {});
     if (!plugin || !canExecute(plugin)) {

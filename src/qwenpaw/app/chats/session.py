@@ -31,6 +31,7 @@ from ...utils.io_utils import (
     write_json_atomic_async,
 )
 from ...utils.json_utils import safe_json_loads as _safe_json_loads
+from ...utils.sqlite_uri import sqlite_uri
 from .models import session_storage_identity
 from .legacy_reconstruction import read_legacy_timeline
 from .provider_migration import (
@@ -676,7 +677,7 @@ class DatabaseSession:
             self._legacy_save_dir.parent,
             self._history_db_filename,
         )
-        messages, approximate = await run_sync_io(
+        messages = await run_sync_io(
             read_legacy_timeline,
             path=history_path,
             session_id=session_id,
@@ -704,33 +705,6 @@ class DatabaseSession:
             channel=channel,
             messages=messages,
         )
-        if restore_runtime:
-            states = iter(approximate)
-            turn_seq = 0
-            while (
-                state := await run_sync_io(lambda: next(states, None))
-            ) is not None:
-                turn_seq += 1
-                existing = await run_sync_io(
-                    self._catalog.read_turn_context,
-                    session_id=session_id,
-                    user_id=user_id,
-                    channel=channel,
-                    turn_id=f"legacy:{turn_seq}",
-                )
-                if existing is not None:
-                    continue
-                await run_sync_io(
-                    self._catalog.write_runtime_state,
-                    session_id=session_id,
-                    user_id=user_id,
-                    channel=channel,
-                    state=state,
-                    turn_id=f"legacy:{turn_seq}",
-                    migration_approximate=True,
-                    exact_current_usage=True,
-                    legacy_import=True,
-                )
         _, inserted = await run_sync_io(
             self._catalog.write_runtime_state,
             session_id=session_id,
@@ -1053,7 +1027,7 @@ class DatabaseSession:
         )
         if target is None:
             return False
-        uri = f"{target.resolve().as_uri()}?mode=ro"
+        uri = sqlite_uri(target.resolve(), "ro")
         with closing(sqlite3.connect(uri, uri=True)) as connection:
             row = connection.execute(
                 "SELECT 1 FROM event_log WHERE idempotency_key = ?",
@@ -1105,12 +1079,12 @@ class DatabaseSession:
             ] + [len(context)]
             for turn_seq, end in enumerate(boundaries, start=1):
                 turn_id = f"legacy:{turn_seq}"
-                existing = await run_sync_io(
-                    self._catalog.read_turn_context,
+                migrated = await run_sync_io(
+                    self._catalog.turn_context_exists,
                     **identity,
                     turn_id=turn_id,
                 )
-                if existing is not None:
+                if migrated:
                     continue
                 snapshot = deepcopy(state)
                 snapshot["agent"]["state"]["context"] = context[:end]

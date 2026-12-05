@@ -41,6 +41,17 @@ function isTextMime(mimeType: string): boolean {
 }
 
 const upstreamMarkdownComponents = {
+  table({
+    node,
+    ...props
+  }: React.ComponentPropsWithoutRef<"table"> & { node?: unknown }) {
+    void node;
+    return (
+      <div className={styles.markdownTableScroll} tabIndex={0}>
+        <table {...props} />
+      </div>
+    );
+  },
   pre({ children }: { children?: React.ReactNode }) {
     return <>{children}</>;
   },

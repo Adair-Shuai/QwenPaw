@@ -313,9 +313,11 @@ async def _callback(request, body, grant, attempt):
     def guard():
         dispatcher.plugin._guard()  # pylint: disable=protected-access
         current_profile = load_config().agents.profiles.get(grant.agent_id)
+        is_restoring = getattr(manager, f"is_agent_restoring", None)
         if (
             current_profile is None
             or not current_profile.enabled
+            or (callable(is_restoring) and is_restoring(grant.agent_id))
             or grant.agent_id in getattr(manager, "_uninstalling_agents", ())
             or id(workspace) in getattr(manager, "_agent_stop_tasks", {})
         ):
@@ -453,6 +455,7 @@ async def revoke(request, client_key):
         dispatcher.plugin._guard()  # pylint: disable=protected-access
         protocol = registry.describe_driver_protocol("mcp")
         profile = load_config().agents.profiles.get(workspace.agent_id)
+        is_restoring = getattr(manager, "is_agent_restoring", None)
         protocol_active = (
             protocol is not None
             and protocol.active
@@ -465,6 +468,7 @@ async def revoke(request, client_key):
         workspace_closing = (
             getattr(manager, "_closing", False)
             or id(workspace) in getattr(manager, "_agent_stop_tasks", {})
+            or (callable(is_restoring) and is_restoring(workspace.agent_id))
             or workspace.agent_id
             in getattr(manager, "_uninstalling_agents", ())
         )

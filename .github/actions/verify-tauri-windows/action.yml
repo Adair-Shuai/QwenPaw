@@ -36,6 +36,7 @@ runs:
       env:
         QWENPAW_DASHSCOPE_API_KEY: ${{ inputs.dashscope-api-key }}
         PYTHONIOENCODING: utf-8
+        PYTHONUNBUFFERED: "1"
         ALLOW_FLAKY_LLM: ${{ inputs.allow-flaky-llm }}
       run: |
         . scripts/verify/launch_tauri_windows.ps1
@@ -51,7 +52,7 @@ runs:
           "--native-ui-report", $env:QWENPAW_UI_VERIFY_REPORT_PATH,
           "--native-ui-nonce", $env:QWENPAW_UI_VERIFY_NONCE
         )
-        if ($env:CDP_URL) {
+        if (-not [string]::IsNullOrWhiteSpace($env:CDP_URL)) {
           $verifyArgs += @("--cdp-url", $env:CDP_URL)
         }
         if ($env:ALLOW_FLAKY_LLM -eq "true") {

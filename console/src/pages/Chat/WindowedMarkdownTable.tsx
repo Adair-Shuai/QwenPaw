@@ -5,6 +5,7 @@ import { MeasuredMessageWindow } from "./MeasuredMessageWindow";
 
 const LargeTable = createContext({ large: false, columns: 1 });
 const TABLE_ROW_THRESHOLD = 200;
+const MIN_COLUMN_WIDTH_EM = 16;
 
 export function WindowedMarkdownTable({
   children,
@@ -48,12 +49,14 @@ export function WindowedMarkdownTable({
   const table = (
     <table
       className={className}
+      data-chat-scroll-table={large ? undefined : "true"}
       style={
         large
           ? {
               display: "table",
               tableLayout: "fixed",
               width: "100%",
+              minWidth: `${columns * MIN_COLUMN_WIDTH_EM}em`,
               overflowWrap: "anywhere",
             }
           : undefined
@@ -64,7 +67,19 @@ export function WindowedMarkdownTable({
   );
   return (
     <LargeTable.Provider value={{ large, columns }}>
-      {expertGroup ? <div data-expert-table>{table}</div> : table}
+      {large ? (
+        <div
+          data-expert-table={expertGroup || undefined}
+          data-chat-windowed-table-scroll="true"
+          tabIndex={0}
+        >
+          {table}
+        </div>
+      ) : expertGroup ? (
+        <div data-expert-table>{table}</div>
+      ) : (
+        table
+      )}
     </LargeTable.Provider>
   );
 }

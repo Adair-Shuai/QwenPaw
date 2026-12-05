@@ -332,6 +332,11 @@
   overflow-y: auto;
   overflow-x: hidden;
 
+  :global(.qwenpaw-bubble-list-scroll):focus-visible {
+    outline: var(--app-focus-ring-width) solid var(--app-focus-ring);
+    outline-offset: calc(-1 * var(--app-focus-ring-width));
+  }
+
   :global {
     [class*="chat-anywhere-message-list-bubble-scroll"][class*="bubble-list-order-desc"] {
       overflow-anchor: none;
@@ -871,6 +876,12 @@
     word-break: normal;
   }
 
+  /* Collapse renderer-added whitespace inside inline math only. */
+  [class*="bubble-start"] .x-markdown .inline-katex,
+  [class*="bubble-assistant"] .x-markdown .inline-katex {
+    white-space: normal;
+  }
+
   /* Keep Markdown list structure compact while preserving paragraph breaks. */
   [class*="bubble-start"] .x-markdown li,
   [class*="bubble-assistant"] .x-markdown li {
@@ -883,6 +894,25 @@
   [class*="bubble-assistant"] .x-markdown table {
     max-width: 100%;
     overflow-x: auto;
+  }
+
+  /* Scroll wide tables instead of breaking inline commands into tall rows. */
+  .x-markdown [data-chat-scroll-table] :is(th, td) code:not(pre code) {
+    white-space: pre;
+  }
+
+  .x-markdown [data-chat-windowed-table-scroll] {
+    max-width: 100%;
+    overflow-x: auto;
+    margin: var(--table-margin);
+
+    &:first-child {
+      margin-block-start: 0;
+    }
+
+    &:last-child {
+      margin-block-end: 0;
+    }
   }
 
   [class*="bubble-start"] .x-markdown pre,
@@ -1287,7 +1317,11 @@
     border-color: color-mix(in srgb, #518468 28%, var(--app-border)) !important;
     box-shadow: 0 3px 13px rgb(30 62 45 / 5%) !important;
   }
-  :global([data-qwenpaw-composer-submit="true"]:not(:disabled):not([aria-disabled="true"])) {
+  :global(
+      [data-qwenpaw-composer-submit="true"]:not(:disabled):not(
+          [aria-disabled="true"]
+        )
+    ) {
     background: #285e49 !important;
     color: #fff !important;
   }
@@ -1301,7 +1335,9 @@
     border-spacing: 0;
     background: var(--app-surface);
   }
-  :global(.x-markdown th) { background: color-mix(in srgb,#548062 9%,var(--app-surface)); }
+  :global(.x-markdown th) {
+    background: color-mix(in srgb, #548062 9%, var(--app-surface));
+  }
 }
 .coordinatorRole {
   padding: 1px 6px;

@@ -42,7 +42,11 @@ import { useBackgroundTasksStore } from "@/stores/backgroundTasksStore";
 import { useCodingTabsStore } from "@/stores/codingTabsStore";
 import ChatPage from "./index";
 import { ExpertRetryContext } from "./expertRetry";
-import { applyAgentMentionSubmission, getSubmittedAgentMention, withExpertGroupDispatch } from "./agentMentionSubmission";
+import {
+  applyAgentMentionSubmission,
+  getSubmittedAgentMention,
+  withExpertGroupDispatch,
+} from "./agentMentionSubmission";
 import i18n, { i18nReady } from "../../i18n";
 import { TurnForkAction } from "./TurnForkAction";
 import { ChatUserMessageNavigation } from "./ChatUserMessageNavigation";
@@ -55,14 +59,16 @@ import { formatAgentOrchestrationPrompt } from "./components/agentMentionUtils";
 import { chatApi } from "@/api/modules/chat";
 import type { ChatSpec } from "@/api/types";
 import { ApiError } from "@/api/request";
-import { prepareExpertDirectory, takeExpertDirectory } from "@/features/expert-chat/directoryPrefetch";
+import {
+  prepareExpertDirectory,
+  takeExpertDirectory,
+} from "@/features/expert-chat/directoryPrefetch";
 import {
   CHAT_CONTENT_WIDTH_STORAGE_KEY,
   setChatWideModePreference,
 } from "@/utils/chatLayoutPreference";
 import { ChatRunLifecycle } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Execution/runLifecycle";
 import sessionApi from "./sessionApi";
-import { getDraftStorageKey } from "./chatInputDraft";
 import { addAnswerQuote, readAnswerQuotes } from "./answerQuotes";
 import { getSenderTextareaFromTarget } from "./utils";
 import { stopBackgroundQueue } from "./backgroundQueueRegistry";
@@ -74,6 +80,8 @@ import {
   getAgentMentionModesSnapshot,
   setAgentMentionMode,
 } from "./components/agentMentionModes";
+import { sessionSwitch } from "@/stores/sessionSwitchStore";
+import { getDraftStorageKey } from "./chatInputDraft";
 
 // ---------------------------------------------------------------------------
 // Hoisted mocks
@@ -173,7 +181,10 @@ let capturedExpertRetry: React.ContextType<typeof ExpertRetryContext> = null;
 function forkCapturedTurn() {
   const data = { id: "history-response:legacy:5", status: "completed" };
   const action = capturedOptions?.actions.list[1]?.render?.({ data });
-  if (!isValidElement<ComponentProps<typeof TurnForkAction>>(action) || action.type !== TurnForkAction) {
+  if (
+    !isValidElement<ComponentProps<typeof TurnForkAction>>(action) ||
+    action.type !== TurnForkAction
+  ) {
     throw new Error("The mounted chat did not publish a Turn fork action");
   }
   action.props.onFork(data);
@@ -404,7 +415,11 @@ vi.mock("@/api/modules/chat", () => ({
   sessionApi: {},
   chatApi: {
     listChats: vi.fn(async () => []),
-    getChatMessages: vi.fn(async () => ({messages: [], has_more: false, migration_pending: false})),
+    getChatMessages: vi.fn(async () => ({
+      messages: [],
+      has_more: false,
+      migration_pending: false,
+    })),
     getChat: vi.fn(),
     createChat: vi.fn(),
     resolveChat: vi.fn(async () => {
@@ -1082,21 +1097,37 @@ describe("ChatPage coverage", () => {
     ]);
     const row: ChatSpec = {
       id: "43322222-2222-4222-8222-777777777777",
-      name: "Focus history", session_id: "focus", user_id: "test-user",
-      channel: "console", created_at: null, updated_at: "2026-11-30T00:00:00Z",
+      name: "Focus history",
+      session_id: "focus",
+      user_id: "test-user",
+      channel: "console",
+      created_at: null,
+      updated_at: "2026-11-30T00:00:00Z",
     };
     const read = vi.mocked(chatApi.listChats).mockResolvedValue([row]);
     let release!: (rows: ChatSpec[]) => void;
-    const refreshed = new Promise<ChatSpec[]>((resolve) => { release = resolve; });
+    const refreshed = new Promise<ChatSpec[]>((resolve) => {
+      release = resolve;
+    });
     function LocationKey() {
       return <output data-testid="focus-route-key">{useLocation().key}</output>;
     }
     act(() => expertChatModePreference.set("experts"));
     try {
-      renderWithProviders(<><ChatPage /><LocationKey /></>, {
-        initialEntries: ["/chat/" + row.id],
-      });
-      const nav = within(await screen.findByRole("navigation", { name: /Expert chats|专家会话/i }));
+      renderWithProviders(
+        <>
+          <ChatPage />
+          <LocationKey />
+        </>,
+        {
+          initialEntries: ["/chat/" + row.id],
+        },
+      );
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
       fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
       const button = await nav.findByTitle(row.name!);
       const key = screen.getByTestId("focus-route-key").textContent;
@@ -1140,7 +1171,12 @@ describe("ChatPage coverage", () => {
       updated_at: "2026-11-20T00:00:00Z",
     };
     mockAgentList.mockReturnValue(
-      ["default", "reviewer"].map((id) => ({ id, name: id, enabled: true, backend: "qwenpaw" })),
+      ["default", "reviewer"].map((id) => ({
+        id,
+        name: id,
+        enabled: true,
+        backend: "qwenpaw",
+      })),
     );
     vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
       params?.agentId === "reviewer" ? [handoff, privateChat] : [],
@@ -1151,14 +1187,26 @@ describe("ChatPage coverage", () => {
     }
     act(() => expertChatModePreference.set("experts"));
     try {
-      renderWithProviders(<><ChatPage /><LocationProbe /></>, { initialEntries: ["/chat"] });
-      const nav = within(await screen.findByRole("navigation", { name: /Expert chats|专家会话/i }));
+      renderWithProviders(
+        <>
+          <ChatPage />
+          <LocationProbe />
+        </>,
+        { initialEntries: ["/chat"] },
+      );
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
       expect(await nav.findByTitle(privateChat.name!)).toBeVisible();
       expect(nav.queryByTitle(handoff.name!)).toBeNull();
       fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
       fireEvent.click(nav.getByText(/Background tasks|后台任务/i));
       expect(await nav.findByTitle(handoff.name!)).toBeVisible();
-      fireEvent.click(nav.getByRole("button", { name: /^(Contacts|联系人)$/i }));
+      fireEvent.click(
+        nav.getByRole("button", { name: /^(Contacts|联系人)$/i }),
+      );
       fireEvent.click(await nav.findByRole("button", { name: /reviewer/i }));
       expect(await screen.findByText("/chat/" + privateChat.id)).toBeVisible();
     } finally {
@@ -1300,7 +1348,11 @@ describe("ChatPage coverage", () => {
       pinned: false,
       updated_at: "2026-11-03T12:00:00Z",
     };
-    const page = {has_more: false, migration_pending: false, messages: [{role: "assistant", content: "Latest real reply"}]};
+    const page = {
+      has_more: false,
+      migration_pending: false,
+      messages: [{ role: "assistant", content: "Latest real reply" }],
+    };
     vi.mocked(chatApi.getChatMessages).mockResolvedValue(page);
     mockRememberedChats.default = storedChat.id;
     mockRenderSender.mockReturnValue(true);
@@ -1332,7 +1384,10 @@ describe("ChatPage coverage", () => {
       expect(screen.getByTestId("mention-sender")).toBe(sender);
       expect(await nav.findByText(/^(Pinned|置顶)$/)).toBeVisible();
       expect(await nav.findByText("Latest real reply")).toBeVisible();
-      expect(chatApi.getChatMessages).toHaveBeenCalledWith(recentChat.id, expect.objectContaining({agentId: "default", limit: 1}));
+      expect(chatApi.getChatMessages).toHaveBeenCalledWith(
+        recentChat.id,
+        expect.objectContaining({ agentId: "default", limit: 1 }),
+      );
       fireEvent.click(
         nav.getByRole("button", { name: /^(Contacts|联系人)$/i }),
       );
@@ -1340,9 +1395,7 @@ describe("ChatPage coverage", () => {
         await nav.findByRole("button", { name: /Reviewer/ }),
       ).toBeVisible();
       fireEvent.click(nav.getByRole("button", { name: /^(Chats|会话)$/i }));
-      fireEvent.click(
-        await nav.findByTitle("Most recent update"),
-      );
+      fireEvent.click(await nav.findByTitle("Most recent update"));
       await screen.findByText(`/chat/${storedChat.id}`);
       fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
       fireEvent.click(
@@ -1355,7 +1408,9 @@ describe("ChatPage coverage", () => {
       expect(screen.getByText(`/chat/${recentChat.id}`)).toBeInTheDocument();
       expect(screen.getByTestId("mention-sender")).toBeVisible();
     } finally {
-      vi.mocked(chatApi.getChatMessages).mockReset().mockResolvedValue({...page, messages: []});
+      vi.mocked(chatApi.getChatMessages)
+        .mockReset()
+        .mockResolvedValue({ ...page, messages: [] });
       delete mockRememberedChats.default;
       act(() => expertChatModePreference.set("classic"));
       vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
@@ -1490,21 +1545,41 @@ describe("ChatPage coverage", () => {
     const userText = formatAgentOrchestrationPrompt(question, question, [
       { agentId: "peer", mention: "@peer", task: "" },
     ]);
-    const page = { has_more: false, migration_pending: false, messages: [
-      { role: "user", content: [{ type: "text", text: userText }] },
-    ] };
-    const list = vi.mocked(chatApi.listChats).mockResolvedValue([{
-      id: "43322222-2222-4222-8222-888888888888", name: "Preview group",
-      session_id: "preview-group", user_id: "default", channel: "console",
-      created_at: null, updated_at: null,
-      meta: { ugsci_expert_group: { id: "preview", name: "Preview group", members: ["peer"] } },
-    }]);
+    const page = {
+      has_more: false,
+      migration_pending: false,
+      messages: [{ role: "user", content: [{ type: "text", text: userText }] }],
+    };
+    const list = vi.mocked(chatApi.listChats).mockResolvedValue([
+      {
+        id: "43322222-2222-4222-8222-888888888888",
+        name: "Preview group",
+        session_id: "preview-group",
+        user_id: "default",
+        channel: "console",
+        created_at: null,
+        updated_at: null,
+        meta: {
+          ugsci_expert_group: {
+            id: "preview",
+            name: "Preview group",
+            members: ["peer"],
+          },
+        },
+      },
+    ]);
     const latest = vi.mocked(chatApi.getChatMessages).mockResolvedValue(page);
-    mockAgentList.mockReturnValue([{ id: "default", name: "Default", enabled: true, backend: "qwenpaw" }]);
+    mockAgentList.mockReturnValue([
+      { id: "default", name: "Default", enabled: true, backend: "qwenpaw" },
+    ]);
     act(() => expertChatModePreference.set("experts"));
     try {
       renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
-      const nav = within(await screen.findByRole("navigation", { name: /Expert chats|专家会话/i }));
+      const nav = within(
+        await screen.findByRole("navigation", {
+          name: /Expert chats|专家会话/i,
+        }),
+      );
       expect(await nav.findByText(question, { exact: true })).toBeVisible();
       expect(nav.queryByText(/执行要求/)).toBeNull();
     } finally {
@@ -1569,7 +1644,11 @@ describe("ChatPage coverage", () => {
       for (const owner of owners)
         expect(chatApi.getChat).toHaveBeenCalledWith(
           stored(owner).id,
-          expect.objectContaining({ agentId: owner, include_app_owned: false, priority: "low" }),
+          expect.objectContaining({
+            agentId: owner,
+            include_app_owned: false,
+            priority: "low",
+          }),
         );
       expect(chatApi.getChat).toHaveBeenCalledTimes(2);
       fireEvent.click(nav.getByRole("button", { name: /^(History|历史)$/i }));
@@ -1734,12 +1813,20 @@ describe("ChatPage coverage", () => {
       await waitFor(() =>
         expect(capturedOptions?.session.currentSessionId).toBe(ids[1]),
       );
-      const heading = document.querySelector("[data-expert-conversation-heading]");
+      const heading = document.querySelector(
+        "[data-expert-conversation-heading]",
+      );
       expect(heading).toHaveTextContent("Field review");
       expect(heading).not.toHaveTextContent("Sensitivity run");
       fireEvent.click(screen.getByRole("button", { name: /^(Members|成员)$/ }));
-      await waitFor(() => expect(document.querySelector(".ant-popover")).toHaveTextContent("Reviewer"));
-      expect(await nav.findByRole("button", { name: /Sensitivity run/ })).toBeVisible();
+      await waitFor(() =>
+        expect(document.querySelector(".ant-popover")).toHaveTextContent(
+          "Reviewer",
+        ),
+      );
+      expect(
+        await nav.findByRole("button", { name: /Sensitivity run/ }),
+      ).toBeVisible();
       expect(saved).toHaveLength(2);
       expect(saved[0].meta?.ugsci_expert_group).toMatchObject({
         name: "Field review",
@@ -1842,15 +1929,23 @@ describe("ChatPage coverage", () => {
       expect(route).toMatchObject({ sessionId: chatId, source: "direct" });
       // A displayed card may contain a complete coordination prompt pasted by
       // the user. Its assignment details identify its content as user text.
-      const pasted = getSubmittedAgentMention(withExpertGroupDispatch(
-        {}, "A pasted example", ["qa"], "",
-      ))!.requestText;
+      const pasted = getSubmittedAgentMention(
+        withExpertGroupDispatch({}, "A pasted example", ["qa"], ""),
+      )!.requestText;
       mockGetSessionMessages.mockReturnValue([
-        { role: "user", id: "pasted", cards: [{code: "AgentScopeRuntimeRequestCard",
-          data: { assignmentDetails: "1. @qa（agent_id: qa）", input: [
-            { content: [{type:"text", text:pasted}] },
-          ] },
-        }] },
+        {
+          role: "user",
+          id: "pasted",
+          cards: [
+            {
+              code: "AgentScopeRuntimeRequestCard",
+              data: {
+                assignmentDetails: "1. @qa（agent_id: qa）",
+                input: [{ content: [{ type: "text", text: pasted }] }],
+              },
+            },
+          ],
+        },
         { role: "assistant", id: "resp", cards: [] },
       ]);
       await retry();
@@ -1874,24 +1969,51 @@ describe("ChatPage coverage", () => {
 
   it("continues the original group with available members after explicit admission", async () => {
     const id = "53322222-2222-4222-8222-222222222223";
-    mockAgentList.mockReturnValue(["default", "qa"].map((agent) => ({
-      id: agent, name: agent, enabled: true, backend: "qwenpaw",
-    })));
+    mockAgentList.mockReturnValue(
+      ["default", "qa"].map((agent) => ({
+        id: agent,
+        name: agent,
+        enabled: true,
+        backend: "qwenpaw",
+      })),
+    );
     vi.mocked(chatApi.listChats).mockImplementation(async (params) =>
-      params?.agentId === "default" ? [{
-        id, name: "Missing peer", session_id: "missing-peer", channel: "console",
-        user_id: "test-user", created_at: null, updated_at: null,
-        meta: {ugsci_expert_group: {id: "group", name: "Missing peer", members: ["qa", "removed"]}},
-      }] : [],
+      params?.agentId === "default"
+        ? [
+            {
+              id,
+              name: "Missing peer",
+              session_id: "missing-peer",
+              channel: "console",
+              user_id: "test-user",
+              created_at: null,
+              updated_at: null,
+              meta: {
+                ugsci_expert_group: {
+                  id: "group",
+                  name: "Missing peer",
+                  members: ["qa", "removed"],
+                },
+              },
+            },
+          ]
+        : [],
     );
     act(() => expertChatModePreference.set("experts"));
     try {
       renderWithProviders(<ChatPage />, { initialEntries: ["/chat/" + id] });
-      const button = await screen.findByRole("button", {name: /Continue with available|仅与可用成员/});
-      expect(await capturedOptions!.sender.beforeSubmit({query: "test"})).toBe(false);
+      const button = await screen.findByRole("button", {
+        name: /Continue with available|仅与可用成员/,
+      });
+      expect(
+        await capturedOptions!.sender.beforeSubmit({ query: "test" }),
+      ).toBe(false);
       fireEvent.click(button);
-      const result = await capturedOptions!.sender.beforeSubmit({query: "test"});
-      if (typeof result !== "object" || !result.proceed) throw Error("Group stayed blocked");
+      const result = await capturedOptions!.sender.beforeSubmit({
+        query: "test",
+      });
+      if (typeof result !== "object" || !result.proceed)
+        throw Error("Group stayed blocked");
       const prompt = getSubmittedAgentMention(result.context)?.requestText;
       expect(prompt).toContain("agent_id: qa");
       expect(prompt).not.toContain("agent_id: removed");
@@ -2826,12 +2948,23 @@ describe("ChatPage coverage", () => {
       }, [jump, navigate]);
       return <output data-testid="final-route">{location.pathname}</output>;
     }
-    const page = (jump: boolean) => <><ChatPage /><CompetingNavigation jump={jump} /></>;
-    const view = renderWithProviders(page(false), { initialEntries: ["/chat/previous-chat"] });
+    const page = (jump: boolean) => (
+      <>
+        <ChatPage />
+        <CompetingNavigation jump={jump} />
+      </>
+    );
+    const view = renderWithProviders(page(false), {
+      initialEntries: ["/chat/previous-chat"],
+    });
     await screen.findByTestId("chat-ui");
     mockSelectedAgent.mockReturnValue("agent-b");
     view.rerender(page(true));
-    await waitFor(() => expect(screen.getByTestId("final-route")).toHaveTextContent("/chat/final-chat"));
+    await waitFor(() =>
+      expect(screen.getByTestId("final-route")).toHaveTextContent(
+        "/chat/final-chat",
+      ),
+    );
     await screen.findByTestId("chat-ui");
     expect(sessionApi.createSession).not.toHaveBeenCalled();
   });
@@ -3357,6 +3490,234 @@ describe("ChatPage coverage", () => {
     await waitFor(() => {
       expect(mockCopyText).toHaveBeenCalledWith("copyable text");
     });
+  });
+
+  it.each([
+    [false, false, "idle"],
+    [false, true, "idle"],
+    [false, false, "running"],
+    [false, true, "running"],
+    [true, false, "idle"],
+    [true, true, "idle"],
+    [true, false, "running"],
+    [true, true, "running"],
+  ] as const)(
+    "侧栏切换使挂起提交失效：queue=%s cancel=%s status=%s",
+    async (queue, cancel, status) => {
+      queueFeature.MESSAGE_QUEUE_ENABLED = queue;
+      renderWithProviders(<ChatPage />, {
+        initialEntries: ["/chat/test-session"],
+      });
+      await screen.findByTestId("chat-ui");
+      await act(async () => {});
+      let resolve!: (value: { status: string }) => void;
+      mockGetChatStatus.mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+          }),
+      );
+      const enqueue = vi.spyOn(useMessageQueueStore.getState(), "enqueue");
+      const draftKey = getDraftStorageKey("default", "test-session");
+      localStorage.setItem(draftKey, "Keep draft A");
+      const attachments = [
+        {
+          uid: "file-a",
+          name: "notes.txt",
+          url: "/media/notes.txt",
+          status: "done",
+        },
+      ];
+      const request = capturedOptions!.sender.beforeSubmit({
+        query: "Keep draft A",
+        session_id: "test-session",
+        attachments,
+      });
+      expect(resolve).toBeTypeOf("function");
+      act(() => {
+        const intent = sessionSwitch.begin({
+          owner: { agentId: "default", generation: 1 },
+          sourcePath: "/chat/test-session",
+          targetId: "b",
+          targetName: "B",
+          controller: new AbortController(),
+        });
+        if (cancel) sessionSwitch.cancel(intent.requestId);
+      });
+      let result: unknown;
+      await act(async () => {
+        resolve({ status });
+        result = await request;
+      });
+      act(() => sessionSwitch.cancel());
+      expect(result).toBe(false);
+      expect(localStorage.getItem(draftKey)).toBe("Keep draft A");
+      expect(attachments).toEqual([
+        {
+          uid: "file-a",
+          name: "notes.txt",
+          url: "/media/notes.txt",
+          status: "done",
+        },
+      ]);
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(mockRuntimeSubmit).not.toHaveBeenCalled();
+      localStorage.removeItem(draftKey);
+      enqueue.mockRestore();
+    },
+  );
+
+  it("预加载开始后旧 render 的提交回调也同步拒绝发送", async () => {
+    queueFeature.MESSAGE_QUEUE_ENABLED = false;
+    renderWithProviders(<ChatPage />, {
+      initialEntries: ["/chat/test-session"],
+    });
+    await screen.findByTestId("chat-ui");
+    await act(async () => {});
+    const submit = capturedOptions!.sender.beforeSubmit;
+    let result: unknown;
+    await act(async () => {
+      sessionSwitch.begin({
+        owner: { agentId: "default", generation: 1 },
+        sourcePath: "/chat/test-session",
+        targetId: "b",
+        targetName: "B",
+        controller: new AbortController(),
+      });
+      result = await submit({ query: "unsent", session_id: "test-session" });
+    });
+    act(() => sessionSwitch.cancel());
+    expect(result).toBe(false);
+  });
+
+  it.each(["pending", "canceled"])(
+    "rejects an admitted submission when a sidebar switch is %s at dispatch",
+    async (switchState) => {
+      queueFeature.MESSAGE_QUEUE_ENABLED = false;
+      renderWithProviders(<ChatPage />, {
+        initialEntries: ["/chat/test-session"],
+      });
+      await screen.findByTestId("chat-ui");
+      await act(async () => {});
+
+      const draftKey = getDraftStorageKey("default", "test-session");
+      localStorage.setItem(draftKey, "Still unsent");
+      const admission = await capturedOptions!.sender.beforeSubmit({
+        query: "Still unsent",
+        session_id: "test-session",
+      });
+      if (typeof admission === "boolean")
+        throw new Error("Expected submission context");
+      expect(admission.proceed).toBe(true);
+
+      let resolveModel!: (model: unknown) => void;
+      if (switchState === "pending") {
+        mockGetActiveModels.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveModel = resolve;
+            }),
+        );
+      }
+      const dispatch = () =>
+        capturedOptions!.api.fetch({
+          context: admission.context,
+          input: [{ role: "user", content: "Still unsent" }],
+          chatSessionId: "test-session",
+        });
+      // A canceled switch must still invalidate an admission even if the
+      // transport hasn't started yet and sees no current switch intent.
+      const request = switchState === "pending" ? dispatch() : undefined;
+      if (request) expect(resolveModel).toBeTypeOf("function");
+      act(() => {
+        const intent = sessionSwitch.begin({
+          owner: { agentId: "default", generation: 1 },
+          sourcePath: "/chat/test-session",
+          targetId: "b",
+          targetName: "B",
+          controller: new AbortController(),
+        });
+        if (switchState === "canceled") {
+          sessionSwitch.cancel(intent.requestId);
+        }
+      });
+
+      const result = expect(request ?? dispatch()).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      resolveModel?.({ active_llm: { provider_id: "openai", model: "gpt-4" } });
+      try {
+        await result;
+        expect(fetch).not.toHaveBeenCalledWith(
+          expect.stringMatching(/\/console\/chat$/),
+          expect.objectContaining({ method: "POST" }),
+        );
+        expect(localStorage.getItem(draftKey)).toBe("Still unsent");
+      } finally {
+        act(() => sessionSwitch.cancel());
+      }
+    },
+  );
+
+  it("clears an admitted draft only after the transport accepts it", async () => {
+    queueFeature.MESSAGE_QUEUE_ENABLED = false;
+    renderWithProviders(<ChatPage />, {
+      initialEntries: ["/chat/test-session"],
+    });
+    await screen.findByTestId("chat-ui");
+    await act(async () => {});
+
+    const draftKey = getDraftStorageKey("default", "test-session");
+    localStorage.setItem(draftKey, "my draft");
+    const admission = await capturedOptions!.sender.beforeSubmit({
+      query: "my draft",
+      session_id: "test-session",
+      context: { captured: "keep on wire" },
+    });
+    if (typeof admission === "boolean")
+      throw new Error("Expected submission context");
+    expect(admission.clear).not.toBe(true);
+    expect(localStorage.getItem(draftKey)).toBe("my draft");
+
+    const transportData = {
+      context: admission.context,
+      input: [{ role: "user", content: "my draft" }],
+      chatSessionId: "test-session",
+    };
+    await capturedOptions!.api.fetch(transportData);
+    const post = vi
+      .mocked(fetch)
+      .mock.calls.find(
+        ([url, init]) =>
+          String(url).endsWith("/console/chat") && init?.method === "POST",
+      );
+    expect(JSON.parse(String(post?.[1]?.body)).request_context).toEqual({
+      captured: "keep on wire",
+      approval_level: expect.any(String),
+      session_id: "test-session",
+      user_id: "test-user",
+      channel: "console",
+      agent_id: "default",
+    });
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    act(() => {
+      sessionSwitch.begin({
+        owner: { agentId: "default", generation: 1 },
+        sourcePath: "/chat/test-session",
+        targetId: "b",
+        targetName: "B",
+        controller: new AbortController(),
+      });
+      sessionSwitch.cancel();
+    });
+    // The SDK can regenerate using the original context. It is a new send,
+    // not a continuation of the earlier admission or draft cleanup.
+    localStorage.setItem(draftKey, "a different draft");
+    await expect(
+      capturedOptions!.api.fetch(transportData),
+    ).resolves.toMatchObject({ ok: true });
+    expect(localStorage.getItem(draftKey)).toBe("a different draft");
   });
 
   it("freezes stored queues while idle submissions and attachments still work", async () => {
@@ -4410,10 +4771,16 @@ describe("ChatPage coverage", () => {
         throw new Error("The mounted chat did not publish the history header");
       }
       const navigation = Children.toArray(header.props.children).find(
-        (child) => isValidElement<ComponentProps<typeof ChatUserMessageNavigation>>(child) &&
-          child.type === ChatUserMessageNavigation,
+        (child) =>
+          isValidElement<ComponentProps<typeof ChatUserMessageNavigation>>(
+            child,
+          ) && child.type === ChatUserMessageNavigation,
       );
-      if (!isValidElement<ComponentProps<typeof ChatUserMessageNavigation>>(navigation)) {
+      if (
+        !isValidElement<ComponentProps<typeof ChatUserMessageNavigation>>(
+          navigation,
+        )
+      ) {
         throw new Error("The mounted chat did not publish history navigation");
       }
       await act(async () => {
@@ -7634,7 +8001,9 @@ describe("ChatPage coverage", () => {
       screen.getByRole("button", { name: "Open saved conversation" }),
     );
     expect(
-      await screen.findByRole("heading", { name: i18n.t("chat.history.empty") }),
+      await screen.findByRole("heading", {
+        name: i18n.t("chat.history.empty"),
+      }),
     ).toBeVisible();
     expect(screen.queryByRole("heading", { name: welcome })).toBeNull();
     expect(screen.getByTestId("mention-sender")).toBeVisible();

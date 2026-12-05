@@ -522,6 +522,7 @@ async def _application_lifespan(
     app.state.plugin_loader = None
     app.state.automatic_plugin_updates = None
     app.state.plugin_registry = None
+    app.state.pawapp_scan_pending = True
     app.state.channel_management = None
     app.state.channel_qrcode_sessions = None
 
@@ -772,6 +773,7 @@ async def _application_lifespan(
             )
 
             plugin_loader.registry.set_workspace_manager(workspace_registry)
+            app.state.pawapp_scan_pending = False
             plugin_loader.registry.set_plugin_http_app(app)
             app.state.plugin_loader = plugin_loader
             app.state.plugin_registry = plugin_loader.registry
@@ -1123,6 +1125,7 @@ async def _application_lifespan(
             )
         finally:
             app.state.navigation_plugins_ready.set()
+            app.state.pawapp_scan_pending = False
             if not app.state.market_ready.is_set():
                 app.state.market_startup_failed = True
                 app.state.market_ready.set()

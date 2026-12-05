@@ -20,6 +20,8 @@ import {
   useRef,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { createPortal } from "react-dom";
+import switchStyles from "../pages/Chat/components/ChatSessionTransition.module.less";
 import { useTranslation } from "react-i18next";
 import { usePlatformIdentity } from "../features/platform-access/usePlatformIdentity";
 import {
@@ -71,7 +73,13 @@ import { clearAuthToken, getApiToken } from "../api/config";
 import { authApi } from "../api/modules/auth";
 import api from "../api";
 import { useSidebarStore } from "../stores/sidebarStore";
-import { buildChatPath } from "../utils/sessionRoute";
+import { useSessionListStore } from "../stores/sessionListStore";
+import { buildChatPath, getSessionIdFromPath } from "../utils/sessionRoute";
+import {
+  sessionSwitch,
+  useSessionSwitchStore,
+  type SessionSwitchIntent,
+} from "../stores/sessionSwitchStore";
 import { addRouterBasename, getOsRootHref } from "../utils/navigationMode";
 import { openExternalLink } from "../utils/openExternalLink";
 import {
@@ -564,6 +572,34 @@ export default function Sidebar({
     language,
   ]);
 
+  const pendingSwitch = useSessionSwitchStore((state) => state.intent);
+  const sidebarSwitchRef = useRef<SessionSwitchIntent | null>(null);
+  const cancelSidebarSwitch = useCallback(() => {
+    const intent = sidebarSwitchRef.current;
+    if (!intent || !sessionSwitch.isCurrent(intent.requestId)) return;
+    sessionSwitch.cancel(intent.requestId);
+    sessionApi.finishSessionSwitch(intent.controller);
+    window.dispatchEvent(new CustomEvent("qwenpaw:sidebar-switch-done"));
+    sidebarSwitchRef.current = null;
+  }, []);
+
+  useLayoutEffect(() => {
+    const intent = useSessionSwitchStore.getState().intent;
+    if (!intent) return;
+    const routeId = getSessionIdFromPath(location.pathname);
+    if (intent.phase === "handoff") {
+      if (
+        routeId &&
+        sessionApi.getEffectiveSessionId(routeId) === intent.targetId
+      )
+        return;
+    } else if (intent.sourcePath === location.pathname) {
+      return;
+    }
+    cancelSidebarSwitch();
+  }, [location.pathname, cancelSidebarSwitch]);
+  useEffect(() => cancelSidebarSwitch, [cancelSidebarSwitch]);
+
   // ── Handlers ──────────────────────────────────────────────────────────────
 
   /**
@@ -585,6 +621,7 @@ export default function Sidebar({
    * navigate to /chat without a session id. The first send creates the session.
    */
   const handleNewChat = useCallback(() => {
+    cancelSidebarSwitch();
     if (sessionApi.isSessionSwitching) {
       sessionApi.finishSessionSwitch();
       window.dispatchEvent(new CustomEvent("qwenpaw:sidebar-switch-done"));
@@ -596,7 +633,7 @@ export default function Sidebar({
       sessionStorage.setItem("qwenpaw_pending_new_chat", "1");
       navigate("/chat");
     }
-  }, [location.pathname, navigate]);
+  }, [location.pathname, navigate, cancelSidebarSwitch]);
 
   const handleOpenSettings = useCallback(() => {
     const state = location.state as SettingsNavigationState | null;
@@ -631,33 +668,77 @@ export default function Sidebar({
   /** Preload the selected session while sidebar polling is paused. */
   const handleSidebarSessionClick = useCallback(
     (sessionId: string) => {
+      const targetId = sessionApi.getEffectiveSessionId(sessionId);
+      const currentId = getSessionIdFromPath(location.pathname);
+      if (
+        currentId &&
+        sessionApi.getEffectiveSessionId(currentId) === targetId
+      ) {
+        cancelSidebarSwitch();
+        return;
+      }
+      const pending = useSessionSwitchStore.getState().intent;
+      if (
+        pending?.targetId === targetId &&
+        sessionApi.isActiveOwner(pending.owner)
+      )
+        return;
       const controller = sessionApi.startNewSwitch();
+      const intent = sessionSwitch.begin({
+        owner: sessionApi.getActiveOwner(),
+        sourcePath: location.pathname,
+        targetId,
+        targetName:
+          useSessionListStore
+            .getState()
+            .sessions.find(
+              (item) => item.id === sessionId || item.realId === targetId,
+            )?.name || t("chat.newChat"),
+        controller,
+      });
+      sidebarSwitchRef.current = intent;
+      const ownsRequest = () =>
+        sessionSwitch.isCurrent(intent.requestId) &&
+        sessionApi.isActiveOwner(intent.owner);
+      const navigateToTarget = (id: string) => {
+        sessionSwitch.handoff(intent.requestId, id);
+        navigate(buildChatPath(id));
+      };
       void sessionApi
         .preloadSession(sessionId, controller.signal)
         .then(({ realId }) => {
-          if (controller.signal.aborted) return;
-          const effectiveId = sessionApi.getEffectiveSessionId(
-            sessionId,
-            realId,
-          );
-          navigate(buildChatPath(effectiveId));
+          if (!ownsRequest()) return;
+          if (controller.signal.aborted) {
+            cancelSidebarSwitch();
+            return;
+          }
+          navigateToTarget(sessionApi.getEffectiveSessionId(sessionId, realId));
         })
         .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          if (error instanceof DOMException && error.name === "AbortError")
+          if (!ownsRequest()) return;
+          if (
+            controller.signal.aborted ||
+            (error instanceof DOMException && error.name === "AbortError")
+          ) {
+            cancelSidebarSwitch();
             return;
-          navigate(buildChatPath(sessionApi.getEffectiveSessionId(sessionId)));
+          }
+          navigateToTarget(sessionApi.getEffectiveSessionId(sessionId));
         })
         .finally(() => {
-          if (!controller.signal.aborted) {
-            sessionApi.finishSessionSwitch();
+          // SDK 可能先完成接管；轮询锁仍由本次预加载独立释放。
+          if (
+            sidebarSwitchRef.current?.requestId === intent.requestId &&
+            sessionApi.isActiveOwner(intent.owner)
+          ) {
+            sessionApi.finishSessionSwitch(controller);
             window.dispatchEvent(
               new CustomEvent("qwenpaw:sidebar-switch-done"),
             );
           }
         });
     },
-    [navigate],
+    [navigate, location.pathname, cancelSidebarSwitch, t],
   );
 
   const handleUpdateProfile = async (values: {
@@ -932,13 +1013,14 @@ export default function Sidebar({
                   {authUsername || workspaceLabel}
                 </strong>
                 <small>
-                  {cloudAccount?.display_name || (hubUsername
-                    ? "QwenPaw Hub"
-                    : authEnabled
-                    ? t("sidebar.consoleAccount")
-                    : dualSidebar
-                    ? ""
-                    : t("sidebar.localMode"))}
+                  {cloudAccount?.display_name ||
+                    (hubUsername
+                      ? "QwenPaw Hub"
+                      : authEnabled
+                      ? t("sidebar.consoleAccount")
+                      : dualSidebar
+                      ? ""
+                      : t("sidebar.localMode"))}
                 </small>
               </span>
               <SlidersHorizontal size={17} />
@@ -950,9 +1032,10 @@ export default function Sidebar({
   );
 
   const layoutWidth = PAGE_LAYOUTS[pageStyle].sidebarWidth;
-  const expandedWidth = dualSidebar && expertTargetRef && !isMobile
-    ? Math.max(layoutWidth, 344)
-    : layoutWidth;
+  const expandedWidth =
+    dualSidebar && expertTargetRef && !isMobile
+      ? Math.max(layoutWidth, 344)
+      : layoutWidth;
   const mobileExpandedWidth = dualSidebar
     ? Math.min(expandedWidth, window.innerWidth - 12)
     : 240;
@@ -1061,6 +1144,14 @@ export default function Sidebar({
             !collapsed ? ` ${styles.siderExpanded}` : ""
           }`}
         >
+          {pendingSwitch &&
+            !isChatActive &&
+            createPortal(
+              <div className={switchStyles.outsideChat} role="status">
+                {t("chat.openingConversationShort")} {pendingSwitch.targetName}
+              </div>,
+              document.body,
+            )}
           <AppBrand
             hidden={collapsed}
             version={version}
@@ -1142,7 +1233,11 @@ export default function Sidebar({
                               status={agent.startup_status}
                               enabled={agent.enabled}
                             />
-                            <AgentAvatar id={agent.id} agent={agent} size={24} />
+                            <AgentAvatar
+                              id={agent.id}
+                              agent={agent}
+                              size={24}
+                            />
                             <span className={styles.collapsedAgentName}>
                               {getAgentDisplayName(agent, t)}
                             </span>

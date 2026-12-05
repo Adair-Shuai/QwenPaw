@@ -1,8 +1,11 @@
 import { ExpertAvatar } from "./components/ExpertIdentity";
 import { ExpertGroupReplies } from "./components/ExpertGroupReplies";
 import { collectExpertReplies } from "./expertReplies";
-import { ExpertGroupPresentation, ExpertSpeaker } from "../../utils/expertChatModePreference";
-import type { CopyableResponse } from "./utils";
+import {
+  ExpertGroupPresentation,
+  ExpertSpeaker,
+} from "../../utils/expertChatModePreference";
+import { contentToRequestParts, type CopyableResponse } from "./utils";
 import { ForkBoundary } from "./ForkBoundary";
 import {
   projectTurnTimeline,
@@ -235,7 +238,9 @@ const HostMessage = React.memo(function HostMessage({
                   <div
                     data-global-search-message={data.id}
                     data-answer-quote-source={
-                      data.role === "assistant" ? `${data.id}:${index}` : undefined
+                      data.role === "assistant"
+                        ? `${data.id}:${index}`
+                        : undefined
                     }
                     className={styles.quoteResponse}
                     data-quote-response={
@@ -434,9 +439,12 @@ function DefaultHostResponseCard({
   const { t } = useTranslation();
   const fileScope = useTurnFilesScope();
   const modelControl = React.useContext(SessionModelControlContext);
-  const providerDisabled = data.error?.code === "MODEL_PROVIDER_DISABLED" ||
+  const providerDisabled =
+    data.error?.code === "MODEL_PROVIDER_DISABLED" ||
     (data.error?.code === "PROVIDER_ERROR" &&
-      /^Provider is disabled(?: \[dump: [^\r\n]+\])?$/.test(data.error.message));
+      /^Provider is disabled(?: \[dump: [^\r\n]+\])?$/.test(
+        data.error.message,
+      ));
   const avatar = useChatAnywhereOptions((options) => options.welcome?.avatar);
   const nick = useChatAnywhereOptions((options) => options.welcome?.nick);
   const nickNode =
@@ -472,18 +480,20 @@ function DefaultHostResponseCard({
   );
   const expertGroup = React.useContext(ExpertGroupPresentation);
   const expertReplies = useMemo(
-    () => expertGroup ? collectExpertReplies(data.output || []) : [],
+    () => (expertGroup ? collectExpertReplies(data.output || []) : []),
     [expertGroup, data.output],
   );
   const speaker = React.useContext(ExpertSpeaker) || expertGroup;
   const expertResultFirst =
     !!expertGroup && data.status === AgentScopeRuntimeRunStatus.Completed;
   const messageBlocks = useMemo(
-    () => groupResponseMessages(messages, messageDisplayMode, expertResultFirst),
+    () =>
+      groupResponseMessages(messages, messageDisplayMode, expertResultFirst),
     [messageDisplayMode, messages, expertResultFirst],
   );
   const coordinatorId =
-    expertReplies.length || messageBlocks.some((block) => block.kind === "steps" && block.expertCount)
+    expertReplies.length ||
+    messageBlocks.some((block) => block.kind === "steps" && block.expertCount)
       ? expertGroup
       : undefined;
   const activeStepBlockIndex = findActiveStepBlockIndex(messageBlocks);
@@ -517,7 +527,11 @@ function DefaultHostResponseCard({
   ) {
     return (
       <Flex align="center" gap={8} role="status">
-        {speaker ? <ExpertAvatar id={speaker} /> : <UgsciAssistantVisual state="thinking" size={32} />}
+        {speaker ? (
+          <ExpertAvatar id={speaker} />
+        ) : (
+          <UgsciAssistantVisual state="thinking" size={32} />
+        )}
         <span>{t("chat.execution.thinking")}</span>
       </Flex>
     );
@@ -532,8 +546,18 @@ function DefaultHostResponseCard({
 
   return (
     <div style={{ width: "100%", minWidth: 0 }}>
-      {expertReplies.map(expert => <ExpertGroupReplies key={JSON.stringify([messageId, expert.agentId, expert.attempts[expert.attempts.length - 1].callId])}
-        expert={expert} messageId={messageId} finished={!generating} />)}
+      {expertReplies.map((expert) => (
+        <ExpertGroupReplies
+          key={JSON.stringify([
+            messageId,
+            expert.agentId,
+            expert.attempts[expert.attempts.length - 1].callId,
+          ])}
+          expert={expert}
+          messageId={messageId}
+          finished={!generating}
+        />
+      ))}
       {avatar ? (
         <Flex align="center" gap={8} style={{ marginBottom: 8 }}>
           {typeof avatar === "string" &&
@@ -549,89 +573,110 @@ function DefaultHostResponseCard({
           {nickNode ? <span>{nickNode}</span> : null}
           {coordinatorId && (
             <small className={styles.coordinatorRole}>
-              {t(expertReplies.length ? "expertChat.coordinatorSummary" : "expertChat.coordinator")}
+              {t(
+                expertReplies.length
+                  ? "expertChat.coordinatorSummary"
+                  : "expertChat.coordinator",
+              )}
             </small>
           )}
         </Flex>
       ) : null}
       {contentPrepend}
       <WebSourceContext.Provider value={sources}>
-      <ResponseWindow
-        items={messageBlocks}
-        id={`${messageId}:blocks`}
-        itemKey={(block, index) =>
-          block.kind === "message"
-            ? responseMessageKey(block.message)
-            : `group:${
-                block.messages[0]
-                  ? responseMessageKey(block.messages[0])
-                  : index
-              }`
-        }
-        render={(block, index) => {
-          if (block.kind === "message") {
-            if (expertReplies.length && messageDisplayMode === "result-only" &&
-              block.message.type === AgentScopeRuntimeMessageType.MESSAGE &&
-              block.message.content.every(content => "text" in content && typeof content.text === "string") &&
-              block.message.content.reduce((sum, content) => sum + ("text" in content ? String(content.text).length : 0), 0) > 600 &&
-              !new URLSearchParams(window.location.search).has("searchMessage")) {
-              return <details className={styles.expertSummary}><summary>{t("expertChat.readSummary")}</summary>
-                {renderResponseMessage(block.message)}
-              </details>;
-            }
-            return renderResponseMessage(block.message);
+        <ResponseWindow
+          items={messageBlocks}
+          id={`${messageId}:blocks`}
+          itemKey={(block, index) =>
+            block.kind === "message"
+              ? responseMessageKey(block.message)
+              : `group:${
+                  block.messages[0]
+                    ? responseMessageKey(block.messages[0])
+                    : index
+                }`
           }
-
-          const groupStatus = getCollapsedGroupStatus(
-            data.status,
-            index === statusStepBlockIndex,
-          );
-          const presentation = getCollapsedStepPresentation(groupStatus);
-          const firstId = block.messages[0]
-            ? responseMessageKey(block.messages[0])
-            : index;
-          const stepCount = countCollapsedSteps(block.messages);
-          if (stepCount === 0) {
-            return (
-              <React.Fragment key={`messages-${firstId}`}>
-                <ResponseWindow
-                  items={block.messages}
-                  id={`${messageId}:group:${firstId}`}
-                  itemKey={responseMessageKey}
-                  render={renderResponseMessage}
-                />
-              </React.Fragment>
-            );
-          }
-          const stepKey = getCollapsedStepRenderKey(
-            firstId,
-            messageDisplayMode,
-            presentation.status,
-          );
-          return (
-            <LazyAccordion
-              stateKey={`${messageId}:group:${stepKey}`}
-              key={stepKey}
-              className={styles.collapsedSteps}
-              status={presentation.status}
-              title={
-                block.expertCount
-                  ? t("expertChat.collaborationTrace", { count: block.expertCount })
-                  : t(presentation.titleKey, { count: stepCount })
+          render={(block, index) => {
+            if (block.kind === "message") {
+              if (
+                expertReplies.length &&
+                messageDisplayMode === "result-only" &&
+                block.message.type === AgentScopeRuntimeMessageType.MESSAGE &&
+                block.message.content.every(
+                  (content) =>
+                    "text" in content && typeof content.text === "string",
+                ) &&
+                block.message.content.reduce(
+                  (sum, content) =>
+                    sum + ("text" in content ? String(content.text).length : 0),
+                  0,
+                ) > 600 &&
+                !new URLSearchParams(window.location.search).has(
+                  "searchMessage",
+                )
+              ) {
+                return (
+                  <details className={styles.expertSummary}>
+                    <summary>{t("expertChat.readSummary")}</summary>
+                    {renderResponseMessage(block.message)}
+                  </details>
+                );
               }
-              defaultOpen={presentation.defaultOpen}
-              renderChildren={() => (
-                <ResponseWindow
-                  items={block.messages}
-                  id={`${messageId}:group:${firstId}`}
-                  itemKey={responseMessageKey}
-                  render={renderResponseMessage}
-                />
-              )}
-            />
-          );
-        }}
-      />
+              return renderResponseMessage(block.message);
+            }
+
+            const groupStatus = getCollapsedGroupStatus(
+              data.status,
+              index === statusStepBlockIndex,
+            );
+            const presentation = getCollapsedStepPresentation(groupStatus);
+            const firstId = block.messages[0]
+              ? responseMessageKey(block.messages[0])
+              : index;
+            const stepCount = countCollapsedSteps(block.messages);
+            if (stepCount === 0) {
+              return (
+                <React.Fragment key={`messages-${firstId}`}>
+                  <ResponseWindow
+                    items={block.messages}
+                    id={`${messageId}:group:${firstId}`}
+                    itemKey={responseMessageKey}
+                    render={renderResponseMessage}
+                  />
+                </React.Fragment>
+              );
+            }
+            const stepKey = getCollapsedStepRenderKey(
+              firstId,
+              messageDisplayMode,
+              presentation.status,
+            );
+            return (
+              <LazyAccordion
+                stateKey={`${messageId}:group:${stepKey}`}
+                key={stepKey}
+                className={styles.collapsedSteps}
+                status={presentation.status}
+                title={
+                  block.expertCount
+                    ? t("expertChat.collaborationTrace", {
+                        count: block.expertCount,
+                      })
+                    : t(presentation.titleKey, { count: stepCount })
+                }
+                defaultOpen={presentation.defaultOpen}
+                renderChildren={() => (
+                  <ResponseWindow
+                    items={block.messages}
+                    id={`${messageId}:group:${firstId}`}
+                    itemKey={responseMessageKey}
+                    render={renderResponseMessage}
+                  />
+                )}
+              />
+            );
+          }}
+        />
       </WebSourceContext.Provider>
       {sources.size > 0 && (
         <details className={styles.webSources} open>
@@ -660,17 +705,24 @@ function DefaultHostResponseCard({
           <span>{t("chat.outputTruncated")}</span>
         </div>
       ) : null}
-      {data.error && (providerDisabled ? (
-        <div role="alert" className={styles.completionWarning}>
-          <AlertTriangle size={16} aria-hidden="true" />
-          <span>{t("expertChat.providerDisabledReason")}</span>
-          {fileScope && modelControl && (
-            <Button type="link" size="small" onClick={() => modelControl.current?.open(fileScope)}>
-              {t("expertChat.viewSessionModel")}
-            </Button>
-          )}
-        </div>
-      ) : <ResponseError data={data.error} />)}
+      {data.error &&
+        (providerDisabled ? (
+          <div role="alert" className={styles.completionWarning}>
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{t("expertChat.providerDisabledReason")}</span>
+            {fileScope && modelControl && (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => modelControl.current?.open(fileScope)}
+              >
+                {t("expertChat.viewSessionModel")}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <ResponseError data={data.error} />
+        ))}
       {data.status === "canceled" && !messages.length && !data.error ? (
         <Bubble.Interrupted
           title={t(
@@ -852,10 +904,12 @@ function SteerResponseCard(
                       {
                         role: "user",
                         type: AgentScopeRuntimeMessageType.MESSAGE,
-                        content: row.content || [],
+                        content: contentToRequestParts(row.content || []),
                       },
                     ],
-                  } as React.ComponentProps<typeof VendorRequestCard>["data"]
+                  } as unknown as React.ComponentProps<
+                    typeof VendorRequestCard
+                  >["data"]
                 }
                 contentAppend={
                   row.status !== "applied" ? (
@@ -1090,7 +1144,9 @@ export function HostResponseCard(props: {
     <MessageWindowStateContext.Provider
       value={parentMemory ?? localMemory.current}
     >
-      <ToolCallTurnBoundary data={data as unknown as IAgentScopeRuntimeResponse}>
+      <ToolCallTurnBoundary
+        data={data as unknown as IAgentScopeRuntimeResponse}
+      >
         <div
           className={styles.responseCard}
           data-global-search-message={props.data.id || props.id}
