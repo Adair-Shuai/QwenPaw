@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
+from packaging.version import Version
 
 from component_host import published_host_fingerprint
 
@@ -149,8 +150,26 @@ def verify_upgrade(desktop, release, work, component, target, base_url):
         )
     finally:
         downloader.close()
-    old_client.prepare_full(plan, archive, installed, expected_files=old_entry["files"])
-    if component == "backend":
+    if component == "backend" and Version(old_entry["version"]) > Version(__version__):
+        # The previous standalone update lives in active.json. Treating it as
+        # the bundled desktop would trigger the old client's downgrade guard.
+        options["bundled_directory_records"] = {
+            component: (__version__, work / "resources" / "backend")
+        }
+        restored = ComponentUpdater(**options)
+        before = read_snapshot(
+            restored,
+            work / "cache-old",
+            baseline / "before.json",
+            baseline / "manifest.json",
+            pointer_url,
+        )
+        restored.apply_full(plan, archive, installed, expected_files=old_entry["files"])
+    else:
+        old_client.prepare_full(
+            plan, archive, installed, expected_files=old_entry["files"]
+        )
+    if component == "backend" and "bundled_directory_records" not in options:
         options["bundled_directory_records"] = {
             component: (old_entry["version"], installed)
         }
