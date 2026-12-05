@@ -268,44 +268,8 @@ jobs:
           expected_sha="$(git rev-parse HEAD)"
           source_sha="$(jq -r .head_sha <<<"$source_run")"
           if [ "$source_sha" != "$expected_sha" ]; then
-            comparison="$(gh api "repos/$GITHUB_REPOSITORY/compare/${source_sha}...${expected_sha}")"
-            status="$(jq -r .status <<<"$comparison")"
-            if [ "$status" != ahead ] && [ "$status" != identical ]; then
-              echo "::error::Desktop artifact source is not an ancestor of $expected_sha"
-              exit 1
-            fi
-            while IFS= read -r file; do
-              case "$file" in
-                .pre-commit-config.yaml|\
-                .github/workflows/release.yml|\
-                .github/workflows/release-resume.yml|\
-                .github/workflows/desktop-build.yml|\
-                .github/workflows/desktop-publish.yml|\
-                .github/workflows/desktop-promote.yml|\
-                .github/workflows/release-verify.yml|\
-                .github/workflows/full-tests-nightly.yml|\
-                .github/workflows/component-release.yml|\
-                scripts/pack-tauri/macos_dmg.py|\
-                scripts/pack/download_desktop_artifacts.sh|\
-                scripts/verify_update_regressions.py|\
-                scripts/fork_backend_suites.json|\
-                tests/unit/tauri/test_desktop_workflows.py|\
-                tests/unit/tauri/test_macos_dmg.py|\
-                tests/unit/tauri/test_macos_dmg_native.py|\
-                scripts/pack-tauri/build_component_release.py|\
-                tests/unit/tauri/test_component_release.py|\
-                scripts/pack-tauri/build_python_layers.py|\
-                scripts/pack-tauri/stage_desktop_components.py|\
-                tests/unit/tauri/test_desktop_layer_layout.py|\
-                tests/unit/tauri/test_stage_desktop_components.py|\
-                tests/unit/verify/test_release_workflow_safety.py)
-                  ;;
-                *)
-                  echo "::error::Desktop artifacts cannot cross product change: $file"
-                  exit 1
-                  ;;
-              esac
-            done < <(jq -r '.files[]?.filename' <<<"$comparison")
+            gh api "repos/$GITHUB_REPOSITORY/compare/${source_sha}...${expected_sha}" \
+              | python scripts/pack/verify_desktop_artifact_reuse.py
           fi
           case '${{ matrix.target }}' in
             windows-x86_64) expected_job='build-tauri-windows' ;;

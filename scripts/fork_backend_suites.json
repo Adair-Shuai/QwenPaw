@@ -1622,6 +1622,7 @@
       "test_main_release_workflows_exclude_every_application",
       "test_desktop_packaging_helpers_install_icon_dependencies",
       "test_backend_units_install_only_the_locked_native_icon_renderer",
+      "test_standalone_desktop_artifact_source_attests_every_product_path",
       "test_resumed_artifacts_must_match_release_commit_and_metadata"
     ],
     "tests/unit/plugins/flowforge/test_conversations.py": [

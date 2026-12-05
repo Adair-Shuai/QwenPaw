@@ -443,6 +443,7 @@ REQUIRED_CASES = {
         "test_optional_frontend_locks_use_public_registry_without_entering_core",
         "test_replaced_platforms_are_excluded_from_base_downloads",
         "test_resumed_artifacts_must_match_release_commit_and_metadata",
+        "test_standalone_desktop_artifact_source_attests_every_product_path",
     },
     "tests/unit/tauri/test_stage_officecli.py": {
         "test_reviewed_pin_does_not_query_latest",

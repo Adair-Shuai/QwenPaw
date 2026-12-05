@@ -382,6 +382,45 @@ def test_distribution_builds_embed_run_center_frontend() -> None:
     ) in dockerfile
 
 
+@pytest.mark.parametrize(
+    "status,files,accepted",
+    [
+        ("ahead", [{"filename": "RELEASING_zh.md"}], True),
+        ("ahead", [{"filename": "tests/unit/test_release.py"}], True),
+        ("ahead", [{"filename": "docs/notes.md", "status": "renamed",
+                    "previous_filename": "docs/previous.md"}], True),
+        ("ahead", [{"filename": "RELEASING.md", "status": "renamed",
+                    "previous_filename": "src/qwenpaw/app.py"}], False),
+        ("ahead", [{"filename": "tests/test.py", "status": "renamed"}], False),
+        ("ahead", [{"filename": "scripts/pack-tauri/build_python_layers.py"}], False),
+        ("ahead", [{"filename": "scripts/pack-tauri/macos_dmg.py"}], False),
+        ("ahead", [{"filename": ".github/workflows/desktop-build.yml"}], False),
+        ("ahead", [{"filename": "docs/readme.md"}] * 300, False),
+        ("ahead", [], False),
+        ("ahead", None, False),
+        ("identical", [], True),
+        ("behind", [{"filename": "RELEASING_zh.md"}], False),
+    ],
+)
+def test_standalone_desktop_artifact_source_attests_every_product_path(
+    status, files, accepted,
+):
+    comparison = {"status": status}
+    if files is not None:
+        comparison["files"] = files
+    result = subprocess.run(
+        [sys.executable, "scripts/pack/verify_desktop_artifact_reuse.py"],
+        cwd=REPO_ROOT,
+        input=json.dumps(comparison),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert (result.returncode == 0) is accepted, result.stderr
+    if not accepted:
+        assert "Build desktop artifacts from the selected commit" in result.stderr
+
+
 def test_resumed_artifacts_must_match_release_commit_and_metadata() -> None:
     release = _workflow("release-resume.yml")
     components = _workflow("component-release.yml")
@@ -452,7 +491,7 @@ def test_resumed_artifacts_must_match_release_commit_and_metadata() -> None:
         ".github/workflows/desktop-build.yml|.github/workflows/release.yml"
         in components
     )
-    assert "Desktop artifacts cannot cross product change" in components
+    assert "| python scripts/pack/verify_desktop_artifact_reuse.py" in components
     assert 'expected_job="build-desktop / ${expected_job}"' in components
 
 
