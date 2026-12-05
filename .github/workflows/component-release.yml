@@ -474,11 +474,14 @@ jobs:
         env:
           OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
         run: |
+          set -euo pipefail
+          readback=$(mktemp -d)
           while IFS= read -r file; do
             relative="${file#component-release/}"
-            remote="${RUNNER_TEMP}/$(basename "$file")"
-            ossutil cp "oss://${OSS_BUCKET}/${relative}" "$remote" >/dev/null
-            cmp -s "$file" "$remote"
+            remote="$readback/$relative"
+            mkdir -p "$(dirname "$remote")"
+            ossutil cp "oss://${OSS_BUCKET}/${relative}" "$remote" </dev/null >/dev/null
+            cmp "$file" "$remote"
           done < <(find component-release/artifacts -type f)
 
       # The signed manifest is intentionally published last. Clients cannot

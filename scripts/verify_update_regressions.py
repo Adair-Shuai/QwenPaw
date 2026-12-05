@@ -405,6 +405,7 @@ REQUIRED_CASES = {
         "test_core_release_resumes_from_the_origin_repository",
     },
     "tests/unit/verify/test_release_workflow_safety.py": {
+        "test_component_readback_checks_each_same_named_delta",
         "test_standalone_two_platform_promotion_recovers_uncertain_second_write",
         "test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket",
         "test_selected_market_publication_checks_actual_archives",

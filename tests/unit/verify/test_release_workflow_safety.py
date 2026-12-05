@@ -2806,6 +2806,58 @@ def test_manual_channel_release_packs_exact_requested_driver(tmp_path):
         )
 
 
+def test_component_readback_checks_each_same_named_delta(tmp_path):
+    import os
+
+    workflow = yaml.safe_load(_workflow("component-release.yml"))
+    steps = workflow["jobs"]["build-components"]["steps"]
+    step = next(s for s in steps if s.get("name") == "Verify artifacts exist on OSS")
+    keys = []
+    for payload in (b"first", b"other"):
+        digest = hashlib.sha256(payload).hexdigest()
+        key = f"artifacts/components/windows-x86_64/backend/{digest}/delta.zip"
+        keys.append(key)
+        for root in ("component-release", "oss"):
+            path = tmp_path / root / key
+            path.parent.mkdir(parents=True)
+            path.write_bytes(payload)
+
+    mock = r"""
+ossutil() {
+  [[ "$1" == cp && "$2" == oss://bucket/* ]] || return 2
+  [[ ! -e "$3" ]] || return 3
+  local key="${2#oss://bucket/}"
+  printf '%s\n' "$key" >> reads
+  cp "oss/$key" "$3"
+}
+"""
+    script = tmp_path / "verify.sh"
+    script.write_text(mock + step["run"], encoding="utf-8", newline="\n")
+    bash = (
+        str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe")
+        if os.name == "nt"
+        else "bash"
+    )
+    environment = {**os.environ, "OSS_BUCKET": "bucket", "RUNNER_TEMP": "."}
+    for corrupt_key in (None, *keys):
+        if corrupt_key:
+            target = tmp_path / "oss" / corrupt_key
+            original = target.read_bytes()
+            target.write_bytes(b"X" * len(original))
+        result = subprocess.run(
+            [bash, "-e", script.name], cwd=tmp_path, env=environment,
+            text=True, capture_output=True, check=False,
+        )
+        assert (result.returncode == 0) == (corrupt_key is None), result.stderr
+        reads = tmp_path / "reads"
+        if corrupt_key:
+            assert corrupt_key in reads.read_text().splitlines()
+            target.write_bytes(original)
+        else:
+            assert sorted(reads.read_text().splitlines()) == sorted(keys)
+        reads.unlink()
+
+
 def test_standalone_two_platform_promotion_recovers_uncertain_second_write(
     tmp_path, monkeypatch
 ):
