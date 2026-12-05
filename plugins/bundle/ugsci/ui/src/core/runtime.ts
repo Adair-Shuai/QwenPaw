@@ -4,9 +4,19 @@ export type BuiltinPageId = "tools" | "mcp" | "acp";
 
 export interface QwenPawHost {
   React: typeof ReactTypes;
+  expertChatMode?: {
+    get: () => "classic" | "experts";
+    set: (value: "classic" | "experts") => void;
+    subscribe: (onChange: () => void) => () => void;
+  };
   sidebarDensity?: {
     get: () => "comfortable" | "medium" | "compact";
     set: (value: "comfortable" | "medium" | "compact") => void;
+    subscribe: (onChange: () => void) => () => void;
+  };
+  ugsciStyle?: {
+    get: () => "default" | "minimax";
+    set: (value: "default" | "minimax") => void;
     subscribe: (onChange: () => void) => () => void;
   };
   // Host-owned namespaces are intentionally dynamic across console versions.
