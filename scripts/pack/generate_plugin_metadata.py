@@ -339,6 +339,41 @@ def _channel_packages(manifest, descriptor):
     return packages
 
 
+def _read_channel_descriptor(descriptor_path: Path, root: Path) -> dict:
+    """Read the closed metadata shape for supported shared channel schemas."""
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    fields = {
+        "schema_version",
+        "channel_key",
+        "label",
+        "process_mode",
+        "dependency_mode",
+        "entrypoint",
+        "config_schema",
+        "config_fields",
+        "capabilities",
+    }
+    version = (
+        descriptor.get("schema_version")
+        if isinstance(descriptor, dict)
+        else None
+    )
+    if type(version) is not int or version not in (2, 3):
+        raise ValueError("Invalid shared Channel descriptor version")
+    dependency_field = "requirements_file" if version == 2 else "requires"
+    if set(descriptor) != fields | {dependency_field}:
+        raise ValueError("Invalid shared Channel descriptor shape")
+    if (
+        descriptor["process_mode"] != "runner_process"
+        or descriptor["dependency_mode"] != "shared"
+        or descriptor_path.parent != root
+    ):
+        raise ValueError("Invalid shared Channel descriptor metadata")
+    if version == 2 and descriptor["requirements_file"] != "requirements.txt":
+        raise ValueError("Invalid channel requirements file")
+    return descriptor
+
+
 # Closed descriptor guards are deliberately kept beside each validated shape.
 # pylint: disable=too-many-boolean-expressions
 def _validate_channel_candidate(
@@ -377,36 +412,8 @@ def _validate_channel_candidate(
 
     descriptor_path = root / relative
     required(descriptor_path)
-    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
-    fields = {
-        "schema_version",
-        "channel_key",
-        "label",
-        "process_mode",
-        "dependency_mode",
-        "entrypoint",
-        "config_schema",
-        "config_fields",
-        "capabilities",
-    }
-    version = (
-        descriptor.get("schema_version")
-        if isinstance(descriptor, dict)
-        else None
-    )
-    if type(version) is not int or version not in (2, 3):
-        raise ValueError("Invalid shared Channel descriptor version")
-    dependency_field = "requirements_file" if version == 2 else "requires"
-    if set(descriptor) != fields | {dependency_field}:
-        raise ValueError("Invalid shared Channel descriptor shape")
-    if (
-        descriptor["process_mode"] != "runner_process"
-        or descriptor["dependency_mode"] != "shared"
-        or descriptor_path.parent != root
-    ):
-        raise ValueError("Invalid shared Channel descriptor metadata")
-    if version == 2 and descriptor["requirements_file"] != "requirements.txt":
-        raise ValueError("Invalid channel requirements file")
+    descriptor = _read_channel_descriptor(descriptor_path, root)
+    version = descriptor["schema_version"]
     target = descriptor["entrypoint"]
     key = descriptor["channel_key"]
     if (

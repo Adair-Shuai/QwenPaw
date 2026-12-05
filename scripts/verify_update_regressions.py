@@ -384,6 +384,7 @@ REQUIRED_CASES = {
         "test_native_component_clients_gate_selected_ugsci_and_backend_promotions",
         "test_standalone_desktop_artifact_source_attests_every_product_path",
         "test_standalone_host_verification_precedes_oss_upload",
+        "test_component_readback_checks_each_same_named_delta",
         "test_standalone_two_platform_promotion_recovers_uncertain_second_write",
         "test_clean_release_and_frontend_checks_build_openui_runtime",
         "test_reusable_plugin_build_matches_release_artifact_scope",

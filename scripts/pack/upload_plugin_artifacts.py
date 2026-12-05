@@ -16,6 +16,41 @@ import zipfile
 from urllib.parse import urlsplit
 
 
+def _verified_artifact_path(root: Path, row: dict) -> tuple[Path, PurePosixPath]:
+    """Resolve one indexed ZIP and verify its recorded size and content digest."""
+    parsed = urlsplit(row["url"])
+    prefix = "/files/plugins/"
+    relative = PurePosixPath(parsed.path.removeprefix(prefix))
+    unsafe_url = any(
+        (
+            parsed.scheme,
+            parsed.netloc,
+            parsed.query,
+            parsed.fragment,
+            not parsed.path.startswith(prefix),
+            relative.is_absolute(),
+            ".." in relative.parts,
+            any(char in relative.as_posix() for char in "\\:%"),
+            relative.suffix != ".zip",
+            row["filename"] != relative.name,
+        ),
+    )
+    if unsafe_url:
+        raise ValueError(f"Unsafe plugin artifact URL: {row['url']}")
+    source = root.joinpath(*relative.parts)
+    if (
+        not source.is_file()
+        or not source.resolve().is_relative_to(root)
+        or source.is_symlink()
+    ):
+        raise ValueError(f"Indexed plugin artifact is missing: {relative}")
+    with source.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if digest != row["sha256"] or source.stat().st_size != row["size_bytes"]:
+        raise ValueError(f"Indexed plugin artifact differs: {relative}")
+    return source, relative
+
+
 def artifact_plan(
     root: Path,
     *,
@@ -36,36 +71,7 @@ def artifact_plan(
             )
     plan = {}
     for row in files.values():
-        parsed = urlsplit(row["url"])
-        prefix = "/files/plugins/"
-        relative = PurePosixPath(parsed.path.removeprefix(prefix))
-        unsafe_url = any(
-            (
-                parsed.scheme,
-                parsed.netloc,
-                parsed.query,
-                parsed.fragment,
-                not parsed.path.startswith(prefix),
-                relative.is_absolute(),
-                ".." in relative.parts,
-                any(char in relative.as_posix() for char in "\\:%"),
-                relative.suffix != ".zip",
-                row["filename"] != relative.name,
-            ),
-        )
-        if unsafe_url:
-            raise ValueError(f"Unsafe plugin artifact URL: {row['url']}")
-        source = root.joinpath(*relative.parts)
-        if (
-            not source.is_file()
-            or not source.resolve().is_relative_to(root)
-            or source.is_symlink()
-        ):
-            raise ValueError(f"Indexed plugin artifact is missing: {relative}")
-        with source.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != row["sha256"] or source.stat().st_size != row["size_bytes"]:
-            raise ValueError(f"Indexed plugin artifact differs: {relative}")
+        source, relative = _verified_artifact_path(root, row)
         if reject_apps or expected_ids is not None:
             if reject_apps and relative.parts[0] == "apps":
                 raise ValueError("Applications require an independent release")
