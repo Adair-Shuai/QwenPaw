@@ -1963,7 +1963,7 @@ def test_core_release_allocates_monotonic_independent_versions(
             "import sys; "
             "sys.stdout.buffer.write(bytes([229,143,145,229,184,131]))",
         )
-        == "发布"
+        == "鍙戝竷"
     )
 
 
@@ -2302,5 +2302,8 @@ def test_native_component_clients_gate_selected_ugsci_and_backend_promotions():
     checkouts = [step["with"] for step in native["steps"] if step.get("uses") == "actions/checkout@v4"]
     assert checkouts[-1]["ref"] == "refs/tags/${{ steps.desktop.outputs.tag }}"
     assert "verify_installed_component_upgrade.py" in native["steps"][-1]["run"]
+    for name in ("build-components", "verify-installed-client", "promote-standalone"):
+        source_step = next(step for step in jobs[name]["steps"] if step.get("uses") == "actions/checkout@v4")
+        assert source_step["with"]["ref"] == "${{ inputs.ref || github.sha }}"
     assert "verify-installed-client" in jobs["promote-standalone"]["needs"]
     assert "inputs.upload_to_oss" in jobs["promote-standalone"]["if"]
