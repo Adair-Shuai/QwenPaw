@@ -307,7 +307,7 @@ function t(a, i) {
   }
   return U[a][i];
 }
-const K = "1.0.8", N = {
+const K = "1.0.9", N = {
   version: K
 }, r = window.QwenPaw.host, e = r.React;
 function O() {
