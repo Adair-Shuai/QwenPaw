@@ -1425,14 +1425,14 @@ def test_pointer_post_check_is_polarity_aware() -> None:
 def test_creator_release_uses_parameterized_oss_bucket() -> None:
     creator = _workflow("creator-release.yml")
     assert "OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}" in creator
-    assert "oss://${OSS_BUCKET}/" in creator
+    assert '--bucket "$OSS_BUCKET"' in creator
     assert "oss://ugsci-download/" not in creator
 
 
 def test_uproject_release_uses_parameterized_oss_bucket() -> None:
     workflow = _workflow("uproject-release.yml")
     assert "OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}" in workflow
-    assert "oss://${OSS_BUCKET}/" in workflow
+    assert '--bucket "$OSS_BUCKET"' in workflow
     assert "oss://ugsci-download/" not in workflow
     assert '--only "${PLUGIN_ID}"' in workflow
     assert "ui/index.js" in workflow
@@ -2200,14 +2200,16 @@ def test_standalone_host_verification_precedes_oss_upload():
     upload = names.index("Upload immutable component artifacts first")
     assert resolve < checkout < verify < upload
     assert all(
-        steps[n]["if"] == "inputs.upload_to_oss"
-        for n in (resolve, checkout, verify, upload)
+        steps[n]["if"] == "inputs.upload_to_oss || inputs.component_id"
+        for n in (resolve, checkout, verify)
     )
     assert (
         steps[checkout]["with"]["ref"]
         == "refs/tags/${{ steps.published-desktop.outputs.tag }}"
     )
+    assert steps[upload]["if"] == "inputs.upload_to_oss"
     guard = steps[verify]
+    assert "merge_standalone_release.py" in guard["run"]
     assert (
         guard["env"]["COMPONENT_SIGNING_PRIVATE_KEY"]
         == "${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}"
@@ -2255,6 +2257,21 @@ def test_channel_catalog_readback_failure_restores_indexes(
         json.loads(objects[main])["products"]["plugins"]["index_url"]
         == "/" + plugin
     )
+    # A runner killed after writing the sub-index leaves the main link missing.
+    objects.pop(main)
+    before = len(writes)
+    publish_channel_indexes(store, {"files": {"demo": {}}})
+    assert writes[before:] == [main]
+    assert (
+        json.loads(objects[main])["products"]["plugins"]["index_url"]
+        == "/" + plugin
+    )
+    before = len(writes)
+    publish_channel_indexes(
+        store,
+        {"files": {"demo": {}}, "updated_at": "rebuilt"},
+    )
+    assert len(writes) == before
     published_main = objects[main]
     count = len(writes)
     publish_channel_indexes(store, {"files": {"another": {}}})
@@ -2275,6 +2292,61 @@ def test_channel_catalog_readback_failure_restores_indexes(
     with pytest.raises(RuntimeError, match="Catalog restore failed"):
         publish_channel_indexes(store, {"files": {"third": {}}})
     assert objects == snapshot
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["plugins", "apps", "creator", "uproject", "qwenpaw-data"],
+)
+def test_independent_catalog_publish_uses_selected_bucket(
+    name,
+    tmp_path,
+    monkeypatch,
+):
+    import shlex
+
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts/pack"))
+    import publish_plugin_indexes as publisher
+
+    workflow = yaml.safe_load(_workflow(f"{name}-release.yml"))
+    assert workflow["concurrency"]["group"] == "oss-production-metadata"
+    step = next(
+        s
+        for job in workflow["jobs"].values()
+        for s in job["steps"]
+        if s.get("name") == "Publish and verify catalog indexes"
+    )
+    command = step["run"].split("scripts/pack/publish_plugin_indexes.py ")[1]
+    args = shlex.split(command.replace(chr(92) + chr(10), " "))
+    index = tmp_path / "index.json"
+    index.write_text('{"files": {}}', encoding="utf-8")
+    assert args[:3] == [
+        "dist/plugins/index.json",
+        "--bucket",
+        "$OSS_BUCKET",
+    ]
+    args[:3] = [str(index), "--bucket", "fork-bucket"]
+    objects = {
+        "metadata/plugins/index.json": json.dumps(
+            {"files": {"old": {"plugin_id": "computer-use-tool"}}},
+        ).encode(),
+    }
+
+    def connect(bucket):
+        assert bucket == "fork-bucket"
+        return SimpleNamespace(
+            read=objects.get,
+            bucket=SimpleNamespace(
+                put_object=lambda key, data, **_: objects.update({key: data}),
+            ),
+        )
+
+    monkeypatch.setattr(publisher, "CatalogStore", connect)
+    publisher.main(args)
+    merged = json.loads(objects["metadata/plugins/index.json"])
+    assert json.loads(index.read_bytes()) == merged
+    assert ("old" in merged["files"]) == (name == "qwenpaw-data")
+    assert json.loads(objects["metadata/index.json"])["products"]["plugins"]
 
 
 def test_stale_draft_preflight_fails_closed_before_finalize(monkeypatch):
@@ -2307,44 +2379,215 @@ def test_stale_draft_preflight_fails_closed_before_finalize(monkeypatch):
     )
     code = step["run"].split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
 
-    class Missing(Exception):
-        pass
+    from subprocess import CompletedProcess
 
-    bucket = SimpleNamespace(
-        get_object=lambda key: BytesIO(b'{"version":"2.1.0"}'),
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "oss2",
-        SimpleNamespace(
-            Auth=lambda *args: None,
-            Bucket=lambda *args: bucket,
-            exceptions=SimpleNamespace(NoSuchKey=Missing),
-        ),
-    )
-    for key in (
-        "OSS_ACCESS_KEY_ID",
-        "OSS_ACCESS_KEY_SECRET",
-        "OSS_ENDPOINT",
-        "OSS_BUCKET",
-    ):
+    diagnostic = ""
+
+    def download(args, **_kwargs):
+        assert args[-2] == "oss://fixture/metadata/ugsci-core-latest.json"
+        if diagnostic:
+            return CompletedProcess(args, 1, "", diagnostic)
+        Path(args[-1]).write_text('{"version":"2.1.0"}', encoding="utf-8")
+        return CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr("subprocess.run", download)
+    for key in ("OSSUTIL", "OSS_CONFIG", "OSS_BUCKET"):
         monkeypatch.setenv(key, "fixture")
     monkeypatch.setenv("TAG", "v2.0.0")
     with pytest.raises(SystemExit, match="stale"):
         exec(code, {})
     monkeypatch.setenv("TAG", "v2.1.0")
     exec(code, {})
-
-    def missing(key):
-        assert key == "metadata/ugsci-core-latest.json"
-        raise Missing(key)
-
-    bucket.get_object = missing
+    diagnostic = "ErrorCode=NoSuchKey"
     exec(code, {})
-
-    def unreadable(key):
-        raise PermissionError(key)
-
-    bucket.get_object = unreadable
-    with pytest.raises(PermissionError):
+    diagnostic = "ErrorCode=AccessDenied"
+    with pytest.raises(RuntimeError, match="AccessDenied"):
         exec(code, {})
+
+
+def test_selected_market_publication_checks_actual_archives(tmp_path, monkeypatch):
+    root, files = _pack_upload_fixture(tmp_path)
+    uploader = _upload_module()
+    remote = {}
+    writes = _mock_oss_transport(monkeypatch, uploader, remote)
+    with pytest.raises(ValueError, match="Expected release IDs"):
+        uploader.upload_artifacts(root, "test", expected_ids={"azure-bot"})
+    assert not writes
+    # An index may have valid hashes but misidentify the version inside the archive.
+    next(iter(files.values()))["version"] = "99.0.0"
+    (root / "index.json").write_text(json.dumps({"files": files}), "utf-8")
+    with pytest.raises(ValueError, match="identity"):
+        uploader.upload_artifacts(
+            root, "test", expected_ids={"azure-bot", "release-hub"}
+        )
+    assert not writes
+
+
+@pytest.mark.parametrize("identifier", ["gpt-image2-tool", "qwen-image-tool"])
+def test_selected_image_tool_produces_one_compatible_market_zip(tmp_path, identifier):
+    dist = tmp_path / "dist"
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/pack/generate_plugin_metadata.py",
+            "--dist",
+            str(dist),
+            "--only",
+            identifier,
+            "--exclude-apps",
+        ],
+        cwd=REPO_ROOT,
+        check=True,
+    )
+    [(path, _relative)] = _upload_module().artifact_plan(
+        dist, expected_ids={identifier}, reject_apps=True
+    )
+    with zipfile.ZipFile(path) as package:
+        manifest = json.loads(package.read(identifier + "/plugin.json"))
+        assert package.read(identifier + "/" + manifest["entry"]["backend"])
+        assert manifest["qwenpaw_version"]["max"] == "3.0.0"
+
+
+def test_manual_channel_release_packs_exact_requested_driver(tmp_path):
+    import os
+
+    workflow = yaml.safe_load(_workflow("channel-release.yml"))
+    steps = workflow["jobs"]["publish"]["steps"]
+    script = next(s["run"] for s in steps if s.get("name") == "Pack official channels")
+    script = script.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    dist = tmp_path / "channel"
+    script = script.replace("dist/plugins", dist.as_posix())
+    # iMessage is official but deliberately absent from the bundled channel set.
+    subprocess.run(
+        [sys.executable, "-"],
+        input=script,
+        text=True,
+        check=True,
+        cwd=REPO_ROOT,
+        env={
+            **os.environ,
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "CHANNEL_ID": "imessage",
+        },
+    )
+    [(archive, _relative)] = _upload_module().artifact_plan(
+        dist, expected_ids={"imessage"}
+    )
+    with zipfile.ZipFile(archive) as package:
+        assert (
+            json.loads(package.read("imessage/channel.json"))["channel_key"]
+            == "imessage"
+        )
+
+
+def test_standalone_two_platform_promotion_recovers_uncertain_second_write(
+    tmp_path, monkeypatch
+):
+    import base64
+    import os
+    import shutil
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+
+    workflow = yaml.safe_load(_workflow("component-release.yml"))
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts/pack-tauri"))
+    from component_common import canonical_json
+
+    job = workflow["jobs"]["promote-standalone"]
+    assert job["needs"] == "build-components"
+    command = job["steps"][-1]["run"]
+    script = tmp_path / "run.sh"
+    # Map remote object names onto files and fail after the second pointer write.
+    mock = r"""
+ossutil() {
+  local from="${2:-}" to="${3:-}"
+  from="${from#oss://bucket/}"; to="${to#oss://bucket/}"
+  case "$1" in
+    config) return 0 ;;
+    rm) rm -f "$from"; return ;;
+    cp) cp "$from" "$to" || return
+        if [[ "$from" == *staging-* && "$to" == *macos-aarch64.current.json && -f fail-once ]]; then
+          rm fail-once; return 1
+        fi ;;
+    *) return 1 ;;
+  esac
+}
+python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
+"""
+    script.write_text(mock + command, encoding="utf-8", newline="\n")
+    key = Ed25519PrivateKey.generate()
+
+    def encode(data):
+        return base64.b64encode(data).decode("ascii")
+
+    targets = ["windows-x86_64", "macos-aarch64"]
+    live = tmp_path / "metadata/components/stable"
+    live.mkdir(parents=True)
+    for target in targets:
+        pair = (
+            tmp_path
+            / "verified-pointers"
+            / ("pending-component-pointer-" + target)
+        )
+        pair.mkdir(parents=True)
+        for i, side in enumerate(("before", "after"), 1):
+            pointer = {
+                "schema_version": 1,
+                "target": target,
+                "release_id": side,
+                "release_sequence": i,
+                "release_attempt": 1,
+                "release_version": "2.3.1b3",
+            }
+            unsigned = canonical_json(pointer)
+            pointer["signature"] = encode(key.sign(unsigned))
+            (pair / (side + ".json")).write_text(json.dumps(pointer))
+        shutil.copyfile(
+            pair / "before.json", live / (target + ".current.json")
+        )
+    environment = {
+        **os.environ,
+        "AUDIT_PYTHON": Path(sys.executable).as_posix(),
+        "AUDIT_ROOT": REPO_ROOT.as_posix(),
+        "OSS_ENDPOINT": "local",
+        "OSS_ACCESS_KEY_ID": "test",
+        "OSS_ACCESS_KEY_SECRET": "test",
+        "OSS_BUCKET": "bucket",
+        "COMPONENT_SIGNING_PUBLIC_KEY": encode(
+            key.public_key().public_bytes_raw()
+        ),
+        "COMPONENT_SIGNING_PRIVATE_KEY": encode(key.private_bytes_raw()),
+        "RUNNER_TEMP": ".",
+        "SELECTED_TARGET": "all",
+        "GITHUB_RUN_ID": "1",
+        "GITHUB_RUN_ATTEMPT": "1",
+    }
+    bash = (
+        str(
+            Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+            / "Git/bin/bash.exe"
+        )
+        if os.name == "nt"
+        else "bash"
+    )
+    (tmp_path / "fail-once").touch()
+    for exit_code, expected in ((1, "before"), (0, "after"), (0, "after")):
+        result = subprocess.run(
+            [bash, script.name],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == exit_code, result.stderr
+        assert not (tmp_path / "fail-once").exists(), result.stderr
+        assert all(
+            json.loads((live / (t + ".current.json")).read_bytes())[
+                "release_id"
+            ]
+            == expected
+            for t in targets
+        )

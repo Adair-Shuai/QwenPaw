@@ -17,7 +17,10 @@ from urllib.parse import urlsplit
 
 
 def artifact_plan(
-    root: Path, *, reject_apps: bool = False,
+    root: Path,
+    *,
+    reject_apps: bool = False,
+    expected_ids: set[str] | None = None,
 ) -> list[tuple[Path, str]]:
     """Require a complete index-to-artifact mapping before touching OSS."""
     root = root.resolve(strict=True)
@@ -25,6 +28,12 @@ def artifact_plan(
     files = index.get("files")
     if not isinstance(files, dict) or not files:
         raise ValueError("Plugin index must contain release artifacts")
+    if expected_ids is not None:
+        actual_ids = [row["plugin_id"] for row in files.values()]
+        if sorted(actual_ids) != sorted(expected_ids):
+            raise ValueError(
+                f"Expected release IDs {sorted(expected_ids)}, got {sorted(actual_ids)}"
+            )
     plan = {}
     for row in files.values():
         parsed = urlsplit(row["url"])
@@ -55,19 +64,30 @@ def artifact_plan(
             raise ValueError(f"Indexed plugin artifact is missing: {relative}")
         with source.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if (
-            digest != row["sha256"]
-            or source.stat().st_size != row["size_bytes"]
-        ):
+        if digest != row["sha256"] or source.stat().st_size != row["size_bytes"]:
             raise ValueError(f"Indexed plugin artifact differs: {relative}")
-        if reject_apps:
-            if relative.parts[0] == "apps":
+        if reject_apps or expected_ids is not None:
+            if reject_apps and relative.parts[0] == "apps":
                 raise ValueError("Applications require an independent release")
             with zipfile.ZipFile(source) as archive:
                 manifest = json.loads(
                     archive.read(f"{row['plugin_id']}/plugin.json"),
                 )
-            if manifest.get("type") == "app":
+            if expected_ids is not None and (
+                relative.parent.name != row["plugin_id"]
+                or relative.name != f"{row['plugin_id']}-{row['version']}.zip"
+            ):
+                raise ValueError(
+                    f"Plugin artifact path differs from its identity: {relative}"
+                )
+            if (
+                manifest.get("id") != row["plugin_id"]
+                or manifest.get("version") != row["version"]
+            ):
+                raise ValueError(
+                    f"Plugin manifest identity differs from index: {relative}"
+                )
+            if reject_apps and manifest.get("type") == "app":
                 raise ValueError("Applications require an independent release")
         key = relative.as_posix()
         if key in plan:
@@ -111,9 +131,10 @@ def upload_artifacts(
     *,
     preflight_only: bool = False,
     reject_apps: bool = False,
+    expected_ids: set[str] | None = None,
 ) -> None:
     """Validate immutable objects and optionally upload new archives."""
-    plan = artifact_plan(root, reject_apps=reject_apps)
+    plan = artifact_plan(root, reject_apps=reject_apps, expected_ids=expected_ids)
     existing, conflicts = set(), []
     with tempfile.TemporaryDirectory(prefix="qwenpaw-plugin-upload-") as work:
         for index, (source, relative) in enumerate(plan):
@@ -160,17 +181,28 @@ def main() -> None:
     parser.add_argument("--root", type=Path, default=Path("dist/plugins"))
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--reject-apps", action="store_true")
+    parser.add_argument(
+        "--expect-id", action="append", help="Exact set of selected plugin IDs"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--preflight", action="store_true")
     args = parser.parse_args()
+    expected = set(args.expect_id) if args.expect_id else None
     if args.check:
-        count = len(artifact_plan(args.root, reject_apps=args.reject_apps))
+        count = len(
+            artifact_plan(
+                args.root, reject_apps=args.reject_apps, expected_ids=expected
+            )
+        )
         print(f"Validated {count} indexed plugin ZIPs")
     else:
         upload_artifacts(
-            args.root, args.bucket, preflight_only=args.preflight,
+            args.root,
+            args.bucket,
+            preflight_only=args.preflight,
             reject_apps=args.reject_apps,
+            expected_ids=expected,
         )
 
 

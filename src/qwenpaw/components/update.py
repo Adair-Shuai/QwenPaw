@@ -32,23 +32,14 @@ from typing import Any
 from packaging.version import InvalidVersion, Version
 
 from ..plugins.bundled import is_plugin_uninstalled
-from ..update_policy import ALLOWED_PRESERVE_PATHS, DEFAULT_PRESERVE_PATHS
+from ..update_policy import (
+    ALLOWED_PRESERVE_PATHS,
+    DEFAULT_PRESERVE_PATHS,
+    DIRECTORY_COMPONENT_IDS,
+)
 from ..utils.windows_paths import copy_tree, io_path, remove_tree
 
 logger = logging.getLogger(__name__)
-
-DIRECTORY_COMPONENT_IDS = frozenset(
-    {
-        "backend",
-        "python-runtime",
-        "python-packages",
-        "node-runtime",
-        "java-runtime",
-        "officecli",
-        "neqsim",
-        "computer-use-helper",
-    },
-)
 
 try:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import (

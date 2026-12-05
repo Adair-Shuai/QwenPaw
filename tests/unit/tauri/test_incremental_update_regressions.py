@@ -477,6 +477,28 @@ def test_host_fingerprint_is_platform_independent_and_detects_native_changes(
     assert host_fingerprint(tmp_path) != initial
 
 
+def test_chat_patch_preserves_host_but_bootstrap_dependency_changes_it(tmp_path):
+    from component_host import published_host_fingerprint
+
+    for name in (
+        "scripts/pack-tauri/component_host.py",
+        "console/src-tauri/bootstrap-inputs.txt",
+    ):
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / name).read_bytes())
+    before = published_host_fingerprint(tmp_path)
+    chat = tmp_path / "console/src/pages/Chat/index.tsx"
+    chat.parent.mkdir(parents=True)
+    chat.write_text("export const chat = 1;")
+    assert host_fingerprint(tmp_path) == before
+    shared = tmp_path / "console/src/contexts/ThemeContext.tsx"
+    shared.parent.mkdir(parents=True)
+    shared.write_text("export const theme = 1;")
+    assert host_fingerprint(tmp_path) != before
+    assert host_fingerprint(tmp_path) == published_host_fingerprint(tmp_path)
+
+
 @pytest.mark.parametrize("valid", [True, False])
 def test_startup_validates_runtime_before_pointer_and_defers_plugins(
     tmp_path,
@@ -671,3 +693,47 @@ def test_descriptor_refresh_after_codesign_matches_installer_and_staging(
         ]
         == after
     )
+
+
+def test_core_promotion_requires_the_component_baseline_it_was_built_with(tmp_path):
+    from merge_component_history import merge_history
+
+    _, _, key = keys()
+    target = "windows-x86_64"
+    source = tmp_path / "source"
+    plugin(source / "demo", "1.0.0", {"main.py": b"x = 1"})
+
+    def release(name, sequence, base=None):
+        manifest = build_release(
+            source,
+            tmp_path / name,
+            product="qwenpaw",
+            channel="stable",
+            target=target,
+            core_min_version="2.2.2b9",
+            release_version="2.3.1b3",
+            release_id=name,
+            release_sequence=sequence,
+            private_key_b64=key,
+            base_url="https://example.test",
+            history_input=base[1] if base else None,
+            history_signature_input=base[2] if base else None,
+        )
+        history = manifest.with_name(f"{target}-{name}.history.json")
+        return (
+            manifest.with_name(target + ".current.json"),
+            history,
+            history.with_suffix(".json.sig"),
+        )
+
+    original = release("original", 1)
+    (source / "demo/main.py").write_bytes(b"x = 2")
+    independent = release("independent", 2, original)
+    (source / "demo/main.py").write_bytes(b"x = 3")
+    candidate = release("desktop", 3, original)
+    options = dict(
+        private_key_b64=key, expected_target=target, require_current_base=True
+    )
+    with pytest.raises(ValueError, match="after this desktop release was built"):
+        merge_history(*candidate, *independent, **options)
+    merge_history(*candidate, *original, **options)

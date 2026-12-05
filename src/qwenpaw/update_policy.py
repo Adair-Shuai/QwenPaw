@@ -3,6 +3,19 @@
 
 from __future__ import annotations
 
+DIRECTORY_COMPONENT_IDS = frozenset(
+    {
+        "backend",
+        "python-runtime",
+        "python-packages",
+        "node-runtime",
+        "java-runtime",
+        "officecli",
+        "neqsim",
+        "computer-use-helper",
+    },
+)
+
 # These top-level directories may contain machine-local or user-generated
 # state.  A full replacement must stage the new bundle first, then overlay
 # only files missing from the new bundle so shipped code/config remains

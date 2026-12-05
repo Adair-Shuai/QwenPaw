@@ -48,12 +48,18 @@ fn main() {
         "console/buildVersion.ts",
         "console/src-tauri/tauri.conf.json",
         "console/src-tauri/tauri.macos.conf.json",
-        "console/src",
+        "console/src-tauri/bootstrap-inputs.txt",
+        "scripts/pack-tauri/finalize_tauri_bootstrap.mjs",
+        "console/pnpm-lock.yaml",
+        "console/tsconfig.app.json",
         "console/package.json",
         "console/package-lock.json",
         "console/tauri.html",
         "console/vite.config.ts",
-    ] {
+    ]
+    .into_iter()
+    .chain(include_str!("bootstrap-inputs.txt").lines())
+    {
         println!("cargo:rerun-if-changed={}", root.join(name).display());
         collect(&root.join(name), &mut files);
     }

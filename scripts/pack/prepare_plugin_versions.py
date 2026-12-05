@@ -120,7 +120,7 @@ def reconcile(repo: Path, dist: Path, remote_index: dict) -> list[Path]:
         while True:
             candidate = (
                 f"oss://{remote_index['_bucket']}/files/plugins/"
-                f"{row['platform']}/{identifier}/{identifier}-{next_version}.zip"
+                f"{relative.rsplit('/', 1)[0]}/{identifier}-{next_version}.zip"
             )
             if not object_exists(candidate):
                 break
@@ -267,6 +267,7 @@ def main():
             ],
             check=True,
         )
+        artifact_plan(args.dist, expected_ids=set(identifiers))
     if args.commit and changes:
         commit_versions(args.repo, changes, args.branch)
 

@@ -9,6 +9,7 @@ import hashlib
 import json
 import mmap
 import os
+import runpy
 import stat
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -258,6 +259,7 @@ def verify_release(
     base_url: str,
     public_key: str,
     independent_application: str | None = None,
+    require_desktop_set: bool = False,
 ) -> dict:
     root = Path(filesystem_path(root))
     manifest_path = Path(filesystem_path(manifest_path))
@@ -272,6 +274,19 @@ def verify_release(
         key,
     )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if require_desktop_set:
+        policy = Path(__file__).resolve().parents[2] / "src/qwenpaw"
+        required = runpy.run_path(str(policy / "update_policy.py"))[
+            "DIRECTORY_COMPONENT_IDS"
+        ] | runpy.run_path(str(policy / "bundled_plugin_policy.py"))[
+            "BUNDLED_PLUGIN_IDS"
+        ]
+        found = set(manifest["components"])
+        if found != required:
+            raise ValueError(
+                f"Desktop component set mismatch: missing {sorted(required - found)}, "
+                f"unexpected {sorted(found - required)}"
+            )
     validate_manifest(
         manifest,
         expected_target=target,
@@ -311,6 +326,7 @@ def main() -> int:
     parser.add_argument("--release-root", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--target", required=True)
+    parser.add_argument("--require-desktop-set", action="store_true")
     parser.add_argument("--base-url", required=True)
     parser.add_argument(
         "--public-key",
@@ -341,6 +357,7 @@ def main() -> int:
                 target=args.target,
                 base_url=args.base_url,
                 public_key=args.public_key,
+                require_desktop_set=args.require_desktop_set,
             ),
         ),
     )

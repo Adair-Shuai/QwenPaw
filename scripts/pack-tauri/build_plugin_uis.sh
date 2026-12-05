@@ -24,10 +24,13 @@ echo "[build_plugin_uis] Building plugin frontend bundles..."
 
 # OpenUI emits plugin-root dist/ from frontend/, rather than ui/dist/.
 openui_frontend="$REPO_ROOT/plugins/bundle/qwenpaw-openui/frontend"
-npm ci --prefix "$openui_frontend"
-npm run build --prefix "$openui_frontend"
-test -s "$REPO_ROOT/plugins/bundle/qwenpaw-openui/dist/index.js"
-test -s "$REPO_ROOT/plugins/bundle/qwenpaw-openui/dist/system-prompt.txt"
+selected_plugin="${1:-}"
+if [[ -z "$selected_plugin" || "$selected_plugin" == qwenpaw-openui ]]; then
+  npm ci --prefix "$openui_frontend"
+  npm run build --prefix "$openui_frontend"
+  test -s "$REPO_ROOT/plugins/bundle/qwenpaw-openui/dist/index.js"
+  test -s "$REPO_ROOT/plugins/bundle/qwenpaw-openui/dist/system-prompt.txt"
+fi
 
 built=0
 skipped=0
@@ -36,6 +39,7 @@ python_cmd="python3"
 command -v "$python_cmd" >/dev/null 2>&1 || python_cmd="python"
 while IFS= read -r plugin_dir; do
     plugin_name=$(basename "$plugin_dir")
+    if [[ -n "$selected_plugin" && "$plugin_name" != "$selected_plugin" ]]; then continue; fi
     ui_dir="$plugin_dir/ui"
 
     # Skip if no ui/ directory

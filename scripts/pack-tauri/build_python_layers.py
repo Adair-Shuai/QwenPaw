@@ -428,6 +428,13 @@ def build_layers(
             "desktopRequirementsSha256": lock_hash,
             "bundledPlugins": bundled_plugins,
         }
+        # A desktop artifact can supply a backend independently of the most
+        # recent desktop tag. Subsequent Python-only patches apply against
+        # the exact commit which produced these target-specific bytes.
+        if (repo / ".git").exists():
+            backend_metadata["backendSourceCommit"] = subprocess.check_output(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+            ).strip()
         dependency_metadata = {
             "schemaVersion": 2,
             "dependencyVersion": dependency_version,

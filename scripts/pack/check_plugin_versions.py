@@ -336,8 +336,8 @@ def _publish_plugin_archives(artifacts_root, public, store, history):
     )
 
 
-class OSSStore:
-    """CI-only adapter. Missing keys are distinct from authorization failures."""
+class CatalogStore:
+    """Read and update catalog objects without bucket-administration access."""
 
     def __init__(self, bucket_name):
         import oss2
@@ -354,16 +354,23 @@ class OSSStore:
             endpoint,
             bucket_name,
         )
-        self._versioned = self.bucket.get_bucket_versioning().status in {
-            "Enabled",
-            "Suspended",
-        }
 
     def read(self, key):
         try:
             return self.bucket.get_object(key).read()
         except self.oss.exceptions.NoSuchKey:
             return None
+
+
+class OSSStore(CatalogStore):
+    """Publish immutable artifacts using the bucket versioning policy."""
+
+    def __init__(self, bucket_name):
+        super().__init__(bucket_name)
+        self._versioned = self.bucket.get_bucket_versioning().status in {
+            "Enabled",
+            "Suspended",
+        }
 
     def create(self, key, data, *, public=False):
         headers = {}

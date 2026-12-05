@@ -473,22 +473,39 @@ jobs:
           OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
         run: &check_core_draft |
-          python -m pip install --quiet packaging oss2
+          set -euo pipefail
+          tool_dir="$(mktemp -d)"
+          trap 'rm -rf "$tool_dir"' EXIT
+          if command -v ossutil >/dev/null; then
+            export OSSUTIL="$(command -v ossutil)"
+          else
+            curl -fsSL --retry 3 https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil-v1.7.18-linux-amd64.zip -o "$tool_dir/ossutil.zip"
+            echo "08fda8cb7551e1c09a287d840b2742270e21044f146fdfd8df0bea63f5f1a261  $tool_dir/ossutil.zip" | sha256sum --check --status
+            unzip -q "$tool_dir/ossutil.zip" -d "$tool_dir"
+            export OSSUTIL="$tool_dir/ossutil-v1.7.18-linux-amd64/ossutil64"
+            chmod +x "$OSSUTIL"
+          fi
+          export OSS_CONFIG="$tool_dir/config"
+          "$OSSUTIL" config -c "$OSS_CONFIG" -e "$OSS_ENDPOINT" -i "$OSS_ACCESS_KEY_ID" -k "$OSS_ACCESS_KEY_SECRET" -L CH
           python - <<'PY'
-          import json, os
-          import oss2
-          from packaging.version import Version
-          endpoint = os.environ["OSS_ENDPOINT"]
-          if "://" not in endpoint:
-              endpoint = "https://" + endpoint
-          bucket = oss2.Bucket(oss2.Auth(os.environ["OSS_ACCESS_KEY_ID"], os.environ["OSS_ACCESS_KEY_SECRET"]),
-                               endpoint, os.environ["OSS_BUCKET"])
+          import json, os, re, subprocess, tempfile
+          from pathlib import Path
           try:
-              current = json.loads(bucket.get_object("metadata/ugsci-core-latest.json").read())
-          except oss2.exceptions.NoSuchKey:
-              pass
-          else:
-              if Version(os.environ["TAG"]) < Version(current["version"]):
+              from packaging.version import Version
+          except ImportError:
+              from pip._vendor.packaging.version import Version
+          with tempfile.TemporaryDirectory() as directory:
+              latest = Path(directory) / "latest.json"
+              result = subprocess.run(
+                  [os.environ["OSSUTIL"], "cp", "-c", os.environ["OSS_CONFIG"],
+                   f"oss://{os.environ['OSS_BUCKET']}/metadata/ugsci-core-latest.json", str(latest)],
+                  capture_output=True, text=True,
+              )
+              if result.returncode:
+                  diagnostic = result.stderr + result.stdout
+                  if not re.search(r"\b(?:ErrorCode|Code)\s*[:=]\s*NoSuchKey\b", diagnostic):
+                      raise RuntimeError(f"Cannot read core latest: {diagnostic}")
+              elif Version(os.environ["TAG"]) < Version(json.loads(latest.read_bytes())["version"]):
                   raise SystemExit("Refusing to publish a stale core draft")
           PY
 
@@ -775,7 +792,7 @@ jobs:
             test -s "$pointer"
             manifest=$(python -c 'import json,sys; from urllib.parse import urlparse; print(urlparse(json.load(open(sys.argv[1]))["manifest_url"]).path.lstrip("/"))' "$pointer")
             python scripts/pack-tauri/verify_component_release.py \
-              --release-root component-release --manifest "component-release/$manifest" \
+              --release-root component-release --manifest "component-release/$manifest" --require-desktop-set \
               --target "$target" --base-url "$COMPONENT_BASE_URL"
           done
 
@@ -786,6 +803,25 @@ jobs:
           unzip -q ossutil-v1.7.18-linux-amd64.zip
           sudo install ossutil-v1.7.18-linux-amd64/ossutil64 /usr/local/bin/ossutil
           ossutil config -e '${{ secrets.OSS_ENDPOINT }}' -i '${{ secrets.OSS_ACCESS_KEY_ID }}' -k '${{ secrets.OSS_ACCESS_KEY_SECRET }}' -L CH
+      - name: Preserve signed independent releases in core metadata
+        if: ${{ !inputs.dry_run }}
+        env:
+          COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          for target in windows-x86_64 macos-aarch64; do
+            key="metadata/components/stable/${target}.current.json"
+            remote="$RUNNER_TEMP/${target}.prior-pointer.json"
+            if status=$(ossutil stat "oss://${OSS_BUCKET}/$key" 2>&1); then
+              ossutil cp "oss://${OSS_BUCKET}/$key" "$remote"
+              python scripts/pack-tauri/reconcile_core_manifest.py --target "$target" \
+                --base-url "$COMPONENT_BASE_URL" --pointer "component-release/$key" --remote-pointer "$remote"
+            elif ! grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$status"; then
+              echo "$status" >&2
+              exit 1
+            fi
+          done
+
       - name: Upload immutable component artifacts and manifests
         if: ${{ !inputs.dry_run }}
         run: |
@@ -1024,7 +1060,7 @@ jobs:
                   --remote-pointer "$remote_pointer" \
                   --remote-history "$remote_history" \
                   --remote-history-signature "$remote_history_sig" \
-                  --target "$target" --limit 10
+                  --target "$target" --limit 10 --require-current-base
               fi
             fi
             publish_immutable "$history" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$history")" "history $(basename "$history")"

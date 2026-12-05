@@ -2,11 +2,15 @@ name: Official Channel Plugins Release
 
 on:
   push:
-    branches: [main]
+    branches: [release, main]
     paths:
       - "plugins/channel/**/plugin.json"
   workflow_dispatch:
     inputs:
+      channel_id:
+        description: "Official channel plugin ID, e.g. azure-bot, feishu or imessage"
+        required: true
+        type: string
       dry_run:
         description: "Verify without reserving versions or publishing"
         type: boolean
@@ -28,6 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -36,19 +42,46 @@ jobs:
           python -m pip install --upgrade 'pip>=26.2.2' 'certifi>=2026.10.19'
           python -m pip install -r scripts/pack/channel-contract-requirements.txt
       - name: Pack official channels
+        env:
+          CHANNEL_ID: ${{ inputs.channel_id }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           python - <<'PY'
+          import os
+          from pathlib import Path
           import runpy
           import subprocess
           import sys
 
-          rows = runpy.run_path("src/qwenpaw/plugins/official_channel_catalog.py")["OFFICIAL_CHANNELS"]
+          catalog = runpy.run_path("src/qwenpaw/plugins/official_channel_catalog.py")
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              identifier = os.environ["CHANNEL_ID"]
+              if catalog["official_channel_for_plugin"](identifier) is None:
+                  raise SystemExit("Unknown official channel plugin ID: " + identifier)
+              identifiers = [identifier]
+          else:
+              before = os.environ["BEFORE_SHA"]
+              changed = subprocess.check_output(
+                  ["git", "diff-tree", "--no-commit-id", "-r", "--root", "--name-only", "--diff-filter=AM",
+                   *([before] if before.strip("0") else []), "HEAD", "--", "plugins/channel/*/plugin.json"],
+                  text=True,
+              ).splitlines()
+              owners = catalog["official_channel_owners"]()
+              identifiers = sorted(
+                  plugin_id for plugin_id in owners.values()
+                  if "plugins/channel/" + catalog["official_channel_for_plugin"](plugin_id)["source_dir"] + "/plugin.json" in changed
+              )
+              if not identifiers:
+                  raise SystemExit("No changed official channel manifests to publish")
+          sys.path.insert(0, "scripts/pack")
+          from upload_plugin_artifacts import artifact_plan
           args = [sys.executable, "scripts/pack/generate_plugin_metadata.py",
                   "--plugins-root", "plugins", "--dist", "dist/plugins",
                   "--metadata-out", "dist/plugins/index.json", "--cdn-prefix", "/files/plugins"]
-          for row in rows:
-              args.extend(["--only", row["plugin_id"]])
+          for identifier in identifiers:
+              args.extend(["--only", identifier])
           subprocess.run(args, check=True)
+          artifact_plan(Path("dist/plugins"), reject_apps=True, expected_ids=set(identifiers))
           PY
       - name: Verify and publish immutable channel ZIPs
         uses: ./.github/actions/check-plugin-release
@@ -74,9 +107,9 @@ jobs:
           import sys
 
           sys.path.insert(0, "scripts/pack")
-          from check_plugin_versions import OSSStore
+          from check_plugin_versions import CatalogStore
           from patch_main_index import publish_channel_indexes
 
-          store = OSSStore(os.environ["OSS_BUCKET"])
+          store = CatalogStore(os.environ["OSS_BUCKET"])
           publish_channel_indexes(store, json.loads(Path("dist/plugins/index.json").read_bytes()))
           PY

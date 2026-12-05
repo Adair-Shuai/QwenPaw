@@ -32,6 +32,21 @@ from packaging.version import InvalidVersion, Version
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
+def backend_release_version(value: str) -> Version:
+    """Versions the shipped native supervisor can compare to its handshake."""
+    parsed = Version(value)
+    if (
+        parsed.epoch
+        or parsed.local is not None
+        or len(parsed.release) != 3
+        or parsed.dev is not None
+    ):
+        raise ValueError(
+            f"unsupported desktop backend component version: {value}"
+        )
+    return parsed
+
+
 def _safe_relative(value: str) -> PurePosixPath:
     path = PurePosixPath(value)
     if not value or path.is_absolute() or ".." in path.parts or "\\" in value:
@@ -125,7 +140,17 @@ def describe_component(
     }
 
 
-def stage(binaries: Path, output: Path, fallback_version: str) -> list[dict]:
+def stage(
+    binaries: Path,
+    output: Path,
+    fallback_version: str,
+    only: str | None = None,
+    version: str | None = None,
+) -> list[dict]:
+    if version and (only is None or only == "python-packages"):
+        raise ValueError(
+            "version override requires one non-content-addressed component"
+        )
     active_path = binaries / "state" / "active.json"
     active = json.loads(active_path.read_text(encoding="utf-8"))
     if active.get("schemaVersion") != 1 or not isinstance(
@@ -135,8 +160,12 @@ def stage(binaries: Path, output: Path, fallback_version: str) -> list[dict]:
         raise ValueError("desktop active.json is invalid")
     resource_root = binaries.parent.resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if only is not None and only not in active["components"]:
+        raise ValueError(f"desktop artifact has no active component: {only}")
     staged: list[dict] = []
     for component_id, entry in sorted(active["components"].items()):
+        if only is not None and component_id != only:
+            continue
         if not isinstance(component_id, str) or not SAFE_ID.fullmatch(
             component_id,
         ):
@@ -162,6 +191,12 @@ def stage(binaries: Path, output: Path, fallback_version: str) -> list[dict]:
             entry,
             fallback_version,
         )
+        if version:
+            descriptor["version"] = str(
+                backend_release_version(version)
+                if component_id == "backend"
+                else Version(version)
+            )
         (destination / "component.json").write_text(
             json.dumps(
                 descriptor,
@@ -182,11 +217,15 @@ def main() -> int:
     parser.add_argument("--binaries", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--fallback-version", required=True)
+    parser.add_argument("--only", help="Stage exactly one active component")
+    parser.add_argument("--version", help="Version of the selected component")
     args = parser.parse_args()
     staged = stage(
         args.binaries.resolve(),
         args.output.resolve(),
         args.fallback_version.strip(),
+        args.only,
+        args.version,
     )
     print(json.dumps(staged, ensure_ascii=False, sort_keys=True))
     return 0
