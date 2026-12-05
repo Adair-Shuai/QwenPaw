@@ -1963,7 +1963,7 @@ def test_core_release_allocates_monotonic_independent_versions(
             "import sys; "
             "sys.stdout.buffer.write(bytes([229,143,145,229,184,131]))",
         )
-        == "鍙戝竷"
+        == "发布"
     )
 
 
