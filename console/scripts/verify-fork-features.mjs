@@ -237,7 +237,9 @@ const suites = {
     "src/features/thinking/SessionThinking.test.tsx",
     "src/features/thinking/SessionThinking.saving.test.tsx",
   ],
-  sessionHistoryFreshness: ["src/pages/Chat/tests/sessionCacheStaleness.test.ts"],
+  sessionHistoryFreshness: [
+    "src/pages/Chat/tests/sessionCacheStaleness.test.ts",
+  ],
   globalSearch: [
     "src/features/global-search/GlobalSearch.test.tsx",
     "src/features/global-search/messageSearchIndex.test.ts",

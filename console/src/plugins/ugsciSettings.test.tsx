@@ -10,7 +10,10 @@ import { renderWithProviders } from "@/test/common_setup";
 import i18n, { i18nReady } from "@/i18n";
 import SettingsCenter from "@/pages/SettingsCenter";
 import DualSidebarNavigation from "@/layouts/DualSidebarNavigation";
-import { expertChatModePreference, useExpertChatMode } from "@/utils/expertChatModePreference";
+import {
+  expertChatModePreference,
+  useExpertChatMode,
+} from "@/utils/expertChatModePreference";
 import { sidebarDensityPreference } from "@/utils/sidebarDensityPreference";
 import { menuRegistry, routeRegistry } from "./registry/store";
 
@@ -157,9 +160,19 @@ describe.each([
 
   it("switches expert chat navigation from General settings and restores classic mode", async () => {
     function PreviewNavigation() {
-      return <output data-testid="preview-mode">{useExpertChatMode("?previewLayout=experts") ? "experts" : "classic"}</output>;
+      return (
+        <output data-testid="preview-mode">
+          {useExpertChatMode("?previewLayout=experts") ? "experts" : "classic"}
+        </output>
+      );
     }
-    renderWithProviders(<><SettingsCenter /><PreviewNavigation /></>, { initialEntries: ["/settings/general"] });
+    renderWithProviders(
+      <>
+        <SettingsCenter />
+        <PreviewNavigation />
+      </>,
+      { initialEntries: ["/settings/general"] },
+    );
     await screen.findByRole("radio", { name: "专家会话" });
     expect(screen.getByRole("radio", { name: "经典布局" })).toBeChecked();
     expect(screen.getByTestId("preview-mode")).toHaveTextContent("experts");

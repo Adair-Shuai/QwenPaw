@@ -168,9 +168,13 @@ fi
 # channel. The pin keeps every environment in the known-good state.
 # Reuse published wheels; build source-only dependencies once for both the
 # frozen host and readable runtime, using the canonical Python ABI.
+DOMAIN_PACKAGES=(
+    numpy pandas scipy matplotlib requests openpyxl python-docx python-pptx
+    Pillow lasio welly bruges simpeg dlisio xtgeo pvtlib
+)
 "$PYTHON_BIN" -m pip wheel --prefer-binary --wheel-dir "$DESKTOP_WHEELS" \
     ${WHEEL_CONSTRAINTS[@]+"${WHEEL_CONSTRAINTS[@]}"} \
-    ".[full]" "setuptools<82" wheel \
+    ".[full]" "setuptools<82" wheel "${DOMAIN_PACKAGES[@]}" \
     -r "${REPO_ROOT}/scripts/pack-tauri/native-host-requirements.txt"
 HOST_WHEELS=("$DESKTOP_WHEELS"/qwenpaw-*.whl)
 [ "${#HOST_WHEELS[@]}" -eq 1 ] && [ -f "${HOST_WHEELS[0]}" ] || \
@@ -283,15 +287,11 @@ echo ""
 
 if [ "$LAYERED_DESKTOP" = false ]; then
     echo "== Installing common + petroleum domain packages into bundled runtime =="
-    PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple/}"
-    PIP_EXTRA_INDEX_URL="${PIP_EXTRA_INDEX_URL:-https://pypi.org/simple/}"
     "$NATIVE_HOST_PYTHON" -m pip install \
         --disable-pip-version-check \
         --no-input \
-        --index-url "$PIP_INDEX_URL" \
-        --extra-index-url "$PIP_EXTRA_INDEX_URL" \
-        numpy pandas scipy matplotlib requests openpyxl python-docx python-pptx Pillow \
-        lasio welly bruges simpeg dlisio xtgeo pvtlib
+        --no-index --only-binary=:all: --find-links "$DESKTOP_WHEELS" \
+        "${DOMAIN_PACKAGES[@]}"
 fi
 echo ""
 

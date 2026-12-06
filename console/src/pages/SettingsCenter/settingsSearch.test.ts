@@ -147,8 +147,13 @@ describe("settings search", () => {
     expect(
       searchSettingsItems("agent-config", "最大输入长度", i18n.t),
     ).not.toContain("agentConfig.maxInputLength");
-    expect(settingsSearchTarget("general", "expertChat.nav", i18n.t).targetId).toBe("settingsCenter.chatNavigation");
-    expect(settingsSearchTarget("general", "settingsCenter.spacingCompact", i18n.t).targetId).toBe("settingsCenter.sidebarDensity");
+    expect(
+      settingsSearchTarget("general", "expertChat.nav", i18n.t).targetId,
+    ).toBe("settingsCenter.chatNavigation");
+    expect(
+      settingsSearchTarget("general", "settingsCenter.spacingCompact", i18n.t)
+        .targetId,
+    ).toBe("settingsCenter.sidebarDensity");
     expect(
       settingsSearchTarget("marketplace", "pluginManager.officialTitle", i18n.t)
         .query,
