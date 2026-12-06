@@ -1237,20 +1237,21 @@ async def test_runtime_checker_profiles_native_style_paths(  # pylint: disable=p
     from qwenpaw.plugins.compliance import check_plugin
     from .sdk_author_fixture import make_plugin as author_plugin
 
-    class WindowsPath(PureWindowsPath):
-        def resolve(self):
-            return self
-
     package = author_plugin(
         tmp_path,
         "class Plugin:\n    def register(self, ctx): pass\nplugin=Plugin()\n",
         [],
     )
-    directory = (
-        WindowsPath(r"C:\plugins\demo")
-        if path_style.startswith("windows")
-        else package
-    )
+
+    class WindowsPath(PureWindowsPath):
+        def resolve(self):
+            return self
+
+        def read_text(self):
+            return (package / self.relative_to(virtual_root)).read_text()
+
+    virtual_root = WindowsPath(r"C:\plugins\demo")
+    directory = virtual_root if path_style.startswith("windows") else package
     filename = str(directory / "main.py")
     if path_style == "windows-forward":
         filename = filename.replace("\\", "/")
@@ -1275,8 +1276,9 @@ hook.inject_context("probe")
 """
 
     class RuntimeHost:
-        def __init__(self, root):
-            pass
+        def __init__(self, root, *, process_channels):
+            assert root.is_dir()
+            assert not process_channels
 
         async def __aenter__(self):
             return self
@@ -1289,15 +1291,16 @@ hook.inject_context("probe")
             exec(compile(source, filename, "exec"), {})
 
     actual_path = check.Path
-    monkeypatch.setattr(
-        check,
-        "Path",
-        lambda value: (
-            WindowsPath(value)
-            if str(value).startswith("C:")
+
+    def path_for_profile(value):
+        virtual = WindowsPath(value)
+        return (
+            virtual
+            if virtual.is_relative_to(virtual_root)
             else actual_path(value)
-        ),
-    )
+        )
+
+    monkeypatch.setattr(check, "Path", path_for_profile)
     monkeypatch.setattr(testing, "PluginTestHost", RuntimeHost)
     report = await check._runtime(directory, check_plugin(package))
     expected = "runtime-" + operation

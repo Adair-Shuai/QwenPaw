@@ -1257,6 +1257,7 @@ class AgentBuilder:
                 ephemeral=is_ephemeral_request(request),
                 agent_id=agent_id,
                 offloader=offloader,
+                history_store=getattr(workspace, "scroll_history_store", None),
             )
             return components
 

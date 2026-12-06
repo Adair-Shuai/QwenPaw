@@ -40,8 +40,18 @@ describe("GeneralSettings language persistence", () => {
     const { container } = renderWithProviders(<GeneralSettings />);
 
     expect(container.querySelectorAll(".ant-segmented-vertical")).toHaveLength(
-      3,
+      5,
     );
+    for (const label of [
+      "settingsCenter.chatNavigation",
+      "settingsCenter.sidebarDensity",
+    ]) {
+      expect(
+        container.querySelector(
+          `.ant-segmented-vertical[aria-label="${label}"]`,
+        ),
+      ).toBeVisible();
+    }
   });
 
   it("names the language selector from its visible heading", () => {

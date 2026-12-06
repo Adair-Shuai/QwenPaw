@@ -919,7 +919,14 @@ def _release_bash_probe(script, environment):
     if os.name == "nt":
         git = shutil.which("git")
         assert git, "Git for Windows is required for release shell checks"
-        bash = str(Path(git).resolve().parents[1] / "usr/bin/bash.exe")
+        bash = next(
+            (
+                str(candidate)
+                for root in Path(git).resolve().parents
+                if (candidate := root / "usr/bin/bash.exe").is_file()
+            ),
+            None,
+        )
         # Native jq.exe emits CRLF into Git Bash pipes. Linux/macOS jq uses
         # LF, which is what the production workflow's Ubuntu runner consumes.
         script = 'jq() { command jq "$@" | /usr/bin/tr -d "\\r"; }\n' + script

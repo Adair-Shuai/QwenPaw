@@ -286,7 +286,7 @@ jobs:
           # (reproduced with pip 26.2.1; see CI run 31571533395).
           # Unit tests call the legacy wheel backend directly and load the
           # independently shipped Storage Ledger workbook reader.
-          pip install -e ".[dev,test,full]" "setuptools<82" wheel "xlrd>=2.0"
+          pip install -e ".[dev,test,full,local]" "setuptools<82" wheel "xlrd>=2.0"
 
       - name: Install locked native icon renderer
         shell: bash

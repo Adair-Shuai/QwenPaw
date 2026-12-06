@@ -42,6 +42,9 @@ from ...utils.io_utils import run_async_to_completion, run_sync_io
 from .service_manager import ServiceDescriptor, ServiceManager
 from .workspace_plugins import WorkspacePlugins
 from .service_factories import (
+    create_history_service,
+    prepare_history_service,
+    history_service_reuse_compatible,
     create_driver_service,
     create_chat_service,
     create_channel_service,
@@ -65,6 +68,7 @@ from ...utils.logging import sanitize_log_value
 from ...plugins._events import observe_stream as _sdk_observe_stream
 
 if TYPE_CHECKING:
+    from ...agents.context.scroll.history import HistoryStore
     from ...memory import MemoryBackendContext
 
 logger = logging.getLogger(__name__)
@@ -257,6 +261,11 @@ class Workspace:  # pylint: disable=too-many-public-methods
         if transcript is None:
             return None
         return TranscriptHistoryStore(transcript)
+
+    @property
+    def scroll_history_store(self) -> Optional["HistoryStore"]:
+        """Get the Scroll history for legacy and temporary runs."""
+        return self._service_manager.services.get("scroll_history_store")
 
     @property
     def channel_manager(self):
@@ -980,6 +989,20 @@ class Workspace:  # pylint: disable=too-many-public-methods
             ),
         )
 
+        sm.register(
+            ServiceDescriptor(
+                name="scroll_history_store",
+                create_service=create_history_service,
+                post_init=prepare_history_service,
+                stop_method="shutdown",
+                reusable=True,
+                reuse_compatibility=history_service_reuse_compatible,
+                require_clean_stop=True,
+                priority=15,
+                concurrent_init=False,
+            ),
+        )
+
         # Priority 20: Core services (concurrent)
         sm.register(
             ServiceDescriptor(
@@ -1172,8 +1195,8 @@ class Workspace:  # pylint: disable=too-many-public-methods
 
     async def start_history_retention(self) -> None:
         """Apply maintenance only after this workspace owns the agent."""
-        if self.history_store is not None:
-            await self.history_store.start_retention(
+        if self.scroll_history_store is not None:
+            await self.scroll_history_store.start_retention(
                 self._history_retention_days,
             )
 

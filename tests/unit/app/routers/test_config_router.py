@@ -225,7 +225,7 @@ def test_channel_catalog_isolates_invalid_plugin_versions(
         manifest = json.loads(manifest_path.read_text())
         manifest.update(
             id=f"catalog-{name}",
-            qwenpaw_version={"min": "0.0.0"},
+            qwenpaw_version={"min": "0.0.0", "max": "3.0.0"},
         )
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         descriptor_path = source / "channel.json"
