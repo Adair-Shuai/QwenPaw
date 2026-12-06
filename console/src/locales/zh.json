@@ -789,6 +789,13 @@
     "usageDetails": "详细用量"
   },
   "settingsCenter": {
+    "chatAndSidebar": "聊天与侧边栏",
+    "chatNavigation": "聊天导航",
+    "classicLayout": "经典布局",
+    "sidebarDensity": "侧边栏紧凑程度",
+    "spacingComfortable": "宽松",
+    "spacingMedium": "中等",
+    "spacingCompact": "紧凑",
     "backToApp": "返回应用",
     "searchPlaceholder": "搜索设置",
     "noResults": "没有匹配的设置",

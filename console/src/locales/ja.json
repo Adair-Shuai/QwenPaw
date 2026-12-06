@@ -3304,6 +3304,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "チャットとサイドバー",
+    "chatNavigation": "チャットナビゲーション",
+    "classicLayout": "クラシック表示",
+    "sidebarDensity": "サイドバーの間隔",
+    "spacingComfortable": "ゆったり",
+    "spacingMedium": "標準",
+    "spacingCompact": "コンパクト",
     "backToApp": "アプリに戻る",
     "searchPlaceholder": "設定を検索",
     "noResults": "一致する設定はありません",

@@ -422,6 +422,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "Obrolan dan bilah sisi",
+    "chatNavigation": "Navigasi obrolan",
+    "classicLayout": "Tata letak klasik",
+    "sidebarDensity": "Jarak item bilah sisi",
+    "spacingComfortable": "Longgar",
+    "spacingMedium": "Sedang",
+    "spacingCompact": "Rapat",
     "backToApp": "Kembali ke aplikasi",
     "searchPlaceholder": "Cari pengaturan",
     "noResults": "Tidak ada pengaturan yang cocok",

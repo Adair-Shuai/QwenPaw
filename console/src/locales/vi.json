@@ -393,6 +393,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "Trò chuyện và thanh bên",
+    "chatNavigation": "Điều hướng trò chuyện",
+    "classicLayout": "Bố cục cổ điển",
+    "sidebarDensity": "Khoảng cách thanh bên",
+    "spacingComfortable": "Rộng",
+    "spacingMedium": "Vừa",
+    "spacingCompact": "Gọn",
     "backToApp": "Quay lại ứng dụng",
     "searchPlaceholder": "Tìm kiếm cài đặt",
     "noResults": "Không có cài đặt phù hợp",

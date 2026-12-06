@@ -3590,6 +3590,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "Conversas e barra lateral",
+    "chatNavigation": "Navegação das conversas",
+    "classicLayout": "Layout clássico",
+    "sidebarDensity": "Espaçamento da barra lateral",
+    "spacingComfortable": "Amplo",
+    "spacingMedium": "Médio",
+    "spacingCompact": "Compacto",
     "backToApp": "Voltar ao aplicativo",
     "searchPlaceholder": "Pesquisar configurações",
     "noResults": "Nenhuma configuração correspondente",

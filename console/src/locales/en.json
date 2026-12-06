@@ -789,6 +789,13 @@
     "usageDetails": "Usage details"
   },
   "settingsCenter": {
+    "chatAndSidebar": "Chat and sidebar",
+    "chatNavigation": "Chat navigation",
+    "classicLayout": "Classic layout",
+    "sidebarDensity": "Sidebar spacing",
+    "spacingComfortable": "Comfortable",
+    "spacingMedium": "Medium",
+    "spacingCompact": "Compact",
     "backToApp": "Back to app",
     "searchPlaceholder": "Search settings",
     "noResults": "No matching settings",

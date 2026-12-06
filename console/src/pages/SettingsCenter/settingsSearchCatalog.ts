@@ -11,6 +11,17 @@ export interface SettingsSearchGroup {
 export const SETTINGS_SEARCH_GROUPS: SettingsSearchGroup[] = [
   {
     page: "general",
+    path: "settingsCenter.chatAndSidebar",
+    keys: [
+      "settingsCenter.chatNavigation",
+      "expertChat.nav",
+      "settingsCenter.classicLayout",
+      "settingsCenter.sidebarDensity",
+      "settingsCenter.spacingCompact",
+    ],
+  },
+  {
+    page: "general",
     path: "settingsCenter.appearanceAndLanguage",
     keys: ["settingsCenter.uiFontSize"],
   },

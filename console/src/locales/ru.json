@@ -3321,6 +3321,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "Чат и боковая панель",
+    "chatNavigation": "Навигация по чатам",
+    "classicLayout": "Классический вид",
+    "sidebarDensity": "Интервал боковой панели",
+    "spacingComfortable": "Свободный",
+    "spacingMedium": "Средний",
+    "spacingCompact": "Компактный",
     "backToApp": "Вернуться в приложение",
     "searchPlaceholder": "Поиск настроек",
     "noResults": "Подходящие настройки не найдены",

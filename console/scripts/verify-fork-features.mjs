@@ -933,8 +933,8 @@ const settingsTests = readFileSync(
 );
 for (const title of [
   "opens packaged UGSci settings in Settings Center and persists the GenUI switch",
-  "changes sidebar density from packaged settings without remounting navigation",
-  "switches expert chat navigation from packaged settings and restores classic mode",
+  "changes sidebar density from General settings without remounting navigation",
+  "switches expert chat navigation from General settings and restores classic mode",
   "redirects the old GenUI address into UGSci settings",
   "keeps GenUI settings disabled when the backend is unavailable",
 ]) {

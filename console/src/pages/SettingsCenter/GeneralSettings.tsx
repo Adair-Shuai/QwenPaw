@@ -70,6 +70,7 @@ import {
   type ThemePreset,
 } from "./themePresets";
 import { NumberStepper } from "@/components/interaction/NumberStepper";
+import { useNavigationPreferences } from "@/hooks/useNavigationPreferences";
 import NavigationSettings from "./NavigationSettings";
 import baseStyles from "./index.module.less";
 import polish from "./GeneralSettings.module.less";
@@ -150,6 +151,7 @@ export default function GeneralSettings() {
   };
   const [draftTheme, setDraftTheme] = useState<ThemeConfig>(previewTheme);
   const [savingTheme, setSavingTheme] = useState(false);
+  const { chat, sidebar } = useNavigationPreferences();
   const [wideMode, setWideMode] = useState(getChatWideModePreference);
   const [toolDisplayMode, setToolDisplayMode] = useState(
     getToolDisplayPreference,
@@ -581,6 +583,72 @@ export default function GeneralSettings() {
               </div>
             </div>
           </Cascade>
+        </section>
+
+        <section className={styles.settingsSection}>
+          <h3 className={styles.sectionTitle}>
+            {t("settingsCenter.chatAndSidebar", "Chat and sidebar")}
+          </h3>
+          <div className={styles.settingsCard}>
+            <div
+              className={styles.settingRow}
+              data-setting-block
+              data-settings-target="settingsCenter.chatNavigation"
+            >
+              <span className={styles.settingIcon}>
+                <MessageSquareText size={18} />
+              </span>
+              <span className={styles.settingCopy}>
+                <strong>{chat.label}</strong>
+              </span>
+              <Segmented
+                className={styles.segmentedControl}
+                vertical={mobile}
+                name={`chat-navigation-${surfaceId}`}
+                aria-label={chat.label}
+                value={chat.value}
+                options={chat.options.map(({ value, label }) => ({
+                  value,
+                  label: <span data-chat-mode={value}>{label}</span>,
+                }))}
+                onClick={(event) => {
+                  // An explicit click on the checked mode also overrides a preview URL.
+                  const input = event.target;
+                  if (
+                    input instanceof HTMLInputElement &&
+                    input
+                      .closest("label")
+                      ?.querySelector("[data-chat-mode]")
+                      ?.getAttribute("data-chat-mode") === chat.value
+                  ) {
+                    chat.set(chat.value);
+                  }
+                }}
+                onChange={chat.set}
+              />
+            </div>
+            <div
+              className={styles.settingRow}
+              data-setting-block
+              data-settings-target="settingsCenter.sidebarDensity"
+            >
+              <span className={styles.settingIcon}>
+                <SlidersHorizontal size={18} />
+              </span>
+              <span className={styles.settingCopy}>
+                <strong>{sidebar.label}</strong>
+              </span>
+              <Segmented
+                className={styles.segmentedControl}
+                vertical={mobile}
+                name={`sidebar-density-${surfaceId}`}
+                aria-label={sidebar.label}
+                value={sidebar.value}
+                options={sidebar.options}
+                onChange={sidebar.set}
+              />
+            </div>
+          </div>
         </section>
 
         <NotificationSettings />
