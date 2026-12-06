@@ -81,6 +81,7 @@ SUITES = (
     "tests/unit/tauri/test_stage_python_runtime.py",
     "tests/unit/plugins/test_dependency_source_sync.py",
     "tests/unit/channels/test_channel_host.py",
+    "tests/unit/channels/test_isolated_channel_checkpoint.py",
     "tests/unit/harnesses/test_harness_dependency_profiles.py",
     "tests/unit/plugins/test_install_lock.py",
     "tests/unit/scripts/test_macos_packaging.py",
@@ -400,6 +401,9 @@ REQUIRED_CASES = {
     "tests/unit/channels/test_channel_host.py": {
         "test_legacy_python_channel_migration_preserves_lifecycle",
         "test_channel_backend_migration_rejects_unsupported_changes",
+    },
+    "tests/unit/channels/test_isolated_channel_checkpoint.py": {
+        "test_checkpoint_retries_transient_windows_replace_error",
     },
     "tests/unit/plugins/test_pawapp_listing.py": {
         "test_app_listing_merges_failed_disabled_pending_and_active",

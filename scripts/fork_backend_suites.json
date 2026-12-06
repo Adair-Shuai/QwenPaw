@@ -219,7 +219,8 @@
       "tests/unit/channels/test_matrix_state.py",
       "tests/unit/plugins/test_channel_dependency_roots.py",
       "tests/unit/plugins/test_dependency_source_sync.py",
-      "tests/unit/channels/test_channel_host.py"
+      "tests/unit/channels/test_channel_host.py",
+      "tests/unit/channels/test_isolated_channel_checkpoint.py"
     ],
     "run_center": [
       "tests/unit/plugins/run_center/test_research_router_contract.py",
@@ -1575,6 +1576,9 @@
       "test_real_agent_stream_final_reply_and_saved_session",
       "test_update_replaces_worker_and_preserves_data",
       "test_channel_preflight_rechecks_metadata_read_during_probe"
+    ],
+    "tests/unit/channels/test_isolated_channel_checkpoint.py": [
+      "test_checkpoint_retries_transient_windows_replace_error"
     ],
     "tests/unit/routers/test_terminal_router.py": [
       "test_creation_resolves_directory_and_scopes_agent",

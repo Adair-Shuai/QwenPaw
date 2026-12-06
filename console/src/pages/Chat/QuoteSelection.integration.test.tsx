@@ -163,13 +163,15 @@ describe("host quote composer with the real SDK response", () => {
     const { container } = render(
       <Chat hostQuotes scopeKey={scopeKey} pythonExample={pythonExample} />,
     );
-    await waitFor(() =>
-      expect(container.querySelector("pre code")?.textContent).toBe(
-        pythonExample,
-      ),
-    );
-    await select(container.querySelector("pre code")!);
-    expect(await screen.findByRole("button", { name: "Quote" })).toBeVisible();
+    const code = await waitFor(() => {
+      const code = container.querySelector('[data-language="python"] pre code');
+      // Prism replaces the fallback text nodes when its language loads.
+      expect(code?.querySelector(".token")).toBeInTheDocument();
+      expect(code?.textContent).toBe(pythonExample);
+      return code!;
+    });
+    await select(code);
+    expect(screen.getByRole("button", { name: "Quote" })).toBeVisible();
     for (const modifier of ["ctrlKey", "metaKey"]) {
       fireEvent.keyDown(document, {
         key: "q",
