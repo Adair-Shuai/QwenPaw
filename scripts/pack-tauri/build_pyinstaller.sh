@@ -201,6 +201,8 @@ echo ""
 echo "== Running PyInstaller =="
 echo "Building onedir backend bundle..."
 
+bash "${REPO_ROOT}/scripts/pack-tauri/build_plugin_uis.sh"
+
 SPEC_FILE="${REPO_ROOT}/scripts/pack-tauri/qwenpaw.spec"
 if [ ! -f "$SPEC_FILE" ]; then
     echo "ERROR: Spec file not found at ${SPEC_FILE}"
@@ -234,6 +236,13 @@ if [ ! -f "${CLI_EXE}" ]; then
 fi
 "$PYTHON_BIN" "${REPO_ROOT}/scripts/pack-tauri/verify_model_catalog.py" \
     "${BACKEND_DIR}/_internal/qwenpaw/providers/data"
+
+echo "== Staging and verifying the bundled plugins =="
+FROZEN_PLUGINS="${BACKEND_DIR}/_internal/qwenpaw/plugins_bundle"
+"$PYTHON_BIN" "${REPO_ROOT}/scripts/pack-tauri/stage_bundled_plugins.py" \
+    --repo "${REPO_ROOT}" --dest "$FROZEN_PLUGINS"
+"$PYTHON_BIN" "${REPO_ROOT}/scripts/pack-tauri/verify_frozen_plugins.py" \
+    "$FROZEN_PLUGINS"
 
 echo "== Pruning build-only files from backend bundle =="
 "$PYTHON_BIN" "${REPO_ROOT}/scripts/pack-tauri/prune_desktop_bundle.py" \
