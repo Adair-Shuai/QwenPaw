@@ -778,7 +778,8 @@ jobs:
             local status=$?
             trap - EXIT INT TERM
             if (( status != 0 )); then
-              for target in "${switched[@]}"; do
+              # Bash 3.2 treats an empty array as unset under nounset.
+              for target in ${switched[@]+"${switched[@]}"}; do
                 paths "$target"
                 if fetch_live && cmp -s "$previous" "$verify_file"; then continue; fi
                 if fetch_live && cmp -s "$pointer" "$verify_file" && \

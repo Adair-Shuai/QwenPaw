@@ -35,7 +35,7 @@ while IFS= read -r -d '' key; do
     exit 1
   fi
   case "$mode" in
-    rehearse) cp --reflink=auto -- "$key" "$dest" ;;
+    rehearse) cp "$key" "$dest" ;;
     upload)
       uri="oss://$OSS_BUCKET/$key"
       if status=$(ossutil stat "$uri" </dev/null 2>&1); then
