@@ -8,8 +8,21 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import uuid
 
 from desktop_verify import SEL_INPUT, _http
+
+
+def _wait_for_driver(driver, command):
+    for _ in range(30):
+        if driver.poll() is not None:
+            raise RuntimeError("WebKitWebDriver exited during startup")
+        try:
+            command("GET", "/status", timeout=2)
+            return
+        except (RuntimeError, OSError):
+            time.sleep(1)
+    raise RuntimeError("WebKitWebDriver did not start within 30s")
 
 
 def main() -> int:
@@ -29,29 +42,23 @@ def main() -> int:
         "TAURI_WEBVIEW_AUTOMATION": "true",
         "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
         "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+        "QWENPAW_UI_VERIFY_NONCE": uuid.uuid4().hex,
+        "QWENPAW_UI_VERIFY_REPORT_PATH": str(
+            log_dir / "qwenpaw-native-ui-report.json",
+        ),
     }
     with (
         (log_dir / "qwenpaw-desktop-stdout.log").open("w") as stdout,
         (log_dir / "qwenpaw-desktop-stderr.log").open("w") as stderr,
-    ):
-        driver = subprocess.Popen(
+        subprocess.Popen(
             ["WebKitWebDriver", "--host=127.0.0.1", "--port=9515"],
             env=env,
             stdout=stdout,
             stderr=stderr,
-        )
+        ) as driver,
+    ):
         try:
-            for _ in range(30):
-                if driver.poll() is not None:
-                    raise RuntimeError("WebKitWebDriver exited during startup")
-                try:
-                    command("GET", "/status", timeout=2)
-                    break
-                except (RuntimeError, OSError):
-                    # _http leaves socket timeouts and resets unwrapped.
-                    time.sleep(1)
-            else:
-                raise RuntimeError("WebKitWebDriver did not start within 30s")
+            _wait_for_driver(driver, command)
             value = command(
                 "POST",
                 "/session",
@@ -129,6 +136,7 @@ def main() -> int:
                     "--headed",
                     *sys.argv[1:],
                 ],
+                env=env,
                 check=False,
             ).returncode
         finally:

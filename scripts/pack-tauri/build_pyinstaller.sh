@@ -172,10 +172,12 @@ DOMAIN_PACKAGES=(
     numpy pandas scipy matplotlib requests openpyxl python-docx python-pptx
     Pillow lasio welly bruges simpeg dlisio xtgeo pvtlib
 )
+UGSCI_REQUIREMENTS="${REPO_ROOT}/plugins/bundle/ugsci/requirements.txt"
 "$PYTHON_BIN" -m pip wheel --prefer-binary --wheel-dir "$DESKTOP_WHEELS" \
     ${WHEEL_CONSTRAINTS[@]+"${WHEEL_CONSTRAINTS[@]}"} \
     ".[full]" "setuptools<82" wheel "${DOMAIN_PACKAGES[@]}" \
-    -r "${REPO_ROOT}/scripts/pack-tauri/native-host-requirements.txt"
+    -r "${REPO_ROOT}/scripts/pack-tauri/native-host-requirements.txt" \
+    -r "$UGSCI_REQUIREMENTS"
 HOST_WHEELS=("$DESKTOP_WHEELS"/qwenpaw-*.whl)
 [ "${#HOST_WHEELS[@]}" -eq 1 ] && [ -f "${HOST_WHEELS[0]}" ] || \
     { echo "Expected one host wheel"; exit 1; }
@@ -183,7 +185,8 @@ HOST_WHEEL="${HOST_WHEELS[0]}"
 
 echo "== Installing project dependencies =="
 install_python_packages --no-index --only-binary=:all: \
-    --find-links "$DESKTOP_WHEELS" "${HOST_WHEEL}[full]" "setuptools<82" wheel
+    --find-links "$DESKTOP_WHEELS" "${HOST_WHEEL}[full]" "setuptools<82" wheel \
+    -r "$UGSCI_REQUIREMENTS"
 echo "Project dependencies installed with full extras"
 
 # Fix agent-client-protocol namespace collision
