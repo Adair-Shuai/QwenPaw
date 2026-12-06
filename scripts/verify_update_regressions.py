@@ -36,6 +36,12 @@ SUITES = (
     "tests/unit/app/test_desktop_update_manifest.py",
     "tests/unit/verify/test_prepare_core_release.py",
     "tests/unit/verify/test_release_workflow_safety.py",
+    "tests/unit/tauri/test_installed_component_upgrade.py",
+    "tests/unit/tauri/test_component_update_preview.py",
+    "tests/unit/tauri/test_desktop_host_receipt.py",
+    "tests/unit/verify/test_component_publication_checkpoint.py",
+    "tests/unit/verify/test_component_artifact_transfer.py",
+    "tests/unit/verify/test_market_catalog_retry.py",
     "tests/unit/tauri/test_stage_officecli.py",
     "tests/unit/tauri/test_ugsci_release_data.py",
     "tests/unit/tauri/test_storage_capacity_publication.py",
@@ -83,6 +89,31 @@ SUITES = (
     "tests/unit/verify/test_unit_sharding.py",
 )
 REQUIRED_CASES = {
+    "tests/unit/tauri/test_desktop_host_receipt.py": (
+        "test_macos_verifies_executable_declared_by_archived_plist",
+        "test_windows_rejects_wrong_cpu_and_records_payload_digest",
+        "test_corrupt_macos_gzip_trailer_fails_verification",
+        "test_changed_host_inputs_cannot_produce_receipt",
+        "test_desktop_workflow_checks_and_archives_host_on_each_native_target",
+    ),
+    "tests/unit/tauri/test_component_update_preview.py": (
+        "test_reports_signed_baselines_and_download_sizes",
+        "test_rejects_invalid_signatures",
+        "test_rejects_changed_historical_snapshot",
+        "test_rejects_unexpected_change",
+        "test_rejects_baseline_advance_during_build",
+    ),
+    "tests/unit/verify/test_component_publication_checkpoint.py": (
+        "test_retry_accepts_verified_build_and_rejects_changes",
+    ),
+    "tests/unit/verify/test_component_artifact_transfer.py": (
+        "test_rehearsal_upload_readback_and_retry",
+    ),
+    "tests/unit/verify/test_market_catalog_retry.py": (
+        "test_retry_reuses_actual_bytes_and_preserves_later_unrelated_entries",
+        "test_retry_verifies_inputs_before_writing_online_catalog",
+        "test_failed_catalog_job_can_rerun_without_rebuilding",
+    ),
     "tests/unit/cli/test_uninstall_cmd.py": (
         "test_installer_upgrade_reuses_environment_with_plugin_dependency",
         "test_uninstall_removes_only_matching_user_path_entries",
@@ -469,6 +500,9 @@ REQUIRED_CASES = {
         "test_update_release_gates_cannot_be_bypassed_by_publication",
         "test_publication_gate_rejects_apps_in_signed_update_payloads",
     },
+    "tests/unit/tauri/test_installed_component_upgrade.py": (
+        "test_installed_client_preserves_user_import_and_rejects_tampered_update",
+    ),
     "tests/unit/tauri/test_component_release.py": {
         "test_standalone_release_preserves_signed_baseline_and_rejects_identity_conflicts",
         "test_standalone_requires_matching_signed_host",

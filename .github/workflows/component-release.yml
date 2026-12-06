@@ -115,15 +115,39 @@ concurrency:
   queue: max
 
 jobs:
+  prepare-source:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      targets: ${{ steps.source.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          sparse-checkout: .github/workflows/component-release.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: source
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          case "$TARGET" in
+            all|"") targets='["windows-x86_64","macos-aarch64"]' ;;
+            windows-x86_64|macos-aarch64) targets="$(jq -cn --arg t "$TARGET" '[$t]')" ;;
+            *) echo "::error::Unsupported component target"; exit 1 ;;
+          esac
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+
   build-components:
+    needs: prepare-source
+    outputs:
+      windows-x86_64: ${{ matrix.target == 'windows-x86_64' && steps.archive.outputs.artifact-id || '' }}
+      macos-aarch64: ${{ matrix.target == 'macos-aarch64' && steps.archive.outputs.artifact-id || '' }}
     strategy:
       fail-fast: false
       matrix:
-        # Build all targets for unified releases, or exactly the requested
-        # target for a manual/single-target invocation.  This is expressed in
-        # the matrix itself because job-level `if` is evaluated before matrix
-        # expansion and cannot safely reference `matrix.target`.
-        target: ${{ fromJSON((inputs.target == '' || inputs.target == 'all') && '["windows-x86_64","macos-aarch64"]' || format('["{0}"]', inputs.target)) }}
+        target: ${{ fromJSON(needs.prepare-source.outputs.targets) }}
     runs-on: ubuntu-latest
     env:
       SELECTED_COMPONENT: ${{ inputs.component_id != 'all' && inputs.component_id || '' }}
@@ -136,8 +160,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.prepare-source.outputs.sha }}
           fetch-depth: ${{ inputs.component_id == 'backend' && '0' || '1' }}
+
+      - name: Checkout component release infrastructure
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/pack-tauri/
+            /scripts/pack/transfer_component_artifacts.sh
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -337,9 +372,10 @@ jobs:
         env:
           COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
         run: |
-          python scripts/pack-tauri/prepare_component_base.py \
+          python .release-tools/scripts/pack-tauri/prepare_component_base.py \
             --source-root component-staging \
             --base-root component-base \
+            --verified-manifests "$RUNNER_TEMP/verified-component-manifests" \
             --target '${{ matrix.target }}' \
             --manifest-url "$COMPONENT_BASE_URL/metadata/components/stable/${{ matrix.target }}.current.json" \
             --history-count '${{ inputs.history_count || 10 }}' \
@@ -400,20 +436,6 @@ jobs:
             -name '${{ matrix.target }}-*.history.json.sig' -type f -size +0 | grep -q .
           find component-release/artifacts -name '*.zip' -type f -size +0 -print
 
-      - name: Install ossutil
-        if: inputs.upload_to_oss
-        run: |
-          wget -q https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil-v1.7.18-linux-amd64.zip
-          unzip -q ossutil-v1.7.18-linux-amd64.zip
-          sudo install ossutil-v1.7.18-linux-amd64/ossutil64 /usr/local/bin/ossutil
-
-      - name: Configure OSS
-        if: inputs.upload_to_oss
-        run: |
-          ossutil config -e '${{ secrets.OSS_ENDPOINT }}' \
-            -i '${{ secrets.OSS_ACCESS_KEY_ID }}' \
-            -k '${{ secrets.OSS_ACCESS_KEY_SECRET }}' -L CH
-
       - name: Verify standalone release against the published desktop host
         if: inputs.upload_to_oss || env.SELECTED_COMPONENT != ''
         env:
@@ -428,61 +450,181 @@ jobs:
           remote_manifest_key=$(python -c 'import json,sys; from urllib.parse import urlsplit; print(urlsplit(json.load(open(sys.argv[1]))["manifest_url"]).path.lstrip("/"))' "$remote_pointer")
           remote_manifest="${RUNNER_TEMP}/${{ matrix.target }}.published-manifest.json"
           curl --fail --silent --show-error --retry 3 "$COMPONENT_BASE_URL/${remote_manifest_key}" -o "$remote_manifest"
-          python scripts/pack-tauri/check_component_pointer_promotion.py \
+          python .release-tools/scripts/pack-tauri/check_component_pointer_promotion.py \
             --desktop-source .published-desktop --standalone-manifests "$manifest" "$remote_manifest" \
             --local "$pointer" --remote "$remote_pointer" --target '${{ matrix.target }}'
 
-          python scripts/pack-tauri/merge_standalone_release.py \
+          python .release-tools/scripts/pack-tauri/merge_standalone_release.py \
             --manifest "$manifest" --remote-manifest "$remote_manifest" --desktop-source .published-desktop \
             --pointer "$pointer" --remote-pointer "$remote_pointer" --target '${{ matrix.target }}' \
             --component-id "$SELECTED_COMPONENT" --history-count '${{ inputs.history_count || 10 }}'
 
+      - name: Preview installed client download plans
+        if: ${{ !inputs.dry_run && (inputs.upload_to_oss || env.SELECTED_COMPONENT != '') }}
+        env:
+          PYTHONPATH: .published-desktop/src
+        run: |
+          export QWENPAW_WORKING_DIR="$RUNNER_TEMP/preview-profile"
+          export QWENPAW_DEPENDENCY_STATE_DIR="$RUNNER_TEMP/preview-dependency-state"
+          sed -En 's/^(packaging|cryptography|httpx|python-dotenv|pyyaml)(==[0-9A-Za-z.+-]+).*/\1\2/p' \
+            .published-desktop/requirements-desktop.lock > "$RUNNER_TEMP/preview-requirements.txt"
+          test "$(wc -l < "$RUNNER_TEMP/preview-requirements.txt")" -eq 5
+          python -m pip install -r "$RUNNER_TEMP/preview-requirements.txt"
+          manifest=$(find component-release/metadata/components/stable -name '${{ matrix.target }}-*.json' ! -name '*.history.json' -type f -print -quit)
+          python .release-tools/scripts/pack-tauri/preview_component_updates.py \
+            --client-source .published-desktop/src \
+            --manifest "$manifest" --published "$RUNNER_TEMP/${{ matrix.target }}.published-manifest.json" \
+            --history 'component-history/${{ matrix.target }}.history.json' \
+            --snapshots "$RUNNER_TEMP/verified-component-manifests" --staging component-staging \
+            --history-count '${{ inputs.history_count || 10 }}'
+
+      - name: Rehearse component artifact paths
+        run: bash .release-tools/scripts/pack/transfer_component_artifacts.sh rehearse component-release
+
+      - name: Preserve signed baseline for the installed client
+        if: inputs.component_id == 'ugsci' || inputs.component_id == 'backend'
+        run: |
+          set -euo pipefail
+          baseline=component-release/installed-client-baseline
+          mkdir -p "$baseline"
+          cp "$RUNNER_TEMP/verified-desktop-pointer.json" "$baseline/before.json"
+          cp "$RUNNER_TEMP/${{ matrix.target }}.published-manifest.json" "$baseline/manifest.json"
+          signature_url=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["manifest_url"] + ".sig")' "$baseline/before.json")
+          curl --fail --silent --show-error --retry 3 "$signature_url" -o "$baseline/manifest.json.sig"
+          git -C .published-desktop rev-parse HEAD > "$baseline/desktop-commit.txt"
+
+      - name: Bind validated standalone files to this run and source
+        if: inputs.upload_to_oss
+        env:
+          COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
+          RELEASE_SOURCE_SHA: ${{ needs.prepare-source.outputs.sha }}
+        run: |
+          cp "$RUNNER_TEMP/verified-desktop-pointer.json" component-release/standalone-baseline.json
+          python .release-tools/scripts/pack-tauri/component_checkpoint.py sign --root component-release --target '${{ matrix.target }}'
+
       - uses: actions/upload-artifact@v4
+        id: archive
         with:
           name: ${{ (env.SELECTED_COMPONENT != '' || !inputs.include_desktop_components || inputs.upload_to_oss) && 'standalone-component' || 'component-release' }}-${{ matrix.target }}
           path: component-release/
           overwrite: true
           if-no-files-found: error
 
-      - name: Upload immutable component artifacts first
-        if: inputs.upload_to_oss
-        env:
-          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+  verify-installed-client:
+    needs: [prepare-source, build-components]
+    if: inputs.component_id == 'ugsci' || inputs.component_id == 'backend'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.prepare-source.outputs.targets) }}
+    runs-on: ${{ matrix.target == 'windows-x86_64' && 'windows-latest' || 'macos-15' }}
+    env:
+      COMPONENT_BASE_URL: ${{ vars.COMPONENT_BASE_URL || 'https://ugsci-download.oss-cn-beijing.aliyuncs.com' }}
+      SELECTED_COMPONENT: ${{ inputs.component_id }}
+      NATIVE_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build-components.outputs[matrix.target] || '0' }}
+          merge-multiple: true
+          path: candidate-release
+      - name: Resolve tested desktop commit
+        id: desktop
+        shell: bash
         run: |
-          set -euo pipefail
-          while IFS= read -r file; do
-            relative="${file#component-release/}"
-            uri="oss://${OSS_BUCKET}/${relative}"
-            remote="${RUNNER_TEMP}/artifact-${RANDOM}-$(basename "$file")"
-            if status=$(ossutil stat "$uri" 2>&1); then
-              ossutil cp "$uri" "$remote" >/dev/null
-              if ! cmp -s "$file" "$remote"; then
-                echo "Immutable component artifact differs from local build: ${relative}" >&2
-                exit 1
-              fi
-              rm -f "$remote"
-              continue
-            elif ! grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$status"; then
-              echo "$status" >&2; exit 1
-            fi
-            ossutil cp "$file" "$uri" --acl public-read \
-              --meta "x-oss-forbid-overwrite:true#Cache-Control:public, max-age=31536000, immutable"
-          done < <(find component-release/artifacts -type f)
+          commit=$(cat candidate-release/installed-client-baseline/desktop-commit.txt)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.desktop.outputs.sha }}
+          path: published-desktop
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.target == 'windows-x86_64' && 'x64' || 'arm64' }}
+      - name: Verify candidate with shipped desktop updater
+        shell: bash
+        env:
+          QWENPAW_DEPENDENCY_STATE_DIR: ${{ runner.temp }}/component-client-leases
+        run: |
+          sed -En 's/^(packaging|cryptography|httpx|python-dotenv|pyyaml)(==[0-9A-Za-z.+-]+).*/\1\2/p' \
+            published-desktop/requirements-desktop.lock > "$RUNNER_TEMP/client-requirements.txt"
+          test "$(wc -l < "$RUNNER_TEMP/client-requirements.txt")" -eq 5
+          python -m pip install -r "$RUNNER_TEMP/client-requirements.txt"
+          python scripts/pack-tauri/verify_installed_component_upgrade.py \
+            --desktop-source published-desktop --release candidate-release \
+            --target "$NATIVE_TARGET" --component "$SELECTED_COMPONENT" --base-url "$COMPONENT_BASE_URL"
+
+  publish-components:
+    needs: [prepare-source, build-components, verify-installed-client]
+    outputs:
+      windows-x86_64: ${{ matrix.target == 'windows-x86_64' && steps.pair.outputs.artifact-id || '' }}
+      macos-aarch64: ${{ matrix.target == 'macos-aarch64' && steps.pair.outputs.artifact-id || '' }}
+    if: >-
+      always() && !cancelled() && inputs.upload_to_oss &&
+      needs.build-components.result == 'success' &&
+      (needs.verify-installed-client.result == 'success' ||
+       (needs.verify-installed-client.result == 'skipped' &&
+        inputs.component_id != 'ugsci' && inputs.component_id != 'backend'))
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.prepare-source.outputs.targets) }}
+    runs-on: ubuntu-latest
+    env:
+      OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+      COMPONENT_SIGNING_PUBLIC_KEY: T0VO6V4iNHzSxU3eV68N4nifjq2CqtDfMO0QPtH72mw=
+      RELEASE_SOURCE_SHA: ${{ needs.prepare-source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build-components.outputs[matrix.target] || '0' }}
+          merge-multiple: true
+          path: component-release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify the saved publication before using OSS
+        run: |
+          python -m pip install packaging cryptography
+          python scripts/pack-tauri/component_checkpoint.py verify --root component-release --target '${{ matrix.target }}'
+
+      - name: Install ossutil
+        if: inputs.upload_to_oss
+        run: |
+          wget -q https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil-v1.7.18-linux-amd64.zip
+          unzip -q ossutil-v1.7.18-linux-amd64.zip
+          sudo install ossutil-v1.7.18-linux-amd64/ossutil64 /usr/local/bin/ossutil
+
+      - name: Configure OSS
+        if: inputs.upload_to_oss
+        run: |
+          ossutil config -e '${{ secrets.OSS_ENDPOINT }}' \
+            -i '${{ secrets.OSS_ACCESS_KEY_ID }}' \
+            -k '${{ secrets.OSS_ACCESS_KEY_SECRET }}' -L CH
+
+      - name: Check the saved baseline before uploading
+        run: |
+          ossutil cp "oss://${OSS_BUCKET}/metadata/components/stable/${{ matrix.target }}.current.json" "$RUNNER_TEMP/live-baseline.json"
+          cmp component-release/standalone-baseline.json "$RUNNER_TEMP/live-baseline.json" || {
+            echo "::error::The published baseline changed. Build a new candidate against the current pointer."; exit 1
+          }
+
+      - name: Upload immutable component artifacts first
+        run: bash scripts/pack/transfer_component_artifacts.sh upload component-release
 
       - name: Verify artifacts exist on OSS
-        if: inputs.upload_to_oss
-        env:
-          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
-        run: |
-          set -euo pipefail
-          readback=$(mktemp -d)
-          while IFS= read -r file; do
-            relative="${file#component-release/}"
-            remote="$readback/$relative"
-            mkdir -p "$(dirname "$remote")"
-            ossutil cp "oss://${OSS_BUCKET}/${relative}" "$remote" </dev/null >/dev/null
-            cmp "$file" "$remote"
-          done < <(find component-release/artifacts -type f)
+        run: bash scripts/pack/transfer_component_artifacts.sh readback component-release
 
       # The signed manifest is intentionally published last. Clients cannot
       # observe a release until all referenced immutable artifacts exist.
@@ -527,7 +669,7 @@ jobs:
           pointer="component-release/metadata/components/stable/${{ matrix.target }}.current.json"
           remote_pointer="${RUNNER_TEMP}/${{ matrix.target }}.remote-current.json"
           if ossutil cp "oss://${OSS_BUCKET}/metadata/components/stable/${{ matrix.target }}.current.json" "$remote_pointer" >/dev/null 2>&1; then
-            cmp "$remote_pointer" "${RUNNER_TEMP}/verified-desktop-pointer.json"
+            cmp "$remote_pointer" component-release/standalone-baseline.json
             history=$(find component-release/metadata/components/stable -name '${{ matrix.target }}-*.history.json' -type f | head -1)
             remote_history_url=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("history_url", ""))' "$remote_pointer")
             if [[ -z "$remote_history_url" ]]; then
@@ -559,6 +701,7 @@ jobs:
           cp "$pointer" pending-pointer/after.json
 
       - name: Preserve verified pointer pair for coordinated promotion
+        id: pair
         if: inputs.upload_to_oss
         uses: actions/upload-artifact@v4
         with:
@@ -568,8 +711,8 @@ jobs:
           retention-days: 3
 
   promote-standalone:
-    needs: build-components
-    if: inputs.upload_to_oss
+    needs: [prepare-source, publish-components]
+    if: always() && !cancelled() && inputs.upload_to_oss && needs.publish-components.result == 'success'
     runs-on: ubuntu-latest
     env:
       OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
@@ -578,13 +721,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ github.workflow_sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - uses: actions/download-artifact@v4
         with:
-          pattern: pending-component-pointer-*
+          artifact-ids: ${{ format('{0},{1}', needs.publish-components.outputs.windows-x86_64, needs.publish-components.outputs.macos-aarch64) }}
           path: verified-pointers
       - name: Install release dependencies
         run: |

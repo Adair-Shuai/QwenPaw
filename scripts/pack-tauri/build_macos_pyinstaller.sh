@@ -266,9 +266,16 @@ else
 fi
 
 echo "== Step 4a: Verifying Plugins in Final macOS ZIP =="
+case "$(uname -m)" in
+    arm64 | aarch64) UPDATER_TARGET="darwin-aarch64" ;;
+    *) UPDATER_TARGET="darwin-x86_64" ;;
+esac
+HOST_TARGET="macos-${UPDATER_TARGET#darwin-}"
 unzip -tq "${ZIP_NAME}" >/dev/null
 python "${REPO_ROOT}/scripts/pack-tauri/verify_frozen_plugins.py" \
     --archive "${ZIP_NAME}"
+python "${REPO_ROOT}/scripts/pack-tauri/verify_desktop_host.py" \
+    --target "${HOST_TARGET}" "${ZIP_NAME}"
 echo "Final macOS ZIP contains valid bundled plugin manifests and entries"
 echo ""
 
@@ -280,10 +287,6 @@ echo "Drag-install DMG verified at ${DMG_NAME}"
 echo ""
 
 UPDATER_NAME="${DIST_ROOT}/UGSci-Tauri-${VERSION}-macOS.app.tar.gz"
-case "$(uname -m)" in
-    arm64 | aarch64) UPDATER_TARGET="darwin-aarch64" ;;
-    *) UPDATER_TARGET="darwin-x86_64" ;;
-esac
 # The updater archive (.app.tar.gz) is only generated when Tauri has a signing
 # key configured. Skip staging gracefully when it's absent (e.g., fork builds
 # without TAURI_SIGNING_PRIVATE_KEY).
@@ -295,7 +298,8 @@ if ls "${BUNDLE_DIR}/macos/"*.app.tar.gz >/dev/null 2>&1; then
         --output "${UPDATER_NAME}" \
         --pubkey-config "${REPO_ROOT}/console/src-tauri/tauri.version.conf.json"
     echo "== Verifying Plugins in Final macOS Updater Archive =="
-    tar -tzf "${UPDATER_NAME}" >/dev/null
+    python "${REPO_ROOT}/scripts/pack-tauri/verify_desktop_host.py" \
+        --target "${HOST_TARGET}" "${UPDATER_NAME}"
     python "${REPO_ROOT}/scripts/pack-tauri/verify_frozen_plugins.py" \
         --archive "${UPDATER_NAME}"
     echo "Final macOS updater archive contains valid bundled plugin manifests and entries"

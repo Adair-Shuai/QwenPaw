@@ -140,6 +140,20 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Checkout host verification tooling
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-host-tools
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/pack-tauri
+
+      - name: Record expected desktop host before building
+        shell: bash
+        run: |
+          python -c 'import sys; from pathlib import Path; sys.path.insert(0, ".release-host-tools/scripts/pack-tauri"); from component_host import published_host_fingerprint; print("QWENPAW_BUILD_HOST_FINGERPRINT=" + published_host_fingerprint(Path.cwd()))' >> "$GITHUB_ENV"
+
       - name: Secure Python certificate dependencies
         shell: bash
         run: |
@@ -240,6 +254,9 @@ jobs:
           python scripts/pack-tauri/build_windows_single_file.py --portable $portable.FullName --exe $singleFile
           if ($LASTEXITCODE -ne 0) { throw 'Single-file installer build or content verification failed' }
           Copy-Item -LiteralPath $portable.FullName -Destination "dist/UGSci-Tauri-${{ steps.version.outputs.version }}-Windows-portable.zip" -Force
+          python .release-host-tools/scripts/pack-tauri/verify_desktop_host.py --target windows-x86_64 `
+            "dist/UGSci-Tauri-${{ steps.version.outputs.version }}-Windows-portable.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Windows host does not match the build' }
           if (Test-Path -LiteralPath $bridgeSig -PathType Leaf) {
             python scripts/pack-tauri/generate_update_manifest.py stage `
               --bundle-dir $bundle `
@@ -401,6 +418,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Archive verified Windows host identity
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-host-windows-x86_64-${{ steps.version.outputs.version }}
+          path: dist/*-Windows-portable.zip.host.json
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Upload Tauri Windows artifact
         uses: actions/upload-artifact@v4
         with:
@@ -459,6 +484,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout
+        id: source
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
@@ -483,6 +509,20 @@ jobs:
           PIP_NO_CACHE_DIR: "1"
         with:
           python-version: "3.11"
+
+      - name: Checkout host verification tooling
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-host-tools
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/pack-tauri
+
+      - name: Record expected desktop host before building
+        shell: bash
+        run: |
+          python -c 'import sys; from pathlib import Path; sys.path.insert(0, ".release-host-tools/scripts/pack-tauri"); from component_host import published_host_fingerprint; print("QWENPAW_BUILD_HOST_FINGERPRINT=" + published_host_fingerprint(Path.cwd()))' >> "$GITHUB_ENV"
 
       - name: Secure Python certificate dependencies
         shell: bash
@@ -542,6 +582,17 @@ jobs:
           chmod +x scripts/pack-tauri/build_macos_pyinstaller.sh
           bash scripts/pack-tauri/build_macos_pyinstaller.sh
 
+      - name: Verify macOS hosts built from a separate source revision
+        if: steps.source.outputs.commit != github.workflow_sha
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(dist/*-macOS.zip dist/*-macOS.app.tar.gz)
+          test "${#archives[@]}" -gt 0
+          for archive in "${archives[@]}"; do
+            python .release-host-tools/scripts/pack-tauri/verify_desktop_host.py --target macos-aarch64 "$archive"
+          done
+
       - name: Verify signed macOS recovery bundle
         if: failure()
         id: macos-recovery
@@ -559,6 +610,7 @@ jobs:
             --target darwin-aarch64 --output "$output" \
             --pubkey-config console/src-tauri/tauri.version.conf.json
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "$output"
+          python .release-host-tools/scripts/pack-tauri/verify_desktop_host.py --target macos-aarch64 "$output"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
 
       - name: Upload verified macOS recovery bundle
@@ -658,6 +710,14 @@ jobs:
           path: ${{ runner.temp }}/verify-screenshots/
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Archive verified macOS host identity
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-host-macos-aarch64-${{ steps.version.outputs.version }}
+          path: dist/*-macOS*.host.json
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Upload Tauri macOS artifact
         uses: actions/upload-artifact@v4

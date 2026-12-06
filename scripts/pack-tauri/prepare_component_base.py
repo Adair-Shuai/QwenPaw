@@ -66,7 +66,9 @@ def _private_key(value: str) -> Ed25519PrivateKey:
 
 
 def _verify(
-    data: bytes, signature: str, key: Ed25519PrivateKey | Ed25519PublicKey
+    data: bytes,
+    signature: str,
+    key: Ed25519PrivateKey | Ed25519PublicKey,
 ) -> None:
     try:
         public = (
@@ -179,6 +181,7 @@ def prepare_base(
     public_key_b64: str = "",
     expected_target: str | None = None,
     allow_missing: bool = True,
+    verified_manifest_output: Path | None = None,
 ) -> bool:
     # pylint: disable=too-many-branches,too-many-statements
     """Populate *base_root* from the previous signed release.
@@ -189,7 +192,7 @@ def prepare_base(
     # pylint: disable=too-many-branches,too-many-statements
     verifier = (
         Ed25519PublicKey.from_public_bytes(
-            decode_base64(public_key_b64, label="component verification key")
+            decode_base64(public_key_b64, label="component verification key"),
         )
         if public_key_b64
         else _private_key(private_key_b64)
@@ -288,6 +291,9 @@ def prepare_base(
         raise ValueError("previous component manifest target mismatch")
     if not isinstance(manifest.get("components"), dict):
         raise ValueError("previous component manifest has no components")
+    if verified_manifest_output is not None:
+        verified_manifest_output.parent.mkdir(parents=True, exist_ok=True)
+        verified_manifest_output.write_bytes(manifest_raw)
 
     base_root.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(
@@ -452,6 +458,7 @@ def prepare_bases(
     history_count: int = 10,
     history_output: Path | None = None,
     history_signature_output: Path | None = None,
+    verified_manifests: Path | None = None,
 ) -> int:
     # pylint: disable=too-many-branches,too-many-statements
     """Prepare the bases bound to the currently signed pointer."""
@@ -493,6 +500,11 @@ def prepare_bases(
             source_root,
             base_root / release_id,
             manifest_url=pointer_url,
+            verified_manifest_output=(
+                verified_manifests / f"{release_id}.json"
+                if verified_manifests
+                else None
+            ),
             private_key_b64=private_key_b64,
             expected_target=expected_target,
         )
@@ -621,6 +633,11 @@ def prepare_bases(
         # entries. Authenticate every historical manifest before considering
         # reuse, then download each distinct selected baseline only once.
         _verify(manifest_raw, manifest_signature, private)
+        if verified_manifests is not None:
+            verified_manifests.mkdir(parents=True, exist_ok=True)
+            (verified_manifests / f"{release_id}.json").write_bytes(
+                manifest_raw,
+            )
         baseline_key = _selected_baseline_key(
             source_root,
             manifest_raw,
@@ -654,6 +671,7 @@ def main() -> int:
     parser.add_argument("--history-count", type=int, default=10)
     parser.add_argument("--history-output", type=Path)
     parser.add_argument("--history-signature-output", type=Path)
+    parser.add_argument("--verified-manifests", type=Path)
     parser.add_argument("--target")
     parser.add_argument(
         "--private-key",
@@ -671,6 +689,7 @@ def main() -> int:
         private_key_b64=args.private_key,
         expected_target=args.target,
         history_count=args.history_count,
+        verified_manifests=args.verified_manifests,
         history_output=(
             args.history_output.resolve() if args.history_output else None
         ),

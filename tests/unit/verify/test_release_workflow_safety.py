@@ -232,7 +232,7 @@ def test_reusable_plugin_build_matches_release_artifact_scope() -> None:
 @pytest.mark.parametrize(
     "workflow_name,job",
     [
-        ("plugins-release.yml", "upload-oss"),
+        ("plugins-release.yml", "prepare-archives"),
     ],
 )
 def test_plugin_pack_jobs_install_channel_contract_dependencies(
@@ -387,14 +387,40 @@ def test_distribution_builds_embed_run_center_frontend() -> None:
     [
         ("ahead", [{"filename": "RELEASING_zh.md"}], True),
         ("ahead", [{"filename": "tests/unit/test_release.py"}], True),
-        ("ahead", [{"filename": "docs/notes.md", "status": "renamed",
-                    "previous_filename": "docs/previous.md"}], True),
-        ("ahead", [{"filename": "RELEASING.md", "status": "renamed",
-                    "previous_filename": "src/qwenpaw/app.py"}], False),
+        (
+            "ahead",
+            [
+                {
+                    "filename": "docs/notes.md",
+                    "status": "renamed",
+                    "previous_filename": "docs/previous.md",
+                },
+            ],
+            True,
+        ),
+        (
+            "ahead",
+            [
+                {
+                    "filename": "RELEASING.md",
+                    "status": "renamed",
+                    "previous_filename": "src/qwenpaw/app.py",
+                },
+            ],
+            False,
+        ),
         ("ahead", [{"filename": "tests/test.py", "status": "renamed"}], False),
-        ("ahead", [{"filename": "scripts/pack-tauri/build_python_layers.py"}], False),
+        (
+            "ahead",
+            [{"filename": "scripts/pack-tauri/build_python_layers.py"}],
+            False,
+        ),
         ("ahead", [{"filename": "scripts/pack-tauri/macos_dmg.py"}], False),
-        ("ahead", [{"filename": ".github/workflows/desktop-build.yml"}], False),
+        (
+            "ahead",
+            [{"filename": ".github/workflows/desktop-build.yml"}],
+            False,
+        ),
         ("ahead", [{"filename": "docs/readme.md"}] * 300, False),
         ("ahead", [], False),
         ("ahead", None, False),
@@ -403,7 +429,9 @@ def test_distribution_builds_embed_run_center_frontend() -> None:
     ],
 )
 def test_standalone_desktop_artifact_source_attests_every_product_path(
-    status, files, accepted,
+    status,
+    files,
+    accepted,
 ):
     comparison = {"status": status}
     if files is not None:
@@ -418,7 +446,9 @@ def test_standalone_desktop_artifact_source_attests_every_product_path(
     )
     assert (result.returncode == 0) is accepted, result.stderr
     if not accepted:
-        assert "Build desktop artifacts from the selected commit" in result.stderr
+        assert (
+            "Build desktop artifacts from the selected commit" in result.stderr
+        )
 
 
 def test_resumed_artifacts_must_match_release_commit_and_metadata() -> None:
@@ -491,7 +521,9 @@ def test_resumed_artifacts_must_match_release_commit_and_metadata() -> None:
         ".github/workflows/desktop-build.yml|.github/workflows/release.yml"
         in components
     )
-    assert "| python scripts/pack/verify_desktop_artifact_reuse.py" in components
+    assert (
+        "| python scripts/pack/verify_desktop_artifact_reuse.py" in components
+    )
     assert 'expected_job="build-desktop / ${expected_job}"' in components
 
 
@@ -1036,16 +1068,23 @@ gh() {
         if line.startswith("DELETE ")
     ]
     assert deletes == [
-        f"DELETE repos/example/repo/releases/assets/{i}" for i in range(1, len(suffixes) + 1)
+        f"DELETE repos/example/repo/releases/assets/{i}"
+        for i in range(1, len(suffixes) + 1)
     ]
     objects = [
         line for line in probe.stdout.splitlines() if line.startswith("OSS ")
     ]
     expected = {
-        f"OSS rm oss://test-bucket/{prefix}/desktop/{platform}/UGSci-Tauri-2.3.0b5-{suffix}{extension} --force"
+        f"OSS rm oss://test-bucket/{prefix}/desktop/{platform}/"
+        f"UGSci-Tauri-2.3.0b5-{suffix}{extension} --force"
         for suffix in suffixes
-        for prefix, extension in (("files/apps", ""), ("metadata/apps", ".json"))
-        for platform in ("win-tauri" if suffix.startswith("Windows") else "mac-tauri",)
+        for prefix, extension in (
+            ("files/apps", ""),
+            ("metadata/apps", ".json"),
+        )
+        for platform in (
+            "win-tauri" if suffix.startswith("Windows") else "mac-tauri",
+        )
     }
     assert set(objects) == expected
     assert all(
@@ -2090,9 +2129,9 @@ def test_release_expensive_jobs_require_immutable_plugin_preflight():
     assert "build-plugins" not in jobs and "publish-plugins" not in jobs
     for name in ("build-wheel", "build-desktop", "full-test-gate"):
         assert jobs[name]["needs"] == ["resolve"]
-    steps = yaml.safe_load(_workflow("plugins-release.yml"))["jobs"][
-        "upload-oss"
-    ]["steps"]
+    market = yaml.safe_load(_workflow("plugins-release.yml"))["jobs"]
+    assert market["upload-oss"]["needs"] == "prepare-archives"
+    steps = market["prepare-archives"]["steps"] + market["upload-oss"]["steps"]
     names = [step.get("name") for step in steps]
     preflight = next(
         step
@@ -2213,7 +2252,9 @@ def test_main_plugin_publisher_rejects_actual_application_archives(
     ],
 )
 def test_main_release_workflows_exclude_every_application(workflow_name, job):
-    steps = yaml.safe_load(_workflow(workflow_name))["jobs"][job]["steps"]
+    jobs = yaml.safe_load(_workflow(workflow_name))["jobs"]
+    assert jobs[job]["needs"] == "prepare-archives"
+    steps = jobs["prepare-archives"]["steps"] + jobs[job]["steps"]
     pack = next(
         step
         for step in steps
@@ -2514,26 +2555,55 @@ def test_core_latest_monotonic_check_runs_before_promotion(
 
 
 def test_standalone_host_verification_precedes_oss_upload():
-    steps = yaml.safe_load(_workflow("component-release.yml"))["jobs"][
-        "build-components"
-    ]["steps"]
+    jobs = yaml.safe_load(_workflow("component-release.yml"))["jobs"]
+    steps = jobs["build-components"]["steps"]
     names = [s.get("name") for s in steps]
     resolve = names.index("Resolve current desktop release for this platform")
     checkout = names.index("Check out the advertised desktop sources")
     verify = names.index(
         "Verify standalone release against the published desktop host",
     )
-    upload = names.index("Upload immutable component artifacts first")
-    assert resolve < checkout < verify < upload
+    checkpoint = names.index(
+        "Bind validated standalone files to this run and source",
+    )
+    assert resolve < checkout < verify < checkpoint
+    publish = jobs["publish-components"]
+    assert "build-components" in publish["needs"]
+    publish_steps = [s.get("name") for s in publish["steps"]]
+    assert (
+        publish_steps.index("Verify the saved publication before using OSS")
+        < publish_steps.index("Check the saved baseline before uploading")
+        < publish_steps.index("Upload immutable component artifacts first")
+        < publish_steps.index("Verify artifacts exist on OSS")
+        < publish_steps.index("Publish signed component manifest last")
+    )
     assert all(
-        steps[n]["if"] == "inputs.upload_to_oss || env.SELECTED_COMPONENT != ''"
+        steps[n]["if"]
+        == "inputs.upload_to_oss || env.SELECTED_COMPONENT != ''"
         for n in (resolve, checkout, verify)
     )
     assert (
         steps[checkout]["with"]["ref"]
         == "refs/tags/${{ steps.published-desktop.outputs.tag }}"
     )
-    assert steps[upload]["if"] == "inputs.upload_to_oss"
+    assert "inputs.upload_to_oss" in publish["if"]
+    assert "needs.build-components.result == 'success'" in publish["if"]
+    assert "needs.verify-installed-client.result == 'success'" in publish["if"]
+    native = jobs["verify-installed-client"]
+    assert (
+        "verify_installed_component_upgrade.py" in native["steps"][-1]["run"]
+    )
+    for stage in (native, publish):
+        assert stage["steps"][0]["with"]["ref"] == "${{ github.workflow_sha }}"
+        archive = next(
+            step["with"]
+            for step in stage["steps"]
+            if step.get("uses") == "actions/download-artifact@v4"
+        )
+        assert archive["artifact-ids"] == (
+            "${{ needs.build-components.outputs[matrix.target] || '0' }}"
+        )
+        assert archive["merge-multiple"] is True
     guard = steps[verify]
     assert "merge_standalone_release.py" in guard["run"]
     assert (
@@ -2731,7 +2801,10 @@ def test_stale_draft_preflight_fails_closed_before_finalize(monkeypatch):
         exec(code, {})
 
 
-def test_selected_market_publication_checks_actual_archives(tmp_path, monkeypatch):
+def test_selected_market_publication_checks_actual_archives(
+    tmp_path,
+    monkeypatch,
+):
     root, files = _pack_upload_fixture(tmp_path)
     uploader = _upload_module()
     remote = {}
@@ -2739,18 +2812,23 @@ def test_selected_market_publication_checks_actual_archives(tmp_path, monkeypatc
     with pytest.raises(ValueError, match="Expected release IDs"):
         uploader.upload_artifacts(root, "test", expected_ids={"azure-bot"})
     assert not writes
-    # An index may have valid hashes but misidentify the version inside the archive.
+    # A valid ZIP digest can still accompany the wrong manifest version.
     next(iter(files.values()))["version"] = "99.0.0"
     (root / "index.json").write_text(json.dumps({"files": files}), "utf-8")
     with pytest.raises(ValueError, match="identity"):
         uploader.upload_artifacts(
-            root, "test", expected_ids={"azure-bot", "release-hub"}
+            root,
+            "test",
+            expected_ids={"azure-bot", "release-hub"},
         )
     assert not writes
 
 
 @pytest.mark.parametrize("identifier", ["gpt-image2-tool", "qwen-image-tool"])
-def test_selected_image_tool_produces_one_compatible_market_zip(tmp_path, identifier):
+def test_selected_image_tool_produces_one_compatible_market_zip(
+    tmp_path,
+    identifier,
+):
     dist = tmp_path / "dist"
     subprocess.run(
         [
@@ -2766,7 +2844,9 @@ def test_selected_image_tool_produces_one_compatible_market_zip(tmp_path, identi
         check=True,
     )
     [(path, _relative)] = _upload_module().artifact_plan(
-        dist, expected_ids={identifier}, reject_apps=True
+        dist,
+        expected_ids={identifier},
+        reject_apps=True,
     )
     with zipfile.ZipFile(path) as package:
         manifest = json.loads(package.read(identifier + "/plugin.json"))
@@ -2778,12 +2858,15 @@ def test_manual_channel_release_packs_exact_requested_driver(tmp_path):
     import os
 
     workflow = yaml.safe_load(_workflow("channel-release.yml"))
-    steps = workflow["jobs"]["publish"]["steps"]
-    script = next(s["run"] for s in steps if s.get("name") == "Pack official channels")
+    assert workflow["jobs"]["publish"]["needs"] == "prepare-archives"
+    steps = workflow["jobs"]["prepare-archives"]["steps"]
+    script = next(
+        s["run"] for s in steps if s.get("name") == "Pack official channels"
+    )
     script = script.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
     dist = tmp_path / "channel"
     script = script.replace("dist/plugins", dist.as_posix())
-    # iMessage is official but deliberately absent from the bundled channel set.
+    # iMessage is an official channel installed separately.
     subprocess.run(
         [sys.executable, "-"],
         input=script,
@@ -2797,7 +2880,8 @@ def test_manual_channel_release_packs_exact_requested_driver(tmp_path):
         },
     )
     [(archive, _relative)] = _upload_module().artifact_plan(
-        dist, expected_ids={"imessage"}
+        dist,
+        expected_ids={"imessage"},
     )
     with zipfile.ZipFile(archive) as package:
         assert (
@@ -2808,10 +2892,13 @@ def test_manual_channel_release_packs_exact_requested_driver(tmp_path):
 
 def test_component_readback_checks_each_same_named_delta(tmp_path):
     import os
+    import shutil
 
     workflow = yaml.safe_load(_workflow("component-release.yml"))
-    steps = workflow["jobs"]["build-components"]["steps"]
-    step = next(s for s in steps if s.get("name") == "Verify artifacts exist on OSS")
+    steps = workflow["jobs"]["publish-components"]["steps"]
+    step = next(
+        s for s in steps if s.get("name") == "Verify artifacts exist on OSS"
+    )
     keys = []
     for payload in (b"first", b"other"):
         digest = hashlib.sha256(payload).hexdigest()
@@ -2827,14 +2914,23 @@ ossutil() {
   [[ "$1" == cp && "$2" == oss://bucket/* ]] || return 2
   [[ ! -e "$3" ]] || return 3
   local key="${2#oss://bucket/}"
-  printf '%s\n' "$key" >> reads
-  cp "oss/$key" "$3"
+  printf '%s\n' "$key" >> "$fixture/reads"
+  cp "$fixture/oss/$key" "$3"
 }
+export -f ossutil
+export fixture="$PWD"
+export TMPDIR="$PWD"
 """
+    transfer = Path("scripts/pack/transfer_component_artifacts.sh")
+    (tmp_path / transfer.parent).mkdir(parents=True)
+    shutil.copyfile(REPO_ROOT / transfer, tmp_path / transfer)
     script = tmp_path / "verify.sh"
     script.write_text(mock + step["run"], encoding="utf-8", newline="\n")
     bash = (
-        str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe")
+        str(
+            Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+            / "Git/bin/bash.exe",
+        )
         if os.name == "nt"
         else "bash"
     )
@@ -2845,8 +2941,12 @@ ossutil() {
             original = target.read_bytes()
             target.write_bytes(b"X" * len(original))
         result = subprocess.run(
-            [bash, "-e", script.name], cwd=tmp_path, env=environment,
-            text=True, capture_output=True, check=False,
+            [bash, "-e", script.name],
+            cwd=tmp_path,
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
         )
         assert (result.returncode == 0) == (corrupt_key is None), result.stderr
         reads = tmp_path / "reads"
@@ -2859,7 +2959,8 @@ ossutil() {
 
 
 def test_standalone_two_platform_promotion_recovers_uncertain_second_write(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     import base64
     import os
@@ -2874,10 +2975,10 @@ def test_standalone_two_platform_promotion_recovers_uncertain_second_write(
     from component_common import canonical_json
 
     job = workflow["jobs"]["promote-standalone"]
-    assert job["needs"] == "build-components"
+    assert set(job["needs"]) == {"prepare-source", "publish-components"}
     command = job["steps"][-1]["run"]
     script = tmp_path / "run.sh"
-    # Map remote object names onto files and fail after the second pointer write.
+    # Use local files as OSS objects. Fail after writing the second pointer.
     mock = r"""
 ossutil() {
   local from="${2:-}" to="${3:-}"
@@ -2886,7 +2987,8 @@ ossutil() {
     config) return 0 ;;
     rm) rm -f "$from"; return ;;
     cp) cp "$from" "$to" || return
-        if [[ "$from" == *staging-* && "$to" == *macos-aarch64.current.json && -f fail-once ]]; then
+        if [[ "$from" == *staging-* &&
+              "$to" == *macos-aarch64.current.json && -f fail-once ]]; then
           rm fail-once; return 1
         fi ;;
     *) return 1 ;;
@@ -2923,7 +3025,8 @@ python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
             pointer["signature"] = encode(key.sign(unsigned))
             (pair / (side + ".json")).write_text(json.dumps(pointer))
         shutil.copyfile(
-            pair / "before.json", live / (target + ".current.json")
+            pair / "before.json",
+            live / (target + ".current.json"),
         )
     environment = {
         **os.environ,
@@ -2934,7 +3037,7 @@ python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
         "OSS_ACCESS_KEY_SECRET": "test",
         "OSS_BUCKET": "bucket",
         "COMPONENT_SIGNING_PUBLIC_KEY": encode(
-            key.public_key().public_bytes_raw()
+            key.public_key().public_bytes_raw(),
         ),
         "COMPONENT_SIGNING_PRIVATE_KEY": encode(key.private_bytes_raw()),
         "RUNNER_TEMP": ".",
@@ -2945,7 +3048,7 @@ python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
     bash = (
         str(
             Path(os.environ.get("ProgramFiles", "C:/Program Files"))
-            / "Git/bin/bash.exe"
+            / "Git/bin/bash.exe",
         )
         if os.name == "nt"
         else "bash"

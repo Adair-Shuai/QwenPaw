@@ -32,6 +32,7 @@ def test_unit_shards_execute_every_case_once_and_propagate_failures(
     )
     env = {
         **os.environ,
+        "PYTEST_ADDOPTS": "",
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "FAIL_PROBE": "1" if fail else "0",
     }
