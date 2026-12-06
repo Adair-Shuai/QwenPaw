@@ -1252,6 +1252,14 @@ def test_mutable_release_metadata_is_promoted_only_after_finalize() -> None:
     assert "metadata/ugsci-core-latest.json" in promotion_block
     assert "metadata/components/stable/$base" in promotion_block
     assert "rollback_metadata" in promotion_block
+    assert (
+        "reconcile_core_manifest.py"
+        not in release[publish_components:finalize]
+    )
+    assert "concurrency: *metadata_writer" in promotion_block
+    reconcile = promotion_block.index("reconcile_core_manifest.py --rebase")
+    assert reconcile < promotion_block.index('publish_immutable "$manifest"')
+    assert reconcile < promotion_block.index('publish_immutable "$history"')
     assert "needs: [resolve, finalize, promote-release-metadata]" in release
     assert release.count("group: oss-production-metadata") == 1
 
@@ -2285,9 +2293,32 @@ def test_main_release_workflows_exclude_every_application(workflow_name, job):
 def test_application_releases_prepare_versions_without_force_overwrites(name):
     workflow = yaml.safe_load(_workflow(f"{name}-release.yml"))
     assert workflow["permissions"]["contents"] == "write"
-    assert workflow["concurrency"]["group"] == "oss-production-metadata"
+    prepare_job = workflow["jobs"]["prepare"]
+    publish_job = workflow["jobs"]["publish"]
+    assert workflow["concurrency"]["group"] != "oss-production-metadata"
+    assert publish_job["needs"] == "prepare"
+    assert publish_job["concurrency"] == {
+        "group": "oss-production-metadata",
+        "cancel-in-progress": False,
+        "queue": "max",
+    }
+    assert "concurrency" not in prepare_job
+    assert (
+        publish_job["steps"][0]["with"]["ref"]
+        == "${{ needs.prepare.outputs.source }}"
+    )
+    restore = publish_job["steps"][1]
+    assert restore["uses"] == "./.github/actions/restore-market-candidate"
+    assert (
+        restore["with"]["artifact-id"]
+        == "${{ needs.prepare.outputs.artifact-id }}"
+    )
+    assert (
+        restore["with"]["index-sha"]
+        == "${{ needs.prepare.outputs.index-sha }}"
+    )
     assert "check-version" not in workflow["jobs"]
-    steps = next(iter(workflow["jobs"].values()))["steps"]
+    steps = prepare_job["steps"]
     prepare = next(
         step
         for step in steps
@@ -2503,8 +2534,8 @@ def test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket():
     channel = yaml.safe_load(_workflow("channel-release.yml"))
     plugins = yaml.safe_load(_workflow("plugins-release.yml"))
     assert (
-        channel["concurrency"]["group"]
-        == plugins["concurrency"]["group"]
+        channel["jobs"]["publish-catalog"]["concurrency"]["group"]
+        == plugins["jobs"]["publish-catalog"]["concurrency"]["group"]
         == "oss-production-metadata"
     )
     assert (
@@ -2555,11 +2586,28 @@ def test_core_latest_monotonic_check_runs_before_promotion(
 
 
 def test_standalone_host_verification_precedes_oss_upload():
-    jobs = yaml.safe_load(_workflow("component-release.yml"))["jobs"]
+    workflow = yaml.safe_load(_workflow("component-release.yml"))
+    assert "concurrency" not in workflow
+    jobs = workflow["jobs"]
+    assert jobs["promote-standalone"]["concurrency"] == {
+        "group": "oss-production-metadata",
+        "cancel-in-progress": False,
+        "queue": "max",
+    }
+    assert all(
+        "concurrency" not in job
+        for name, job in jobs.items()
+        if name != "promote-standalone"
+    )
     steps = jobs["build-components"]["steps"]
     names = [s.get("name") for s in steps]
     resolve = names.index("Resolve current desktop release for this platform")
     checkout = names.index("Check out the advertised desktop sources")
+    preflight = names.index(
+        "Validate the selected component against the signed baseline",
+    )
+    assert resolve < preflight < checkout
+    assert "preflight_component_release.py" in steps[preflight]["run"]
     verify = names.index(
         "Verify standalone release against the published desktop host",
     )
@@ -2705,11 +2753,13 @@ def test_independent_catalog_publish_uses_selected_bucket(
     import publish_plugin_indexes as publisher
 
     workflow = yaml.safe_load(_workflow(f"{name}-release.yml"))
-    assert workflow["concurrency"]["group"] == "oss-production-metadata"
+    writer = workflow["jobs"][
+        "publish-catalog" if name == "plugins" else "publish"
+    ]
+    assert writer["concurrency"]["group"] == "oss-production-metadata"
     step = next(
         s
-        for job in workflow["jobs"].values()
-        for s in job["steps"]
+        for s in writer["steps"]
         if s.get("name") == "Publish and verify catalog indexes"
     )
     command = step["run"].split("scripts/pack/publish_plugin_indexes.py ")[1]
@@ -2741,7 +2791,7 @@ def test_independent_catalog_publish_uses_selected_bucket(
     publisher.main(args)
     merged = json.loads(objects["metadata/plugins/index.json"])
     assert json.loads(index.read_bytes()) == merged
-    assert ("old" in merged["files"]) == (name == "qwenpaw-data")
+    assert ("old" in merged["files"]) == (name != "plugins")
     assert json.loads(objects["metadata/index.json"])["products"]["plugins"]
 
 
@@ -3053,6 +3103,35 @@ python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
         if os.name == "nt"
         else "bash"
     )
+    # Another run promoted the second platform while this one was building.
+    # A stale candidate must leave both current pointers and staging clean.
+    previous = live / "macos-aarch64.current.json"
+    original = previous.read_bytes()
+    newer = json.loads(original)
+    del newer["signature"]
+    newer.update(release_sequence=3, release_id="concurrent")
+    newer["signature"] = encode(key.sign(canonical_json(newer)))
+    previous.write_text(json.dumps(newer), encoding="utf-8")
+    stale = subprocess.run(
+        [bash, script.name],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert stale.returncode != 0
+    assert "Published baseline changed" in stale.stdout
+    assert json.loads(previous.read_bytes()) == newer
+    assert (
+        json.loads((live / "windows-x86_64.current.json").read_bytes())[
+            "release_id"
+        ]
+        == "before"
+    )
+    assert not list(live.glob("*.staging-*"))
+    previous.write_bytes(original)
+
     (tmp_path / "fail-once").touch()
     for exit_code, expected in ((1, "before"), (0, "after"), (0, "after")):
         result = subprocess.run(
@@ -3072,3 +3151,133 @@ python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
             == expected
             for t in targets
         )
+
+
+def test_standalone_dispatch_checks_signed_component_versions(monkeypatch):
+    import base64
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts/pack-tauri"))
+    from component_common import canonical_json
+    from preflight_component_release import check_request
+
+    key = Ed25519PrivateKey.generate()
+    raw = canonical_json(
+        {
+            "target": "windows-x86_64",
+            "components": {"backend": {"version": "2.3.1b3.post1"}},
+        },
+    )
+
+    def signature(data):
+        return base64.b64encode(key.sign(data)).decode("ascii")
+
+    pointer = {
+        "schema_version": 1,
+        "target": "windows-x86_64",
+        "release_version": "v2.3.1-beta.3",
+        "manifest_size": len(raw),
+        "manifest_sha256": hashlib.sha256(raw).hexdigest(),
+        "manifest_signature": signature(raw),
+    }
+    pointer["signature"] = signature(canonical_json(pointer))
+    request = {
+        "target": "windows-x86_64",
+        "release_version": "2.3.1b3",
+        "component": "backend",
+        "component_version": "2.3.1b3.post2",
+        "source_mode": "backend",
+    }
+
+    def check(**changes):
+        check_request(pointer, raw, key.public_key(), **{**request, **changes})
+
+    check()
+    for invalid in (
+        {"target": "macos-aarch64"},
+        {"release_version": "2.3.1b2"},
+        {"component": "missing"},
+        {"component_version": "2.3.1b3.post1"},
+        {"component_version": "2.3.1b3.post2+unknown"},
+    ):
+        with pytest.raises(ValueError):
+            check(**invalid)
+    with pytest.raises(ValueError, match="manifest"):
+        check_request(pointer, raw + b" ", key.public_key(), **request)
+    pointer["release_version"] = "v2.3.1-beta.5"
+    with pytest.raises(InvalidSignature):
+        check(release_version="2.3.1b5")
+
+
+def test_sdk_upload_reuses_identical_bytes_and_rejects_conflicts(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts/pack"))
+    import check_plugin_versions
+
+    root, _ = _pack_upload_fixture(tmp_path)
+    uploader = _upload_module()
+    remote = {}
+    uploads = []
+
+    class Missing(Exception):
+        pass
+
+    class Bucket:
+        def object_exists(self, key):
+            return key in remote
+
+        def get_object_to_file(self, key, filename):
+            Path(filename).write_bytes(remote[key])
+
+        def put_object_from_file(self, key, filename, headers):
+            assert (
+                key not in remote
+                and headers["x-oss-forbid-overwrite"] == "true"
+            )
+            assert headers["x-oss-object-acl"] == "public-read"
+            remote[key] = Path(filename).read_bytes()
+            uploads.append(key)
+
+    monkeypatch.setattr(
+        check_plugin_versions,
+        "CatalogStore",
+        lambda name: SimpleNamespace(
+            bucket=Bucket(),
+            oss=SimpleNamespace(exceptions=SimpleNamespace(NoSuchKey=Missing)),
+        ),
+    )
+    uploader.upload_artifacts(root, "bucket", sdk=True, preflight_only=True)
+    assert not uploads
+    uploader.upload_artifacts(root, "bucket", sdk=True)
+    assert len(uploads) == 2
+    uploader.upload_artifacts(root, "bucket", sdk=True)
+    assert len(uploads) == 2
+    remote[uploads[0]] = b"conflict"
+    with pytest.raises(ValueError, match="without a version bump"):
+        uploader.upload_artifacts(root, "bucket", sdk=True)
+    assert remote[uploads[0]] == b"conflict"
+
+
+def test_flowforge_requires_manual_dispatch_and_verified_candidate():
+    workflow = yaml.safe_load(_workflow("flowforge-release.yml"))
+    assert set(workflow.get("on", workflow.get(True))) == {"workflow_dispatch"}
+    prepare, publish = (
+        workflow["jobs"][job] for job in ("prepare", "publish")
+    )
+    assert "oss-production-metadata" not in str(prepare)
+    assert publish["needs"] == "prepare"
+    assert publish["concurrency"]["group"] == "oss-production-metadata"
+    assert publish["steps"][1]["with"]["plugin-id"] == "flowforge"
+    assert (
+        publish["steps"][1]["uses"]
+        == "./.github/actions/restore-market-candidate"
+    )
+    assert any(
+        "publish_flowforge.py" in step.get("run", "")
+        for step in publish["steps"]
+    )

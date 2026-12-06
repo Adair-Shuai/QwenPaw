@@ -2436,7 +2436,7 @@ async def search_market_plugins(
                 str(plugin.get("id") or ""): str(
                     plugin.get("version") or "0.0.0",
                 )
-                for plugin in _list_plugins_from_disk()
+                for plugin in await asyncio.to_thread(_list_plugins_from_disk)
                 if plugin.get("id")
             }
             data = payload.get("data") if isinstance(payload, dict) else None

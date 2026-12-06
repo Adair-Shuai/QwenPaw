@@ -1678,11 +1678,20 @@ class ComponentUpdater:
         path: Path,
         signature_path: Path,
     ) -> dict[str, Any]:
+        return self.load_manifest_bytes(
+            path.read_bytes(),
+            signature_path.read_text(encoding="utf-8").strip(),
+        )
+
+    def load_manifest_bytes(
+        self,
+        raw: bytes,
+        signature: str,
+    ) -> dict[str, Any]:
         # pylint: disable=too-many-branches,too-many-statements
-        raw = path.read_bytes()
         _verify_signature(
             raw,
-            signature_path.read_text(encoding="utf-8").strip(),
+            signature,
             self.public_key_b64,
         )
         try:
@@ -1982,7 +1991,6 @@ class ComponentUpdater:
         archive: Path,
         destination: Path,
     ) -> None:
-        # pylint: disable=too-many-branches,too-many-statements
         if (
             plan.artifact_kind != "delta"
             or plan.component not in self.managed_components
@@ -2034,181 +2042,12 @@ class ComponentUpdater:
             raise ComponentUpdateError(
                 "destination must not be nested inside base",
             )
-        if _sha256(archive) != plan.artifact_sha256:
-            raise ComponentUpdateError("delta artifact sha256 mismatch")
-        if not plan.artifact_signature:
-            raise ComponentUpdateError("delta artifact signature is required")
-        _verify_signature_file(
-            archive,
-            plan.artifact_signature,
-            self.public_key_b64,
-        )
         with tempfile.TemporaryDirectory(
             prefix=f".{plan.component}.staging-",
             dir=io_path(destination.parent),
         ) as temp:
             staged = Path(temp) / "component"
-            base_inventory = _inventory(base, plan.preserve_paths)
-            with zipfile.ZipFile(archive) as bundle:
-                infos = bundle.infolist()
-                max_members, max_bytes, max_member_bytes = _archive_limits(
-                    plan.component,
-                )
-                if (
-                    len(infos) > max_members
-                    or sum(info.file_size for info in infos) > max_bytes
-                ):
-                    raise ComponentUpdateError(
-                        "delta artifact exceeds safety limits",
-                    )
-                names = [info.filename for info in infos]
-                if len(set(names)) != len(names):
-                    raise ComponentUpdateError(
-                        "delta artifact contains duplicate members",
-                    )
-                if any(info.is_dir() for info in infos):
-                    raise ComponentUpdateError(
-                        "delta artifact contains directory members",
-                    )
-                if any(info.file_size > max_member_bytes for info in infos):
-                    raise ComponentUpdateError(
-                        "delta artifact member exceeds safety limit",
-                    )
-                try:
-                    delta = json.loads(bundle.read("delta.json"))
-                except (
-                    KeyError,
-                    UnicodeDecodeError,
-                    json.JSONDecodeError,
-                ) as exc:
-                    raise ComponentUpdateError(
-                        "invalid delta.json JSON",
-                    ) from exc
-                if not isinstance(delta, dict):
-                    raise ComponentUpdateError(
-                        "delta.json must contain an object",
-                    )
-                if (
-                    delta.get("component") != plan.component
-                    or delta.get("base_version") != plan.from_version
-                    or delta.get("target_version") != plan.target_version
-                ):
-                    raise ComponentUpdateError(
-                        "delta metadata does not match plan",
-                    )
-                expected_base = delta.get("base_files", {})
-                # Older installers predate the distribution-only descriptor.
-                # Permit precisely that missing metadata file on a known
-                # bundled base; every executable/data byte remains verified.
-                _, bundled_base = self.bundled_directory_record(plan.component)
-                if (
-                    directory_component
-                    and bundled_base is not None
-                    and bundled_base.resolve() == base
-                    and "component.json" not in base_inventory
-                    and isinstance(expected_base, dict)
-                ):
-                    expected_base = {
-                        k: v
-                        for k, v in expected_base.items()
-                        if k != "component.json"
-                    }
-                if not _content_matches(base_inventory, expected_base):
-                    raise ComponentUpdateError(
-                        "delta base inventory does not match base",
-                    )
-                copy_tree(base, staged)
-                deletes = delta.get("delete", [])
-                adds = delta.get("add", [])
-                replaces = delta.get("replace", [])
-                if any(
-                    not isinstance(items, list)
-                    or len(items) != len(set(items))
-                    for items in (deletes, adds, replaces)
-                ):
-                    raise ComponentUpdateError(
-                        "delta operation lists must be unique arrays",
-                    )
-                payload_names = {info.filename for info in infos}
-                expected_payloads = {
-                    f"files/{relative}" for relative in [*adds, *replaces]
-                }
-                if payload_names != {"delta.json", *expected_payloads}:
-                    raise ComponentUpdateError(
-                        "delta payload members do not match operations",
-                    )
-                for relative in deletes:
-                    relative = _safe_path(relative)
-                    if _is_preserved(relative, plan.preserve_paths):
-                        raise ComponentUpdateError(
-                            f"delta may not modify preserved data: {relative}",
-                        )
-                    candidate = (staged / relative).resolve()
-                    candidate.relative_to(staged.resolve())
-                    if candidate.exists() and not candidate.is_file():
-                        raise ComponentUpdateError(
-                            f"delete target is not a file: {relative}",
-                        )
-                    candidate.unlink(missing_ok=True)
-                    parent = candidate.parent
-                    while parent != staged and parent.is_dir():
-                        try:
-                            parent.rmdir()
-                        except OSError:
-                            break  # Never remove remaining or preserved files.
-                        parent = parent.parent
-                for relative in [*adds, *replaces]:
-                    relative = _safe_path(relative)
-                    if _is_preserved(relative, plan.preserve_paths):
-                        raise ComponentUpdateError(
-                            f"delta may not modify preserved data: {relative}",
-                        )
-                    candidate = (staged / relative).resolve()
-                    candidate.relative_to(staged.resolve())
-                    candidate.parent.mkdir(parents=True, exist_ok=True)
-                    with (
-                        bundle.open(
-                            f"files/{relative}",
-                        ) as source,
-                        candidate.open("wb") as target,
-                    ):
-                        shutil.copyfileobj(source, target, length=1024 * 1024)
-                    _apply_expected_mode(
-                        candidate,
-                        delta.get("final_files", {}).get(relative),
-                        relative=relative,
-                    )
-            expected = delta.get("final_files", {})
-            if not isinstance(expected, dict):
-                raise ComponentUpdateError(
-                    "delta final_files must contain an object",
-                )
-            actual = _inventory(staged, plan.preserve_paths)
-            if not _content_matches(actual, expected):
-                raise ComponentUpdateError("final file verification failed")
-            if (
-                not directory_component
-                and not (staged / "plugin.json").is_file()
-            ):
-                raise ComponentUpdateError(
-                    "updated component has no plugin.json",
-                )
-            if not directory_component:
-                try:
-                    plugin = json.loads(
-                        (staged / "plugin.json").read_text(encoding="utf-8"),
-                    )
-                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                    raise ComponentUpdateError(
-                        "invalid updated plugin JSON",
-                    ) from exc
-                if (
-                    plugin.get("id") != plan.component
-                    or str(plugin.get("version")) != plan.target_version
-                ):
-                    raise ComponentUpdateError(
-                        "updated plugin identity/version mismatch",
-                    )
+            expected = self.prepare_delta(plan, base, archive, staged)
             backup = self._backup_component_data(plan, base, destination)
             self._restore_backup_to_staging(backup, staged, plan)
             self._run_migration(plan, staged)
@@ -2237,6 +2076,211 @@ class ComponentUpdater:
                 plan.target_version,
             )
             self._prune_backups(backup)
+
+    def prepare_delta(
+        self,
+        plan: ComponentUpdatePlan,
+        base: Path,
+        archive: Path,
+        staged: Path,
+        *,
+        expected_files: dict | None = None,
+    ) -> dict:
+        """Prepare and verify a private candidate without activating it."""
+        # pylint: disable=too-many-branches,too-many-statements
+        if (
+            plan.artifact_kind != "delta"
+            or plan.component not in self.managed_components
+        ):
+            raise ComponentUpdateError("invalid component update plan")
+        if _is_link_like(base) or staged.exists() or _is_link_like(staged):
+            raise ComponentUpdateError("invalid delta staging path")
+        directory_component = self.is_directory_component(plan.component)
+        if _sha256(archive) != plan.artifact_sha256:
+            raise ComponentUpdateError("delta artifact sha256 mismatch")
+        if not plan.artifact_signature:
+            raise ComponentUpdateError("delta artifact signature is required")
+        _verify_signature_file(
+            archive,
+            plan.artifact_signature,
+            self.public_key_b64,
+        )
+        base_inventory = _inventory(base, plan.preserve_paths)
+        with zipfile.ZipFile(archive) as bundle:
+            infos = bundle.infolist()
+            max_members, max_bytes, max_member_bytes = _archive_limits(
+                plan.component,
+            )
+            if (
+                len(infos) > max_members
+                or sum(info.file_size for info in infos) > max_bytes
+            ):
+                raise ComponentUpdateError(
+                    "delta artifact exceeds safety limits",
+                )
+            names = [info.filename for info in infos]
+            if len(set(names)) != len(names):
+                raise ComponentUpdateError(
+                    "delta artifact contains duplicate members",
+                )
+            if any(info.is_dir() for info in infos):
+                raise ComponentUpdateError(
+                    "delta artifact contains directory members",
+                )
+            if any(info.file_size > max_member_bytes for info in infos):
+                raise ComponentUpdateError(
+                    "delta artifact member exceeds safety limit",
+                )
+            try:
+                delta = json.loads(bundle.read("delta.json"))
+            except (
+                KeyError,
+                UnicodeDecodeError,
+                json.JSONDecodeError,
+            ) as exc:
+                raise ComponentUpdateError(
+                    "invalid delta.json JSON",
+                ) from exc
+            if not isinstance(delta, dict):
+                raise ComponentUpdateError(
+                    "delta.json must contain an object",
+                )
+            if (
+                delta.get("component") != plan.component
+                or delta.get("base_version") != plan.from_version
+                or delta.get("target_version") != plan.target_version
+            ):
+                raise ComponentUpdateError(
+                    "delta metadata does not match plan",
+                )
+            expected_base = delta.get("base_files", {})
+            # Older installers predate the distribution-only descriptor.
+            # Permit precisely that missing metadata file on a known
+            # bundled base; every executable/data byte remains verified.
+            _, bundled_base = self.bundled_directory_record(plan.component)
+            if (
+                directory_component
+                and bundled_base is not None
+                and bundled_base.resolve() == base
+                and "component.json" not in base_inventory
+                and isinstance(expected_base, dict)
+            ):
+                expected_base = {
+                    k: v
+                    for k, v in expected_base.items()
+                    if k != "component.json"
+                }
+            if not _content_matches(base_inventory, expected_base):
+                raise ComponentUpdateError(
+                    "delta base inventory does not match base",
+                )
+            if expected_files is None:
+                copy_tree(base, staged)
+            else:
+                # Restore user data after quiescing the plugin.
+                staged.mkdir()
+                for relative in base_inventory:
+                    staged_file = staged / relative
+                    staged_file.parent.mkdir(parents=True, exist_ok=True)
+                    _copy_component_file(
+                        str(base / relative),
+                        str(staged_file),
+                    )
+            deletes = delta.get("delete", [])
+            adds = delta.get("add", [])
+            replaces = delta.get("replace", [])
+            if any(
+                not isinstance(items, list) or len(items) != len(set(items))
+                for items in (deletes, adds, replaces)
+            ):
+                raise ComponentUpdateError(
+                    "delta operation lists must be unique arrays",
+                )
+            payload_names = {info.filename for info in infos}
+            expected_payloads = {
+                f"files/{relative}" for relative in [*adds, *replaces]
+            }
+            if payload_names != {"delta.json", *expected_payloads}:
+                raise ComponentUpdateError(
+                    "delta payload members do not match operations",
+                )
+            for relative in deletes:
+                relative = _safe_path(relative)
+                if _is_preserved(relative, plan.preserve_paths):
+                    raise ComponentUpdateError(
+                        f"delta may not modify preserved data: {relative}",
+                    )
+                candidate = (staged / relative).resolve()
+                candidate.relative_to(staged.resolve())
+                if candidate.exists() and not candidate.is_file():
+                    raise ComponentUpdateError(
+                        f"delete target is not a file: {relative}",
+                    )
+                candidate.unlink(missing_ok=True)
+                parent = candidate.parent
+                while parent != staged and parent.is_dir():
+                    try:
+                        parent.rmdir()
+                    except OSError:
+                        break  # Never remove remaining or preserved files.
+                    parent = parent.parent
+            for relative in [*adds, *replaces]:
+                relative = _safe_path(relative)
+                if _is_preserved(relative, plan.preserve_paths):
+                    raise ComponentUpdateError(
+                        f"delta may not modify preserved data: {relative}",
+                    )
+                candidate = (staged / relative).resolve()
+                candidate.relative_to(staged.resolve())
+                candidate.parent.mkdir(parents=True, exist_ok=True)
+                with (
+                    bundle.open(
+                        f"files/{relative}",
+                    ) as source,
+                    candidate.open("wb") as target,
+                ):
+                    shutil.copyfileobj(source, target, length=1024 * 1024)
+                _apply_expected_mode(
+                    candidate,
+                    delta.get("final_files", {}).get(relative),
+                    relative=relative,
+                )
+        expected = delta.get("final_files", {})
+        if not isinstance(expected, dict):
+            raise ComponentUpdateError(
+                "delta final_files must contain an object",
+            )
+        actual = _inventory(staged, plan.preserve_paths)
+        if not _content_matches(actual, expected):
+            raise ComponentUpdateError("final file verification failed")
+        if not directory_component and not (staged / "plugin.json").is_file():
+            raise ComponentUpdateError(
+                "updated component has no plugin.json",
+            )
+        if not directory_component:
+            try:
+                plugin = json.loads(
+                    (staged / "plugin.json").read_text(encoding="utf-8"),
+                )
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ComponentUpdateError(
+                    "invalid updated plugin JSON",
+                ) from exc
+            if (
+                plugin.get("id") != plan.component
+                or str(plugin.get("version")) != plan.target_version
+            ):
+                raise ComponentUpdateError(
+                    "updated plugin identity/version mismatch",
+                )
+        if expected_files is not None and not _content_matches(
+            actual,
+            expected_files,
+        ):
+            raise ComponentUpdateError(
+                "candidate differs from signed manifest",
+            )
+        return expected
 
     def prepare_full(
         self,

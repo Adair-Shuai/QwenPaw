@@ -445,3 +445,45 @@ def test_entry_with_empty_dict_qwenpaw_version() -> None:
     # still pass through PluginManifest validation or fallback gracefully
     result = _is_entry_compatible(entry)
     assert isinstance(result, bool)
+
+
+def test_catalog_readers_share_download_and_revalidate_expired_document(
+    monkeypatch,
+):
+    # pylint: disable=protected-access
+    import io
+    import urllib.error
+    from concurrent.futures import ThreadPoolExecutor
+    from qwenpaw.plugins import download_catalog as catalog
+
+    url = "https://example.invalid/catalog-cache-test"
+    calls = []
+    resource = catalog._resource(url)
+    monkeypatch.setattr(resource, "value", None)
+    monkeypatch.setattr(resource, "etag", None)
+
+    def fetch(request, timeout):
+        assert timeout > 0
+        calls.append(request.get_header("If-none-match"))
+        if len(calls) == 1:
+            response = io.BytesIO(b'{"version": 1}')
+            response.headers = {"ETag": '"v1"'}
+            return response
+        if len(calls) == 2:
+            raise urllib.error.HTTPError(url, 304, "Not modified", {}, None)
+        response = io.BytesIO(b'{"version": 2}')
+        response.headers = {"ETag": '"v2"'}
+        return response
+
+    monkeypatch.setattr(catalog.urllib.request, "urlopen", fetch)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        assert (
+            list(pool.map(catalog._fetch_json, [url] * 6))
+            == [{"version": 1}] * 6
+        )
+    assert calls == [None]
+    resource.expires = 0
+    assert catalog._fetch_json(url) == {"version": 1}
+    resource.expires = 0
+    assert catalog._fetch_json(url) == {"version": 2}
+    assert calls == [None, '"v1"', '"v1"']

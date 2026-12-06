@@ -143,7 +143,7 @@ export default function AppBrand({
           if (cancelled) return;
           const decision = decideResumeComponentUpdates({
             ok: true,
-            componentsChecked: result.componentsChecked,
+            componentsChecked: result.componentsChecked && !result.componentsDeferred,
             componentCount: result.componentCount,
           });
           if (decision === "retry") {
@@ -274,7 +274,9 @@ export default function AppBrand({
       else {
         setModalUpdate(null);
         setUpdateMarkdown("");
-        if (result.componentsDisabled) {
+        if (result.componentsDeferred) {
+          message.info(t("pluginManager.coreUpdateRequired"));
+        } else if (result.componentsDisabled) {
           message.info(t("sidebar.updateModal.componentsDisabled"));
         } else {
           message.success(t("sidebar.updateModal.upToDate"));

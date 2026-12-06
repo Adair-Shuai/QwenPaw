@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: oss-production-metadata
+  group: market-channel-releases
   cancel-in-progress: false
   queue: max
 
@@ -106,6 +106,10 @@ jobs:
           if-no-files-found: error
 
   publish:
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
     needs: prepare-archives
     outputs:
       candidate-id: ${{ steps.save.outputs.artifact-id }}
@@ -165,6 +169,10 @@ jobs:
           if-no-files-found: error
 
   publish-catalog:
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
     needs: publish
     if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
     runs-on: ubuntu-latest

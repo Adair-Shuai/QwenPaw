@@ -318,14 +318,26 @@ def test_data_context_vendoring_runs_script_and_restores_router(
 
 
 def test_component_workflow_reuses_complete_desktop_plugins():
-    workflow = (ROOT / ".github/workflows/component-release.yml").read_text(
-        "utf-8",
+    import yaml
+
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/component-release.yml").read_bytes(),
     )
-    assert "stage_desktop_plugins.py" in workflow
-    assert "--target '${{ matrix.target }}'" in workflow
-    assert "--version '${{ inputs.release_version }}'" in workflow
-    assert "Build standalone managed plugin frontends" in workflow
-    assert "verify_frozen_plugins.py component-staging" in workflow
+    build = workflow["jobs"]["build-components"]
+    assert build["env"]["RELEASE_VERSION"] == "${{ inputs.release_version }}"
+    steps = {step.get("name"): step for step in build["steps"]}
+    desktop = steps["Stage backend, runtime and tool components"]
+    assert desktop["if"] == "steps.plan.outputs.mode == 'desktop'"
+    plugin_command = (
+        desktop["run"]
+        .split("stage_desktop_plugins.py", 1)[1]
+        .split("fi", 1)[0]
+    )
+    assert "--target '${{ matrix.target }}'" in plugin_command
+    assert '--version "$RELEASE_VERSION"' in plugin_command
+    assert "Build standalone managed plugin frontends" in steps
+    bundled = steps["Stage managed bundled extensions"]["run"]
+    assert "verify_frozen_plugins.py component-staging" in bundled
 
 
 def test_desktop_builds_vendor_data_context_before_plugin_bundle():

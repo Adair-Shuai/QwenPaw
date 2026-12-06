@@ -78,6 +78,7 @@ class AutomaticPluginUpdates:
 
     async def _run(self):
         delay = INITIAL_DELAY_SECONDS
+        retry = RETRY_INTERVAL_SECONDS
         while not self._stop.is_set():
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=delay)
@@ -87,12 +88,14 @@ class AutomaticPluginUpdates:
             try:
                 await self.check_once()
                 delay = CHECK_INTERVAL_SECONDS
+                retry = RETRY_INTERVAL_SECONDS
             except Exception:
                 logger.warning(
                     "Background plugin updates will retry",
                     exc_info=True,
                 )
-                delay = RETRY_INTERVAL_SECONDS
+                delay = retry
+                retry = min(retry * 2, CHECK_INTERVAL_SECONDS)
 
     async def check_once(self):
         try:
@@ -219,14 +222,20 @@ class AutomaticPluginUpdates:
         for entry in catalog.get("plugins", []):
             if self._stop.is_set():
                 return
+            if not isinstance(entry, dict):
+                continue
             plugin_id = entry.get("plugin_id")
+            if not isinstance(plugin_id, str):
+                continue
             plugin = installed.get(plugin_id)
             if plugin is None or plugin_id in managed:
                 continue
             if entry.get("channel") == "ugsci" and not signed_checked:
                 continue
             source = entry.get("install_url", "")
-            if not source.startswith("https://") or not _newer(
+            if not (isinstance(source, str) and source.startswith("https://")):
+                continue
+            if not _newer(
                 entry.get("version"),
                 plugin["version"],
             ):
@@ -268,7 +277,13 @@ class AutomaticPluginUpdates:
             )
             data = payload.get("data", {})
             entries = data.get("plugins", [])
-            fresh = [entry for entry in entries if entry.get("id") not in seen]
+            fresh = [
+                entry
+                for entry in entries
+                if isinstance(entry, dict)
+                and isinstance(entry.get("id"), str)
+                and entry["id"] not in seen
+            ]
             if not fresh:
                 return
             for entry in fresh:

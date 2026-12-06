@@ -42,6 +42,7 @@ SUITES = (
     "tests/unit/verify/test_component_publication_checkpoint.py",
     "tests/unit/verify/test_component_artifact_transfer.py",
     "tests/unit/verify/test_market_catalog_retry.py",
+    "tests/unit/verify/test_parallel_plugin_version_push.py",
     "tests/unit/tauri/test_stage_officecli.py",
     "tests/unit/tauri/test_ugsci_release_data.py",
     "tests/unit/tauri/test_storage_capacity_publication.py",
@@ -108,6 +109,13 @@ REQUIRED_CASES = {
     ),
     "tests/unit/verify/test_component_artifact_transfer.py": (
         "test_rehearsal_upload_readback_and_retry",
+    ),
+    "tests/unit/verify/test_parallel_plugin_version_push.py": (
+        "test_independent_reservation_retries_nonfastforward",
+        "test_stale_prepared_package_requires_new_build",
+    ),
+    "tests/unit/plugins/test_download_catalog.py": (
+        "test_catalog_readers_share_download_and_revalidate_expired_document",
     ),
     "tests/unit/verify/test_market_catalog_retry.py": (
         "test_retry_reuses_actual_bytes_and_preserves_later_unrelated_entries",
@@ -436,6 +444,9 @@ REQUIRED_CASES = {
         "test_core_release_resumes_from_the_origin_repository",
     },
     "tests/unit/verify/test_release_workflow_safety.py": {
+        "test_sdk_upload_reuses_identical_bytes_and_rejects_conflicts",
+        "test_flowforge_requires_manual_dispatch_and_verified_candidate",
+        "test_standalone_dispatch_checks_signed_component_versions",
         "test_component_readback_checks_each_same_named_delta",
         "test_standalone_two_platform_promotion_recovers_uncertain_second_write",
         "test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket",
@@ -504,6 +515,7 @@ REQUIRED_CASES = {
         "test_installed_client_preserves_user_import_and_rejects_tampered_update",
     ),
     "tests/unit/tauri/test_component_release.py": {
+        "test_core_rebases_metadata_on_live_history",
         "test_standalone_release_preserves_signed_baseline_and_rejects_identity_conflicts",
         "test_standalone_requires_matching_signed_host",
         "test_core_release_preserves_previously_signed_optional_apps_and_rejects_plugin_regression",

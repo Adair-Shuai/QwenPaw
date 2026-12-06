@@ -6,7 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from upload_plugin_artifacts import artifact_plan
+from upload_plugin_artifacts import artifact_plan, check_candidate_versions
 
 
 def target_rows(index, identifiers):
@@ -30,8 +30,6 @@ def prepare(root, baseline, bucket, source):
 
 
 def verified_index(payload, digest, bucket, source, connect):
-    from packaging.version import Version
-
     if hashlib.sha256(payload).hexdigest() != digest:
         raise ValueError("Saved catalog candidate digest differs")
     receipt = json.loads(payload)
@@ -49,17 +47,8 @@ def verified_index(payload, digest, bucket, source, connect):
         raise ValueError(
             "Selected plugin catalog changed since the ZIP upload"
         )
+    check_candidate_versions(candidates, actual.values())
     for key, row in candidates.items():
-        for other in actual.values():
-            if other["plugin_id"] != row["plugin_id"]:
-                continue
-            if Version(other["version"]) > Version(row["version"]):
-                raise ValueError(f"{key}: newer version already published")
-            if Version(other["version"]) == Version(row["version"]) and (
-                row["sha256"],
-                row["url"],
-            ) != (other["sha256"], other["url"]):
-                raise ValueError(f"{key}: published version identity differs")
         object_key = row["url"].lstrip("/")
         obj = store.bucket.get_object(object_key)
         checksum = hashlib.sha256()

@@ -175,6 +175,7 @@
       "tests/unit/plugins/test_uideas_workbench.py"
     ],
     "inventory": [
+      "tests/unit/verify/test_parallel_plugin_version_push.py",
       "tests/unit/verify/test_fork_regression_inventory.py",
       "tests/unit/verify/test_prepare_core_release.py",
       "tests/unit/verify/test_release_workflow_safety.py",
@@ -1602,7 +1603,13 @@
     "tests/unit/verify/test_prepare_core_release.py": [
       "test_core_release_resumes_from_the_origin_repository"
     ],
+    "tests/unit/verify/test_parallel_plugin_version_push.py": [
+      "test_independent_reservation_retries_nonfastforward",
+      "test_stale_prepared_package_requires_new_build"
+    ],
     "tests/unit/verify/test_release_workflow_safety.py": [
+      "test_sdk_upload_reuses_identical_bytes_and_rejects_conflicts",
+      "test_flowforge_requires_manual_dispatch_and_verified_candidate",
       "test_plugin_preflight_reads_actual_objects_without_uploading",
       "test_release_expensive_jobs_require_immutable_plugin_preflight",
       "test_console_checkout_preserves_formatter_line_endings",

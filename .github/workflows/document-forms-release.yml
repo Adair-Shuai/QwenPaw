@@ -7,12 +7,16 @@ permissions:
   contents: write
 
 concurrency:
-  group: oss-production-metadata
+  group: market-release-document-forms
   cancel-in-progress: false
   queue: max
 
 jobs:
-  publish:
+  prepare:
+    outputs:
+      source: ${{ steps.candidate.outputs.source }}
+      index-sha: ${{ steps.candidate.outputs.index-sha }}
+      artifact-id: ${{ steps.candidate.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -56,7 +60,38 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           python scripts/pack/prepare_plugin_versions.py --repo . --dist dist/document-forms --bucket "$OSS_BUCKET" --sdk --commit --branch "$RELEASE_BRANCH" --repack
+      - name: Preserve verified candidate
+        id: candidate
+        uses: ./.github/actions/stage-market-candidate
+        with:
+          root: dist/document-forms
 
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: ./.github/actions/restore-market-candidate
+        with:
+          root: dist/document-forms
+          artifact-id: ${{ needs.prepare.outputs.artifact-id }}
+          index-sha: ${{ needs.prepare.outputs.index-sha }}
+          plugin-id: document-forms
+        env:
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
       - name: Publish immutable application and preserve existing catalog entries
         env:
           OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}

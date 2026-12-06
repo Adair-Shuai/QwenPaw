@@ -65,7 +65,11 @@ def test_stages_every_active_layer_with_release_metadata(tmp_path):
 
     selected = tmp_path / "selected"
     (patch,) = helper.stage(
-        binaries, selected, "2.1.1b7", only="backend", version="2.1.1b7.post1"
+        binaries,
+        selected,
+        "2.1.1b7",
+        only="backend",
+        version="2.1.1b7.post1",
     )
     assert (selected / "backend/backend.py").read_text() == "ok"
     assert patch["version"] == "2.1.1b7.post1"
@@ -164,43 +168,21 @@ def test_rejects_active_path_escape(tmp_path):
         raise AssertionError("path traversal was accepted")
 
 
-def test_standalone_backend_updates_published_python_and_preserves_launcher(
-    tmp_path, monkeypatch
-):
-    import base64
-    import csv
-    import hashlib
-    import shutil
+def _git(repo, *args):
     import subprocess
-    import sys
 
-    import pytest
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-        Ed25519PrivateKey,
-    )
-    from qwenpaw.components.update import (
-        ComponentUpdater,
-        ComponentUpdateError,
-    )
+    subprocess.run(["git", "-C", str(repo), *args], check=True)
 
-    monkeypatch.syspath_prepend(str(SCRIPT.parent))
-    from build_component_release import build_release
+
+def _create_backend_repo(tmp_path):
     from component_host import HOST_INPUTS
-    from stage_backend_update import main as stage_backend_main, stage_changes
-    from urllib.parse import urlparse
-    import prepare_component_base
-    from stage_desktop_components import describe_component
 
     repo = tmp_path / "repo"
     repo.mkdir()
-
-    def run(*args):
-        subprocess.run(["git", "-C", str(repo), *args], check=True)
-
-    run("init")
-    run("config", "user.name", "Test")
-    run("config", "user.email", "test@example.invalid")
-    run("config", "core.autocrlf", "false")
+    _git(repo, "init")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.invalid")
+    _git(repo, "config", "core.autocrlf", "false")
     module = repo / "src/qwenpaw/sample.py"
     module.parent.mkdir(parents=True)
     module.write_bytes(b"answer = 1\n")
@@ -213,8 +195,8 @@ def test_standalone_backend_updates_published_python_and_preserves_launcher(
                 "name": "fixture",
                 "version": "1.0.0",
                 "scripts": {"build:prod": "node build.cjs"},
-            }
-        )
+            },
+        ),
     )
     (console / "package-lock.json").write_text(
         json.dumps(
@@ -223,29 +205,38 @@ def test_standalone_backend_updates_published_python_and_preserves_launcher(
                 "version": "1.0.0",
                 "lockfileVersion": 3,
                 "packages": {"": {"name": "fixture", "version": "1.0.0"}},
-            }
-        )
+            },
+        ),
     )
     (console / "build.cjs").write_text(
-        "const fs = require('fs'); fs.mkdirSync('dist/assets', {recursive:true});"
-        "fs.writeFileSync('dist/index.html', '<script src=assets/new.js></script>');"
-        "fs.copyFileSync('message.js', 'dist/assets/new.js');"
+        "const fs = require('fs');\n"
+        "fs.mkdirSync('dist/assets', {recursive: true});\n"
+        "const page = '<script src=assets/new.js></script>';\n"
+        "fs.writeFileSync('dist/index.html', page);\n"
+        "fs.copyFileSync('message.js', 'dist/assets/new.js');\n",
     )
     (console / "message.js").write_text("const answer = 1;")
     definition = repo / "scripts/pack-tauri/component_host.py"
     definition.parent.mkdir(parents=True)
     definition.write_text(f"HOST_INPUTS = {HOST_INPUTS!r}\n")
-    run("add", ".")
-    run("commit", "-m", "desktop")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "desktop")
     desktop = tmp_path / "desktop"
-    run("worktree", "add", "--detach", str(desktop), "HEAD")
+    _git(repo, "worktree", "add", "--detach", str(desktop), "HEAD")
+    return repo, desktop
+
+
+def _create_bundled_backend(tmp_path, module):
+    import hashlib
+    import shutil
+    from stage_desktop_components import describe_component
 
     backend = tmp_path / "selection/backend"
     (backend / "qwenpaw/tauri").mkdir(parents=True)
     (backend / "qwenpaw/sample.py").write_bytes(module.read_bytes())
     (backend / "qwenpaw/__init__.py").touch()
     (backend / "qwenpaw/__version__.py").write_bytes(
-        b'__version__ = "2.3.1b3"\n'
+        b'__version__ = "2.3.1b3"\n',
     )
     shutil.copyfile(
         ROOT / "src/qwenpaw/tauri/backend_guard.py",
@@ -261,10 +252,10 @@ def test_standalone_backend_updates_published_python_and_preserves_launcher(
         json.dumps(
             {
                 "desktopRequirementsSha256": hashlib.sha256(
-                    b"lock\n"
+                    b"lock\n",
                 ).hexdigest(),
-            }
-        )
+            },
+        ),
     )
     descriptor = describe_component(
         backend,
@@ -275,12 +266,24 @@ def test_standalone_backend_updates_published_python_and_preserves_launcher(
     (backend / "component.json").write_text(json.dumps(descriptor))
     original = tmp_path / "bundled/backend"
     shutil.copytree(backend, original)
-    module.write_bytes(b"answer = 42\n")
-    run("commit", "-am", "fix")
-    private = Ed25519PrivateKey.generate()
-    key = base64.b64encode(private.private_bytes_raw()).decode()
-    public = base64.b64encode(private.public_key().public_bytes_raw()).decode()
-    monkeypatch.setenv("COMPONENT_SIGNING_PUBLIC_KEY", public)
+    return original
+
+
+def _stage_published_backend(
+    tmp_path,
+    monkeypatch,
+    repo,
+    desktop,
+    original,
+    key,
+):
+    import sys
+    from urllib.parse import urlparse
+
+    import prepare_component_base
+    from build_component_release import build_release
+    from stage_backend_update import main as stage_backend_main
+
     old_release = tmp_path / "old-release"
     build_release(
         original.parent,
@@ -318,20 +321,22 @@ def test_standalone_backend_updates_published_python_and_preserves_launcher(
             "--target",
             "windows-x86_64",
             "--pointer-url",
-            "https://example.invalid/metadata/components/stable/windows-x86_64.current.json",
+            "https://example.invalid/metadata/components/stable/"
+            "windows-x86_64.current.json",
         ],
     )
     stage_backend_main()
     backend = staged / "backend"
-    info = backend / "qwenpaw-2.3.1b3.dist-info"
-    assert (
-        backend / "platform.launcher"
-    ).read_bytes() == b"original platform binary"
-    rows = dict(
-        (r[0], r[1:])
-        for r in csv.reader((info / "RECORD").read_text().splitlines())
+    return backend
+
+
+def _install_verified_backend(tmp_path, backend, original, key, public):
+    import pytest
+    from build_component_release import build_release
+    from qwenpaw.components.update import (
+        ComponentUpdater,
+        ComponentUpdateError,
     )
-    assert rows["qwenpaw/sample.py"][1] == str(len(module.read_bytes()))
 
     signed = build_release(
         backend.parent,
@@ -377,42 +382,113 @@ def test_standalone_backend_updates_published_python_and_preserves_launcher(
         expected_files=expected,
         preserve_from=original,
     )
-    # The native supervisor compares the runtime handshake to the selected backend.
-    output = subprocess.check_output(
+    return destination
+
+
+def _read_installed_handshake(destination, profile):
+    import subprocess
+    import sys
+
+    script = """import sys
+import json
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from qwenpaw.sample import answer
+from qwenpaw.tauri.backend_guard import BackendInstance
+
+with BackendInstance(Path(sys.argv[2]), "shared") as instance:
+    instance.publish(12345)
+    record = json.loads((instance.directory / "runtime.json").read_bytes())
+    print(answer, record["version"])
+"""
+    return subprocess.check_output(
         [
             sys.executable,
             "-I",
             "-B",
             "-c",
-            "import sys,json;from pathlib import Path;sys.path.insert(0,sys.argv[1]);"
-            "from qwenpaw.sample import answer;from qwenpaw.tauri.backend_guard import BackendInstance;"
-            "b=BackendInstance(Path(sys.argv[2]),'shared');b.__enter__();b.publish(12345);"
-            "print(answer,json.loads((b.directory/'runtime.json').read_bytes())['version']);b.__exit__()",
+            script,
             str(destination),
-            str(tmp_path / "profile"),
+            str(profile),
         ],
         text=True,
+    ).strip()
+
+
+def test_standalone_backend_updates_published_python_and_preserves_launcher(
+    tmp_path,
+    monkeypatch,
+):
+    import base64
+    import csv
+    import pytest
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
     )
-    assert output.strip() == "42 2.3.1-beta.3+post.1"
+
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    from stage_backend_update import stage_changes
+
+    # This fixture only uses local repositories. Inherited command-line git
+    # config is unrelated and Windows worker processes can drop empty values.
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
+    repo, desktop = _create_backend_repo(tmp_path)
+    module = repo / "src/qwenpaw/sample.py"
+    original = _create_bundled_backend(tmp_path, module)
+    module.write_bytes(b"answer = 42\n")
+    _git(repo, "commit", "-am", "fix")
+    private = Ed25519PrivateKey.generate()
+    key = base64.b64encode(private.private_bytes_raw()).decode()
+    public = base64.b64encode(private.public_key().public_bytes_raw()).decode()
+    monkeypatch.setenv("COMPONENT_SIGNING_PUBLIC_KEY", public)
+    backend = _stage_published_backend(
+        tmp_path,
+        monkeypatch,
+        repo,
+        desktop,
+        original,
+        key,
+    )
+    info = backend / "qwenpaw-2.3.1b3.dist-info"
+    assert (
+        backend / "platform.launcher"
+    ).read_bytes() == b"original platform binary"
+    rows = dict(
+        (r[0], r[1:])
+        for r in csv.reader((info / "RECORD").read_text().splitlines())
+    )
+    assert rows["qwenpaw/sample.py"][1] == str(len(module.read_bytes()))
+
+    destination = _install_verified_backend(
+        tmp_path,
+        backend,
+        original,
+        key,
+        public,
+    )
+    assert _read_installed_handshake(destination, tmp_path / "profile") == (
+        "42 2.3.1-beta.3+post.1"
+    )
     assert (original / "qwenpaw/sample.py").read_bytes() == b"answer = 1\n"
 
     extra = module.with_name("additional.py")
     extra.write_bytes(b"value = 2\n")
-    run("add", ".")
-    run("commit", "-m", "second patch")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "second patch")
     stage_changes(repo, desktop, backend, "2.3.1b3.post2")
     assert (backend / "qwenpaw/sample.py").read_bytes() == module.read_bytes()
     assert (
         backend / "qwenpaw/additional.py"
     ).read_bytes() == extra.read_bytes()
-    (console / "message.js").write_text("const answer = 42;")
-    run("commit", "-am", "console-only patch")
+    (repo / "console/message.js").write_text("const answer = 42;")
+    _git(repo, "commit", "-am", "console-only patch")
     stage_changes(repo, desktop, backend, "2.3.1b3.post3")
     assert not (backend / "qwenpaw/console/old.js").exists()
     assert (
         backend / "qwenpaw/console/assets/new.js"
     ).read_text() == "const answer = 42;"
     (repo / "requirements-desktop.lock").write_bytes(b"changed lock")
-    run("commit", "-am", "dependency change")
+    _git(repo, "commit", "-am", "dependency change")
     with pytest.raises(ValueError, match="dependency lock"):
         stage_changes(repo, desktop, backend, "2.3.1b3.post4")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -121,7 +122,10 @@ def test_signed_manifest_pointer_prevents_json_signature_mismatch(tmp_path):
         separators=(",", ":"),
     ).encode()
 
+    calls = []
+
     def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
         if request.url.path.endswith("current.json"):
             return httpx.Response(200, content=pointer)
         if request.url.path.endswith("manifest-run-1.json"):
@@ -139,10 +143,38 @@ def test_signed_manifest_pointer_prevents_json_signature_mismatch(tmp_path):
     )
     cache = tmp_path / ("relocated-user-" * 6) / ("managed-cache-" * 6)
     downloader = ComponentClient(updater, cache, client=client)
-    assert (
-        downloader.fetch_manifest("https://oss.example/current.json")["target"]
-        == "windows-x86_64"
+    url = "https://oss.example/current.json"
+    peer = ComponentClient(updater, cache, client=client)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(lambda c: c.fetch_manifest(url), (downloader, peer)),
+        )
+    assert all(result["target"] == "windows-x86_64" for result in results)
+    assert calls.count("/current.json") == 2
+    assert calls.count("/manifest-run-1.json") == 1
+    assert calls.count("/manifest-run-1.json.sig") == 1
+    calls.clear()
+    assert downloader.fetch_manifest(url)["target"] == "windows-x86_64"
+    assert calls == ["/current.json"]
+    saved = (
+        downloader.cache_root
+        / "manifests"
+        / pointer_payload["manifest_sha256"]
     )
+    for damaged in ("manifest.json", "manifest.json.sig"):
+        (saved / damaged).write_bytes(b"damaged")
+        calls.clear()
+        assert downloader.fetch_manifest(url)["target"] == "windows-x86_64"
+        assert calls == [
+            "/current.json",
+            "/manifest-run-1.json",
+            "/manifest-run-1.json.sig",
+        ]
+    bad_pointer = json.loads(pointer)
+    bad_pointer["release_id"] = "unverified"
+    pointer = json.dumps(bad_pointer).encode()
+    with pytest.raises(ComponentUpdateError):
+        downloader.fetch_manifest(url)
     downloader.close()
 
 

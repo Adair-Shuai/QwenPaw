@@ -106,14 +106,6 @@ permissions:
   actions: read
   contents: read
 
-concurrency:
-  # Only direct workflows that actually upload a pointer take the global
-  # promotion lock.  Reusable build-only calls use a run-local group so they
-  # cannot deadlock with the unified release workflow that invoked them.
-  group: ${{ inputs.upload_to_oss && 'oss-production-metadata' || format('component-build-{0}', github.run_id) }}
-  cancel-in-progress: false
-  queue: max
-
 jobs:
   prepare-source:
     runs-on: ubuntu-latest
@@ -152,6 +144,7 @@ jobs:
     env:
       SELECTED_COMPONENT: ${{ inputs.component_id != 'all' && inputs.component_id || '' }}
       COMPONENT_VERSION: ${{ inputs.component_version }}
+      RELEASE_VERSION: ${{ inputs.release_version }}
       COMPONENT_BASE_URL: ${{ vars.COMPONENT_BASE_URL || 'https://ugsci-download.oss-cn-beijing.aliyuncs.com' }}
       # This must stay byte-for-byte aligned with the trust root embedded in
       # src/qwenpaw/components/service.py. It prevents a mistyped/rotated
@@ -225,9 +218,27 @@ jobs:
           index = json.loads(Path(sys.argv[1]).read_bytes())
           latest = index["platforms"][platform]["latest"]
           version = Version(index["files"][latest]["version"])
+          if Version(os.environ["RELEASE_VERSION"]) != version:
+              raise SystemExit(f"Use the published {platform} desktop version {version}")
           tag = release_tag(str(version)) if version.pre else f"v{version}"
           print(f"tag={tag}")
           PY
+
+      - name: Validate the selected component against the signed baseline
+        if: inputs.upload_to_oss || env.SELECTED_COMPONENT != ''
+        env:
+          SOURCE_MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          set -euo pipefail
+          remote_pointer="${RUNNER_TEMP}/verified-desktop-pointer.json"
+          curl --fail --silent --show-error --retry 3 "$COMPONENT_BASE_URL/metadata/components/stable/${{ matrix.target }}.current.json" -o "$remote_pointer"
+          remote_manifest_key=$(python -c 'import json,sys; from urllib.parse import urlsplit; print(urlsplit(json.load(open(sys.argv[1]))["manifest_url"]).path.lstrip("/"))' "$remote_pointer")
+          remote_manifest="${RUNNER_TEMP}/${{ matrix.target }}.published-manifest.json"
+          curl --fail --silent --show-error --retry 3 "$COMPONENT_BASE_URL/${remote_manifest_key}" -o "$remote_manifest"
+          python .release-tools/scripts/pack-tauri/preflight_component_release.py \
+            --pointer "$remote_pointer" --manifest "$remote_manifest" --target '${{ matrix.target }}' \
+            --release-version "$RELEASE_VERSION" --component "$SELECTED_COMPONENT" \
+            --component-version "$COMPONENT_VERSION" --source-mode "$SOURCE_MODE"
 
       - name: Check out the advertised desktop sources
         if: inputs.upload_to_oss || env.SELECTED_COMPONENT != ''
@@ -349,7 +360,7 @@ jobs:
             --repo . --binaries desktop-component-source/binaries \
             --output component-staging \
             --target '${{ matrix.target }}' \
-            --version '${{ inputs.release_version }}'
+            --version "$RELEASE_VERSION"
           fi
           only=()
           if [ -n "$SELECTED_COMPONENT" ]; then only=(--only "$SELECTED_COMPONENT"); fi
@@ -357,7 +368,7 @@ jobs:
           python scripts/pack-tauri/stage_desktop_components.py "${only[@]}" \
             --binaries desktop-component-source/binaries \
             --output component-staging \
-            --fallback-version '${{ inputs.release_version }}'
+            --fallback-version "$RELEASE_VERSION"
 
       - name: Stage backend from the published platform layer
         if: steps.plan.outputs.mode == 'backend'
@@ -411,7 +422,7 @@ jobs:
             --base-url "$COMPONENT_BASE_URL" \
             --base-root component-base \
             --release-id "${{ inputs.release_id || format('{0}-{1}', github.run_id, github.run_attempt) }}" \
-            --release-version '${{ inputs.release_version }}' \
+            --release-version "$RELEASE_VERSION" \
             --release-sequence '${{ github.run_id }}' \
             --release-attempt '${{ github.run_attempt }}' \
             --history-input component-history/${{ matrix.target }}.history.json \
@@ -446,10 +457,7 @@ jobs:
           pointer="component-release/metadata/components/stable/${{ matrix.target }}.current.json"
           manifest=$(find component-release/metadata/components/stable -name '${{ matrix.target }}-*.json' ! -name '*.history.json' -type f -print -quit)
           remote_pointer="${RUNNER_TEMP}/verified-desktop-pointer.json"
-          curl --fail --silent --show-error --retry 3 "$COMPONENT_BASE_URL/metadata/components/stable/${{ matrix.target }}.current.json" -o "$remote_pointer"
-          remote_manifest_key=$(python -c 'import json,sys; from urllib.parse import urlsplit; print(urlsplit(json.load(open(sys.argv[1]))["manifest_url"]).path.lstrip("/"))' "$remote_pointer")
           remote_manifest="${RUNNER_TEMP}/${{ matrix.target }}.published-manifest.json"
-          curl --fail --silent --show-error --retry 3 "$COMPONENT_BASE_URL/${remote_manifest_key}" -o "$remote_manifest"
           python .release-tools/scripts/pack-tauri/check_component_pointer_promotion.py \
             --desktop-source .published-desktop --standalone-manifests "$manifest" "$remote_manifest" \
             --local "$pointer" --remote "$remote_pointer" --target '${{ matrix.target }}'
@@ -711,6 +719,12 @@ jobs:
           retention-days: 3
 
   promote-standalone:
+    # All prior OSS writes are immutable. Serialize the final baseline check,
+    # pointer changes and compensation with the other metadata writers.
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
     needs: [prepare-source, publish-components]
     if: always() && !cancelled() && inputs.upload_to_oss && needs.publish-components.result == 'success'
     runs-on: ubuntu-latest
@@ -760,18 +774,6 @@ jobs:
           fetch_live() {
             ossutil cp "$key" "$verify_file" --force >/dev/null
           }
-          for target in "${targets[@]}"; do
-            paths "$target"
-            python scripts/pack-tauri/check_component_pointer_promotion.py \
-              --local "$pointer" --remote "$previous" --target "$target"
-            fetch_live
-            if ! cmp -s "$previous" "$verify_file" && ! cmp -s "$pointer" "$verify_file"; then
-              echo "::error::Published baseline changed for $target; rebuild against the current manifest"; exit 1
-            fi
-            ossutil cp "$pointer" "$staged" --force --acl public-read
-            ossutil cp "$staged" "$verify_file" --force >/dev/null
-            cmp "$pointer" "$verify_file"
-          done
           compensate() {
             local status=$?
             trap - EXIT INT TERM
@@ -790,6 +792,18 @@ jobs:
           }
           trap compensate EXIT
           trap 'exit 1' INT TERM
+          for target in "${targets[@]}"; do
+            paths "$target"
+            python scripts/pack-tauri/check_component_pointer_promotion.py \
+              --local "$pointer" --remote "$previous" --target "$target"
+            fetch_live
+            if ! cmp -s "$previous" "$verify_file" && ! cmp -s "$pointer" "$verify_file"; then
+              echo "::error::Published baseline changed for $target; rebuild against the current manifest"; exit 1
+            fi
+            ossutil cp "$pointer" "$staged" --force --acl public-read
+            ossutil cp "$staged" "$verify_file" --force >/dev/null
+            cmp "$pointer" "$verify_file"
+          done
           for target in "${targets[@]}"; do
             paths "$target"
             fetch_live

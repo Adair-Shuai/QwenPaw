@@ -1589,3 +1589,18 @@ def test_replaced_and_legacy_pending_pins_are_released(tmp_path, monkeypatch):
         assert [p.name for p in (root / active).glob(".pending-*")] == [
             ".pending-unchanged",
         ]
+
+
+@pytest.mark.asyncio
+async def test_manual_check_exposes_deferred_core_requirement(monkeypatch):
+    from qwenpaw.app.routers import components
+
+    checked = SimpleNamespace(
+        check=lambda: [],
+        last_check_deferred=True,
+        client=SimpleNamespace(close=lambda: None),
+    )
+    monkeypatch.setattr(components, "configured_service", lambda: checked)
+    response = await components.check_component_updates()
+    assert response["enabled"] and response["deferred"]
+    assert not response["updates"]

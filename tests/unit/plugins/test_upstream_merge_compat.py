@@ -16,20 +16,13 @@ from qwenpaw.plugins.architecture import PluginManifest
 ROOT = Path(__file__).resolve().parents[3]
 MANIFESTS = sorted(
     [
-        path
-        for folder in (
-            "plugins/bundle",
-            "plugins/apps",
-            "plugins/hub",
-            "plugins/memory",
-            "plugins/tool",
-            "plugins/channel",
-            "plugins/middleware-demo",
-            "src/qwenpaw/plugins_bundle",
-        )
-        for path in (ROOT / folder).glob("*/plugin.json")
+        *(ROOT / "plugins").glob("*/*/plugin.json"),
+        *(ROOT / "src/qwenpaw/plugins_bundle").glob("*/plugin.json"),
     ],
 )
+
+# Local llama.cpp uses its versioned provider SDK contract.
+SDK_ONLY = ROOT / "plugins/provider/local-llamacpp/plugin.json"
 
 
 @pytest.mark.parametrize(
@@ -52,7 +45,13 @@ def test_shipped_plugin_accepts_current_core(path):
 )
 @pytest.mark.parametrize(
     "host,expected",
-    [("2.9.99", True), ("3.0.0", False), ("3.0.0b1", False)],
+    [
+        ("2.4.0b1", True),
+        ("2.4.0", True),
+        ("2.9.99", True),
+        ("3.0.0", False),
+        ("3.0.0b1", False),
+    ],
 )
 def test_shipped_plugins_keep_major_version_compatibility_boundary(
     monkeypatch,
@@ -64,6 +63,12 @@ def test_shipped_plugins_keep_major_version_compatibility_boundary(
     manifest = PluginManifest.from_dict(
         json.loads(path.read_text(encoding="utf-8")),
     )
+    if path == SDK_ONLY:
+        assert manifest.qwenpaw_version is None
+        sdk = json.loads(path.read_bytes())["sdk"]
+        assert sdk["version"] and "providers" in sdk["capabilities"]
+        assert check_plugin_version_compat(manifest)[0] is True
+        return
     assert manifest.qwenpaw_version.max == "3.0.0"
     assert check_plugin_version_compat(manifest)[0] is expected
 

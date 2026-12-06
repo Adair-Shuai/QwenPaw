@@ -194,6 +194,18 @@ describe("Header update entry", () => {
     expect(screen.queryByText("sidebar.updateModal.upToDate")).toBeNull();
   });
 
+  it("shows the required desktop update when component checks are deferred", async () => {
+    mocks.isDesktop = true;
+    mocks.desktop.refreshUpdates.mockResolvedValue({
+      ...componentRefreshResult(0),
+      componentsDeferred: true,
+    });
+    render(<AppBrand version="2.3.0" />);
+    fireEvent.click(updateEntryButton());
+    expect(await screen.findByText("pluginManager.coreUpdateRequired")).toBeVisible();
+    expect(screen.queryByText("sidebar.updateModal.upToDate")).toBeNull();
+  });
+
   it("uses the version as the only update entry", async () => {
     render(<AppBrand />);
 

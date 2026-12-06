@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 import re
 import tempfile
+import zipfile
 
 from packaging.version import Version
 
@@ -210,15 +211,57 @@ def preserve_candidate_data(updater, plan, destination, candidate):
     updater._prune_backups(backup)
 
 
+def _prepare_hot_candidate(service, manifest, plan, destination, temporary):
+    entry = manifest["components"][plan.component]
+    delta = next(
+        (d for d in entry.get("deltas", []) if d["from"] == plan.from_version),
+        None,
+    )
+    if (
+        plan.artifact_kind == "delta"
+        and delta
+        and delta["size"] < entry["full"]["size"]
+    ):
+        candidate = temporary / "delta"
+        try:
+            archive = service.client.download_artifact(
+                plan.artifact_url,
+                sha256=plan.artifact_sha256,
+                size=int(delta["size"]),
+                name=f"{plan.component}-{plan.target_version}-delta.zip",
+            )
+            service.updater.prepare_delta(
+                plan,
+                destination,
+                archive,
+                candidate,
+                expected_files=entry["files"],
+            )
+            return candidate
+        except (
+            OSError,
+            zipfile.BadZipFile,
+            ValueError,
+        ) as error:
+            logger.warning(
+                "Falling back to signed full update for %s: %s",
+                plan.component,
+                error,
+            )
+    full_plan, archive = _download_full(service, manifest, plan)
+    candidate = temporary / "candidate"
+    service.updater.prepare_full(
+        full_plan,
+        archive,
+        candidate,
+        expected_files=entry["files"],
+    )
+    return candidate
+
+
 async def _try_hot_update(service, manifest, plan, loader, destination):
     """Return a live result, or None when a fresh process is required."""
     component = plan.component
-    full_plan, archive = await asyncio.to_thread(
-        _download_full,
-        service,
-        manifest,
-        plan,
-    )
     temporary = Path(
         await asyncio.to_thread(
             tempfile.mkdtemp,
@@ -226,13 +269,13 @@ async def _try_hot_update(service, manifest, plan, loader, destination):
         ),
     )
     try:
-        candidate = temporary / "candidate"
-        await asyncio.to_thread(
-            service.updater.prepare_full,
-            full_plan,
-            archive,
-            candidate,
-            expected_files=manifest["components"][component]["files"],
+        candidate = await asyncio.to_thread(
+            _prepare_hot_candidate,
+            service,
+            manifest,
+            plan,
+            destination,
+            temporary,
         )
         async with loader.plugin_lifecycle(component):
             _, current = await asyncio.to_thread(
@@ -251,7 +294,7 @@ async def _try_hot_update(service, manifest, plan, loader, destination):
                 await asyncio.to_thread(
                     preserve_candidate_data,
                     service.updater,
-                    full_plan,
+                    plan,
                     destination,
                     candidate,
                 )

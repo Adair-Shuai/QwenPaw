@@ -605,6 +605,53 @@ async def test_stale_concurrent_update_does_not_downgrade_newer_version(
     assert versions == ["3.0.0", "3.0.0"]
 
 
+def _signed_delta_fixture(tmp_path, plugins, candidate, files, private):
+    import base64
+
+    from qwenpaw.components.update import _inventory
+
+    base = plugins / PLUGIN_ID
+    base_files = _inventory(base, ("data",))
+    delta_archive = tmp_path / "delta.zip"
+    with zipfile.ZipFile(delta_archive, "w") as bundle:
+        replaced = sorted(
+            name
+            for name in files.keys() & base_files.keys()
+            if files[name]["sha256"] != base_files[name]["sha256"]
+        )
+        added = sorted(set(files) - set(base_files))
+        bundle.writestr(
+            "delta.json",
+            json.dumps(
+                {
+                    "component": PLUGIN_ID,
+                    "base_version": "1.0.0",
+                    "target_version": "2.0.0",
+                    "base_files": base_files,
+                    "final_files": files,
+                    "add": added,
+                    "delete": sorted(set(base_files) - set(files)),
+                    "replace": replaced,
+                },
+            ),
+        )
+        for relative in replaced + added:
+            bundle.write(candidate / relative, "files/" + relative)
+    raw_delta = delta_archive.read_bytes()
+    deltas = [
+        {
+            "sha256": hashlib.sha256(raw_delta).hexdigest(),
+            "size": len(raw_delta),
+            "signature": base64.b64encode(
+                private.sign(raw_delta),
+            ).decode(),
+            "from": "1.0.0",
+            "url": "https://oss.example/delta.zip",
+        },
+    ]
+    return deltas, raw_delta
+
+
 def _signed_downloads(
     tmp_path,
     monkeypatch,
@@ -634,6 +681,9 @@ def _signed_downloads(
         ),
     ).decode()
     candidate = _source(tmp_path / "signed-candidate", "2.0.0", broken=broken)
+    if delta:
+        for root in (candidate, plugins / PLUGIN_ID):
+            (root / "unchanged.bin").write_bytes(bytes(8192))
     archive = tmp_path / "signed.zip"
     with zipfile.ZipFile(archive, "w") as bundle:
         for path in candidate.rglob("*"):
@@ -660,13 +710,13 @@ def _signed_downloads(
         },
     }
     if delta:
-        entry["deltas"] = [
-            {
-                **entry["full"],
-                "from": "1.0.0",
-                "url": "https://oss.example/delta.zip",
-            },
-        ]
+        entry["deltas"], raw_delta = _signed_delta_fixture(
+            tmp_path,
+            plugins,
+            candidate,
+            files,
+            private,
+        )
     manifest = {
         "schema_version": 1,
         "target": "windows-x86_64",
@@ -695,6 +745,8 @@ def _signed_downloads(
                 200,
                 content=base64.b64encode(private.sign(raw_manifest)),
             )
+        if request.url.path == "/delta.zip":
+            return httpx.Response(200, content=raw_delta)
         return httpx.Response(200, content=raw_archive)
 
     work = tmp_path / "work"
@@ -770,12 +822,17 @@ async def test_signed_plugin_hot_update_preserves_data_and_enable_intent(
         install_dir=plugins,
         config={"enabled": enabled},
     )
-    service, _calls, _online = _signed_downloads(
+    service, calls, _online = _signed_downloads(
         tmp_path,
         monkeypatch,
         plugins,
+        delta=True,
     )
+    if not enabled:
+        (installed / "main.py").write_text("# local base change")
     result = await update_component(PLUGIN_ID, loader, service=service)
+    assert "/delta.zip" in calls
+    assert ("/signed.zip" in calls) is (not enabled)
     assert result["updated"] is True and result["queued"] is False
     assert result["loaded"] is enabled
     assert (
@@ -1400,6 +1457,12 @@ async def test_catalog_auto_update_installs_only_highest_compatible_entry(
             },
         )
 
+    entries.extend(
+        [
+            None,
+            {"plugin_id": PLUGIN_ID, "version": "9.0", "install_url": None},
+        ],
+    )
     # An incomplete row must not prevent valid upgrades in this run.
     entries.insert(
         1,
@@ -1453,7 +1516,7 @@ async def test_market_background_update_uses_catalog_version_and_digest(
     monkeypatch.setattr(
         router,
         "search_market_plugins",
-        AsyncMock(return_value={"data": {"plugins": [row]}}),
+        AsyncMock(return_value={"data": {"plugins": [None, {"id": []}, row]}}),
     )
     await updater._update_market({"fixture": plugin}, set())
     replace.assert_awaited_once_with(

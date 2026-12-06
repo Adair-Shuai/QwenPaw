@@ -1009,7 +1009,7 @@ def test_desktop_fingerprint_uses_input_list_from_published_tag(tmp_path):
     )
 
 
-def test_standalone_release_preserves_signed_baseline_and_rejects_identity_conflicts(
+def test_standalone_release_preserves_signed_baseline_and_rejects_identity_conflicts(  # noqa: E501
     tmp_path,
 ):
     from merge_standalone_release import merge_release
@@ -1036,8 +1036,8 @@ def test_standalone_release_preserves_signed_baseline_and_rejects_identity_confl
                             "version": version,
                             "install_scope": "desktop-runtime",
                             "preserve": [],
-                        }
-                    )
+                        },
+                    ),
                 )
                 (plugin / "package.py").write_text("value = " + repr(label))
                 continue
@@ -1047,8 +1047,8 @@ def test_standalone_release_preserves_signed_baseline_and_rejects_identity_confl
                         "id": name,
                         "version": version,
                         "entry": {"backend": "plugin.py"},
-                    }
-                )
+                    },
+                ),
             )
             (plugin / "plugin.py").write_text("value = " + repr(label))
         manifest = builder.build_release(
@@ -1105,7 +1105,9 @@ def test_standalone_release_preserves_signed_baseline_and_rejects_identity_confl
         with pytest.raises(ValueError, match=error):
             merge(staged, pointer, "alpha")
     deps, dep_pointer = build(
-        "deps", {"python-packages": "0+sha.aaaaaaaaaaaaaaaa"}, 12
+        "deps",
+        {"python-packages": "0+sha.aaaaaaaaaaaaaaaa"},
+        12,
     )
     merge(deps, dep_pointer, "python-packages")
     merged_deps = json.loads(deps.read_bytes())["components"]
@@ -1139,7 +1141,8 @@ def test_standalone_release_preserves_signed_baseline_and_rejects_identity_confl
             == hashlib.sha256(path.read_bytes()).hexdigest()
         )
         key.public_key().verify(
-            base64.b64decode(signed[field + "_signature"]), path.read_bytes()
+            base64.b64decode(signed[field + "_signature"]),
+            path.read_bytes(),
         )
     assert (
         json.loads(history.read_bytes())["releases"][0]["manifest_sha256"]
@@ -1153,13 +1156,9 @@ def test_standalone_release_preserves_signed_baseline_and_rejects_identity_confl
     )
 
 
-def test_core_release_preserves_previously_signed_optional_apps_and_rejects_plugin_regression(
-    tmp_path, monkeypatch
-):
-    import reconcile_core_manifest as reconcile
+@pytest.fixture(name="core_release_builder")
+def make_core_release_builder(tmp_path, monkeypatch):
     from build_component_release import build_release
-    from merge_component_history import _verify_history
-    from check_component_pointer_promotion import _load_verified
 
     private = Ed25519PrivateKey.generate()
     secret = base64.b64encode(private.private_bytes_raw()).decode()
@@ -1182,8 +1181,8 @@ def test_core_release_preserves_previously_signed_optional_apps_and_rejects_plug
                         "version": version,
                         "type": kind,
                         "entry": {"backend": "plugin.py"},
-                    }
-                )
+                    },
+                ),
             )
             (folder / "plugin.py").write_text("VERSION = " + repr(version))
         manifest = build_release(
@@ -1202,14 +1201,40 @@ def test_core_release_preserves_previously_signed_optional_apps_and_rejects_plug
         )
         return manifest, manifest.with_name(target + ".current.json")
 
+    return build, target, base, secret, private
+
+
+# The release inventory references this test by its full name.
+# pylint: disable-next=line-too-long
+def test_core_release_preserves_previously_signed_optional_apps_and_rejects_plugin_regression(  # noqa: E501
+    tmp_path,
+    core_release_builder,
+    monkeypatch,
+):
+    import reconcile_core_manifest as reconcile
+    from merge_component_history import _verify_history
+    from check_component_pointer_promotion import _load_verified
+
+    build, target, base, secret, private = core_release_builder
     old_manifest, remote = build(1, "2.0", with_app=True)
     published = json.loads(old_manifest.read_bytes())
     # A signed legacy rule can contain a trailing slash.
     published["components"]["sample-app"]["preserve"] = ["data/"]
     from merge_standalone_release import resign_manifest
-    resign_manifest(old_manifest, remote, published, json.loads(remote.read_bytes()), secret, target, 10)
+
+    resign_manifest(
+        old_manifest,
+        remote,
+        published,
+        json.loads(remote.read_bytes()),
+        secret,
+        target,
+        10,
+    )
     monkeypatch.setattr(
-        reconcile, "_get", lambda url: old_manifest.read_bytes()
+        reconcile,
+        "_get",
+        lambda url: old_manifest.read_bytes(),
     )
     candidate, pointer = build(2, "1.9")
     before = pointer.read_bytes()
@@ -1230,12 +1255,126 @@ def test_core_release_preserves_previously_signed_optional_apps_and_rejects_plug
     }
     history = candidate.with_name(f"{target}-release-3.history.json")
     entries = _verify_history(
-        bound, history, history.with_suffix(".json.sig"), private
+        bound,
+        history,
+        history.with_suffix(".json.sig"),
+        private,
     )
     assert (
         entries["releases"][0]["manifest_sha256"] == bound["manifest_sha256"]
     )
     assert not list((tmp_path / "release3").glob("artifacts/**/sample-app"))
+    monkeypatch.setattr(
+        reconcile,
+        "_get",
+        lambda url: old_manifest.read_bytes(),
+    )
     old_manifest.write_text("{}")
     with pytest.raises(ValueError, match="signed pointer"):
         reconcile.reconcile_core(pointer, remote, target, base, secret)
+
+
+def test_core_rebases_metadata_on_live_history(
+    core_release_builder,
+    tmp_path,
+    monkeypatch,
+):
+    import reconcile_core_manifest as reconcile
+    from merge_component_history import _verify_history
+    from check_component_pointer_promotion import _load_verified
+
+    build, target, base, secret, private = core_release_builder
+    old_manifest, remote = build(1, "2.0", with_app=True)
+    published = json.loads(old_manifest.read_bytes())
+    # A concurrent independent release carries a signed app absent from a
+    # fresh core build's artifacts and its history. Promotion discovers it.
+    fresh, pending = build(6, "2.2")
+    built_pointer = pending.read_bytes()
+
+    def serve_published(url):
+        return (old_manifest.parent / url.rsplit("/", 1)[-1]).read_bytes()
+
+    monkeypatch.setattr(reconcile, "_get", serve_published)
+    reconcile.reconcile_core(
+        pending,
+        remote,
+        target,
+        base,
+        secret,
+        rebase=True,
+    )
+    live_pointer = _load_verified(pending, private, target)
+    published_path = (
+        fresh.parent / live_pointer["manifest_url"].rsplit("/", 1)[-1]
+    )
+    merged = reconcile.manifest_bytes(
+        published_path.read_bytes(),
+        live_pointer,
+        private,
+    )
+    assert (
+        merged["components"]["sample-app"]
+        == published["components"]["sample-app"]
+    )
+    history_path = published_path.with_suffix(".history.json")
+    chain = _verify_history(
+        live_pointer,
+        history_path,
+        history_path.with_suffix(".json.sig"),
+        private,
+    )
+    assert [e["manifest_sha256"] for e in chain["releases"]] == [
+        live_pointer["manifest_sha256"],
+        json.loads(remote.read_bytes())["manifest_sha256"],
+    ]
+    # Replay the exact prepared artifact after promotion or a pointer rollback.
+    promoted = tmp_path / "promoted.json"
+    promoted.write_bytes(pending.read_bytes())
+    pending.write_bytes(built_pointer)
+    monkeypatch.setattr(
+        reconcile,
+        "_get",
+        lambda url: (fresh.parent / url.rsplit("/", 1)[-1]).read_bytes(),
+    )
+    reconcile.reconcile_core(
+        pending,
+        promoted,
+        target,
+        base,
+        secret,
+        rebase=True,
+    )
+    assert pending.read_bytes() == promoted.read_bytes()
+    # An immutable upload from a failed transaction may already exist. A
+    # retry against the next signed parent must leave those objects untouched.
+    first_history = history_path.read_bytes()
+    next_manifest, next_pointer = build(5, "2.1", with_app=True)
+    pending.write_bytes(built_pointer)
+    monkeypatch.setattr(
+        reconcile,
+        "_get",
+        lambda url: (
+            next_manifest.parent / url.rsplit("/", 1)[-1]
+        ).read_bytes(),
+    )
+    reconcile.reconcile_core(
+        pending,
+        next_pointer,
+        target,
+        base,
+        secret,
+        rebase=True,
+    )
+    next_bound = _load_verified(pending, private, target)
+    assert next_bound["history_url"] != live_pointer["history_url"]
+    assert history_path.read_bytes() == first_history
+    next_history = fresh.parent / next_bound["history_url"].rsplit("/", 1)[-1]
+    assert (
+        _verify_history(
+            next_bound,
+            next_history,
+            next_history.with_suffix(".json.sig"),
+            private,
+        )["releases"][1]["manifest_sha256"]
+        == json.loads(next_pointer.read_bytes())["manifest_sha256"]
+    )

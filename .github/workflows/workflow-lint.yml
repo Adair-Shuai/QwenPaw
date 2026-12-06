@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - '.github/workflows/**'
+      - '.github/actions/**/action.yml'
       - '.github/actionlint.yaml'
   push:
     branches: [main, master, dev, develop]
     paths:
       - '.github/workflows/**'
+      - '.github/actions/**/action.yml'
       - '.github/actionlint.yaml'
   workflow_dispatch:
 

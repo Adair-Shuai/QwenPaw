@@ -752,9 +752,6 @@ jobs:
     permissions:
       actions: read
       contents: read
-    concurrency:
-      group: component-pointer-promotion
-      cancel-in-progress: false
     env:
       OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
       COMPONENT_BASE_URL: ${{ vars.COMPONENT_BASE_URL || 'https://ugsci-download.oss-cn-beijing.aliyuncs.com' }}
@@ -803,26 +800,7 @@ jobs:
           unzip -q ossutil-v1.7.18-linux-amd64.zip
           sudo install ossutil-v1.7.18-linux-amd64/ossutil64 /usr/local/bin/ossutil
           ossutil config -e '${{ secrets.OSS_ENDPOINT }}' -i '${{ secrets.OSS_ACCESS_KEY_ID }}' -k '${{ secrets.OSS_ACCESS_KEY_SECRET }}' -L CH
-      - name: Preserve signed independent releases in core metadata
-        if: ${{ !inputs.dry_run }}
-        env:
-          COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          for target in windows-x86_64 macos-aarch64; do
-            key="metadata/components/stable/${target}.current.json"
-            remote="$RUNNER_TEMP/${target}.prior-pointer.json"
-            if status=$(ossutil stat "oss://${OSS_BUCKET}/$key" 2>&1); then
-              ossutil cp "oss://${OSS_BUCKET}/$key" "$remote"
-              python scripts/pack-tauri/reconcile_core_manifest.py --target "$target" \
-                --base-url "$COMPONENT_BASE_URL" --pointer "component-release/$key" --remote-pointer "$remote"
-            elif ! grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$status"; then
-              echo "$status" >&2
-              exit 1
-            fi
-          done
-
-      - name: Upload immutable component artifacts and manifests
+      - name: Upload verified immutable component packages
         if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
@@ -849,22 +827,12 @@ jobs:
             relative="${file#component-release/}"
             publish_immutable "$file" "oss://${OSS_BUCKET}/${relative}" "artifact ${relative}"
           done < <(find component-release/artifacts -type f)
-          while IFS= read -r manifest; do
-            base="$(basename "$manifest")"
-            manifest_uri="oss://${OSS_BUCKET}/metadata/components/stable/${base}"
-            manifest_sig_uri="${manifest_uri}.sig"
-            publish_immutable "$manifest" "$manifest_uri" "manifest ${base}"
-            publish_immutable "${manifest}.sig" "$manifest_sig_uri" "signature ${base}.sig"
-          done < <(find component-release/metadata/components/stable -maxdepth 1 -type f -name '*-*.json' ! -name '*.current.json' ! -name '*.history.json' -print)
       - name: Upload prepared component promotion metadata
         if: ${{ !inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
           name: component-promotion-metadata
-          path: |
-            component-release/metadata/components/stable/*.current.json
-            component-release/metadata/components/stable/*.history.json
-            component-release/metadata/components/stable/*.history.json.sig
+          path: component-release/metadata/components/stable/
           if-no-files-found: error
 
   # Release-time full regression gate against the exact release workflow SHA.
@@ -951,6 +919,7 @@ jobs:
       contents: read
     concurrency: *metadata_writer
     env:
+      COMPONENT_BASE_URL: ${{ vars.COMPONENT_BASE_URL || 'https://ugsci-download.oss-cn-beijing.aliyuncs.com' }}
       OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
       COMPONENT_SIGNING_PUBLIC_KEY: T0VO6V4iNHzSxU3eV68N4nifjq2CqtDfMO0QPtH72mw=
     steps:
@@ -988,21 +957,6 @@ jobs:
           mapfile -t component_pointers < <(find promotion/components -type f -name '*.current.json' | sort)
           test "${#component_pointers[@]}" -eq 2
 
-          read_remote_or_default() {
-            local key="$1" output="$2" fallback="$3"
-            local uri="oss://${OSS_BUCKET}/${key}"
-            local stat_output
-            if stat_output="$(ossutil stat "$uri" 2>&1)"; then
-              ossutil cp "$uri" "$output" >/dev/null
-            elif grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$stat_output"; then
-              printf '%s\n' "$fallback" > "$output"
-            else
-              echo "$stat_output" >&2
-              echo "ERROR: could not read current metadata: $key" >&2
-              exit 1
-            fi
-          }
-
           publish_immutable() {
             local file="$1" uri="$2" label="$3"
             local remote_dir="$(mktemp -d)"
@@ -1030,11 +984,10 @@ jobs:
             pointer_uri="oss://${OSS_BUCKET}/metadata/components/stable/${base}"
             if pointer_stat="$(ossutil stat "$pointer_uri" 2>&1)"; then
               ossutil cp "$pointer_uri" "$remote_pointer" >/dev/null
-              remote_exists=true
-              python scripts/pack-tauri/check_component_pointer_promotion.py \
-                --local "$pointer" --remote "$remote_pointer" --target "$target"
+              python scripts/pack-tauri/reconcile_core_manifest.py --rebase \
+                --target "$target" --base-url "$COMPONENT_BASE_URL" \
+                --pointer "$pointer" --remote-pointer "$remote_pointer"
             elif grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$pointer_stat"; then
-              remote_exists=false
               python scripts/pack-tauri/check_component_pointer_promotion.py \
                 --local "$pointer" --target "$target"
             else
@@ -1042,27 +995,11 @@ jobs:
               echo "ERROR: could not read current component pointer: $base" >&2
               exit 1
             fi
-            history=$(find promotion/components -type f -name "${target}-*.history.json" -print -quit)
-            test -s "$history"
-            test -s "${history}.sig"
-            if [[ "$remote_exists" == true ]]; then
-              remote_history_url=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("history_url", ""))' "$remote_pointer")
-              if [[ -n "$remote_history_url" ]]; then
-                remote_history_key=$(python -c 'from urllib.parse import urlparse; import sys; print(urlparse(sys.argv[1]).path.lstrip("/"))' "$remote_history_url")
-                remote_history="${RUNNER_TEMP}/${target}.remote-history.json"
-                remote_history_sig="${RUNNER_TEMP}/${target}.remote-history.json.sig"
-                ossutil cp "oss://${OSS_BUCKET}/${remote_history_key}" "$remote_history" >/dev/null
-                ossutil cp "oss://${OSS_BUCKET}/${remote_history_key}.sig" "$remote_history_sig" >/dev/null
-                python scripts/pack-tauri/merge_component_history.py \
-                  --local-pointer "$pointer" \
-                  --local-history "$history" \
-                  --local-history-signature "${history}.sig" \
-                  --remote-pointer "$remote_pointer" \
-                  --remote-history "$remote_history" \
-                  --remote-history-signature "$remote_history_sig" \
-                  --target "$target" --limit 10 --require-current-base
-              fi
-            fi
+            release_id=$(python -c 'import json,re,sys; value=json.load(open(sys.argv[1]))["release_id"]; assert re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", value); print(value)' "$pointer")
+            manifest="$(dirname "$pointer")/${target}-${release_id}.json"
+            history="${manifest%.json}.history.json"
+            publish_immutable "$manifest" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$manifest")" "manifest $(basename "$manifest")"
+            publish_immutable "${manifest}.sig" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$manifest").sig" "manifest signature $(basename "$manifest").sig"
             publish_immutable "$history" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$history")" "history $(basename "$history")"
             publish_immutable "${history}.sig" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$history").sig" "history signature $(basename "$history").sig"
           done

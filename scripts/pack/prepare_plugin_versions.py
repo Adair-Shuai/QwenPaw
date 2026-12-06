@@ -40,7 +40,8 @@ def oss_sdk(arguments: list[str]) -> subprocess.CompletedProcess:
     )
     try:
         if operation == "stat":
-            bucket.head_object(parsed.path.lstrip("/"))
+            if not bucket.object_exists(parsed.path.lstrip("/")):
+                return subprocess.CompletedProcess(arguments, 1, "", "NoSuchKey")
         elif operation == "cp" and len(destination) == 1:
             bucket.get_object_to_file(parsed.path.lstrip("/"), destination[0])
         else:
@@ -179,31 +180,113 @@ def rebuild_frontend(repo: Path, identifier: str) -> None:
             )
 
 
-def commit_versions(
-    repo: Path, changes: list[Path], branch: str | None
+def _git(repo: Path, *args: str) -> bytes:
+    return subprocess.check_output(["git", *args], cwd=repo)
+
+
+def _require_independent_versions(
+    repo: Path,
+    base: str,
+    tip: str,
+    selected: set[str],
 ) -> None:
-    """Record the prepared package version and push without rewriting history."""
-    subprocess.run(
-        ["git", "add", "--", *(str(path) for path in changes)],
-        cwd=repo,
-        check=True,
+    rebuild = (
+        "release branch changed; rebuild the selected extension from its latest commit"
     )
-    subprocess.run(
-        [
-            "git",
-            "commit",
-            "-m",
-            "chore: advance changed extension release versions",
-        ],
-        cwd=repo,
-        check=True,
-    )
-    if branch:
+    if subprocess.run(
+        ["git", "merge-base", "--is-ancestor", base, tip],
+        cwd=repo, check=False,
+    ).returncode:
+        raise ValueError(rebuild)
+    changes = _git(
+        repo,
+        "diff",
+        "--raw",
+        "-z",
+        "--no-renames",
+        "--ignore-submodules=none",
+        base,
+        tip,
+    ).split(b"\0")
+    if changes == [b""]:
+        raise ValueError(f"{rebuild}: no independent version increment")
+    for metadata, raw_path in zip(changes[::2], changes[1::2]):
+        path = os.fsdecode(raw_path)
+        if not re.fullmatch(
+            r"(?:plugins/[^/]+/[^/]+|src/qwenpaw/plugins_bundle/[^/]+)/plugin\.json",
+            path,
+        ) or not re.fullmatch(rb":100644 100644 [a-f0-9]+ [a-f0-9]+ M", metadata):
+            raise ValueError(f"{rebuild}: {path}")
+        try:
+            before, after = [
+                json.loads(_git(repo, "show", f"{commit}:{path}"))
+                for commit in (base, tip)
+            ]
+            if not isinstance(before, dict) or not isinstance(after, dict):
+                raise ValueError("manifest must be an object")
+            old_version = Version(before.pop("version"))
+            new_version = Version(after.pop("version"))
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f"{rebuild}: invalid manifest {path}") from exc
+        if (
+            not isinstance(before.get("id"), str)
+            or before["id"] in selected
+            or json.dumps(before, sort_keys=True) != json.dumps(after, sort_keys=True)
+            or new_version <= old_version
+        ):
+            raise ValueError(f"{rebuild}: conflicting manifest {path}")
+
+
+def commit_versions(
+    repo: Path,
+    changes: list[Path],
+    branch: str | None,
+    selected: set[str],
+) -> None:
+    """Carry independent manifest bumps forward without changing the built target."""
+    base = _git(repo, "rev-parse", "HEAD").decode().strip()
+    if changes:
         subprocess.run(
-            ["git", "push", "origin", f"HEAD:refs/heads/{branch}"],
+            [
+                "git",
+                "commit",
+                "--only",
+                "-m",
+                "chore: advance changed extension release versions",
+                "--",
+                *(str(path) for path in changes),
+            ],
             cwd=repo,
             check=True,
         )
+    if not branch:
+        return
+    ref = f"refs/heads/{branch}"
+    _git(repo, "fetch", "--no-tags", "origin", ref)
+    tip = _git(repo, "rev-parse", "FETCH_HEAD").decode().strip()
+    for attempt in range(4):
+        if base != tip:
+            _require_independent_versions(repo, base, tip, selected)
+            _git(repo, "merge", "--no-edit", tip)
+        push = subprocess.run(["git", "push", "origin", f"HEAD:{ref}"], cwd=repo, check=False)
+        if push.returncode == 0:
+            return
+        # A failed transport can also mean the server accepted our push.
+        base = tip
+        _git(repo, "fetch", "--no-tags", "origin", ref)
+        tip = _git(repo, "rev-parse", "FETCH_HEAD").decode().strip()
+        head = _git(repo, "rev-parse", "HEAD").decode().strip()
+        if tip == head:
+            return
+        if tip == base or attempt == 3:
+            push.check_returncode()
+        if (
+            subprocess.run(
+                ["git", "merge-base", "--is-ancestor", head, tip], cwd=repo, check=False
+            ).returncode
+            == 0
+        ):
+            base = head
 
 
 def main():
@@ -212,6 +295,7 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--dist", type=Path, required=True)
     parser.add_argument("--index", type=Path)
+    parser.add_argument("--save-baseline", type=Path)
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--commit", action="store_true")
     parser.add_argument("--sdk", action="store_true")
@@ -227,8 +311,15 @@ def main():
         _oss = oss_sdk
     if args.index:
         remote = json.loads(args.index.read_text("utf-8"))
+    elif args.sdk:
+        from check_plugin_versions import CatalogStore
+
+        raw = CatalogStore(args.bucket).read("metadata/plugins/index.json")
+        remote = {} if raw is None else json.loads(raw)
     else:
         remote = read_catalog(args.bucket)
+    if args.save_baseline:
+        args.save_baseline.write_text(json.dumps(remote), encoding="utf-8")
     remote["_bucket"] = args.bucket
     original_index = json.loads((args.dist / "index.json").read_text("utf-8"))
     identifiers = sorted(
@@ -268,8 +359,8 @@ def main():
             check=True,
         )
         artifact_plan(args.dist, expected_ids=set(identifiers))
-    if args.commit and changes:
-        commit_versions(args.repo, changes, args.branch)
+    if args.commit and (changes or args.branch):
+        commit_versions(args.repo, changes, args.branch, set(identifiers))
 
 
 if __name__ == "__main__":

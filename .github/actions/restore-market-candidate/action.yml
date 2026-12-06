@@ -1,0 +1,36 @@
+name: Verify prepared market candidate
+description: Verify candidate bytes and the latest version for the selected extension under the production lock.
+inputs:
+  root:
+    description: Destination directory
+    required: true
+  artifact-id:
+    description: Prepared artifact ID
+    required: true
+  index-sha:
+    description: Expected prepared index digest
+    required: true
+  plugin-id:
+    description: Expected extension ID
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+    - uses: actions/download-artifact@v4
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        path: ${{ inputs.root }}
+        merge-multiple: true
+    - shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        INDEX_SHA: ${{ inputs.index-sha }}
+        EXPECT_ID: ${{ inputs.plugin-id }}
+      run: |
+        set -euo pipefail
+        echo "$INDEX_SHA  $ROOT/index.json" | sha256sum --check --status
+        python -m pip install 'oss2==2.19.1' packaging cryptography
+        python scripts/pack/upload_plugin_artifacts.py --root "$ROOT" --expect-id "$EXPECT_ID" --bucket "$OSS_BUCKET" --check --current-catalog
