@@ -257,8 +257,9 @@ def test_linux_native_window_required_before_web_checks(
     )
     monkeypatch.setattr(sys, "argv", ["verify_tauri_linux.py"])
     calls = []
+    browser_env = {}
 
-    def http(method, url, body, timeout):
+    def http(method, url, body, _timeout):
         calls.append((method, url))
         if method == "DELETE" and close_hangs:
             # urllib raises socket timeouts unwrapped, not as RuntimeError.
@@ -283,8 +284,15 @@ def test_linux_native_window_required_before_web_checks(
         return json.dumps({"value": value})
 
     class Driver:
-        def __init__(self, *args, **kwargs):
-            pass
+        def __init__(self, _command, *, env, stdout, stderr):
+            browser_env.update(env)
+            assert not stdout.closed and not stderr.closed
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
 
         def poll(self):
             return None
@@ -292,11 +300,18 @@ def test_linux_native_window_required_before_web_checks(
         def terminate(self):
             calls.append("terminated")
 
-        def wait(self, **kwargs):
+        def wait(self, *, timeout):
+            assert timeout > 0
             return 0
 
     def web_checks(*args, **kwargs):
         calls.append("web checks")
+        report_path = browser_env["QWENPAW_UI_VERIFY_REPORT_PATH"]
+        nonce = browser_env["QWENPAW_UI_VERIFY_NONCE"]
+        assert report_path == str(tmp_path / "qwenpaw-native-ui-report.json")
+        assert re.fullmatch(r"[0-9a-f]{32}", nonce)
+        assert kwargs["env"]["QWENPAW_UI_VERIFY_REPORT_PATH"] == report_path
+        assert kwargs["env"]["QWENPAW_UI_VERIFY_NONCE"] == nonce
         return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(verifier, "_http", http)
@@ -857,8 +872,6 @@ def test_download_base_artifacts_verifies_only_unreplaced_platforms(
 ):
     """Execute the download helper and real checksum/ZIP verifier."""
     import hashlib
-    import io
-    import shutil
     import zipfile
 
     fixtures = tmp_path / "fixtures"
@@ -963,7 +976,6 @@ def test_fork_beta_promotion_retains_checked_desktop_manifest(
 ):
     """Execute the real manifest gate without running upload commands."""
     import shlex
-    import shutil
 
     workflow = _load_workflow("desktop-promote.yml")
     steps = workflow["jobs"]["promote-oss"]["steps"]
