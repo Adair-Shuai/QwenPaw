@@ -115,6 +115,10 @@ def main() -> None:
     catalog_key = "metadata/plugins/index.json"
     old_bytes = bucket.get_object(catalog_key).read()
     old = json.loads(old_bytes)
+    from catalog_store import promote_app_catalog
+    from market_compatibility import bucket_window, market_row
+
+    market_entry = market_row(entry, bucket_window(old, bucket))
     assert (
         isinstance(old.get("files"), dict) and old["files"]
     ), "Existing catalog must be valid and non-empty"
@@ -143,7 +147,7 @@ def main() -> None:
             old["files"][file_id]["sha256"] == digest
         ), "Version already exists with a different digest"
     merged = copy.deepcopy(old)
-    merged["files"][file_id] = entry
+    merged["files"][file_id] = market_entry
     versions = (
         merged.setdefault("platforms", {})
         .setdefault("apps", {})
@@ -157,21 +161,7 @@ def main() -> None:
             assert merged["files"][existing_id] == existing
     merged_bytes = json.dumps(merged, ensure_ascii=False, indent=2).encode("utf-8")
     (root / "catalog-after.json").write_bytes(merged_bytes)
-    assert (
-        bucket.get_object(catalog_key).read() == old_bytes
-    ), "Catalog changed concurrently; abort promotion"
-    bucket.put_object(
-        catalog_key,
-        merged_bytes,
-        headers={
-            "x-oss-object-acl": "public-read",
-            "Content-Type": "application/json; charset=utf-8",
-            "Cache-Control": "public, max-age=60, must-revalidate",
-        },
-    )
-    assert (
-        bucket.get_object(catalog_key).read() == merged_bytes
-    ), "Catalog readback mismatch"
+    promote_app_catalog(bucket, catalog_key, old_bytes, merged_bytes)
     report = {
         "status": "published",
         "plugin_id": entry["plugin_id"],

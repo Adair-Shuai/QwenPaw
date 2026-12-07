@@ -30,6 +30,8 @@ SUITES = (
     "tests/unit/tauri/test_plugin_payload_completeness.py",
     "tests/unit/app/test_desktop_update_manifest.py",
     "tests/unit/verify/test_release_workflow_safety.py",
+    "tests/unit/verify/test_app_market_catalog_recovery.py",
+    "tests/unit/verify/test_market_publication_window.py",
     "tests/unit/verify/test_unit_sharding.py",
     "tests/unit/tauri/test_stage_officecli.py",
     "tests/unit/tauri/test_ugsci_release_data.py",
@@ -251,6 +253,13 @@ REQUIRED_CASES = {
     },
     "tests/unit/tauri/test_component_updater.py": {
         "test_directory_candidate_snapshot_is_isolated",
+    },
+    "tests/unit/verify/test_app_market_catalog_recovery.py": {
+        "test_market_application_archive_and_scoped_catalog",
+    },
+    "tests/unit/verify/test_market_publication_window.py": {
+        "test_market_workflow_merges_only_candidate",
+        "test_market_refresh_restores_bytes_and_advances_two_versions",
     },
     "tests/unit/verify/test_release_workflow_safety.py": {
         "test_release_job_conditions_handle_resume_and_skipped_uploads",

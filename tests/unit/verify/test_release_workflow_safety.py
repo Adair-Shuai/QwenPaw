@@ -1202,14 +1202,22 @@ def test_pointer_post_check_is_polarity_aware() -> None:
 def test_creator_release_uses_parameterized_oss_bucket() -> None:
     creator = _workflow("creator-release.yml")
     assert "OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}" in creator
-    assert "oss://${OSS_BUCKET}/" in creator
+    for command in ("upload_plugin_artifacts.py", "publish_plugin_indexes.py"):
+        lines = [line for line in creator.splitlines() if command in line]
+        assert lines and all(
+            '--bucket "$OSS_BUCKET"' in line for line in lines
+        )
     assert "oss://ugsci-download/" not in creator
 
 
 def test_uproject_release_uses_parameterized_oss_bucket() -> None:
     workflow = _workflow("uproject-release.yml")
     assert "OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}" in workflow
-    assert "oss://${OSS_BUCKET}/" in workflow
+    for command in ("upload_plugin_artifacts.py", "publish_plugin_indexes.py"):
+        lines = [line for line in workflow.splitlines() if command in line]
+        assert lines and all(
+            '--bucket "$OSS_BUCKET"' in line for line in lines
+        )
     assert "oss://ugsci-download/" not in workflow
     assert '--only "${PLUGIN_ID}"' in workflow
     assert "ui/index.js" in workflow

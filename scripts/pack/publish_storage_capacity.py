@@ -87,7 +87,7 @@ def verify_app(archive, entry):
     return payload
 
 
-def merge_catalog(old, new):
+def merge_catalog(old, new, *, window=None):
     if not isinstance(old.get("files"), dict) or not old["files"]:
         raise ValueError("Existing catalog must be valid and non-empty")
     if len(new.get("files", {})) != 1:
@@ -96,6 +96,12 @@ def merge_catalog(old, new):
     if entry["plugin_id"] != APP:
         raise ValueError("Wrong catalog application")
     existing = old["files"].get(file_id)
+    if window:
+        from market_compatibility import market_row
+
+        entry = market_row(entry, window)
+        if existing is not None:
+            existing = market_row(existing, window)
     if existing is not None and {
         k: v for k, v in existing.items() if k != "updated_at"
     } != {k: v for k, v in entry.items() if k != "updated_at"}:
@@ -409,7 +415,12 @@ def main():
     release_id = f"storage-capacity-{entry['version']}-{sequence}-{attempt}"
     catalog_key = "metadata/plugins/index.json"
     old = bucket.get_object(catalog_key).read()
-    merged = canonical_json(merge_catalog(json.loads(old), new))
+    from market_compatibility import bucket_window
+
+    catalog = json.loads(old)
+    merged = canonical_json(
+        merge_catalog(catalog, new, window=bucket_window(catalog, bucket))
+    )
     (root / "catalog-before.json").write_bytes(old)
     (root / "catalog-after.json").write_bytes(merged)
     updates = []

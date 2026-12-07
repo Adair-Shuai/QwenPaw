@@ -1,0 +1,36 @@
+name: Refresh marketplace desktop compatibility
+
+on:
+  workflow_run:
+    workflows: ["Release Core (build, verify, resume)", "Desktop Promote (reusable)"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install packaging 'oss2==2.19.1'
+      - name: Refresh the published catalog and verify the uploaded bytes
+        env:
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: python scripts/pack/publish_plugin_indexes.py --refresh-desktop-window --bucket "$OSS_BUCKET"
