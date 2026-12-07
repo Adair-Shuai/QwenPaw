@@ -30,12 +30,48 @@ def patch_index(index: dict) -> dict:
     return index
 
 
+def _project_catalog(previous_plugins, new_index, retired_plugin_ids, refresh, read):
+    from merge_plugin_index import merge_indexes
+    from market_compatibility import (
+        MINIMUM,
+        WINDOW,
+        catalog_window,
+        market_row,
+        publication_window,
+    )
+
+    if refresh:
+        if not previous_plugins.get("files"):
+            raise ValueError("Existing marketplace catalog is empty")
+        plugins = dict(previous_plugins)
+        window = publication_window(previous_plugins, read)
+        plugins[WINDOW] = window.versions
+        plugins[MINIMUM] = str(window.catalog_minimum)
+        plugins["files"] = {
+            key: market_row(row, window)
+            for key, row in previous_plugins["files"].items()
+        }
+        plugins["updated_at"] = datetime.now(timezone.utc).isoformat()
+    else:
+        window = catalog_window(previous_plugins, read)
+        candidate = dict(new_index)
+        candidate["files"] = {
+            key: market_row(row, window)
+            for key, row in new_index["files"].items()
+        }
+        if WINDOW in previous_plugins:
+            candidate[WINDOW] = previous_plugins[WINDOW]
+            candidate[MINIMUM] = previous_plugins[MINIMUM]
+        plugins = merge_indexes(
+            candidate, previous_plugins, retired_plugin_ids
+        )
+    return plugins
+
+
 def publish_channel_indexes(
-    store, new_index: dict, retired_plugin_ids=None
+    store, new_index: dict, retired_plugin_ids=None, *, refresh=False
 ) -> dict:
     """Publish under the shared metadata lock, restoring failed changes."""
-    from merge_plugin_index import merge_indexes
-
     plugin_key = "metadata/plugins/index.json"
     main_key = "metadata/index.json"
     previous = {key: store.read(key) for key in (plugin_key, main_key)}
@@ -44,7 +80,9 @@ def publish_channel_indexes(
     previous_plugins = (
         json.loads(old_plugins) if old_plugins is not None else {}
     )
-    plugins = merge_indexes(new_index, previous_plugins, retired_plugin_ids)
+    plugins = _project_catalog(
+        previous_plugins, new_index, retired_plugin_ids, refresh, store.read
+    )
     main_index = (
         json.loads(old_main) if old_main is not None else {"version": "1.0"}
     )

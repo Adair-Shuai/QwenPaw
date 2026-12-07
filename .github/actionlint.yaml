@@ -23,7 +23,7 @@ config-variables:
 paths:
   # GitHub supports concurrency.queue; the pinned actionlint does not.
   # Remove this narrow exception once the linter supports the field.
-  .github/workflows/{apps-release,channel-release,component-pointer-renewal,component-release,creator-release,desktop-promote,document-forms-release,flowforge-release,oss-cleanup,plugin-release-guard,plugins-release,qwenpaw-data-release,release,release-resume,storage-capacity-release,uproject-release,wellbore-pressure-release}.yml:
+  .github/workflows/{apps-release,channel-release,component-pointer-renewal,component-release,creator-release,desktop-promote,document-forms-release,flowforge-release,market-compatibility,oss-cleanup,plugin-release-guard,plugins-release,qwenpaw-data-release,release,release-resume,storage-capacity-release,uproject-release,wellbore-pressure-release}.yml:
     ignore:
       - '^unexpected key "queue" for "concurrency" section\.'
   # Legacy build-windows / build-macos jobs are intentionally parked with

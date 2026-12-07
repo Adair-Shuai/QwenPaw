@@ -53,15 +53,20 @@ export function prepareUgsciUi({
   nodeVersion = process.versions.node,
   spawn = spawnSync,
   log = console.log,
+  buildPlugin = false,
 } = {}) {
   const frontend = join(repository, "plugins/bundle/ugsci/ui");
-  if (!existsSync(join(frontend, "package-lock.json"))) return "missing";
+  if (!existsSync(join(frontend, "package-lock.json"))) {
+    if (buildPlugin) throw new Error("Missing UGSci frontend lockfile");
+    return "missing";
+  }
   const location = relative(realpathSync(repository), realpathSync(frontend));
   if (location.startsWith("..") || isAbsolute(location)) {
     throw new Error("UGSci frontend must be inside the repository");
   }
   const modules = join(frontend, "node_modules");
   if (existsSync(modules) && lstatSync(modules).isSymbolicLink()) {
+    if (buildPlugin) throw new Error("Release builds require local UGSci dependencies");
     log("Preserving the linked UGSci development dependencies");
     return "linked";
   }
@@ -99,9 +104,9 @@ export function prepareUgsciUi({
   });
   checkResult(version, "Reading the installed npm version");
   const ci = ["ci", "--engine-strict", "--no-audit", "--no-fund"];
-  const args =
+  const npmArgs =
     version.stdout.trim() === npmVersion
-      ? [npm, ...ci]
+      ? [npm]
       : [
           npm,
           "exec",
@@ -109,12 +114,20 @@ export function prepareUgsciUi({
           `--package=npm@${npmVersion}`,
           "--",
           "npm",
-          ...ci,
         ];
   // npm exec keeps its exact-version tool in the npm cache; no global install
   // and no extra dependency in the shipped plugin are needed.
+  const args = [...npmArgs, ...ci];
   const installed = spawn(execPath, args, { ...options, stdio: "inherit" });
   checkResult(installed, "Installing the UGSci frontend dependencies");
+  if (buildPlugin) {
+    const built = spawn(execPath, [...npmArgs, "run", "build"], {
+      ...options,
+      stdio: "inherit",
+    });
+    checkResult(built, "Building the UGSci frontend");
+    return "built";
+  }
   // Console suites bundle the real distributed FlowForge editor sources.
   // Its own locked ReactFlow dependencies must exist on clean checkouts too.
   const flowforge = join(repository, "src/qwenpaw/plugins_bundle/flowforge/ui");
@@ -138,7 +151,7 @@ export function prepareUgsciUi({
 
 if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
   try {
-    prepareUgsciUi();
+    prepareUgsciUi({ buildPlugin: process.argv.includes("--build-plugin") });
   } catch (error) {
     console.error(error.message);
     process.exitCode = error.exitCode ?? 1;

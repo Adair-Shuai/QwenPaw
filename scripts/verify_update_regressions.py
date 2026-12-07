@@ -119,6 +119,9 @@ REQUIRED_CASES = {
         "test_catalog_readers_share_download_and_revalidate_expired_document",
     ),
     "tests/unit/verify/test_market_catalog_retry.py": (
+        "test_published_window_rolls_without_changing_archives",
+        "test_market_refresh_is_independent_from_desktop_promotion",
+        "test_single_plugin_publisher_retires_only_by_request",
         "test_retry_reuses_actual_bytes_and_preserves_later_unrelated_entries",
         "test_retry_verifies_inputs_before_writing_online_catalog",
         "test_failed_catalog_job_can_rerun_without_rebuilding",

@@ -18,6 +18,7 @@ import zipfile
 
 from packaging.version import Version
 
+from catalog_store import CatalogStore
 from generate_plugin_metadata import (
     KIND_DIRS,
     _format_size,
@@ -334,32 +335,6 @@ def _publish_plugin_archives(artifacts_root, public, store, history):
         json.dumps(history, indent=2) + "\n",
         encoding="utf-8",
     )
-
-
-class CatalogStore:
-    """Read and update catalog objects without bucket-administration access."""
-
-    def __init__(self, bucket_name):
-        import oss2
-
-        self.oss = oss2
-        endpoint = os.environ["OSS_ENDPOINT"]
-        if not endpoint.startswith(("https://", "http://")):
-            endpoint = "https://" + endpoint
-        self.bucket = oss2.Bucket(
-            oss2.Auth(
-                os.environ["OSS_ACCESS_KEY_ID"],
-                os.environ["OSS_ACCESS_KEY_SECRET"],
-            ),
-            endpoint,
-            bucket_name,
-        )
-
-    def read(self, key):
-        try:
-            return self.bucket.get_object(key).read()
-        except self.oss.exceptions.NoSuchKey:
-            return None
 
 
 class OSSStore(CatalogStore):

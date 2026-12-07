@@ -2676,6 +2676,7 @@ def test_standalone_host_verification_precedes_oss_upload():
 def test_channel_catalog_readback_failure_restores_indexes(
     monkeypatch,
     existing,
+    desktop_index,
 ):
     monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts/pack"))
     from patch_main_index import publish_channel_indexes
@@ -2685,6 +2686,10 @@ def test_channel_catalog_readback_failure_restores_indexes(
     plugin, main = "metadata/plugins/index.json", "metadata/index.json"
     originals = (
         {plugin: b'{"files":{}}', main: b'{"products":{}}'} if existing else {}
+    )
+    originals["metadata/apps/desktop/index.json"] = desktop_index(
+        "2.3.1b3",
+        "2.3.1b4",
     )
     objects = dict(originals)
     writes = []
@@ -2753,6 +2758,7 @@ def test_independent_catalog_publish_uses_selected_bucket(
     name,
     tmp_path,
     monkeypatch,
+    desktop_index,
 ):
     import shlex
 
@@ -2770,6 +2776,10 @@ def test_independent_catalog_publish_uses_selected_bucket(
         if s.get("name") == "Publish and verify catalog indexes"
     )
     command = step["run"].split("scripts/pack/publish_plugin_indexes.py ")[1]
+    if name == "plugins":
+        # Bash expands the empty options array to zero arguments by default.
+        assert '"${options[@]}"' in command
+        command = command.replace('"${options[@]}"', "")
     args = shlex.split(command.replace(chr(92) + chr(10), " "))
     index = tmp_path / "index.json"
     index.write_text('{"files": {}}', encoding="utf-8")
@@ -2780,6 +2790,10 @@ def test_independent_catalog_publish_uses_selected_bucket(
     ]
     args[:3] = [str(index), "--bucket", "fork-bucket"]
     objects = {
+        "metadata/apps/desktop/index.json": desktop_index(
+            "2.3.1b3",
+            "2.3.1b4",
+        ),
         "metadata/plugins/index.json": json.dumps(
             {"files": {"old": {"plugin_id": "computer-use-tool"}}},
         ).encode(),
@@ -2798,7 +2812,7 @@ def test_independent_catalog_publish_uses_selected_bucket(
     publisher.main(args)
     merged = json.loads(objects["metadata/plugins/index.json"])
     assert json.loads(index.read_bytes()) == merged
-    assert ("old" in merged["files"]) == (name != "plugins")
+    assert "old" in merged["files"]
     assert json.loads(objects["metadata/index.json"])["products"]["plugins"]
 
 
