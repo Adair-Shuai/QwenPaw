@@ -10,6 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = (
+    "tests/unit/cli/test_cli_update.py",
     "tests/unit/cli/test_uninstall_cmd.py",
     "tests/unit/app/test_expert_repair.py",
     "tests/unit/app/test_expert_publication.py",
@@ -36,6 +37,13 @@ SUITES = (
     "tests/unit/app/test_desktop_update_manifest.py",
     "tests/unit/verify/test_prepare_core_release.py",
     "tests/unit/verify/test_release_workflow_safety.py",
+    "tests/unit/tauri/test_installed_component_upgrade.py",
+    "tests/unit/tauri/test_component_update_preview.py",
+    "tests/unit/tauri/test_desktop_host_receipt.py",
+    "tests/unit/verify/test_component_publication_checkpoint.py",
+    "tests/unit/verify/test_component_artifact_transfer.py",
+    "tests/unit/verify/test_market_catalog_retry.py",
+    "tests/unit/verify/test_parallel_plugin_version_push.py",
     "tests/unit/tauri/test_stage_officecli.py",
     "tests/unit/tauri/test_ugsci_release_data.py",
     "tests/unit/tauri/test_storage_capacity_publication.py",
@@ -83,8 +91,54 @@ SUITES = (
     "tests/unit/verify/test_unit_sharding.py",
 )
 REQUIRED_CASES = {
+    "tests/unit/cli/test_cli_update.py": {
+        "test_oss_prerelease_selection_respects_cli_flag",
+    },
+    "tests/unit/tauri/test_component_manifest_validation.py": {
+        "test_desktop_minimum_uses_python_release_order",
+    },
+    "tests/unit/tauri/test_windows_update_assistant_contract.py": {
+        "test_compiled_assistant_accepts_deferred_setup_layout",
+    },
+    "tests/unit/tauri/test_desktop_host_receipt.py": (
+        "test_release_receipt_is_checked_against_the_archive",
+        "test_macos_verifies_executable_declared_by_archived_plist",
+        "test_windows_rejects_wrong_cpu_and_records_payload_digest",
+        "test_corrupt_macos_gzip_trailer_fails_verification",
+        "test_changed_host_inputs_cannot_produce_receipt",
+        "test_desktop_workflow_checks_and_archives_host_on_each_native_target",
+    ),
+    "tests/unit/tauri/test_component_update_preview.py": (
+        "test_reports_signed_baselines_and_download_sizes",
+        "test_rejects_invalid_signatures",
+        "test_rejects_changed_historical_snapshot",
+        "test_rejects_unexpected_change",
+        "test_rejects_baseline_advance_during_build",
+    ),
+    "tests/unit/verify/test_component_publication_checkpoint.py": (
+        "test_retry_accepts_verified_build_and_rejects_changes",
+    ),
+    "tests/unit/verify/test_component_artifact_transfer.py": (
+        "test_rehearsal_upload_readback_and_retry",
+    ),
+    "tests/unit/verify/test_parallel_plugin_version_push.py": (
+        "test_independent_reservation_retries_nonfastforward",
+        "test_stale_prepared_package_requires_new_build",
+    ),
+    "tests/unit/plugins/test_download_catalog.py": (
+        "test_catalog_readers_share_download_and_revalidate_expired_document",
+    ),
+    "tests/unit/verify/test_market_catalog_retry.py": (
+        "test_published_window_rolls_without_changing_archives",
+        "test_market_refresh_is_independent_from_desktop_promotion",
+        "test_retry_reuses_actual_bytes_and_preserves_later_unrelated_entries",
+        "test_retry_verifies_inputs_before_writing_online_catalog",
+        "test_failed_catalog_job_can_rerun_without_rebuilding",
+    ),
     "tests/unit/cli/test_uninstall_cmd.py": (
         "test_installer_upgrade_reuses_environment_with_plugin_dependency",
+        "test_installer_reuse_tracks_project_python_range",
+        "test_explicit_old_path_root_only_unregisters_bin",
         "test_uninstall_removes_only_matching_user_path_entries",
         "test_install_root_and_workspace_can_differ",
     ),
@@ -175,6 +229,7 @@ REQUIRED_CASES = {
         "test_console_brand_assets_revalidate_after_upgrade",
     },
     "tests/unit/plugins/test_dependency_source_sync.py": {
+        "test_reviewed_manifest_protects_backup_and_recovery",
         "test_source_backup_and_restore_flush_exact_bytes_and_modes",
         "test_source_sync_failure_preserves_original_read_only_mode",
     },
@@ -405,10 +460,21 @@ REQUIRED_CASES = {
         "test_core_release_resumes_from_the_origin_repository",
     },
     "tests/unit/verify/test_release_workflow_safety.py": {
+        "test_desktop_snapshot_checks_both_version_sources",
+        "test_core_promotion_rolls_back_after_write_on_exit",
+        "test_sdk_upload_reuses_identical_bytes_and_rejects_conflicts",
+        "test_flowforge_requires_manual_dispatch_and_verified_candidate",
+        "test_standalone_dispatch_checks_signed_component_versions",
+        "test_component_readback_checks_each_same_named_delta",
+        "test_standalone_two_platform_promotion_recovers_uncertain_second_write",
         "test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket",
+        "test_selected_market_publication_checks_actual_archives",
+        "test_selected_image_tool_produces_one_compatible_market_zip",
+        "test_manual_channel_release_packs_exact_requested_driver",
         "test_core_latest_monotonic_check_runs_before_promotion",
         "test_stale_draft_preflight_fails_closed_before_finalize",
         "test_channel_catalog_readback_failure_restores_indexes",
+        "test_independent_catalog_publish_uses_selected_bucket",
         "test_standalone_host_verification_precedes_oss_upload",
         "test_clean_release_and_frontend_checks_build_openui_runtime",
         "test_reusable_plugin_build_matches_release_artifact_scope",
@@ -435,6 +501,7 @@ REQUIRED_CASES = {
         "test_optional_frontend_locks_use_public_registry_without_entering_core",
         "test_replaced_platforms_are_excluded_from_base_downloads",
         "test_resumed_artifacts_must_match_release_commit_and_metadata",
+        "test_standalone_desktop_artifact_source_attests_every_product_path",
     },
     "tests/unit/tauri/test_stage_officecli.py": {
         "test_reviewed_pin_does_not_query_latest",
@@ -443,19 +510,38 @@ REQUIRED_CASES = {
         "test_binary_verification_disables_engine_self_updates",
         "test_binary_verification_rejects_mutation_during_probe",
     },
+    "tests/unit/tauri/test_incremental_update_regressions.py": {
+        "test_chat_patch_preserves_host_but_bootstrap_dependency_changes_it",
+        "test_core_promotion_requires_the_component_baseline_it_was_built_with",
+    },
+    "tests/unit/tauri/test_stage_desktop_components.py": {
+        "test_standalone_backend_updates_published_python_and_preserves_launcher",
+    },
     "tests/unit/tauri/test_update_release_contract.py": {
         "test_publication_gate_verifies_full_fallback_and_all_deltas",
         "test_builds_and_verifies_signed_deltas_in_deep_release_tree",
+        "test_partial_component_release_cannot_be_published_as_desktop",
         "test_publication_gate_blocks_broken_but_present_artifacts",
         "test_current_updater_preserves_data_across_future_release_routes",
         "test_update_release_gates_cannot_be_bypassed_by_publication",
         "test_publication_gate_rejects_apps_in_signed_update_payloads",
     },
+    "tests/unit/tauri/test_installed_component_upgrade.py": (
+        "test_installed_client_preserves_user_import_and_rejects_tampered_update",
+    ),
     "tests/unit/tauri/test_component_release.py": {
+        "test_core_rebases_metadata_on_live_history",
+        "test_standalone_release_preserves_signed_baseline_and_rejects_identity_conflicts",
         "test_standalone_requires_matching_signed_host",
+        "test_core_release_preserves_previously_signed_optional_apps_and_rejects_plugin_regression",
         "test_desktop_fingerprint_uses_input_list_from_published_tag",
         "test_builds_ten_direct_deltas_and_binds_signed_history",
         "test_history_preparation_reuses_identical_selected_components",
+    },
+    "tests/unit/tauri/test_component_client.py": {
+        "test_direct_download_requires_an_artifact_origin",
+        "test_signed_manifest_pointer_prevents_json_signature_mismatch",
+        "test_malformed_pointer_does_not_fall_back_to_legacy",
     },
     "tests/unit/tauri/test_ugsci_release_data.py": {
         "test_release_staging_and_market_zip_exclude_local_visualization_data",

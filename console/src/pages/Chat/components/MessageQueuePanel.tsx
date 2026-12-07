@@ -15,6 +15,8 @@ import {
   CircleAlert as SparkErrorCircleLine,
   Eraser as SparkClearLine,
   ArrowUp,
+  Quote,
+  PanelRightOpen,
 } from "lucide-react";
 import { queueSteeringBlockReason } from "../queueSteering";
 import {
@@ -31,6 +33,8 @@ interface MessageQueuePanelProps {
   onEdit: (id: string, text: string) => void;
   onReorder: (items: QueueItem[]) => void;
   onInterruptAndSend: (item: QueueItem) => void;
+  onQuote?: (item: QueueItem) => void;
+  onSideSend?: (item: QueueItem) => void;
   onSteer?: (item: QueueItem) => void;
   steeringRunId?: string | null;
   steeringAgentId?: string;
@@ -49,6 +53,8 @@ export default function MessageQueuePanel({
   onEdit,
   onReorder,
   onInterruptAndSend,
+  onQuote,
+  onSideSend,
   onSteer,
   steeringRunId,
   steeringAgentId = "default",
@@ -60,6 +66,7 @@ export default function MessageQueuePanel({
 }: MessageQueuePanelProps) {
   const { t } = useTranslation();
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -328,7 +335,7 @@ export default function MessageQueuePanel({
                 left: 0,
                 top: 6,
                 bottom: 6,
-                width: 3,
+                width: item.status === "pending" ? 0 : 2,
                 borderRadius: 2,
                 background: statusColor,
                 opacity: 0.8,
@@ -353,7 +360,13 @@ export default function MessageQueuePanel({
 
             {/* Content: editing or display */}
             {isEditing ? (
-              <Input
+              <Input.TextArea
+                data-queue-editor
+                title={t("workspaceFix.queueHint")}
+                autoSize={{ minRows: 2, maxRows: 10 }}
+                placeholder={t("workspaceFix.queueHint")}
+                status={editText.trim() ? undefined : "error"}
+                aria-invalid={!editText.trim()}
                 size="small"
                 autoFocus
                 value={editText}
@@ -373,9 +386,13 @@ export default function MessageQueuePanel({
                     e.keyCode === 229
                   )
                     return;
-                  confirmEdit();
+                  if (!e.ctrlKey && !e.metaKey) return;
+                  e.preventDefault();
+                  if (editText.trim()) confirmEdit();
                 }}
-                onBlur={confirmEdit}
+                onBlur={() => {
+                  if (editText.trim()) confirmEdit();
+                }}
                 onKeyDown={(e) => {
                   if (
                     e.key === "Escape" &&
@@ -390,12 +407,24 @@ export default function MessageQueuePanel({
             ) : (
               <>
                 {/* Text */}
-                <span
+                <button
+                  type="button"
+                  aria-expanded={expandedId === item.id}
+                  onClick={() =>
+                    setExpandedId((id) => (id === item.id ? null : item.id))
+                  }
+                  title={item.text}
                   style={{
                     flex: 1,
                     overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
+                    textOverflow: expandedId === item.id ? "clip" : "ellipsis",
+                    whiteSpace: expandedId === item.id ? "pre-wrap" : "nowrap",
+                    overflowWrap: "anywhere",
+                    textAlign: "start",
+                    border: 0,
+                    background: "transparent",
+                    padding: 0,
+                    font: "inherit",
                     color:
                       item.status === "failed"
                         ? "var(--app-error-text)"
@@ -417,7 +446,7 @@ export default function MessageQueuePanel({
                       ({item.errorMessage})
                     </span>
                   )}
-                </span>
+                </button>
 
                 {/* Attachment previews */}
                 {(item.attachments?.length || 0) > 0 && (
@@ -537,90 +566,128 @@ export default function MessageQueuePanel({
                       alignItems: "center",
                       gap: 2,
                       flexShrink: 0,
-                      opacity: isHovered ? 1 : 0,
+                      opacity: 1,
                       transition: "opacity 0.15s ease",
-                      pointerEvents: isHovered ? "auto" : "none",
                     }}
                   >
-                    <Tooltip title={t("chat.queue.edit")} mouseEnterDelay={0.5}>
-                      <IconButton
-                        bordered={false}
-                        size="small"
-                        iconSize={13}
-                        icon={
-                          <SparkEditLine size="1em" style={{ fontSize: 13 }} />
-                        }
-                        aria-label={t("chat.queue.edit")}
-                        onClick={() => startEdit(item)}
-                        disabled={locked}
-                      />
-                    </Tooltip>
-
-                    {item.status === "failed" && (
-                      <>
-                        <Tooltip
-                          title={t("chat.queue.retry")}
-                          mouseEnterDelay={0.5}
-                        >
-                          <IconButton
-                            bordered={false}
-                            size="small"
-                            iconSize={13}
-                            icon={
-                              <SparkRefreshLine
-                                size="1em"
-                                style={{
-                                  fontSize: 13,
-                                  color: "var(--app-accent-text)",
-                                }}
-                              />
-                            }
-                            aria-label={t("chat.queue.retry")}
-                            onClick={() => onRetry(item.id)}
-                          />
-                        </Tooltip>
-                        <Tooltip
-                          title={t("chat.queue.skip")}
-                          mouseEnterDelay={0.5}
-                        >
-                          <IconButton
-                            bordered={false}
-                            size="small"
-                            iconSize={13}
-                            icon={
-                              <SparkNextSentenceLine
-                                size="1em"
-                                style={{ fontSize: 13, color: mutedColor }}
-                              />
-                            }
-                            aria-label={t("chat.queue.skip")}
-                            onClick={() => onSkip(item.id)}
-                          />
-                        </Tooltip>
-                      </>
-                    )}
-
-                    <Tooltip
-                      title={t(
-                        hasSteering
-                          ? "chat.queue.steerPending"
-                          : "chat.queue.interruptAndSend",
-                      )}
-                      mouseEnterDelay={0.5}
+                    <span
+                      data-queue-secondary
+                      style={{
+                        display:
+                          isHovered || item.status === "failed"
+                            ? "inline-flex"
+                            : undefined,
+                      }}
                     >
+                      <Tooltip
+                        title={t("chat.queue.edit")}
+                        mouseEnterDelay={0.5}
+                      >
+                        <IconButton
+                          bordered={false}
+                          size="small"
+                          iconSize={13}
+                          icon={
+                            <SparkEditLine
+                              size="1em"
+                              style={{ fontSize: 13 }}
+                            />
+                          }
+                          aria-label={t("chat.queue.edit")}
+                          onClick={() => startEdit(item)}
+                          disabled={locked}
+                        />
+                      </Tooltip>
+
+                      {item.status === "failed" && (
+                        <>
+                          <Tooltip
+                            title={t("chat.queue.retry")}
+                            mouseEnterDelay={0.5}
+                          >
+                            <IconButton
+                              bordered={false}
+                              size="small"
+                              iconSize={13}
+                              icon={
+                                <SparkRefreshLine
+                                  size="1em"
+                                  style={{
+                                    fontSize: 13,
+                                    color: "var(--app-accent-text)",
+                                  }}
+                                />
+                              }
+                              aria-label={t("chat.queue.retry")}
+                              onClick={() => onRetry(item.id)}
+                            />
+                          </Tooltip>
+                          <Tooltip
+                            title={t("chat.queue.skip")}
+                            mouseEnterDelay={0.5}
+                          >
+                            <IconButton
+                              bordered={false}
+                              size="small"
+                              iconSize={13}
+                              icon={
+                                <SparkNextSentenceLine
+                                  size="1em"
+                                  style={{ fontSize: 13, color: mutedColor }}
+                                />
+                              }
+                              aria-label={t("chat.queue.skip")}
+                              onClick={() => onSkip(item.id)}
+                            />
+                          </Tooltip>
+                        </>
+                      )}
+
+                      <Tooltip
+                        title={t(
+                          hasSteering
+                            ? "chat.queue.steerPending"
+                            : "chat.queue.interruptAndSend",
+                        )}
+                        mouseEnterDelay={0.5}
+                      >
+                        <IconButton
+                          bordered={false}
+                          size="small"
+                          iconSize={13}
+                          icon={
+                            <SparkSendLine
+                              size="1em"
+                              style={{ fontSize: 13 }}
+                            />
+                          }
+                          onClick={() => onInterruptAndSend(item)}
+                          disabled={locked || hasSteering}
+                          aria-label={t("chat.queue.interruptAndSend")}
+                        />
+                      </Tooltip>
+                    </span>
+                    {onQuote && (
                       <IconButton
                         bordered={false}
                         size="small"
-                        iconSize={13}
-                        icon={
-                          <SparkSendLine size="1em" style={{ fontSize: 13 }} />
-                        }
-                        onClick={() => onInterruptAndSend(item)}
-                        disabled={locked || hasSteering}
-                        aria-label={t("chat.queue.interruptAndSend")}
+                        title={t("chat.queue.quoteDraft")}
+                        aria-label={t("chat.queue.quoteDraft")}
+                        icon={<Quote size={14} />}
+                        onClick={() => onQuote(item)}
                       />
-                    </Tooltip>
-
+                    )}
+                    {onSideSend && (
+                      <IconButton
+                        bordered={false}
+                        size="small"
+                        disabled={locked}
+                        title={t("chat.queue.sidebarSend")}
+                        aria-label={t("chat.queue.sidebarSend")}
+                        icon={<PanelRightOpen size={14} />}
+                        onClick={() => onSideSend(item)}
+                      />
+                    )}
                     <Tooltip
                       title={t("chat.queue.delete")}
                       mouseEnterDelay={0.5}

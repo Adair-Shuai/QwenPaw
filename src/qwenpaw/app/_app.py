@@ -351,6 +351,9 @@ async def _application_lifespan(
     mcp_startup = await run_sync_io(read_startup_migration)
 
     auto_register_from_env()
+    from ..utils.http import apply_network_config
+
+    apply_network_config((await run_sync_io(load_config)).network)
     check_proxy_config_sanity()
 
     try:

@@ -23,6 +23,9 @@ on:
   # Reusable so release-resume.yml can invoke the release-time gate form
   # (full-test-gate job) without duplicating any matrix definition.
   workflow_call:
+    secrets:
+      QWENPAW_DASHSCOPE_API_KEY:
+        required: false
     inputs:
       form:
         description: 'release = release-time gate form (backend full + E2E gate/watch only)'

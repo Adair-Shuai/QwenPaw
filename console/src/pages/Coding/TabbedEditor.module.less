@@ -888,3 +888,18 @@
     }
   }
 }
+
+// Both toolbar rows sit outside the scrolling document body.
+:global([data-file-preview]) .toolbar {
+  min-height: max(36px, calc(36px * var(--app-font-scale)));
+  padding: 2px 8px;
+  .fileName {
+    display: block;
+    max-width: none;
+    flex: 1 1 auto;
+  }
+  .toolbarRight {
+    width: auto;
+    flex: 0 1 auto;
+  }
+}

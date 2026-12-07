@@ -1,5 +1,11 @@
 {
   "groups": {
+    "workspaceFileSafety": [
+      "tests/unit/utils/test_http.py",
+      "tests/unit/services/test_unified_workspace_files.py",
+      "tests/unit/app/routers/test_workspace_files_router.py",
+      "tests/unit/app/routers/test_config_router.py"
+    ],
     "web_search": [
       "tests/unit/agents/tools/test_websearch_providers.py",
       "tests/unit/app/routers/test_tools_router_web_search_config.py"
@@ -175,6 +181,7 @@
       "tests/unit/plugins/test_uideas_workbench.py"
     ],
     "inventory": [
+      "tests/unit/verify/test_parallel_plugin_version_push.py",
       "tests/unit/verify/test_fork_regression_inventory.py",
       "tests/unit/verify/test_prepare_core_release.py",
       "tests/unit/verify/test_release_workflow_safety.py",
@@ -213,6 +220,9 @@
       "tests/unit/plugins/test_pawapp_service_lifecycle.py",
       "tests/unit/plugins/test_bundled_startup_safety.py",
       "tests/unit/tauri/test_component_service.py",
+      "tests/unit/tauri/test_component_client.py",
+      "tests/unit/tauri/test_component_release.py",
+      "tests/unit/tauri/test_desktop_host_receipt.py",
       "tests/unit/app/routers/test_healthz.py",
       "tests/unit/app/test_plugin_startup_order.py",
       "tests/unit/channels/test_matrix_state.py",
@@ -372,6 +382,10 @@
     ]
   },
   "required_cases": {
+    "tests/unit/utils/test_http.py": ["test_proxy_mode_round_trip_preserves_original_bypass"],
+    "tests/unit/services/test_unified_workspace_files.py": ["test_non_utf8_tail_remains_read_only"],
+    "tests/unit/app/routers/test_workspace_files_router.py": ["test_save_uses_if_match_conflict_detection"],
+    "tests/unit/app/routers/test_config_router.py": ["test_sandbox_reports_probe_detail", "test_network_save_applies_valid_policy_and_preserves_other_settings"],
     "tests/unit/app/chats/test_message_search.py": [
       "test_expert_search_and_navigation_use_original_but_keep_replay",
       "test_scoped_batch_search_reads_older_text_and_excludes_other_surfaces",
@@ -445,6 +459,7 @@
     "tests/unit/app/test_expert_repair.py": [
       "test_repair_retains_instance_files_policy_and_recovers_committed_switch",
       "test_repair_failure_or_race_never_replaces_current_environment",
+      "test_repair_rechecks_admission_after_waiting_for_maintenance",
       "test_inactive_repair_guard_blocks_startup_and_releases_after_error",
       "test_repair_cancellation_keeps_guard_until_atomic_commit_finishes"
     ],
@@ -1565,6 +1580,7 @@
       "test_dependency_root_alias_is_rechecked_after_retarget"
     ],
     "tests/unit/plugins/test_dependency_source_sync.py": [
+      "test_reviewed_manifest_protects_backup_and_recovery",
       "test_source_backup_and_restore_flush_exact_bytes_and_modes",
       "test_source_sync_failure_preserves_original_read_only_mode"
     ],
@@ -1602,7 +1618,14 @@
     "tests/unit/verify/test_prepare_core_release.py": [
       "test_core_release_resumes_from_the_origin_repository"
     ],
+    "tests/unit/verify/test_parallel_plugin_version_push.py": [
+      "test_independent_reservation_retries_nonfastforward",
+      "test_stale_prepared_package_requires_new_build"
+    ],
     "tests/unit/verify/test_release_workflow_safety.py": [
+      "test_core_promotion_rolls_back_after_write_on_exit",
+      "test_sdk_upload_reuses_identical_bytes_and_rejects_conflicts",
+      "test_flowforge_requires_manual_dispatch_and_verified_candidate",
       "test_plugin_preflight_reads_actual_objects_without_uploading",
       "test_release_expensive_jobs_require_immutable_plugin_preflight",
       "test_console_checkout_preserves_formatter_line_endings",
@@ -1619,7 +1642,19 @@
       "test_main_release_workflows_exclude_every_application",
       "test_desktop_packaging_helpers_install_icon_dependencies",
       "test_backend_units_install_only_the_locked_native_icon_renderer",
+      "test_standalone_desktop_artifact_source_attests_every_product_path",
       "test_resumed_artifacts_must_match_release_commit_and_metadata"
+    ],
+    "tests/unit/tauri/test_component_client.py": [
+      "test_signed_manifest_pointer_prevents_json_signature_mismatch",
+      "test_malformed_pointer_does_not_fall_back_to_legacy"
+    ],
+    "tests/unit/tauri/test_component_release.py": [
+      "test_core_rebases_metadata_on_live_history",
+      "test_core_release_preserves_previously_signed_optional_apps_and_rejects_plugin_regression"
+    ],
+    "tests/unit/tauri/test_desktop_host_receipt.py": [
+      "test_release_receipt_is_checked_against_the_archive"
     ],
     "tests/unit/plugins/flowforge/test_conversations.py": [
       "test_persistent_chat_apply_receipt_latest_canvas_and_workflow_isolation",

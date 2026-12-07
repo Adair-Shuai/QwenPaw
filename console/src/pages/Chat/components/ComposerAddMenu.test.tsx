@@ -39,6 +39,9 @@ describe("ComposerAddMenu", () => {
     expect(picker).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
     expect(picker).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Add content" }));
+    fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
+    expect(picker).toHaveBeenCalledTimes(2);
     const file = new File(["Synthetic upload fixture"], "test.pdf", {
       type: "application/pdf",
     });

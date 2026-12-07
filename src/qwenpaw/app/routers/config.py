@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 
 import asyncio
+import sys
+import threading
 from contextlib import AsyncExitStack, suppress
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -30,7 +32,7 @@ from ...config import (
     ToolGuardRuleConfig,
     load_config,
 )
-from ...config.utils import mutate_config, save_config
+from ...config.utils import mutate_config
 from ...config.config import (
     AgentsLLMRoutingConfig,
     HeartbeatConfig,
@@ -1319,22 +1321,23 @@ class SandboxStatusResponse(BaseModel):
     effective: bool = Field(
         description=(
             "Whether the sandbox is actually active this session. "
-            "May be False even when enabled=True (e.g. non-admin on Windows)."
+            "May be false when the host lacks sandbox support."
         ),
     )
+    platform: str = sys.platform
+    detail: Optional[str] = None
     reason: Optional[str] = Field(
         default=None,
         description=(
-            "When effective != enabled, explains why. "
-            "None when effective == enabled."
+            "Stable reason code for unavailable or reduced isolation."
         ),
     )
 
 
 async def _sandbox_effective_status(
     enabled: bool,
-) -> tuple[bool, Optional[str]]:
-    """Return (effective, reason) for the sandbox setting.
+) -> tuple[bool, Optional[str], Optional[str]]:
+    """Return effective status, reason code and probe detail.
 
     Checks both platform-level permissions (admin on Windows) and
     actual sandbox capability availability.
@@ -1345,7 +1348,7 @@ async def _sandbox_effective_status(
     the ``lru_cache`` and return instantly.
     """
     if not enabled:
-        return False, None
+        return False, None, None
 
     # Check if sandbox backend is actually available on this platform.
     # probe_sandbox_support() is lru_cache'd; the first call may block
@@ -1354,7 +1357,7 @@ async def _sandbox_effective_status(
 
     capability = await asyncio.to_thread(probe_sandbox_support)
     if not capability.supported:
-        return False, "unsupported"
+        return False, "unsupported", capability.reason
 
     # Check platform-level permissions — on Windows, an unelevated
     # sandbox is available but offers weaker isolation than the
@@ -1362,9 +1365,9 @@ async def _sandbox_effective_status(
     from ...utils.platform import is_windows_admin
 
     if not is_windows_admin():
-        return True, "unelevated"
+        return True, "unelevated", None
 
-    return True, None
+    return True, None, None
 
 
 @router.get(
@@ -1386,11 +1389,12 @@ async def get_sandbox_setting(
     current_enabled = config.security.sandbox_enabled
     # Use the proposed value if provided, otherwise the current config value.
     target_enabled = enabled if enabled is not None else current_enabled
-    effective, reason = await _sandbox_effective_status(target_enabled)
+    effective, reason, detail = await _sandbox_effective_status(target_enabled)
     return SandboxStatusResponse(
         enabled=target_enabled,
         effective=effective,
         reason=reason,
+        detail=detail,
     )
 
 
@@ -1410,22 +1414,26 @@ async def put_sandbox_setting(
     # issues when the frontend saves other security settings alongside
     # an unchanged sandbox value.
     if body.enabled == current_enabled:
-        effective, reason = await _sandbox_effective_status(body.enabled)
+        effective, reason, detail = await _sandbox_effective_status(
+            body.enabled,
+        )
         return SandboxStatusResponse(
             enabled=body.enabled,
             effective=effective,
             reason=reason,
+            detail=detail,
         )
 
     def apply_sandbox(config: Any) -> None:
         config.security.sandbox_enabled = body.enabled
 
     await run_sync_io(mutate_config, apply_sandbox)
-    effective, reason = await _sandbox_effective_status(body.enabled)
+    effective, reason, detail = await _sandbox_effective_status(body.enabled)
     return SandboxStatusResponse(
         enabled=body.enabled,
         effective=effective,
         reason=reason,
+        detail=detail,
     )
 
 
@@ -1473,8 +1481,6 @@ class DenyPathsProtectionResponse(BaseModel):
     summary="Get deny paths protection status",
 )
 async def get_deny_paths_protection() -> DenyPathsProtectionResponse:
-    import sys
-
     if sys.platform != "win32":
         return DenyPathsProtectionResponse(
             active=False,
@@ -1505,8 +1511,6 @@ async def get_deny_paths_protection() -> DenyPathsProtectionResponse:
 async def put_deny_paths_protection(
     body: DenyPathsProtectionBody = Body(...),
 ) -> DenyPathsProtectionResponse:
-    import sys
-
     if sys.platform != "win32":
         return DenyPathsProtectionResponse(
             active=False,
@@ -1842,42 +1846,64 @@ async def put_allow_no_auth_hosts(
     return AllowNoAuthHostsResponse(hosts=normalized_hosts)
 
 
-# [PROXY-BYPASS] Network / Proxy REST API endpoints.
-# See: src/qwenpaw/docs/proxy-bypass-design.md
-# ── Network / Proxy ─────────────────────────────────────────────────
-
-
-@router.get(
-    "/network",
-    response_model=NetworkConfig,
-    summary="Get network proxy configuration",
-)
+@router.get("/network", response_model=NetworkConfig)
 async def get_network_config() -> NetworkConfig:
-    """Get the current network proxy configuration."""
-    config = load_config()
-    return config.network
+    return (await run_sync_io(load_config)).network
 
 
-@router.put(
-    "/network",
-    response_model=NetworkConfig,
-    summary="Update network proxy configuration",
-)
-async def put_network_config(
-    body: NetworkConfig = Body(...),
-) -> NetworkConfig:
-    """Update network proxy configuration.
+_network_write_lock = threading.Lock()
 
-    Applies the new config immediately to the running process by
-    patching process-level env vars and the module-level cache.
-    """
-    config = load_config()
-    config.network = body
-    save_config(config)
 
-    # Apply immediately to the running process.
+@router.put("/network", response_model=NetworkConfig)
+async def put_network_config(body: NetworkConfig) -> NetworkConfig:
+    from urllib.parse import urlsplit
     from ...utils.http import apply_network_config
 
-    apply_network_config(body)
+    if body.proxy_mode == "custom":
+        try:
+            url = urlsplit(body.custom_proxy_url)
+            valid = (
+                url.scheme in {"http", "https", "socks5", "socks5h"}
+                and url.hostname
+                and url.port != 0
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise HTTPException(
+                status_code=422,
+                detail="Expected an HTTP(S) or SOCKS5 proxy URL",
+            )
 
+    def update(config):
+        config.network = body
+
+    def persist_and_apply():
+        with _network_write_lock:
+            mutate_config(update)
+            apply_network_config(body)
+
+    await run_sync_io(persist_and_apply)
     return body
+
+
+@router.post("/network/test")
+async def test_network_connection() -> dict:
+    """Check the saved backend policy against one fixed public endpoint."""
+    import httpx
+    from ...utils.http import build_httpx_proxy_kwargs
+
+    url = "https://pypi.org/simple/"
+    try:
+        async with httpx.AsyncClient(
+            timeout=8,
+            **build_httpx_proxy_kwargs(url),
+        ) as client:
+            response = await client.head(url)
+            response.raise_for_status()
+    except (httpx.HTTPError, ValueError, ImportError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=type(exc).__name__,
+        ) from exc
+    return {"ok": True}

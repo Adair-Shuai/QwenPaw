@@ -9,6 +9,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
+import { ChatAnywhereMessagesContext } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Context/ChatAnywhereMessagesContext";
+import { StoppedRequestContext } from "./hooks/useMessageEditResend";
 import ComposedProvider from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/ChatAnywhere/ComposedProvider";
 import {
   AgentScopeRuntimeMessageType,
@@ -2094,3 +2096,48 @@ it.each([false, true])(
     act(() => useSteerStore.setState({ receipts: {}, retry: {} }));
   },
 );
+
+it("offers recovery only for the latest stopped request in both response layouts", () => {
+  const request = {
+    input: [
+      { role: "user", content: [{ type: "text", text: "original request" }] },
+    ],
+  };
+  const rows = [
+    {
+      role: "user",
+      id: "u",
+      cards: [{ code: "AgentScopeRuntimeRequestCard", data: request }],
+    },
+    { role: "assistant", id: "r" },
+  ];
+  const renderActions = vi.fn(() => <button>Retry this request</button>);
+  const mounted = (isLast: boolean, timeline: boolean) =>
+    provider(
+      <ChatAnywhereMessagesContext.Provider value={{ messages: rows } as never}>
+        <StoppedRequestContext.Provider value={renderActions}>
+          <HostResponseCard
+            id="r"
+            isLast={isLast}
+            data={
+              {
+                id: "r",
+                status: "canceled",
+                output: [],
+                metadata: timeline ? { steer_scope: "test" } : {},
+              } as never
+            }
+          />
+        </StoppedRequestContext.Provider>
+      </ChatAnywhereMessagesContext.Provider>,
+    );
+  const view = render(mounted(false, false));
+  expect(screen.queryByText("Retry this request")).toBeNull();
+  for (const timeline of [false, true]) {
+    view.rerender(mounted(true, timeline));
+    expect(
+      screen.getByRole("button", { name: "Retry this request" }),
+    ).toBeVisible();
+    expect(renderActions).toHaveBeenLastCalledWith(request);
+  }
+});

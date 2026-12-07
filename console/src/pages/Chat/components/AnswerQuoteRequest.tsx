@@ -19,14 +19,33 @@ import {
   useWorkspaceQuotes,
 } from "../../../features/files-workspace/workspaceQuotes";
 import styles from "./AnswerQuoteComposer.module.less";
-import { displayExpertRequest } from "../readOrchestrationPrompt";
+import {
+  displayExpertRequest,
+  parseAssignmentDetails,
+} from "../readOrchestrationPrompt";
+import { useMinimaxStyle } from "../../../utils/ugsciStylePreference";
 
 function AssignmentDetails({ details }: { details: string }) {
   const { t } = useTranslation();
+  const minimax = useMinimaxStyle();
+  const items = minimax ? parseAssignmentDetails(details) : [];
   return (
     <details className={styles.sent} data-expert-assignment-details>
       <summary>{t("expertChat.assignmentDetails", "指派详情")}</summary>
-      <div style={{ whiteSpace: "pre-wrap" }}>{details}</div>
+      {items.length ? (
+        <ol className={styles.assignmentList}>
+          {items.map((item) => (
+            <li key={`${item.order}-${item.agentId}`}>
+              <span className={styles.assignmentName}>{item.name}</span>
+              {item.duty && (
+                <span className={styles.assignmentDuty}>{item.duty}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <div style={{ whiteSpace: "pre-wrap" }}>{details}</div>
+      )}
     </details>
   );
 }
@@ -113,7 +132,8 @@ export function renderQuotedRequest(
   const quotes = (display.input || []).flatMap((message) =>
     quotesFromMessage(message as unknown as Record<string, unknown>),
   );
-  if ((!details && !quotes.length) || !isValidElement(fallback)) return fallback;
+  if ((!details && !quotes.length) || !isValidElement(fallback))
+    return fallback;
   const node = fallback as ReactElement<{
     data: IAgentScopeRuntimeRequest;
     contentPrepend?: ReactNode;
@@ -128,18 +148,24 @@ export function renderQuotedRequest(
       </>
     );
   return cloneElement(node, {
-    data: quotes.length ? {
-      ...display,
-      input: display.input.map((message) =>
-        withoutAnswerQuoteContent(
-          message as unknown as Record<string, unknown>,
-        ),
-      ),
-    } as IAgentScopeRuntimeRequest : display,
-    contentAppend: details ? <>
-      <AssignmentDetails details={details} />
-      {node.props.contentAppend}
-    </> : node.props.contentAppend,
+    data: quotes.length
+      ? ({
+          ...display,
+          input: display.input.map((message) =>
+            withoutAnswerQuoteContent(
+              message as unknown as Record<string, unknown>,
+            ),
+          ),
+        } as IAgentScopeRuntimeRequest)
+      : display,
+    contentAppend: details ? (
+      <>
+        <AssignmentDetails details={details} />
+        {node.props.contentAppend}
+      </>
+    ) : (
+      node.props.contentAppend
+    ),
     contentPrepend: (
       <>
         {node.props.contentPrepend}

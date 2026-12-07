@@ -355,6 +355,32 @@ describe("SidebarSettingsPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ["Chat navigation", "Expert chats", "ugsci_expert_chat_mode", "experts"],
+    ["Sidebar spacing", "Compact", "ugsci_sidebar_density", "compact"],
+  ])(
+    "saves %s directly from the sidebar settings menu",
+    async (label, option, key, value) => {
+      localStorage.removeItem(key);
+      const onClose = vi.fn();
+      renderWithProviders(
+        <ThemeProvider>
+          <SidebarSettingsPanel
+            onClose={onClose}
+            onOpenDesktopMode={vi.fn()}
+            onOpenSettings={vi.fn()}
+          />
+        </ThemeProvider>,
+      );
+      await userEvent.hover(screen.getByRole("button", { name: label }));
+      await userEvent.click(
+        last(await screen.findAllByRole("button", { name: option })),
+      );
+      expect(localStorage.getItem(key)).toBe(value);
+      expect(onClose).toHaveBeenCalledOnce();
+    },
+  );
+
   it("persists message width changes from quick settings", async () => {
     const onClose = vi.fn();
     renderWithProviders(

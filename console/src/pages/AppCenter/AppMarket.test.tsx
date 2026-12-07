@@ -21,6 +21,7 @@ const hoisted = vi.hoisted(() => ({
   fetchQwenPawPluginCatalog: vi.fn(),
   fetchUGSciPluginCatalog: vi.fn(),
   installPlugin: vi.fn(),
+  setPluginEnabled: vi.fn(),
   replaceInstalledPlugin: vi.fn(),
   upgradeInstalledUGSciPlugin: vi.fn(),
   getVersion: vi.fn(),
@@ -64,6 +65,7 @@ vi.mock("@/api/modules/pluginMarket", async () => {
 
 vi.mock("@/api/modules/plugin", () => ({
   installPlugin: hoisted.installPlugin,
+  setPluginEnabled: hoisted.setPluginEnabled,
   fetchQwenPawPluginCatalog: hoisted.fetchQwenPawPluginCatalog,
   fetchUGSciPluginCatalog: hoisted.fetchUGSciPluginCatalog,
   replaceInstalledPlugin: hoisted.replaceInstalledPlugin,
@@ -185,7 +187,12 @@ describe("AppMarket", () => {
         },
       ],
     });
-    hoisted.replaceInstalledPlugin.mockResolvedValue({ version: "1.3.0" });
+    hoisted.replaceInstalledPlugin.mockResolvedValue({
+      version: "1.3.0",
+      enabled: false,
+      loaded: false,
+      status: "inactive",
+    });
     const onInstalled = vi.fn();
 
     render(<AppMarket channel="qwenpaw" onInstalled={onInstalled} />);
@@ -208,7 +215,12 @@ describe("AppMarket", () => {
         deferIfNeeded: true,
       }),
     );
-    expect(onInstalled).toHaveBeenCalled();
+    expect(onInstalled).toHaveBeenCalledWith(
+      expect.objectContaining({ loaded: false, enabled: false }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "workspaceFix.retryLoad" }),
+    ).not.toBeInTheDocument();
   });
 
   it.each([
@@ -799,6 +811,40 @@ describe("AppMarket", () => {
     });
     expect(installedButton).toBeDisabled();
     expect(hoisted.installPlugin).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed app activation on its installed plugin ID", async () => {
+    hoisted.fetchMarketPlugins.mockResolvedValue({
+      plugins: [makeEntry("broken")],
+      total: 1,
+    });
+    hoisted.installPlugin.mockResolvedValue({
+      id: "manifest-id",
+      name: "Demo",
+      loaded: false,
+      status: "failed",
+      diagnostics: ["missing dependency"],
+    });
+    hoisted.setPluginEnabled.mockResolvedValue({
+      id: "manifest-id",
+      loaded: true,
+      status: "active",
+    });
+    const onInstalled = vi.fn();
+    render(<AppMarket onInstalled={onInstalled} />);
+    fireEvent.click(await screen.findByText("appCenter.install"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "workspaceFix.retryLoad" }),
+    );
+    await waitFor(() =>
+      expect(onInstalled).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "manifest-id", loaded: true }),
+      ),
+    );
+    expect(hoisted.setPluginEnabled).toHaveBeenCalledWith("manifest-id", true, {
+      retryOnly: true,
+    });
+    expect(hoisted.installPlugin).toHaveBeenCalledTimes(1);
   });
 
   it("installs an app and notifies the parent to refresh", async () => {

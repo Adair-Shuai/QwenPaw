@@ -291,6 +291,15 @@ const SETTINGS_GROUPS: SettingsGroupDefinition[] = [
         Icon: MessagesSquare,
       },
       {
+        key: "network",
+        labelKey: "network.title",
+        fallback: "Network proxy",
+        descriptionKey: "network.proxyModeDesc",
+        descriptionFallback: "Configure the backend proxy",
+        routeId: "core.network",
+        Icon: Globe,
+      },
+      {
         key: "security",
         labelKey: "nav.security",
         fallback: "Security",

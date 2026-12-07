@@ -1,4 +1,47 @@
 {
+  "workspaceFix": {
+    "recreate": "Recriar arquivo",
+    "changedAgain": "O arquivo mudou novamente. Confira a nova versão.",
+    "fileMissing": "O arquivo foi removido. É possível recriá-lo a partir do rascunho.",
+    "conflict": "{{path}} mudou no disco",
+    "compare": "Comparar lado a lado",
+    "reload": "Descartar rascunho e recarregar",
+    "overwrite": "Sobrescrever versão no disco",
+    "draftKept": "Seu rascunho está aberto. Compare as versões antes de escolher.",
+    "draft": "Seu rascunho",
+    "disk": "Versão no disco",
+    "encoding": "Somente leitura · codificação não suportada",
+    "currentChat": "Somente esta conversa",
+    "queueHint": "Enter para nova linha, Ctrl/⌘+Enter para salvar",
+    "sandboxHelp": "Verifique o suporte do host e consulte novamente.",
+    "resend": "Reenviar mensagem original",
+    "groupResend": "Todos os membros serão chamados novamente.",
+    "appFailed": "Falha ao iniciar o aplicativo · {{reason}}",
+    "retryLoad": "Tentar ativar novamente",
+    "tooLarge": "O envio excede o tamanho permitido.",
+    "denied": "Permissão de envio negada.",
+    "uploadFailed": "Falha no envio (HTTP {{status}}).",
+    "networkError": "Conexão interrompida. Verifique o servidor e tente novamente.",
+    "destination": "Enviar para {{path}}",
+    "root": "Usar raiz",
+    "testNetwork": "Testar conexão com PyPI",
+    "connected": "Servidor conectado ao PyPI."
+  },
+  "network": {
+    "title": "Proxy de rede",
+    "parent": "Configurações",
+    "proxyModeTitle": "Modo de proxy",
+    "proxyModeDesc": "Escolha como o servidor acessa serviços externos.",
+    "browserProxyAlertTitle": "Conexões do servidor",
+    "browserProxyAlertDesc": "O navegador usa as próprias configurações.",
+    "modeAuto": "Sistema",
+    "modeDisabled": "Direto",
+    "modeCustom": "Personalizado",
+    "noProxyHint": "Ignorar proxy para {{hosts}}",
+    "saveSuccess": "Configurações de proxy aplicadas.",
+    "saveFailed": "Falha ao aplicar proxy.",
+    "proxyUrlPlaceholder": "http://127.0.0.1:7890"
+  },
   "common": {
     "save": "Salvar",
     "reset": "Redefinir",
@@ -3536,6 +3579,7 @@
   "sidebar": {
     "newVersion": "New version available: v{{version}}, click to upgrade",
     "updateModal": {
+      "componentsDisabled": "As atualizações de componentes estão desativadas.",
       "title": "Novo Versao available: v{{version}}",
       "viewReleases": "Visualizar Releases",
       "installDesktopUpdate": "Atualizar agora",
@@ -3590,6 +3634,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "Conversas e barra lateral",
+    "chatNavigation": "Navegação das conversas",
+    "classicLayout": "Layout clássico",
+    "sidebarDensity": "Espaçamento da barra lateral",
+    "spacingComfortable": "Amplo",
+    "spacingMedium": "Médio",
+    "spacingCompact": "Compacto",
     "backToApp": "Voltar ao aplicativo",
     "searchPlaceholder": "Pesquisar configurações",
     "noResults": "Nenhuma configuração correspondente",
@@ -3911,6 +3962,7 @@
     "openingConversationShort": "Abrindo…"
   },
   "security": {
+    "sandboxDegradedWarning": "Sandbox solicitada, mas indisponível",
     "parent": "Configuracoes",
     "security": "Seguranca",
     "title": "Seguranca",

@@ -40,6 +40,8 @@ import {
   fetchUGSciPluginCatalog,
   installPlugin,
   replaceInstalledPlugin,
+  setPluginEnabled,
+  repairPluginDependencies,
   upgradeInstalledUGSciPlugin,
   type OfficialPluginCatalogEntry,
 } from "@/api/modules/plugin";
@@ -48,7 +50,10 @@ import { rootApi } from "@/api/modules/root";
 import { isMarketPluginCompatible } from "@/utils/pluginCompatibility";
 import { getMarketAppState } from "@/utils/marketAppState";
 import { subscribeToPluginChanges } from "@/utils/pluginChangeEvents";
-import type { InstalledPluginIdentity } from "@/utils/marketPluginIdentity";
+import {
+  marketPluginMatches,
+  type InstalledPluginIdentity,
+} from "@/utils/marketPluginIdentity";
 import { CommunityFeedback } from "@/components/CommunityFeedback";
 import { pluginMarketResource } from "@/utils/communityResources";
 import styles from "./index.module.less";
@@ -191,13 +196,19 @@ export interface AppMarketInstallResult {
   id: string;
   version: string;
   loaded?: boolean;
+  status?: string;
   method?: "installed" | "replaced" | "queued";
 }
 
 interface AppMarketProps {
   onInstalled: (result?: AppMarketInstallResult) => void | Promise<void>;
   installedAppVersions?: ReadonlyMap<string, string>;
-  installedApps?: readonly InstalledPluginIdentity[];
+  installedApps?: readonly (InstalledPluginIdentity & {
+    status?: string;
+    loaded?: boolean;
+    enabled?: boolean;
+    diagnostics?: string[];
+  })[];
   channel?: AppCatalogChannel;
 }
 
@@ -214,6 +225,9 @@ export function AppMarket({
   const tRef = useRef(t);
   tRef.current = t;
 
+  const [failedInstalls, setFailedInstalls] = useState<
+    Record<string, { id: string; reason: string }>
+  >({});
   const surfacePrefix = useId();
   const [previewEntry, setPreview] = useState<AppCatalogEntry | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -407,6 +421,44 @@ export function AppMarket({
         duration: 0,
       });
 
+      const reportFailure = (result: {
+        id: string;
+        loaded?: boolean;
+        enabled?: boolean;
+        status?: string;
+        diagnostics?: string[];
+        message?: string;
+      }) => {
+        const enabled =
+          result.enabled ??
+          installedApps.find((app) => app.id === result.id)?.enabled;
+        if (
+          result.status !== "failed" &&
+          (result.loaded !== false || enabled === false)
+        ) {
+          setFailedInstalls((current) => {
+            if (!current[entry.id]) return current;
+            const next = { ...current };
+            delete next[entry.id];
+            return next;
+          });
+          return false;
+        }
+        const reason =
+          result.diagnostics?.join("\n") ||
+          result.message ||
+          result.status ||
+          result.id;
+        setFailedInstalls((current) => ({
+          ...current,
+          [entry.id]: { id: result.id, reason },
+        }));
+        message.warning({
+          key: loadingKey,
+          content: tRef.current("workspaceFix.appFailed", { reason }),
+        });
+        return true;
+      };
       try {
         const resumed = await runPluginInstall(async () => {
           if (
@@ -429,18 +481,23 @@ export function AppMarket({
               });
             } else if (upgrade.method === "replaced") {
               setRefreshKey((key) => key + 1);
-              message.success({
-                content: upgrade.restart_required
-                  ? tRef.current("pluginManager.updateRestartRequired")
-                  : tRef.current("pluginManager.externalUpgradeReady", {
-                      version: upgrade.version,
-                    }),
-                key: loadingKey,
-              });
+              if (
+                upgrade.restart_required ||
+                !reportFailure({ ...upgrade, id: entry.plugin_id })
+              )
+                message.success({
+                  content: upgrade.restart_required
+                    ? tRef.current("pluginManager.updateRestartRequired")
+                    : tRef.current("pluginManager.externalUpgradeReady", {
+                        version: upgrade.version,
+                      }),
+                  key: loadingKey,
+                });
               await onInstalled({
                 id: entry.plugin_id,
                 version: upgrade.version,
                 loaded: upgrade.loaded,
+                status: upgrade.status,
                 method: "replaced",
               });
             } else if (upgrade.method === "core-update-required") {
@@ -482,41 +539,34 @@ export function AppMarket({
               ...replacement,
               method: replacement.queued ? "queued" : "replaced",
             });
-            message.success({
-              content: replacement.queued
-                ? tRef.current("pluginManager.ugsciUpgradeQueued")
-                : replacement.restart_required
-                ? tRef.current("pluginManager.updateRestartRequired")
-                : tRef.current("pluginManager.externalUpgradeReady", {
-                    version: replacement.version,
-                  }),
-              key: loadingKey,
-            });
-            return;
-          }
-          if (entry.catalog_channel && entry.install_url) {
-            const result = await installPlugin(entry.install_url);
-            setRefreshKey((key) => key + 1);
-            message.success({
-              content: `${tRef.current("appCenter.installSuccess")}: ${
-                result.name
-              }`,
-              key: loadingKey,
-            });
-            await onInstalled(result);
+            if (
+              replacement.queued ||
+              replacement.restart_required ||
+              !reportFailure({ ...replacement, id: entry.plugin_id })
+            )
+              message.success({
+                content: replacement.queued
+                  ? tRef.current("pluginManager.ugsciUpgradeQueued")
+                  : replacement.restart_required
+                  ? tRef.current("pluginManager.updateRestartRequired")
+                  : tRef.current("pluginManager.externalUpgradeReady", {
+                      version: replacement.version,
+                    }),
+                key: loadingKey,
+              });
             return;
           }
           const result = await installPlugin(
             entry.install_url || buildMarketDownloadUrl(entry),
           );
           setRefreshKey((key) => key + 1);
-          message.success({
-            content: `${tRef.current(
-              "appCenter.installSuccess",
-              "安装成功",
-            )}: ${result.name}`,
-            key: loadingKey,
-          });
+          if (!reportFailure(result))
+            message.success({
+              key: loadingKey,
+              content: `${tRef.current("appCenter.installSuccess")}: ${
+                result.name
+              }`,
+            });
           await onInstalled(result);
         }, tRef.current);
         if (resumed) {
@@ -525,12 +575,13 @@ export function AppMarket({
             ...resumed,
             method: entry.installed ? "replaced" : "installed",
           });
-          message.success({
-            content: `${tRef.current("appCenter.installSuccess")}: ${
-              resumed.name
-            }`,
-            key: loadingKey,
-          });
+          if (!reportFailure(resumed))
+            message.success({
+              content: `${tRef.current("appCenter.installSuccess")}: ${
+                resumed.name
+              }`,
+              key: loadingKey,
+            });
         } else if (resumed === null) {
           message.destroy(loadingKey);
         }
@@ -547,7 +598,7 @@ export function AppMarket({
         setInstallingId(null);
       }
     },
-    [message, onInstalled],
+    [installedApps, message, onInstalled],
   );
 
   const requestInstall = useCallback(
@@ -648,6 +699,106 @@ export function AppMarket({
       : entry.installed === true
       ? "installed"
       : catalogState;
+    const installed = installedApps.find((app) =>
+      entry.plugin_id
+        ? app.id === entry.plugin_id
+        : marketPluginMatches(app, entry),
+    );
+    const failure =
+      failedInstalls[entry.id] ||
+      (installed &&
+      (installed.status === "failed" ||
+        (installed.enabled === true && installed.loaded === false))
+        ? {
+            id: installed.id,
+            reason:
+              installed.diagnostics?.join("\n") ||
+              installed.status ||
+              installed.id,
+          }
+        : undefined);
+    if (failure) {
+      const recover = async (repair: boolean) => {
+        if (installingIdRef.current !== null) return;
+        installingIdRef.current = entry.id;
+        setInstallingId(entry.id);
+        try {
+          const result = repair
+            ? await runPluginInstall(
+                () => repairPluginDependencies(failure.id),
+                t,
+              )
+            : await setPluginEnabled(failure.id, true, { retryOnly: true });
+          if (!result) return;
+          if (
+            result.status === "failed" ||
+            (result.enabled !== false &&
+              ("loaded" in result
+                ? !result.loaded
+                : result.status !== "active"))
+          ) {
+            throw new Error(
+              result.diagnostics?.join("\n") ||
+                result.status ||
+                t("pluginManager.repairFailed"),
+            );
+          }
+          await onInstalled({
+            id: failure.id,
+            version: entry.version,
+            loaded:
+              "loaded" in result ? result.loaded : result.status === "active",
+            status: result.status,
+          });
+          setFailedInstalls((current) => {
+            const next = { ...current };
+            delete next[entry.id];
+            return next;
+          });
+          setRefreshKey((key) => key + 1);
+          message.success(t("appCenter.installSuccess"));
+        } catch (error) {
+          setFailedInstalls((current) => ({
+            ...current,
+            [entry.id]: { ...failure, reason: String(error) },
+          }));
+        } finally {
+          installingIdRef.current = null;
+          setInstallingId(null);
+        }
+      };
+      return (
+        <div role="alert">
+          <p>{t("workspaceFix.appFailed", { reason: failure.reason })}</p>
+          {state === "update" && (
+            <Button
+              disabled={
+                !versionChecked ||
+                installingId !== null ||
+                queuedUpdates.has(entry.id)
+              }
+              onClick={() => requestInstall(entry)}
+            >
+              {t("appCenter.update")}
+            </Button>
+          )}
+          {installed?.enabled !== false && (
+            <Button
+              disabled={installingId !== null}
+              onClick={() => void recover(false)}
+            >
+              {t("workspaceFix.retryLoad")}
+            </Button>
+          )}
+          <Button
+            disabled={installingId !== null}
+            onClick={() => void recover(true)}
+          >
+            {t("pluginManager.repair")}
+          </Button>
+        </div>
+      );
+    }
     const isInstalled = state === "installed";
     const canUpdate = state === "update";
     const isQueued = !isInstalled && queuedUpdates.has(entry.id);

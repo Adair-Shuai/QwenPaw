@@ -347,3 +347,22 @@ def test_host_path_from_api_strips_windows_file_uri() -> None:
     assert host_path_from_api("file:///C:/Users/me/file.txt") == Path(
         "C:/Users/me/file.txt",
     )
+
+
+def test_non_utf8_tail_remains_read_only(tmp_path: Path) -> None:
+    target = tmp_path / "legacy.csv"
+    original = b"header," * 50000 + "中文".encode("gbk")
+    target.write_bytes(original)
+    first = read_file_chunk(tmp_path, target.name, 0, 256 * 1024)
+    tail = read_file_chunk(
+        tmp_path,
+        target.name,
+        first["next_offset"],
+        256 * 1024,
+    )
+    assert first["encoding"] == "utf-8"
+    assert tail["encoding"] == "unknown"
+    for etag in (None, first["etag"]):
+        with pytest.raises(UnicodeDecodeError):
+            save_text_file(tmp_path, target.name, "replacement", etag)
+        assert target.read_bytes() == original

@@ -8,6 +8,7 @@ permissions:
 concurrency:
   group: oss-production-metadata
   cancel-in-progress: false
+  queue: max
 jobs:
   renew:
     runs-on: ubuntu-latest
@@ -36,4 +37,8 @@ jobs:
           COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
           COMPONENT_SIGNING_PUBLIC_KEY: ${{ secrets.COMPONENT_SIGNING_PUBLIC_KEY }}
           OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
-        run: python scripts/pack-tauri/renew_component_pointer.py --bucket "$OSS_BUCKET" --target '${{ matrix.target }}'
+        run: |
+          if ! python scripts/pack-tauri/renew_component_pointer.py --bucket "$OSS_BUCKET" --target '${{ matrix.target }}'; then
+            echo "::error::${{ matrix.target }} pointer renewal failed. Re-run Renew Component Metadata before the current signed pointer expires."
+            exit 1
+          fi

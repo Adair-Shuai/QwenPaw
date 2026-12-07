@@ -257,6 +257,49 @@ def test_install_root_and_workspace_can_differ(env, monkeypatch):
     assert (env["wd"] / "venv").is_dir()
 
 
+def test_explicit_old_path_root_only_unregisters_bin(env, monkeypatch):
+    from types import SimpleNamespace
+
+    old = env["tmp"] / "former-install"
+    old_bin = old / "bin"
+    old_bin.mkdir(parents=True)
+    removed = []
+    monkeypatch.setattr(
+        un_mod,
+        "os",
+        SimpleNamespace(name="nt", environ=os.environ),
+    )
+    monkeypatch.setattr(un_mod, "_remove_windows_bin", removed.append)
+    result = CliRunner().invoke(
+        un_mod.uninstall_cmd,
+        ["--yes", "--previous-path-root", str(old)],
+    )
+    assert result.exit_code == 0, result.output
+    assert removed == [Path(os.environ["QWENPAW_HOME"]) / "bin", old_bin]
+    assert old_bin.is_dir()
+
+
+def test_installer_reuse_tracks_project_python_range():
+    import re
+    import tomllib
+    from packaging.specifiers import SpecifierSet
+
+    root = Path(__file__).resolve().parents[3]
+    project = tomllib.loads(
+        (root / "pyproject.toml").read_text(encoding="utf-8"),
+    )
+    supported = SpecifierSet(project["project"]["requires-python"])
+    for name in ("install.sh", "install.ps1"):
+        script = (root / "scripts" / name).read_text(encoding="utf-8")
+        guard = re.search(
+            r"\(3, (\d+)\) <= sys.version_info\[:2\] < \(3, (\d+)\)",
+            script,
+        )
+        assert guard
+        low, high = map(int, guard.groups())
+        assert SpecifierSet(f">=3.{low},<3.{high}") == supported
+
+
 def test_installer_upgrade_reuses_environment_with_plugin_dependency(tmp_path):
     root = Path(__file__).resolve().parents[3]
     venv = tmp_path / "venv"

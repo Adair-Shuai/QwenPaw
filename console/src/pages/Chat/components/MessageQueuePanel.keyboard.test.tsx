@@ -98,8 +98,8 @@ async function setupEditor() {
     name: i18n.t("chat.queue.edit"),
   });
   fireEvent.click(button);
-  const input = (await screen.findByRole("textbox")) as HTMLInputElement;
-  expect(input.tagName).toBe("INPUT");
+  const input = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+  expect(input.tagName).toBe("TEXTAREA");
   return { input, store, originalId: store.getQueue(queueKey)[0].id };
 }
 
@@ -138,6 +138,7 @@ describe("queue editor keyboard with installed Ant Input and real store", () => 
       fireEvent.keyDown(input, {
         key: "Enter",
         code: "Enter",
+        ctrlKey: true,
         ...keyboardFlags,
       });
       await act(async () => {});
@@ -157,6 +158,7 @@ describe("queue editor keyboard with installed Ant Input and real store", () => 
         key: "Enter",
         code: "Enter",
         isComposing: false,
+        ctrlKey: true,
         keyCode: 13,
       });
       await waitFor(() =>
@@ -200,18 +202,28 @@ describe("queue editor keyboard with installed Ant Input and real store", () => 
     expect(store.getRunState(queueKey)).toBe("paused");
   });
 
-  it("saves one ordinary Enter edit without changing identity, attachments or pause state", async () => {
+  it("saves a multiline Ctrl+Enter edit without changing identity, attachments or pause state", async () => {
     const { input, store, originalId } = await setupEditor();
-    fireEvent.change(input, { target: { value: "  正常修改  " } });
-    fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13 });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByRole("textbox")).toBe(input);
+    fireEvent.change(input, { target: { value: "  正常修改\n第二行  " } });
+    fireEvent.keyDown(input, {
+      key: "Enter",
+      code: "Enter",
+      ctrlKey: true,
+      keyCode: 13,
+    });
     await waitFor(() =>
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument(),
     );
-    expect(edit).toHaveBeenCalledExactlyOnceWith(originalId, "正常修改");
+    expect(edit).toHaveBeenCalledExactlyOnceWith(
+      originalId,
+      "正常修改\n第二行",
+    );
     expect(store.getQueue(queueKey)).toEqual([
       expect.objectContaining({
         id: originalId,
-        text: "正常修改",
+        text: "正常修改\n第二行",
         status: "pending",
         attachments: [attachment],
       }),
@@ -271,7 +283,7 @@ describe("queue editor keyboard with installed Ant Input and real store", () => 
     );
     const nextInput = await screen.findByRole("textbox");
     fireEvent.change(nextInput, { target: { value: "下一次正常编辑" } });
-    fireEvent.keyDown(nextInput, { key: "Enter", keyCode: 13 });
+    fireEvent.keyDown(nextInput, { key: "Enter", ctrlKey: true, keyCode: 13 });
     await waitFor(() =>
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument(),
     );

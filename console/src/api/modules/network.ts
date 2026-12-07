@@ -9,6 +9,8 @@ export interface NetworkConfig {
 }
 
 export const networkApi = {
+  testConnection: () =>
+    request<{ ok: boolean }>("/config/network/test", { method: "POST" }),
   getConfig: () => request<NetworkConfig>("/config/network"),
 
   updateConfig: (body: NetworkConfig) =>

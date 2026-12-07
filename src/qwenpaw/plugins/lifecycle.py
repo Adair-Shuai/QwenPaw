@@ -563,6 +563,8 @@ class PluginLifecycle:
             binding,
             allow_install and kwargs.get("owns_dependency_env", True),
         )
+        # Share the loader's registration lease with dependency preflight.
+        # pylint: disable-next=protected-access
         async with self._loader._dependency_registration(
             binding,
             attach=False,
@@ -1065,18 +1067,32 @@ class PluginLifecycle:
         enabled: bool,
         *,
         interrupt_tasks: bool = False,
+        retry_only: bool = False,
     ) -> Any:
         """Persist an enable only after the bound definition activates."""
         from .settings import (
             persist_plugin_settings,
             runtime_config,
             clear_plugin_intent,
+            is_plugin_enabled,
+            read_plugin_intent,
         )
         from .execution_backend import probes_before_activation
         from ..config.utils import load_config
         from ..utils.io_utils import run_sync_io
 
         async with self._loader.plugin_lifecycle(plugin_id):
+            if retry_only and (
+                not is_plugin_enabled(
+                    (load_config().plugins or {}).get(plugin_id),
+                )
+                or await run_sync_io(
+                    read_plugin_intent,
+                    plugin_id,
+                    plugins_dir=self._loader.plugin_dirs[0],
+                )
+            ):
+                return None
             record = self._loader.get_loaded_plugin(plugin_id)
             if not enabled:
                 if record is not None:
@@ -1101,6 +1117,8 @@ class PluginLifecycle:
                 and record.enabled
                 and record.status == "active"
             ):
+                if retry_only:
+                    return record
                 await run_sync_io(
                     persist_plugin_settings,
                     plugin_id,
@@ -1174,16 +1192,17 @@ class PluginLifecycle:
                     self._loader.startup_blocked_plugins.add(plugin_id)
                 raise
             if record.status == "active" and record.enabled:
-                await run_sync_io(
-                    persist_plugin_settings,
-                    plugin_id,
-                    enabled=True,
-                )
-                await run_sync_io(
-                    clear_plugin_intent,
-                    plugin_id,
-                    plugins_dir=self._loader.plugin_dirs[0],
-                )
+                if not retry_only:
+                    await run_sync_io(
+                        persist_plugin_settings,
+                        plugin_id,
+                        enabled=True,
+                    )
+                    await run_sync_io(
+                        clear_plugin_intent,
+                        plugin_id,
+                        plugins_dir=self._loader.plugin_dirs[0],
+                    )
             elif blocked:
                 self._loader.startup_blocked_plugins.add(plugin_id)
             return record

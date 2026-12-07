@@ -10,6 +10,7 @@ export interface ComponentUpdateItem {
 export interface ComponentUpdatesResponse {
   enabled: boolean;
   updates: ComponentUpdateItem[];
+  deferred?: boolean;
   /** Signed release supported by this host's component protocol. */
   compatible_desktop_version?: string | null;
 }
@@ -29,6 +30,8 @@ export interface QueueComponentUpdateResponse {
   dependency_operation?: DependencyUpgradeOperation;
   version?: string;
   loaded?: boolean;
+  enabled?: boolean;
+  status?: string;
 }
 
 export const componentsApi = {

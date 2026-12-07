@@ -2,11 +2,15 @@ name: Official Channel Plugins Release
 
 on:
   push:
-    branches: [main]
+    branches: [release, main]
     paths:
       - "plugins/channel/**/plugin.json"
   workflow_dispatch:
     inputs:
+      channel_id:
+        description: "Official channel plugin ID, e.g. azure-bot, feishu or imessage"
+        required: true
+        type: string
       dry_run:
         description: "Verify without reserving versions or publishing"
         type: boolean
@@ -16,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: oss-production-metadata
+  group: market-channel-releases
   cancel-in-progress: false
   queue: max
 
@@ -24,10 +28,18 @@ env:
   OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
 
 jobs:
-  publish:
+  prepare-archives:
+    outputs:
+      archive-id: ${{ steps.archives.outputs.artifact-id }}
+      bucket: ${{ steps.prepared.outputs.bucket }}
+      index-sha: ${{ steps.prepared.outputs.index_sha }}
+      source: ${{ steps.prepared.outputs.source }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -36,32 +48,163 @@ jobs:
           python -m pip install --upgrade 'pip>=26.2.2' 'certifi>=2026.10.19'
           python -m pip install -r scripts/pack/channel-contract-requirements.txt
       - name: Pack official channels
+        env:
+          CHANNEL_ID: ${{ inputs.channel_id }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           python - <<'PY'
+          import os
+          from pathlib import Path
           import runpy
           import subprocess
           import sys
 
-          rows = runpy.run_path("src/qwenpaw/plugins/official_channel_catalog.py")["OFFICIAL_CHANNELS"]
+          catalog = runpy.run_path("src/qwenpaw/plugins/official_channel_catalog.py")
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              identifier = os.environ["CHANNEL_ID"]
+              if catalog["official_channel_for_plugin"](identifier) is None:
+                  raise SystemExit("Unknown official channel plugin ID: " + identifier)
+              identifiers = [identifier]
+          else:
+              before = os.environ["BEFORE_SHA"]
+              changed = subprocess.check_output(
+                  ["git", "diff-tree", "--no-commit-id", "-r", "--root", "--name-only", "--diff-filter=AM",
+                   *([before] if before.strip("0") else []), "HEAD", "--", "plugins/channel/*/plugin.json"],
+                  text=True,
+              ).splitlines()
+              owners = catalog["official_channel_owners"]()
+              identifiers = sorted(
+                  plugin_id for plugin_id in owners.values()
+                  if "plugins/channel/" + catalog["official_channel_for_plugin"](plugin_id)["source_dir"] + "/plugin.json" in changed
+              )
+              if not identifiers:
+                  raise SystemExit("No changed official channel manifests to publish")
+          sys.path.insert(0, "scripts/pack")
+          from upload_plugin_artifacts import artifact_plan
           args = [sys.executable, "scripts/pack/generate_plugin_metadata.py",
                   "--plugins-root", "plugins", "--dist", "dist/plugins",
                   "--metadata-out", "dist/plugins/index.json", "--cdn-prefix", "/files/plugins"]
-          for row in rows:
-              args.extend(["--only", row["plugin_id"]])
+          for identifier in identifiers:
+              args.extend(["--only", identifier])
           subprocess.run(args, check=True)
+          artifact_plan(Path("dist/plugins"), reject_apps=True, expected_ids=set(identifiers))
           PY
+
+      - name: Record prepared archive index
+        id: prepared
+        run: |
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "bucket=$OSS_BUCKET" >> "$GITHUB_OUTPUT"
+          echo "index_sha=$(sha256sum dist/plugins/index.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Preserve prepared release ZIPs
+        id: archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-channel-zips-${{ github.run_attempt }}
+          path: dist/plugins
+          if-no-files-found: error
+
+  publish:
+    timeout-minutes: 25
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
+    needs: prepare-archives
+    outputs:
+      candidate-id: ${{ steps.save.outputs.artifact-id }}
+      candidate-sha: ${{ steps.freeze.outputs.sha256 }}
+      source: ${{ steps.freeze.outputs.source }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-archives.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download previously prepared ZIPs
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.prepare-archives.outputs.archive-id }}
+          path: dist/plugins
+          merge-multiple: true
+      - name: Verify prepared archive index and every ZIP
+        env:
+          PREPARED_BUCKET: ${{ needs.prepare-archives.outputs.bucket }}
+          INDEX_SHA: ${{ needs.prepare-archives.outputs.index-sha }}
+        run: |
+          test "$OSS_BUCKET" = "$PREPARED_BUCKET"
+          echo "$INDEX_SHA  dist/plugins/index.json" | sha256sum --check --strict
+          python scripts/pack/upload_plugin_artifacts.py --check --root dist/plugins --bucket "$OSS_BUCKET" --reject-apps
       - name: Verify and publish immutable channel ZIPs
         uses: ./.github/actions/check-plugin-release
         with:
           artifacts-root: dist/plugins
           publish: "true"
-          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          dry-run: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run }}
+        env:
+          OSS_ENDPOINT: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.OSS_ENDPOINT || '' }}
+          OSS_ACCESS_KEY_ID: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.OSS_ACCESS_KEY_ID || '' }}
+          OSS_ACCESS_KEY_SECRET: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.OSS_ACCESS_KEY_SECRET || '' }}
+
+      - name: Freeze verified catalog candidate
+        id: freeze
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        run: |
+          python scripts/pack/market_catalog_retry.py --bucket "$OSS_BUCKET" --receipt catalog-candidate.json prepare --root dist/plugins --baseline dist/plugins/.published-index.json
+          echo "sha256=$(sha256sum catalog-candidate.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Save catalog retry artifact
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        id: save
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-candidate-${{ github.run_attempt }}
+          path: catalog-candidate.json
+          if-no-files-found: error
+
+  publish-catalog:
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
+    needs: publish
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.publish.outputs.candidate-id }}
+          merge-multiple: true
+      - name: Install catalog verification dependencies
+        run: python -m pip install packaging 'oss2==2.19.1'
+      - name: Verify saved candidate and uploaded bytes against current catalog
         env:
           OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
           OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          CANDIDATE_SHA: ${{ needs.publish.outputs.candidate-sha }}
+        run: |
+          python scripts/pack/market_catalog_retry.py --bucket "$OSS_BUCKET" --receipt catalog-candidate.json verify --sha256 "$CANDIDATE_SHA" --out dist/plugins/index.json
       - name: Merge and publish catalog indexes
-        if: github.event_name != 'workflow_dispatch' || !inputs.dry_run
         env:
           OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
           OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
@@ -74,9 +217,9 @@ jobs:
           import sys
 
           sys.path.insert(0, "scripts/pack")
-          from check_plugin_versions import OSSStore
+          from check_plugin_versions import CatalogStore
           from patch_main_index import publish_channel_indexes
 
-          store = OSSStore(os.environ["OSS_BUCKET"])
+          store = CatalogStore(os.environ["OSS_BUCKET"])
           publish_channel_indexes(store, json.loads(Path("dist/plugins/index.json").read_bytes()))
           PY

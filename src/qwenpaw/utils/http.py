@@ -13,6 +13,7 @@ import logging
 import os
 from typing import Any, Optional
 from urllib.parse import urlparse
+from urllib.request import proxy_bypass_environment
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +43,7 @@ def probe_host_for_bind_host(host: str) -> str:
     return _WILDCARD_PROBE_HOSTS.get(normalized, normalized)
 
 
-# [PROXY-BYPASS] Module-level cache of the network config. Updated by
-# ``apply_network_config()`` at startup and whenever the user
-# changes proxy settings via the API.
+# Process-local configuration last supplied to ``apply_network_config()``.
 _network_config: Any = None
 
 # [PROXY-BYPASS] Bug1 fix: Snapshot of the *original* proxy-related env
@@ -57,6 +56,8 @@ _PROXY_ENV_KEYS = (
     "HTTPS_PROXY",
     "http_proxy",
     "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
 )
 _original_proxy_env: dict[str, str] | None = None
 
@@ -71,7 +72,7 @@ def _snapshot_original_env() -> None:
     if _original_proxy_env is not None:
         return
     _original_proxy_env = {}
-    for key in _PROXY_ENV_KEYS:
+    for key in (*_PROXY_ENV_KEYS, "NO_PROXY", "no_proxy"):
         val = os.environ.get(key)
         if val is not None:
             _original_proxy_env[key] = val
@@ -146,11 +147,8 @@ def apply_network_config(cfg: Any) -> None:
             no_proxy_hosts.append(lb)
     # Merge with original NO_PROXY (if any) rather than overwriting,
     # so user-configured system NO_PROXY entries are preserved.
-    original_no_proxy = (
-        _original_proxy_env.get("NO_PROXY", "")
-        if _original_proxy_env
-        else os.environ.get("NO_PROXY", "")
-    )
+    original = _original_proxy_env or {}
+    original_no_proxy = original.get("no_proxy", original.get("NO_PROXY", ""))
     all_hosts = set(
         h.strip() for h in original_no_proxy.split(",") if h.strip()
     )
@@ -202,6 +200,14 @@ def trust_env_for_url(url: str) -> bool:
     return not is_loopback_url(url)
 
 
+def _bypasses_proxy(url: str) -> bool:
+    host = urlparse(url).hostname or ""
+    return is_loopback_host(host) or proxy_bypass_environment(
+        host,
+        {"no": os.environ.get("no_proxy", os.environ.get("NO_PROXY", ""))},
+    )
+
+
 def resolve_proxy_for_url(url: str) -> Optional[str]:
     """Return the proxy URL to use for *url*, or ``None`` for direct.
 
@@ -211,7 +217,7 @@ def resolve_proxy_for_url(url: str) -> Optional[str]:
     3. If network config mode is ``custom`` with non-empty URL → that URL.
     4. Otherwise (``auto``) → ``None`` (let httpx read env vars itself).
     """
-    if is_loopback_url(url):
+    if _bypasses_proxy(url):
         return None
     if _network_config is not None:
         mode = getattr(_network_config, "proxy_mode", "auto")
@@ -272,7 +278,7 @@ def build_httpx_proxy_kwargs(base_url: str) -> dict:
         proxy_url = (
             getattr(_network_config, "custom_proxy_url", "") or ""
         ).strip()
-        if proxy_url and not is_loopback_url(base_url):
+        if proxy_url and not _bypasses_proxy(base_url):
             return {"proxy": proxy_url, "trust_env": False}
         # Empty URL or loopback target → direct connection.
         return {"trust_env": False}

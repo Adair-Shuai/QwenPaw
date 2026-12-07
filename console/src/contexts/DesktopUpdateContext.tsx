@@ -40,6 +40,7 @@ export interface RefreshUpdatesResult {
   /** False when a desktop-core update is present and components were skipped. */
   componentsChecked: boolean;
   componentsDisabled?: boolean;
+  componentsDeferred?: boolean;
   componentCount: number;
   components: ComponentUpdateItem[];
   version: string;
@@ -101,6 +102,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
   const samplesRef = useRef<{ t: number; downloaded: number }[]>([]);
   const cachedVersionRef = useRef<string | null>(null);
   const cacheProbeIdRef = useRef(0);
+  const componentsDeferredRef = useRef(false);
   const componentsDisabledRef = useRef(false);
   const componentUpdatesRef = useRef<ComponentUpdateItem[]>([]);
   const compatibleDesktopVersionRef = useRef<string | null>(null);
@@ -109,6 +111,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
     try {
       const result = await api.checkComponentUpdates();
       componentsDisabledRef.current = result.enabled === false;
+      componentsDeferredRef.current = result.deferred === true;
       compatibleDesktopVersionRef.current =
         result.compatible_desktop_version ?? null;
       componentUpdatesRef.current = result.updates;
@@ -200,6 +203,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
           hasCoreUpdate: false,
           componentsChecked: true,
           componentsDisabled: componentsDisabledRef.current,
+          ...(componentsDeferredRef.current && { componentsDeferred: true }),
           componentCount,
           components: componentUpdatesRef.current,
           version: "",
@@ -234,6 +238,9 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
                 hasCoreUpdate: false,
                 componentsChecked: true,
                 componentsDisabled: componentsDisabledRef.current,
+                ...(componentsDeferredRef.current && {
+                  componentsDeferred: true,
+                }),
                 componentCount,
                 components: componentUpdatesRef.current,
                 version: "",
@@ -285,6 +292,7 @@ export function DesktopUpdateProvider({ children }: { children: ReactNode }) {
         hasCoreUpdate: false,
         componentsChecked: true,
         componentsDisabled: componentsDisabledRef.current,
+        ...(componentsDeferredRef.current && { componentsDeferred: true }),
         componentCount,
         components: componentUpdatesRef.current,
         version: "",

@@ -26,3 +26,119 @@
     }
   }
 }
+
+.panel[data-composer-queue-preview] {
+  margin-bottom: 0 !important;
+  border: 1px solid var(--app-border) !important;
+  border-bottom: 0 !important;
+  border-radius: 20px 20px 0 0 !important;
+  background: var(--app-composer-bg, var(--app-surface)) !important;
+
+  > div:first-child {
+    align-items: center !important;
+    gap: 4px;
+    padding: 8px 11px 1px !important;
+    background: transparent !important;
+  }
+
+  > div:first-child > div {
+    align-items: center !important;
+    gap: 5px !important;
+  }
+
+  > div:first-child > div > button {
+    gap: 3px !important;
+    margin: 0 !important;
+    padding: 2px 4px !important;
+    border: 0 !important;
+    background: transparent !important;
+    font-weight: 500 !important;
+  }
+}
+
+.queuePreview {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queueChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: min(235px, 100%);
+  min-width: 0;
+  padding-inline: 9px 3px;
+  border-radius: 999px;
+  background: var(--app-fill);
+  color: var(--app-text-secondary);
+  font-size: var(--app-font-caption);
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  > button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 25px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--app-fill-strong, var(--app-border));
+      color: var(--app-text);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+  }
+}
+
+@media (pointer: coarse) {
+  .queueChip > button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.panel[data-expanded-queue] {
+  border-radius: 12px !important;
+  > div:first-child {
+    padding: 4px 10px !important;
+    border-bottom: 1px solid var(--app-border-subtle) !important;
+    background: transparent !important;
+  }
+  > div:first-child > div:first-child > button {
+    border: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    padding: 3px 0 !important;
+  }
+  > div[id] {
+    padding: 3px 6px !important;
+  }
+  [draggable] {
+    min-height: 28px;
+    background: transparent !important;
+  }
+  [draggable]:hover,
+  [draggable]:focus-within {
+    background: var(--app-fill-faint) !important;
+  }
+}

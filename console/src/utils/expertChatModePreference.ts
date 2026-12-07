@@ -11,15 +11,22 @@ function normalizeMode(value: unknown): ExpertChatMode {
   return value === "experts" ? "experts" : "classic";
 }
 
+// An unset preference may use a development preview. An explicit classic
+// selection must also notify consumers when the default already reads classic.
+function readPreference(): ExpertChatMode | undefined {
+  if (memoryPreference) return memoryPreference;
+  try {
+    const value = localStorage.getItem(STORAGE_KEY);
+    return value === "classic" || value === "experts" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Shared by the mounted navigation and the UGSci settings plugin. */
 export const expertChatModePreference = {
   get(): ExpertChatMode {
-    if (memoryPreference) return memoryPreference;
-    try {
-      return normalizeMode(localStorage.getItem(STORAGE_KEY));
-    } catch {
-      return "classic";
-    }
+    return readPreference() ?? "classic";
   },
   set(value: ExpertChatMode): void {
     const next = normalizeMode(value);
@@ -69,15 +76,18 @@ export function isExpertChatStartup() {
   const path = stripRouterBasename(window.location.pathname);
   return (
     (path === "/" || /^\/chat(?:\/|$)/.test(path)) &&
-    (expertChatModePreference.get() === "experts" ||
-      previewExpertLayout(window.location.search))
+    resolveExpertMode(readPreference(), window.location.search)
   );
+}
+
+function resolveExpertMode(mode: ExpertChatMode | undefined, search: string) {
+  return mode === undefined ? previewExpertLayout(search) : mode === "experts";
 }
 
 export function useExpertChatMode(search: string) {
   const mode = useSyncExternalStore(
     expertChatModePreference.subscribe,
-    expertChatModePreference.get,
+    readPreference,
   );
-  return mode === "experts" || previewExpertLayout(search);
+  return resolveExpertMode(mode, search);
 }

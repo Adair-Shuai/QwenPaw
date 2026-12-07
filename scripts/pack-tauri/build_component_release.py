@@ -304,6 +304,7 @@ def build_release(
     history_count: int = 10,
     protocol_version: int = 1,
     independent_application: str | None = None,
+    source_repo: Path | None = None,
 ) -> Path:
     # pylint: disable=too-many-statements
     if not 0 < delta_max_ratio < 1:
@@ -473,7 +474,7 @@ def build_release(
         "product": product,
         "protocol_version": protocol_version,
         "host_fingerprint": host_fingerprint(
-            Path(__file__).resolve().parents[2],
+            source_repo or Path(__file__).resolve().parents[2],
         ),
         "channel": channel,
         "target": target,
@@ -545,6 +546,7 @@ def build_release(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-root", type=Path, required=True)
+    parser.add_argument("--source-repo", type=Path)
     parser.add_argument("--base-root", type=Path)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--product", default="qwenpaw")
@@ -612,6 +614,7 @@ def main() -> int:
             else None
         ),
         history_count=args.history_count,
+        source_repo=args.source_repo,
     )
     print(f"wrote signed component release: {path}")
     return 0

@@ -9,6 +9,7 @@ import hashlib
 import json
 import mmap
 import os
+import runpy
 import stat
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -250,6 +251,29 @@ def _verify_archive(
         _verify_delta_archive(archive, names, component, entry, delta)
 
 
+def verify_component_archives(
+    component,
+    entry,
+    archive_path,
+    key,
+    independent_application=None,
+):
+    if not isinstance(entry.get("full"), dict):
+        raise ValueError(f"full fallback is required: {component}")
+    deltas = entry.get("deltas", [])
+    for delta in [None, *deltas]:
+        item = entry["full"] if delta is None else delta
+        path = archive_path(item)
+        if (
+            path.stat().st_size != item["size"]
+            or sha256_file(path) != item["sha256"]
+        ):
+            raise ValueError(f"artifact size/hash mismatch: {component}")
+        _verify_signature(path, item["signature"], key)
+        _verify_archive(path, component, entry, delta, independent_application)
+    return 1 + len(deltas)
+
+
 def verify_release(
     root: Path,
     manifest_path: Path,
@@ -258,6 +282,7 @@ def verify_release(
     base_url: str,
     public_key: str,
     independent_application: str | None = None,
+    require_desktop_set: bool = False,
 ) -> dict:
     root = Path(filesystem_path(root))
     manifest_path = Path(filesystem_path(manifest_path))
@@ -272,6 +297,22 @@ def verify_release(
         key,
     )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if require_desktop_set:
+        policy = Path(__file__).resolve().parents[2] / "src/qwenpaw"
+        required = (
+            runpy.run_path(str(policy / "update_policy.py"))[
+                "DIRECTORY_COMPONENT_IDS"
+            ]
+            | runpy.run_path(str(policy / "bundled_plugin_policy.py"))[
+                "BUNDLED_PLUGIN_IDS"
+            ]
+        )
+        found = set(manifest["components"])
+        if found != required:
+            raise ValueError(
+                f"Desktop component set mismatch: missing {sorted(required - found)}, "
+                f"unexpected {sorted(found - required)}",
+            )
     validate_manifest(
         manifest,
         expected_target=target,
@@ -279,25 +320,13 @@ def verify_release(
     )
     count = 0
     for component, entry in manifest["components"].items():
-        if not isinstance(entry.get("full"), dict):
-            raise ValueError(f"full fallback is required: {component}")
-        for delta in [None, *entry.get("deltas", [])]:
-            item = entry["full"] if delta is None else delta
-            path = _artifact_path(root, base_url, item["url"])
-            if (
-                path.stat().st_size != item["size"]
-                or sha256_file(path) != item["sha256"]
-            ):
-                raise ValueError(f"artifact size/hash mismatch: {component}")
-            _verify_signature(path, item["signature"], key)
-            _verify_archive(
-                path,
-                component,
-                entry,
-                delta,
-                independent_application,
-            )
-            count += 1
+        count += verify_component_archives(
+            component,
+            entry,
+            lambda item: _artifact_path(root, base_url, item["url"]),
+            key,
+            independent_application,
+        )
     return {
         "target": target,
         "version": manifest["release_version"],
@@ -311,6 +340,7 @@ def main() -> int:
     parser.add_argument("--release-root", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--target", required=True)
+    parser.add_argument("--require-desktop-set", action="store_true")
     parser.add_argument("--base-url", required=True)
     parser.add_argument(
         "--public-key",
@@ -341,6 +371,7 @@ def main() -> int:
                 target=args.target,
                 base_url=args.base_url,
                 public_key=args.public_key,
+                require_desktop_set=args.require_desktop_set,
             ),
         ),
     )

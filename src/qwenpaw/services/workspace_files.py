@@ -390,21 +390,20 @@ def read_file_chunk(
         while raw and actual_start > 0 and raw[0] & 0xC0 == 0x80:
             raw = raw[1:]
             actual_start += 1
-        while raw and actual_start + len(raw) < info.st_size:
+        encoding = "utf-8"
+        while True:
             try:
                 content = raw.decode("utf-8")
                 break
             except UnicodeDecodeError as exc:
-                if exc.reason != "unexpected end of data":
-                    content = raw.decode("utf-8", errors="replace")
-                    break
-                extra = handle.read(1)
-                if not extra:
-                    content = raw.decode("utf-8", errors="replace")
-                    break
-                raw += extra
-        else:
-            content = raw.decode("utf-8", errors="replace")
+                if exc.reason == "unexpected end of data":
+                    extra = handle.read(1)
+                    if extra:
+                        raw += extra
+                        continue
+                encoding = "unknown"
+                content = raw.decode("utf-8", errors="replace")
+                break
         final_info = os.fstat(handle.fileno())
 
     if file_etag(final_info) != file_etag(info):
@@ -413,7 +412,7 @@ def read_file_chunk(
     next_offset = actual_start + len(raw)
     return {
         "content": content,
-        "encoding": "utf-8",
+        "encoding": encoding,
         "eof": next_offset >= info.st_size,
         "etag": file_etag(info),
         "limit": len(raw),
@@ -443,11 +442,21 @@ def save_text_file(
                 raise FileVersionConflict(api_path)
         elif not exists:
             target = resolve_workspace_path(root, api_path, portable=True)
+        if exists:
+            # Guard old clients and unconditional writes as well as the editor.
+            with target.open("r", encoding="utf-8") as existing:
+                while existing.read(DEFAULT_CHUNK_SIZE):
+                    pass
         target.parent.mkdir(parents=True, exist_ok=True)
         token = secrets.token_hex(8)
         temporary = target.with_name(f".{target.name}.{token}.qwenpaw.tmp")
         try:
             temporary.write_bytes(content.encode("utf-8"))
+            if expected_etag is not None and (
+                not target.exists()
+                or file_etag(target.stat()) != expected_etag
+            ):
+                raise FileVersionConflict(api_path)
             os.replace(temporary, target)
         except BaseException:
             temporary.unlink(missing_ok=True)

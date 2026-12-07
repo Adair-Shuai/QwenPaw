@@ -5,6 +5,8 @@ interface ExpertAttempt {
   task: string;
   status: "reply" | "empty" | "failed" | "interrupted";
   text: string;
+  /** The tool output carried its session envelope, so authorship is verified. */
+  sourceVerified?: boolean;
   providerDisabled?: boolean;
   disabledProviderId?: string;
 }
@@ -133,6 +135,7 @@ export function collectExpertReplies(
       task,
       status,
       text: status === "reply" ? body : "",
+      ...(header || disabledProvider ? { sourceVerified: true } : {}),
       ...(disabledProvider
         ? { providerDisabled: true, disabledProviderId: disabledProvider[1] }
         : {}),

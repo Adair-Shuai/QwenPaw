@@ -29,12 +29,14 @@ export default function ComposerAddMenu({
   commands,
   allowAgent = false,
   uploadEnabled = false,
+  modeControl,
   attachmentTooltip,
   disabled = false,
 }: {
   commands: ComposerCommand[];
   allowAgent?: boolean;
   uploadEnabled?: boolean;
+  modeControl?: ReactNode;
   attachmentTooltip?: string;
   disabled?: boolean;
 }) {
@@ -181,6 +183,7 @@ export default function ComposerAddMenu({
             <small>{t("chat.composer.agentHint")}</small>
           </button>
         )}
+        {!allCommands && modeControl}
         {!allCommands && visibleCommands.length > 0 && (
           <div className={styles.groupLabel}>
             {t("chat.composer.commonCommands")}
@@ -221,7 +224,7 @@ export default function ComposerAddMenu({
   );
 
   return (
-    <>
+    <span className={styles.controls} data-composer-add>
       <Popover
         arrow={false}
         placement={isMobile ? "top" : "topLeft"}
@@ -247,7 +250,7 @@ export default function ComposerAddMenu({
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
         >
-          <Plus size={18} />
+          <Plus size={15} aria-hidden="true" />
         </button>
       </Popover>
       {uploadEnabled && (
@@ -261,6 +264,6 @@ export default function ComposerAddMenu({
           data-composer-upload-proxy
         />
       )}
-    </>
+    </span>
   );
 }

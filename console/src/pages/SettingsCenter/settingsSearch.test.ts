@@ -129,6 +129,8 @@ describe("settings search", () => {
         "agentConfig.contextCompactReserveRatio",
         "运行配置",
       ],
+      ["general", "专家会话", "expertChat.nav", "通用"],
+      ["general", "紧凑", "settingsCenter.sidebarDensity", "通用"],
       ["general", "控制台基准字号", "settingsCenter.uiFontSize", "通用"],
       ["mcp", "MCP 启动命令", "mcp.form.command", "MCP"],
       ["acp", "ACP 环境变量", "acp.env", "ACP"],
@@ -145,6 +147,13 @@ describe("settings search", () => {
     expect(
       searchSettingsItems("agent-config", "最大输入长度", i18n.t),
     ).not.toContain("agentConfig.maxInputLength");
+    expect(
+      settingsSearchTarget("general", "expertChat.nav", i18n.t).targetId,
+    ).toBe("settingsCenter.chatNavigation");
+    expect(
+      settingsSearchTarget("general", "settingsCenter.spacingCompact", i18n.t)
+        .targetId,
+    ).toBe("settingsCenter.sidebarDensity");
     expect(
       settingsSearchTarget("marketplace", "pluginManager.officialTitle", i18n.t)
         .query,

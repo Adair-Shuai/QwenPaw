@@ -14,14 +14,21 @@ on:
         default: false
 
 concurrency:
-  group: oss-production-metadata
+  group: market-release-${{ inputs.plugin_id }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: write
 
 jobs:
-  upload-oss:
+  prepare-archives:
+    outputs:
+      archive-id: ${{ steps.archives.outputs.artifact-id }}
+      bucket: ${{ steps.prepared.outputs.bucket }}
+      index-sha: ${{ steps.prepared.outputs.index_sha }}
+      source: ${{ steps.prepared.outputs.source }}
+      baseline-sha: ${{ steps.prepared.outputs.baseline_sha }}
     runs-on: ubuntu-latest
     env:
       # Keep the bucket configurable for forks/environments while defaulting
@@ -31,6 +38,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -53,6 +62,8 @@ jobs:
               if data.get('id') == os.environ['PLUGIN_ID']:
                   if manifest.parts[1] == 'apps' or data.get('type') == 'app':
                       raise SystemExit('Applications use their independent release workflows')
+                  if data.get('publish') is False:
+                      raise SystemExit(f'{data["id"]} has disabled market publication')
                   selected.append(manifest.parent.as_posix())
           if len(selected) != 1:
               raise SystemExit('Select exactly one existing plugin ID')
@@ -119,116 +130,168 @@ jobs:
             --only "$PLUGIN_ID" \
             --exclude qwenpaw-creator \
             --exclude qwenpaw-data
-
-      - name: Install ossutil
-        if: inputs.upload_to_oss
-        run: |
-          wget -q https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil-v1.7.18-linux-amd64.zip
-          unzip -q ossutil-v1.7.18-linux-amd64.zip
-          chmod +x ossutil-v1.7.18-linux-amd64/ossutil64
-          sudo mv ossutil-v1.7.18-linux-amd64/ossutil64 /usr/local/bin/ossutil
-          ossutil --version
-
-      - name: Configure ossutil
-        if: inputs.upload_to_oss
-        run: |
-          ossutil config -e ${{ secrets.OSS_ENDPOINT }} \
-            -i ${{ secrets.OSS_ACCESS_KEY_ID }} \
-            -k ${{ secrets.OSS_ACCESS_KEY_SECRET }} \
-            -L CH
-
-      - name: Read current market index without masking transport failures
-        if: inputs.upload_to_oss
-        run: |
-          set -euo pipefail
-          if status=$(ossutil stat "oss://${OSS_BUCKET}/metadata/plugins/index.json" 2>&1); then
-            ossutil cp "oss://${OSS_BUCKET}/metadata/plugins/index.json" existing-index.json
-          elif grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$status"; then
-            echo '{}' > existing-index.json
-          else
-            echo "$status" >&2
-            exit 1
-          fi
+          python scripts/pack/upload_plugin_artifacts.py --check --root dist/plugins --bucket "$OSS_BUCKET" --reject-apps --expect-id "$PLUGIN_ID"
 
       - name: Advance changed plugin versions automatically
         if: inputs.upload_to_oss
         env:
           RELEASE_BRANCH: ${{ github.ref_name }}
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
         run: |
           set -euo pipefail
           test "${GITHUB_REF_TYPE}" = branch
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          python scripts/pack/prepare_plugin_versions.py --repo . --dist dist/plugins --index existing-index.json --bucket "$OSS_BUCKET" --commit --repack
-          git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
+          python -m pip install packaging 'oss2==2.19.1'
+          python scripts/pack/prepare_plugin_versions.py --repo . --dist dist/plugins --sdk --save-baseline dist/plugins/catalog-baseline.json --bucket "$OSS_BUCKET" --commit --branch "$RELEASE_BRANCH" --repack
 
-      - name: Preflight immutable plugin versions
-        if: inputs.upload_to_oss
-        run: |
-          python scripts/pack/upload_plugin_artifacts.py \
-            --root dist/plugins --bucket "$OSS_BUCKET" --reject-apps --preflight
 
-      - name: Sync plugin zips to OSS (long-cache, immutable)
-        if: inputs.upload_to_oss
+      - name: Record prepared archive index
+        id: prepared
         run: |
-          python scripts/pack/upload_plugin_artifacts.py \
-            --root dist/plugins --bucket "$OSS_BUCKET" --reject-apps
-
-      - name: Merge historical versions into index
-        if: inputs.upload_to_oss
-        run: |
-          python3 scripts/pack/merge_plugin_index.py \
-            --new dist/plugins/index.json \
-            --old existing-index.json \
-            --out dist/plugins/index.json \
-            --retire-plugin-id computer-use-tool \
-            --retire-plugin-id qwenpaw-hub \
-            --retire-plugin-id clawhub-hub \
-            --retire-plugin-id modelscope-hub \
-            --retire-plugin-id aliyun-hub
-
-      - name: Upload plugins index (short-cache)
-        if: inputs.upload_to_oss
-        run: |
-          ossutil cp dist/plugins/index.json \
-            "oss://${OSS_BUCKET}/metadata/plugins/index.json" \
-            --acl public-read \
-            --force \
-            --meta "Cache-Control:public, max-age=60, must-revalidate"
-
-      - name: Patch main metadata index to advertise plugins product
-        if: inputs.upload_to_oss
-        run: |
-          if stat_out=$(ossutil stat "oss://${OSS_BUCKET}/metadata/index.json" 2>&1); then
-            ossutil cp "oss://${OSS_BUCKET}/metadata/index.json" main-index.json
-          elif grep -qiE 'NoSuchKey|StatusCode=404' <<< "$stat_out"; then
-            printf '%s\n' '{"version":"1.0","updated_at":"","products":{}}' > main-index.json
-          else
-            echo "::error::Cannot read the authoritative main index"
-            echo "$stat_out" >&2
-            exit 1
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "bucket=$OSS_BUCKET" >> "$GITHUB_OUTPUT"
+          echo "index_sha=$(sha256sum dist/plugins/index.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          if [[ -f dist/plugins/catalog-baseline.json ]]; then
+            echo "baseline_sha=$(sha256sum dist/plugins/catalog-baseline.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
           fi
 
-          python3 scripts/pack/patch_main_index.py \
-            --index main-index.json \
-            --out   main-index.json
-
-          ossutil cp main-index.json \
-            "oss://${OSS_BUCKET}/metadata/index.json" \
-            --acl public-read \
-            --force \
-            --meta "Cache-Control:public, max-age=60, must-revalidate"
-
-      - name: Summary
-        if: inputs.upload_to_oss
-        run: |
-          echo "Plugins published. Index:"
-          cat dist/plugins/index.json | python3 -m json.tool | head -40 || true
-
-      - name: Preserve selected plugin artifact
-        if: always()
+      - name: Preserve prepared release ZIPs
+        id: archives
         uses: actions/upload-artifact@v4
         with:
           name: plugin-${{ inputs.plugin_id }}
+          overwrite: true
           path: dist/plugins
           if-no-files-found: error
+
+  upload-oss:
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
+    needs: prepare-archives
+    if: inputs.upload_to_oss
+    outputs:
+      candidate-id: ${{ steps.save.outputs.artifact-id }}
+      candidate-sha: ${{ steps.freeze.outputs.sha256 }}
+      source: ${{ steps.freeze.outputs.source }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+      PLUGIN_ID: ${{ inputs.plugin_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare-archives.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download previously prepared ZIPs
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.prepare-archives.outputs.archive-id }}
+          path: dist/plugins
+          merge-multiple: true
+      - name: Verify prepared archive index and every ZIP
+        env:
+          PREPARED_BUCKET: ${{ needs.prepare-archives.outputs.bucket }}
+          INDEX_SHA: ${{ needs.prepare-archives.outputs.index-sha }}
+          BASELINE_SHA: ${{ needs.prepare-archives.outputs.baseline-sha }}
+        run: |
+          test "$OSS_BUCKET" = "$PREPARED_BUCKET"
+          echo "$INDEX_SHA  dist/plugins/index.json" | sha256sum --check --strict
+          echo "$BASELINE_SHA  dist/plugins/catalog-baseline.json" | sha256sum --check --strict
+          python scripts/pack/upload_plugin_artifacts.py --check --root dist/plugins --bucket "$OSS_BUCKET" --reject-apps --expect-id "$PLUGIN_ID"
+      - name: Install immutable upload dependencies
+        if: inputs.upload_to_oss
+        run: python -m pip install packaging 'oss2==2.19.1'
+
+      - name: Preflight immutable plugin versions
+        if: inputs.upload_to_oss
+        env:
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          python scripts/pack/upload_plugin_artifacts.py \
+            --sdk --root dist/plugins --bucket "$OSS_BUCKET" --reject-apps --expect-id "$PLUGIN_ID" --preflight
+
+      - name: Sync plugin zips to OSS (long-cache, immutable)
+        if: inputs.upload_to_oss
+        env:
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          python scripts/pack/upload_plugin_artifacts.py \
+            --sdk --root dist/plugins --bucket "$OSS_BUCKET" --reject-apps --expect-id "$PLUGIN_ID"
+
+      - name: Freeze verified catalog candidate
+        id: freeze
+        if: inputs.upload_to_oss
+        run: |
+          python scripts/pack/market_catalog_retry.py --bucket "$OSS_BUCKET" --receipt catalog-candidate.json prepare --root dist/plugins --baseline dist/plugins/catalog-baseline.json
+          echo "sha256=$(sha256sum catalog-candidate.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Save catalog retry artifact
+        if: inputs.upload_to_oss
+        id: save
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-candidate-${{ github.run_attempt }}
+          path: catalog-candidate.json
+          if-no-files-found: error
+
+  publish-catalog:
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
+    needs: upload-oss
+    if: inputs.upload_to_oss
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.upload-oss.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.upload-oss.outputs.candidate-id }}
+          merge-multiple: true
+      - name: Install catalog verification dependencies
+        run: python -m pip install packaging 'oss2==2.19.1'
+      - name: Verify saved candidate and uploaded bytes against current catalog
+        env:
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          CANDIDATE_SHA: ${{ needs.upload-oss.outputs.candidate-sha }}
+        run: |
+          python scripts/pack/market_catalog_retry.py --bucket "$OSS_BUCKET" --receipt catalog-candidate.json verify --sha256 "$CANDIDATE_SHA" --out dist/plugins/index.json
+      - name: Publish and verify catalog indexes
+        env:
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          python scripts/pack/publish_plugin_indexes.py dist/plugins/index.json --bucket "$OSS_BUCKET" --retire-legacy-plugins
+
+      - name: Summary
+        run: |
+          echo "Plugins published. Index:"
+          cat dist/plugins/index.json | python3 -m json.tool | head -40 || true

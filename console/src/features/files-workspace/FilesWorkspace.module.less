@@ -29,7 +29,7 @@
 }
 
 .drawerPreview {
-  width: var(--app-preview-width, 55%);
+  width: 45vw;
 }
 
 .drawerWorkspace {
@@ -676,6 +676,31 @@
 
 .navigatorPanelActions {
   display: none;
+}
+
+// Docked reading mode uses the existing tooltips and accessible button names.
+.drawerPreview[data-file-preview] .workbenchRail {
+  box-sizing: border-box;
+  width: 44px;
+  gap: 3px;
+  padding: 6px 3px;
+
+  button {
+    min-width: 0;
+    min-height: max(36px, var(--app-icon-button));
+    padding: 4px;
+
+    > span {
+      display: none;
+    }
+  }
+
+  @media (pointer: coarse) {
+    width: 50px;
+    button {
+      min-height: 44px;
+    }
+  }
 }
 
 .workspaceDocked .documentSurface {
@@ -2569,6 +2594,16 @@
   .compactWorkspacePanes();
 
   .activityRail {
+    box-sizing: border-box;
+    width: 57px;
+
+    button {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  :global(html[data-ugsci-style="minimax"]) .workbenchRail {
     box-sizing: border-box;
     width: 57px;
 

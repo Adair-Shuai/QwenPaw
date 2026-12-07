@@ -44,6 +44,7 @@ _PLAN_FIELDS = (
     "dependency_state_dir",
     "policy_version",
     "dependency_entry",
+    "installed_manifest_sha256",
 )
 
 
@@ -81,6 +82,7 @@ def authenticate_plan(directory, operation, *, seal=False):
                 "dependency_state_dir",
                 "policy_version",
                 "dependency_entry",
+                "installed_manifest_sha256",
             }
         },
         sort_keys=True,
@@ -192,6 +194,8 @@ def _unchanged_launcher_owns(path, content, distributions):
     return False
 
 
+# Keep ownership validation and recorded byte checks in one pass.
+# pylint: disable-next=too-many-branches
 def _owned(row, prefix, unchanged=None):
     site = canonical(Path(row["metadata_path"]).parent)
     record = Path(row["metadata_path"]) / "RECORD"
@@ -938,8 +942,32 @@ def _sync_source(root):
     )
 
 
-def backup_source(directory, target):
+def source_manifest_digest(source):
+    """Bind the reviewed operation to the manifest or its absence."""
+    manifest = source / "plugin.json"
+    if source.is_symlink() or manifest.is_symlink():
+        raise RuntimeError("DEPENDENCY_PLAN_STALE: linked plugin manifest.")
+    try:
+        return _hash(manifest)
+    except FileNotFoundError:
+        return None
+
+
+def check_reviewed_source(target, operation):
+    if (
+        operation is not None
+        and "installed_manifest_sha256" in operation
+        and source_manifest_digest(target)
+        != operation["installed_manifest_sha256"]
+    ):
+        raise RuntimeError(
+            "DEPENDENCY_PLAN_STALE: installed plugin changed after review.",
+        )
+
+
+def backup_source(directory, target, operation=None):
     """Retain a durable exact source image before dependency publication."""
+    check_reviewed_source(target, operation)
     before = {"target": str(target), "existed": target.is_dir()}
     if target.exists() and not target.is_dir():
         raise RuntimeError(
@@ -959,12 +987,42 @@ def backup_source(directory, target):
     return before
 
 
+def _source_identity(source):
+    try:
+        manifest = json.loads((source / "plugin.json").read_bytes())
+    except (FileNotFoundError, UnicodeError, ValueError):
+        return None
+    if isinstance(manifest, dict) and all(
+        isinstance(manifest.get(key), str) and manifest[key]
+        for key in ("id", "version")
+    ):
+        return manifest["id"], manifest["version"]
+    return None
+
+
 def restore_source(directory, operation):
     ("Idempotently finish source recovery before declaring rollback complete.")
     before = operation.get("source_before")
     if not before:
         return
     target = Path(before["target"])
+    if target.is_symlink():
+        raise RuntimeError(
+            "DEPENDENCY_REPAIR_REQUIRED: source destination became a symlink.",
+        )
+    current = _source_identity(target)
+    candidate = _source_identity(directory / "source")
+    if (
+        current
+        and candidate
+        and current
+        not in (
+            candidate,
+            _source_identity(directory / "previous_source"),
+        )
+    ):
+        # Another transaction owns the installed manifest.
+        return
     if before["existed"]:
         backup = directory / "previous_source"
         if not backup.is_dir() or _source_files(backup) != before["files"]:
@@ -976,10 +1034,6 @@ def restore_source(directory, operation):
             shutil.rmtree(staging)
         shutil.copytree(backup, staging, copy_function=_copy_source_file)
         _sync_source(staging)
-    if target.is_symlink():
-        raise RuntimeError(
-            "DEPENDENCY_REPAIR_REQUIRED: source destination became a symlink.",
-        )
     if target.exists():
         shutil.rmtree(target)
     if before["existed"]:
@@ -1227,8 +1281,12 @@ def _reconcile_pending_commit(directory, operation):
     return False
 
 
+# Preserve the order of the dependency transaction and its recovery steps.
+# pylint: disable-next=too-many-branches,too-many-statements
 async def apply_operation(manager, operation_id, wait_for_readers=False):
     """Stop exact consumers, replace bytes, verify, and resume installation."""
+    # The transaction uses the dependency manager's private lifecycle methods.
+    # pylint: disable=protected-access
     import asyncio
     from .dependency_maintenance import maintenance_barrier, capability_context
     from .dependency_upgrade import _source_hash, install_result
@@ -1401,10 +1459,16 @@ async def apply_operation(manager, operation_id, wait_for_readers=False):
             # short-lived
             # swap backup, because dependency commit includes continuation.
             _, target = loader._install_paths(operation["plugin_id"], None)
+            await run_sync_io(
+                loader._check_confirmed_version,
+                binding.description.manifest,
+                None,
+            )
             operation["source_before"] = await run_sync_io(
                 backup_source,
                 directory,
                 target,
+                operation,
             )
             operation.update(
                 status="applying",

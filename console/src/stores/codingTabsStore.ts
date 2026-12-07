@@ -77,6 +77,7 @@ interface CodingTabsState {
     content: string,
     etag: string,
     size?: number,
+    readOnly?: boolean,
   ) => void;
   setTabDirty: (agentId: string, path: string, dirty: boolean) => void;
 
@@ -381,7 +382,7 @@ export const useCodingTabsStore = create<CodingTabsState>()(
             : state;
         }),
 
-      refreshTab: (agentId, path, content, etag, size) =>
+      refreshTab: (agentId, path, content, etag, size, readOnly) =>
         set((state) => {
           const tabs = state.tabsByAgent[agentId] ?? [];
           const tab = tabs.find((item) => item.path === path);
@@ -392,6 +393,7 @@ export const useCodingTabsStore = create<CodingTabsState>()(
             tab.content === content &&
             tab.etag === etag &&
             (size === undefined || tab.size === size) &&
+            (readOnly === undefined || tab.readOnly === readOnly) &&
             (!diff || diff.modified === content)
           ) {
             return state;
@@ -407,6 +409,7 @@ export const useCodingTabsStore = create<CodingTabsState>()(
                       content,
                       etag,
                       ...(size !== undefined && { size }),
+                      ...(readOnly !== undefined && { readOnly }),
                     }
                   : item,
               ),

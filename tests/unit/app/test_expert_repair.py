@@ -198,6 +198,42 @@ async def test_repair_failure_or_race_never_replaces_current_environment(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("shutdown", [False, True])
+async def test_repair_rechecks_admission_after_waiting_for_maintenance(
+    isolated,
+    monkeypatch,
+    shutdown,
+):
+    from qwenpaw.expert_packages import repair
+
+    service, manager, job = await installed(isolated)
+    agent = service.status(job)["agent_id"]
+    workers = []
+    original = repair.repair_environment
+
+    async def observed(*args):
+        workers.append(asyncio.current_task())
+        return await original(*args)
+
+    monkeypatch.setattr(repair, "repair_environment", observed)
+    async with manager.inactive_agent_maintenance(agent):
+        requests = [asyncio.create_task(service.repair(job)) for _ in range(2)]
+        await asyncio.sleep(0)
+        assert all(not request.done() for request in requests)
+        if shutdown:
+            await service.close()
+    responses = await asyncio.gather(*requests, return_exceptions=True)
+    await asyncio.gather(*workers)
+    if shutdown:
+        assert all(isinstance(result, ValueError) for result in responses)
+        assert not workers
+    else:
+        assert all(isinstance(result, dict) for result in responses)
+        assert len(workers) == 1
+        assert service.status(job)["status"] == "repaired"
+
+
+@pytest.mark.asyncio
 async def test_inactive_repair_guard_blocks_startup_and_releases_after_error():
     manager = MultiAgentManager()
     with pytest.raises(RuntimeError, match="repairing"):

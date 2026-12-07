@@ -64,24 +64,27 @@ export function ExpertPackageInstaller({
   onClose: () => void;
 }) {
   const { React, antd } = getHost();
-  const { useEffect, useState } = React;
+  const { useEffect, useRef, useState } = React;
   const { Alert, Button, Modal, Space, Spin } = antd;
   const navigate = getHost().useNavigate?.();
   const [jobs, setJobs] = useState<InstallState[]>([]);
   const [plan, setPlan] = useState<InstallState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [planAttempt, setPlanAttempt] = useState(0);
+  const jobsRevision = useRef(0);
 
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
+      const revision = jobsRevision.current;
       try {
         const next = await apiFetch<InstallState[]>(
           "/expert-packages/installations",
           { bypassCache: true },
         );
-        if (alive && Array.isArray(next))
+        if (alive && revision === jobsRevision.current && Array.isArray(next))
           setJobs(next.filter((j) => j.status !== "planned"));
       } catch {
         // Older hosts retain the existing template market. An explicit package
@@ -119,7 +122,7 @@ export function ExpertPackageInstaller({
     return () => {
       alive = false;
     };
-  }, [manifestPath]);
+  }, [manifestPath, planAttempt]);
 
   async function start(id: string, repair = false) {
     setBusy(true);
@@ -129,6 +132,7 @@ export function ExpertPackageInstaller({
         `/expert-packages/installations/${id}${repair ? "/repair" : ""}`,
         { method: "POST" },
       );
+      jobsRevision.current++;
       setJobs((current) => [...current.filter((j) => j.id !== id), job]);
       onClose();
     } catch (err: any) {
@@ -324,17 +328,24 @@ export function ExpertPackageInstaller({
       {
         open: !!manifestPath,
         title: "安装专家及配套能力",
-        onCancel: onClose,
+        onCancel: busy ? undefined : onClose,
+        closable: !busy,
+        maskClosable: !busy,
+        keyboard: !busy,
         footer: React.createElement(
           Space,
           null,
-          React.createElement(Button, { onClick: onClose }, "关闭"),
+          React.createElement(
+            Button,
+            { onClick: onClose, disabled: busy },
+            "关闭",
+          ),
           React.createElement(
             Button,
             {
               type: "primary",
               loading: busy,
-              disabled: !plan || !!error,
+              disabled: !plan,
               onClick: () => plan && void start(plan.id),
             },
             "安装专家包",
@@ -342,7 +353,17 @@ export function ExpertPackageInstaller({
         ),
       },
       error
-        ? React.createElement(Alert, { type: "error", message: error })
+        ? React.createElement(Alert, {
+            type: "error",
+            message: error,
+            action: !plan
+              ? React.createElement(
+                  Button,
+                  { onClick: () => setPlanAttempt((previous) => previous + 1) },
+                  "重新校验安装计划",
+                )
+              : undefined,
+          })
         : plan
         ? React.createElement(
             "div",

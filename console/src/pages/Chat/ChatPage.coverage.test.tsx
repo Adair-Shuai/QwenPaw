@@ -1,3 +1,4 @@
+import { StoppedRequestContext } from "./hooks/useMessageEditResend";
 import type {
   CapturedChatOptions,
   CapturedChatProps,
@@ -125,6 +126,7 @@ const {
   mockAgentList,
   mockRememberedChats,
   mockHistoryRequests,
+  mockStoppedTurn,
   mockGetLoading,
   mockGetMessages,
   mockGetSessionMessages,
@@ -166,6 +168,7 @@ const {
   mockGetContext: vi.fn(),
   mockAgentList: vi.fn(),
   mockRememberedChats: {} as Record<string, string>,
+  mockStoppedTurn: vi.fn(() => false),
   mockHistoryRequests: vi.fn((_sessionId?: string): unknown[] => {
     void _sessionId;
     return [];
@@ -289,6 +292,15 @@ vi.mock("@agentscope-ai/chat", () => ({
             };
             const fallback = () => (
               <>
+                {mockStoppedTurn() && (
+                  <StoppedRequestContext.Consumer>
+                    {(recover) => (
+                      <div data-testid={`stopped-actions-${index}`}>
+                        {recover?.(request)}
+                      </div>
+                    )}
+                  </StoppedRequestContext.Consumer>
+                )}
                 <p data-testid={`historical-user-text-${index}`}>
                   {request.input
                     .filter((entry) => entry.role === "user")
@@ -894,6 +906,7 @@ describe("ChatPage coverage", () => {
     vi.mocked(sessionApi.getRealIdForSession).mockReturnValue(null);
     mockRenderSender.mockReturnValue(false);
     mockRenderWelcome.mockReturnValue(false);
+    mockStoppedTurn.mockReturnValue(false);
     mockHistoryRequests.mockReset().mockReturnValue([]);
     mockPendingApprovals.mockReturnValue([]);
     mockUseActualTheme.mockReturnValue(false);
@@ -1500,12 +1513,12 @@ describe("ChatPage coverage", () => {
       fireEvent.click(
         await nav.findByRole("button", { name: /Expert failed/ }),
       );
-      await nav.findByText(/wait|请等待/i);
+      await nav.findByText(i18n.t("expertChat.retryHistory"));
       await act(async () => {
         releaseSlow([]);
       });
       expect(drawer).toHaveAttribute("data-expanded", "true");
-      expect(nav.getByText(/wait|请等待/i)).toBeVisible();
+      expect(nav.getByText(i18n.t("expertChat.retryHistory"))).toBeVisible();
       expect(chatApi.createChat).not.toHaveBeenCalled();
       fireEvent.click(nav.getByRole("button", { name: /Expert alpha/ }));
       await waitFor(() => expect(finish.has("alpha")).toBe(true));
@@ -1783,9 +1796,12 @@ describe("ChatPage coverage", () => {
         nav.getByRole("button", { name: /^(New group|新建群聊)$/i }),
       );
       const group = within(await screen.findByRole("dialog"));
-      fireEvent.change(group.getByRole("textbox"), {
-        target: { value: "Field review" },
-      });
+      fireEvent.change(
+        group.getByRole("textbox", { name: /^(Group name|群聊名称)$/ }),
+        {
+          target: { value: "Field review" },
+        },
+      );
       expect(
         group.getByRole("button", { name: /^(Create|创\s*建)$/i }),
       ).toBeDisabled();
@@ -2376,14 +2392,9 @@ describe("ChatPage coverage", () => {
       expect(project).toBeVisible();
       expect(approval).toBeVisible();
       expect(usage).toBeVisible();
-      expect(project.closest("[data-composer-metadata]")).not.toBeNull();
-      const metadata = project.closest("[data-composer-metadata]")!;
-      expect(metadata.contains(approval)).toBe(true);
-      expect(metadata.contains(usage)).toBe(true);
-      expect(
-        metadata.compareDocumentPosition(sender) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
+      expect(project.closest("[data-composer-directory]")).not.toBeNull();
+      expect(usage.closest("[data-composer-context]")).not.toBeNull();
+      expect(approval.closest("[data-composer-approval]")).not.toBeNull();
       expect(
         screen.queryByRole("button", { name: "Chat options" }),
       ).not.toBeInTheDocument();
@@ -2433,6 +2444,16 @@ describe("ChatPage coverage", () => {
         document.querySelector("[data-agent-mention-popup]"),
       ).toHaveTextContent("Research Helper"),
     );
+    vi.mocked(utilities.setTextareaValue).mockImplementationOnce(
+      actual.setTextareaValue,
+    );
+    fireEvent.input(sender, { target: { value: "Retain this draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add content" }));
+    fireEvent.click(screen.getByRole("button", { name: "Assign Agent" }));
+    expect(sender).toHaveValue("Retain this draft @");
+    expect(
+      await screen.findByRole("button", { name: /Research Helper/ }),
+    ).toBeVisible();
     expect(mockRuntimeSubmit).not.toHaveBeenCalled();
     localStorage.removeItem("qwenpaw-page-style");
   });
@@ -4015,6 +4036,47 @@ describe("ChatPage coverage", () => {
     }
   });
 
+  it("resends a stopped request once with the original text and attachments", async () => {
+    mockStoppedTurn.mockReturnValue(true);
+    const chatId = "ed170000-0000-4000-8000-000000000012";
+    const original = {
+      input: [
+        {
+          role: "user",
+          type: "message",
+          content: [
+            { type: "text", text: "Original question" },
+            {
+              type: "file",
+              file_url: "/files/report.csv",
+              file_name: "report.csv",
+            },
+          ],
+          metadata: { qwenpaw_client_message_id: "stopped-request-id" },
+        },
+      ],
+    };
+    mockHistoryRequests.mockReturnValue([original]);
+    mockGetChatStatus.mockResolvedValue({ status: "running" });
+    useMessageQueueStore.getState().setRunState(chatId, "paused");
+    renderWithProviders(<ChatPage />, { initialEntries: [`/chat/${chatId}`] });
+    const actions = await screen.findByTestId("stopped-actions-0");
+    const retry = await within(actions).findByRole("button", {
+      name: i18n.t("workspaceFix.resend"),
+    });
+    await act(async () => {});
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(useMessageQueueStore.getState().getQueue(chatId)).toHaveLength(1),
+    );
+    expect(useMessageQueueStore.getState().getQueue(chatId)[0]).toMatchObject({
+      text: "Original question",
+      attachments: [expect.objectContaining({ name: "report.csv" })],
+      requestContext: { qwenpaw_edit_resend: { keep_original: true } },
+    });
+  });
+
   it("UGSci fork feature: historical edit resend preserves the composer draft and attachments in a fresh queued turn", async () => {
     const chatId = "ed170000-0000-4000-8000-000000000001";
     const draft = "Keep my unrelated composer draft";
@@ -4242,7 +4304,11 @@ describe("ChatPage coverage", () => {
         fireEvent.change(queueEditor, {
           target: { value: "Edited again in queue" },
         });
-        fireEvent.keyDown(queueEditor, { key: "Enter", code: "Enter" });
+        fireEvent.keyDown(queueEditor, {
+          key: "Enter",
+          code: "Enter",
+          ctrlKey: true,
+        });
         const edited = useMessageQueueStore.getState().getQueue(chatId)[0];
         expect(getSubmittedAgentMention(edited.requestContext)).toMatchObject({
           modes: { qa: "collaborate" },
@@ -5275,6 +5341,71 @@ describe("ChatPage coverage", () => {
     expect(mockBeginLoopModeSubmission).not.toHaveBeenCalled();
   });
 
+  it("UGSci fork feature: quote and sidebar delivery preserve the queued message until accepted", async () => {
+    const chatId = "fc710000-0000-4000-8000-000000000009";
+    const store = useMessageQueueStore.getState();
+    store.enqueue(chatId, {
+      text: "Review the B07 forecast",
+      agentId: "default",
+      attachments: [{ url: "/files/a.csv", name: "a.csv" }],
+    });
+    store.setRunState(chatId, "paused");
+    const [item] = store.getQueue(chatId);
+    const { chatApi } = await import("@/api/modules/chat");
+    const destination = {
+      id: "fc710000-0000-4000-8000-000000000008",
+      session_id: "separate",
+      user_id: "default",
+      channel: "console",
+      name: "Side",
+      created_at: null,
+      updated_at: null,
+    };
+    vi.mocked(chatApi.createChat).mockResolvedValueOnce(destination);
+    renderWithProviders(<ChatPage />, { initialEntries: [`/chat/${chatId}`] });
+    const row = (await screen.findByText(item.text)).closest(
+      "[draggable]",
+    ) as HTMLElement;
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: i18n.t("chat.queue.quoteDraft"),
+      }),
+    );
+    await waitFor(() =>
+      expect(document.querySelector("[data-answer-quotes]")).toHaveTextContent(
+        item.text,
+      ),
+    );
+    expect(store.getQueue(chatId)[0].id).toBe(item.id);
+    const send = within(row).getByRole("button", {
+      name: i18n.t("chat.queue.sidebarSend"),
+    });
+    const transport = vi.spyOn(globalThis, "fetch");
+    transport.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(store.getQueue(chatId)[0]).toMatchObject({
+        id: item.id,
+        status: "failed",
+        errorMessage: "HTTP 503",
+      }),
+    );
+    transport.mockResolvedValueOnce(new Response(null, { status: 200 }));
+    fireEvent.click(
+      within(row).getByRole("button", { name: i18n.t("chat.queue.retry") }),
+    );
+    await waitFor(() => expect(store.getQueue(chatId)).toHaveLength(0));
+    expect(
+      screen.getByTitle(i18n.t("chat.queue.sidebarTitle")),
+    ).toHaveAttribute("src", expect.stringContaining(destination.id));
+    expect(
+      transport.mock.calls
+        .filter(([url]) => String(url).endsWith("/console/chat"))
+        .map(([, opts]) => JSON.parse(String(opts?.body)).session_id),
+    ).toEqual(["separate", "separate"]);
+    expect(mockRuntimeSubmit).not.toHaveBeenCalled();
+  });
+
   it("UGSci fork feature: mounted normal queue editing sorting deletion and clearing update persisted items while paused", async () => {
     const chatId = "fc710000-0000-4000-8000-000000000001";
     const store = useMessageQueueStore.getState();
@@ -5310,7 +5441,7 @@ describe("ChatPage coverage", () => {
     fireEvent.click(editButton!);
     const editor = within(firstRow).getByRole("textbox");
     fireEvent.change(editor, { target: { value: "Edited first queued task" } });
-    fireEvent.keyDown(editor, { key: "Enter", code: "Enter" });
+    fireEvent.keyDown(editor, { key: "Enter", code: "Enter", ctrlKey: true });
     await waitFor(() =>
       expect(store.getQueue(chatId)[0].text).toBe("Edited first queued task"),
     );

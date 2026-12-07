@@ -115,6 +115,61 @@ describe("wrapChatResponseUsageStream", () => {
     useTurnUsageStore.getState().invalidateTurn();
   });
 
+  it("measures first text latency and token throughput only from observed live chunks", async () => {
+    const { ref } = makeRef([assistantCard({})]);
+    let clock = 1000;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const encoder = new TextEncoder();
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      const response = new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            stream = controller;
+          },
+        }),
+      );
+      const reader = wrapChatResponseUsageStream(
+        response,
+        ref,
+        undefined,
+        undefined,
+        750,
+      ).body!.getReader();
+      const emit = async (frame: Record<string, unknown>) => {
+        stream.enqueue(
+          encoder.encode("data: " + JSON.stringify(frame) + "\n\n"),
+        );
+        await reader.read();
+      };
+      await emit({
+        object: "content",
+        type: "text",
+        delta: true,
+        text: "First",
+      });
+      clock = 1500;
+      await emit({
+        object: "content",
+        type: "text",
+        delta: true,
+        text: " reply",
+      });
+      await emit({
+        type: "turn_usage",
+        usage: { completion_tokens: 10, total_tokens: 14 },
+      });
+      stream.close();
+      await reader.read();
+      expect(useTurnUsageStore.getState().snapshot?.usage).toMatchObject({
+        ttft_ms: 250,
+        output_tokens_per_second: 20,
+      });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("keeps displayed usage without charging a context-only command", async () => {
     useTurnUsageStore.getState().setSnapshot(snapshot);
     const turn = useTurnUsageStore.getState().beginTurn("a", "s");

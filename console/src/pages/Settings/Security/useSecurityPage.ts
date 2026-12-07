@@ -75,6 +75,8 @@ export function useSecurityPage() {
     savedSandboxEnabled,
     markSandboxSaved,
     setSandboxEnabled,
+    sandboxPlatform,
+    sandboxDetail,
     sandboxEffective,
     sandboxReason,
     denyPathsActive,
@@ -129,7 +131,9 @@ export function useSecurityPage() {
         // Only call the API when the value actually changed to skip
         // unnecessary requests (and potential 403s) on unchanged toggles.
         if (sandboxEnabled !== savedSandboxEnabled) {
-          await api.updateSandbox({ enabled: sandboxEnabled });
+          markSandboxSaved(
+            await api.updateSandbox({ enabled: sandboxEnabled }),
+          );
         }
         const saved = await api.updateToolGuard(body);
         const savedRuleIds = new Set(saved.custom_rules.map((rule) => rule.id));
@@ -140,7 +144,6 @@ export function useSecurityPage() {
           throw new Error(t("security.saveFailed"));
         }
         setEnabled(body.enabled);
-        markSandboxSaved();
         if (!automatic) message.success(t("security.saveSuccess"));
         return true;
       } catch (err) {
@@ -307,6 +310,8 @@ export function useSecurityPage() {
       void setSandboxEnabled(value);
       scheduleSave();
     },
+    sandboxPlatform,
+    sandboxDetail,
     sandboxEffective,
     sandboxReason,
     // Deny paths protection

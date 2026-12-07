@@ -1,3 +1,4 @@
+import { WorkspaceSaveConflict, UploadHttpError } from "../workspaceErrors";
 import { request } from "../request";
 import { getApiUrl } from "../config";
 import { buildAuthHeaders, buildWorkspaceScopeHeaders } from "../authHeaders";
@@ -127,12 +128,13 @@ export const workspaceApi = {
     chatId?: string,
     root: WorkspaceRoot = "project",
     projectDirOverride?: string,
-  ): Promise<{ content: string; etag: string }> => {
+  ): Promise<{ content: string; etag: string; readOnly?: boolean }> => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const chunks: string[] = [];
       let offset = 0;
       let etag = "";
       let versionChanged = false;
+      let readOnly = false;
       for (;;) {
         let chunk: WorkspaceFileChunk;
         try {
@@ -157,9 +159,14 @@ export const workspaceApi = {
           versionChanged = true;
           break;
         }
+        readOnly ||= chunk.encoding === "unknown" || chunk.offset > offset;
         chunks.push(chunk.content);
         if (chunk.eof) {
-          return { content: chunks.join(""), etag };
+          return {
+            content: chunks.join(""),
+            etag,
+            ...(readOnly && { readOnly }),
+          };
         }
         if (chunk.next_offset <= offset) {
           throw new Error("Workspace file reader did not advance");
@@ -194,6 +201,7 @@ export const workspaceApi = {
       },
     );
     if (!response.ok) {
+      if (response.status === 409) throw new WorkspaceSaveConflict(path);
       throw new Error(`Workspace save failed: ${response.status}`);
     }
     return response.json();
@@ -227,6 +235,7 @@ export const workspaceApi = {
     chatId?: string,
     root: WorkspaceRoot = "project",
     projectDirOverride?: string,
+    transfer?: { signal: AbortSignal; progress: (percent: number) => void },
   ): Promise<{
     files: Array<{
       name: string;
@@ -237,20 +246,33 @@ export const workspaceApi = {
   }> => {
     const formData = new FormData();
     files.forEach((file) => formData.append("files", file));
-    const response = await fetch(
-      getApiUrl(
-        workspaceQuery("/workspace/file-upload", {
-          path,
-          conflict,
-          root,
-        }),
-      ),
-      {
-        method: "POST",
-        headers: projectHeaders(chatId, projectDirOverride),
-        body: formData,
-      },
+    const url = getApiUrl(
+      workspaceQuery("/workspace/file-upload", { path, conflict, root }),
     );
+    const headers = projectHeaders(chatId, projectDirOverride);
+    const response = transfer
+      ? await new Promise<Response>((resolve, reject) => {
+          transfer.signal.throwIfAborted();
+          const xhr = new XMLHttpRequest();
+          const abort = () => xhr.abort();
+          xhr.open("POST", url);
+          for (const [name, value] of Object.entries(headers))
+            xhr.setRequestHeader(name, value);
+          xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable)
+              transfer.progress(Math.round((100 * e.loaded) / e.total));
+          };
+          xhr.onload = () =>
+            resolve(new Response(xhr.responseText, { status: xhr.status }));
+          xhr.onerror = () => reject(new UploadHttpError(0));
+          xhr.onabort = () =>
+            reject(new DOMException("Upload cancelled", "AbortError"));
+          xhr.onloadend = () =>
+            transfer.signal.removeEventListener("abort", abort);
+          transfer.signal.addEventListener("abort", abort, { once: true });
+          xhr.send(formData);
+        })
+      : await fetch(url, { method: "POST", headers, body: formData });
     if (response.status === 409) {
       const payload = await response.json().catch(() => null);
       if (payload?.detail?.code === "upload_conflict") {
@@ -260,7 +282,7 @@ export const workspaceApi = {
       }
     }
     if (!response.ok) {
-      throw new Error(`File upload failed: ${response.status}`);
+      throw new UploadHttpError(response.status);
     }
     return response.json();
   },

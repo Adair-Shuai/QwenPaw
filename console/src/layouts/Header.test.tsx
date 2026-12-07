@@ -194,6 +194,20 @@ describe("Header update entry", () => {
     expect(screen.queryByText("sidebar.updateModal.upToDate")).toBeNull();
   });
 
+  it("shows the required desktop update when component checks are deferred", async () => {
+    mocks.isDesktop = true;
+    mocks.desktop.refreshUpdates.mockResolvedValue({
+      ...componentRefreshResult(0),
+      componentsDeferred: true,
+    });
+    render(<AppBrand version="2.3.0" />);
+    fireEvent.click(updateEntryButton());
+    expect(
+      await screen.findByText("pluginManager.coreUpdateRequired"),
+    ).toBeVisible();
+    expect(screen.queryByText("sidebar.updateModal.upToDate")).toBeNull();
+  });
+
   it("uses the version as the only update entry", async () => {
     render(<AppBrand />);
 
@@ -445,6 +459,47 @@ describe("Header update entry", () => {
       window.localStorage.getItem(RESUME_COMPONENT_UPDATES_AFTER_CORE_KEY),
     ).toBe("1");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("stops post-upgrade polling when the component manifest requires another desktop", async () => {
+    vi.useFakeTimers();
+    mocks.isDesktop = true;
+    window.localStorage.setItem(RESUME_COMPONENT_UPDATES_AFTER_CORE_KEY, "1");
+    mocks.desktop.refreshUpdates.mockResolvedValue({
+      ...componentRefreshResult(0),
+      componentsDeferred: true,
+    });
+    try {
+      render(<AppBrand />);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(mocks.desktop.refreshUpdates).toHaveBeenCalledTimes(1);
+      expect(
+        window.localStorage.getItem(RESUME_COMPONENT_UPDATES_AFTER_CORE_KEY),
+      ).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("backs off and limits transient post-upgrade retries", async () => {
+    vi.useFakeTimers();
+    mocks.isDesktop = true;
+    window.localStorage.setItem(RESUME_COMPONENT_UPDATES_AFTER_CORE_KEY, "1");
+    mocks.desktop.refreshUpdates.mockRejectedValue(new Error("starting"));
+    try {
+      render(<AppBrand />);
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(mocks.desktop.refreshUpdates).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(3_999));
+      expect(mocks.desktop.refreshUpdates).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(120_000));
+      expect(mocks.desktop.refreshUpdates).toHaveBeenCalledTimes(6);
+      expect(
+        window.localStorage.getItem(RESUME_COMPONENT_UPDATES_AFTER_CORE_KEY),
+      ).toBe("1");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("retries resume after a not-ready backend later becomes usable", async () => {

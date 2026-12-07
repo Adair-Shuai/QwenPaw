@@ -19,14 +19,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Tooltip } from "antd";
+import { Button, Modal, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import { buildAuthHeaders } from "../../api/authHeaders";
 import { projectDirectoryApi } from "../../api/modules/projectDirectory";
 import { getPendingProjectDirectory } from "../project-directory/pendingProjectDirectory";
 import { loadSessionProjectDirs } from "../project-directory/loadSessionProjectDirs";
 import { listenForProjectDirectoryChanges } from "../project-directory/projectDirectoryChangeEvent";
-import { workspaceApi } from "../../api/modules/workspace";
+import { UploadConflictError, workspaceApi } from "../../api/modules/workspace";
+import { ApiError } from "../../api/request";
+import { WorkspaceSaveConflict } from "../../api/workspaceErrors";
 import GitPanel from "../../pages/Coding/GitPanel";
 import TabbedEditor from "../../pages/Coding/TabbedEditor";
 import {
@@ -38,7 +40,7 @@ import {
 } from "../../stores/codingTabsStore";
 import { useCodingMode } from "../../stores/codingModeStore";
 import { downloadFileFromUrl } from "../../utils/downloadFileFromUrl";
-import FilesNavigator from "./FilesNavigator";
+import FilesNavigator, { type FileDropTarget } from "./FilesNavigator";
 import ArtifactsWorkspace from "./ArtifactsWorkspace";
 import { useSessionDeliverables } from "./useSessionDeliverables";
 import MemoryGraphView from "./MemoryGraphView";
@@ -249,6 +251,37 @@ export default function FilesWorkspace({
   }, [activeTabPath, tabs, onActiveTargetChange]);
   const navigationSequence = useRef(0);
   const openTargetSequence = useRef(0);
+  const [conflict, setConflict] = useState<{
+    scope: string;
+    path: string;
+    content: string;
+    disk: Awaited<ReturnType<typeof workspaceApi.loadFileText>> & {
+      missing?: boolean;
+    };
+    resolve: () => void;
+    reject: (error: Error) => void;
+  } | null>(null);
+  const conflictRef = useRef(conflict);
+  const dismissConflict = () => {
+    conflictRef.current?.reject(new WorkspaceSaveConflict("Save cancelled"));
+    conflictRef.current = null;
+    setConflict(null);
+  };
+  const [conflictError, setConflictError] = useState("");
+  const [compare, setCompare] = useState(false);
+  const [resolvingSave, setResolvingSave] = useState(false);
+  useEffect(() => {
+    const pending = conflictRef.current;
+    if (
+      pending?.scope === scopeKey &&
+      !tabs.some((tab) => tab.path === pending.path)
+    ) {
+      pending.reject(new WorkspaceSaveConflict("File tab closed"));
+      conflictRef.current = null;
+      setConflict(null);
+    }
+  }, [tabs, scopeKey]);
+  const navigatorDrop = useRef<FileDropTarget>(null);
   const [loadError, setLoadError] = useState("");
   const [memoryGraphRoot, setMemoryGraphRoot] =
     useState<MemoryGraphRoot | null>(null);
@@ -298,7 +331,12 @@ export default function FilesWorkspace({
 
   useEffect(() => {
     setArtifactSave(null);
+    setConflict(null);
     return () => {
+      conflictRef.current?.reject(
+        new WorkspaceSaveConflict("Workspace scope closed"),
+      );
+      conflictRef.current = null;
       artifactSaveRef.current?.reject(new Error("Workspace scope closed"));
       artifactSaveRef.current = null;
     };
@@ -471,7 +509,7 @@ export default function FilesWorkspace({
         return {
           content: loaded?.content ?? "",
           previewKind: metadata.preview_kind,
-          readOnly: !isText,
+          readOnly: !isText || !!loaded?.readOnly,
           etag: loaded?.etag ?? metadata.etag,
           size: metadata.size,
         };
@@ -558,6 +596,7 @@ export default function FilesWorkspace({
         loaded.content,
         loaded.etag,
         loadedFileSize(loaded),
+        loaded.readOnly,
       );
       return loaded.content;
     },
@@ -597,6 +636,7 @@ export default function FilesWorkspace({
           loaded.content,
           loaded.etag,
           loadedFileSize(loaded),
+          loaded.readOnly,
         );
       } catch {
         if (
@@ -634,7 +674,10 @@ export default function FilesWorkspace({
         const resolvedTarget = withDefaultFileView(
           await resolveEditableTarget(target),
         );
-        preloadDocumentPreview(resolvedTarget.path, resolvedTarget.preferredView);
+        preloadDocumentPreview(
+          resolvedTarget.path,
+          resolvedTarget.preferredView,
+        );
         const canAlias =
           resolvedTarget.source === "daily" ||
           resolvedTarget.source === "digest" ||
@@ -787,6 +830,7 @@ export default function FilesWorkspace({
             loaded.content,
             loaded.etag,
             loadedFileSize(loaded),
+            loaded.readOnly,
           );
         })
         .catch(() => {
@@ -851,6 +895,16 @@ export default function FilesWorkspace({
     activateTab(path);
   };
 
+  const readDiskVersion = (target: FileTarget) =>
+    workspaceApi
+      .loadFileText(target.path, chatId, target.root, projectDirOverride)
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) {
+          return { content: "", etag: "", missing: true };
+        }
+        throw error;
+      });
+
   const saveFile = async (path: string, content: string) => {
     const tab = tabsRef.current.find((item) => item.path === path);
     if (isInlineGeneratedTab(tab)) {
@@ -872,15 +926,50 @@ export default function FilesWorkspace({
     }
     const target = fileTabTarget(tab ?? { path, content, dirty: true });
     if (target.source === "workspace") {
-      const saved = await workspaceApi.saveFileContent(
-        target.path,
-        content,
-        tab?.etag,
-        chatId,
-        target.root,
-        projectDirOverride,
-      );
-      setTabEtag(scopeKey, path, saved.etag);
+      try {
+        const saved = await workspaceApi.saveFileContent(
+          target.path,
+          content,
+          tab?.etag,
+          chatId,
+          target.root,
+          projectDirOverride,
+        );
+        setTabEtag(scopeKey, path, saved.etag);
+      } catch (error) {
+        if (
+          !(error instanceof WorkspaceSaveConflict) ||
+          !tab ||
+          !mountedRef.current ||
+          scopeKeyRef.current !== scopeKey ||
+          getLiveTab(path) !== tab
+        )
+          throw error;
+        const disk = await readDiskVersion(target);
+        if (
+          !mountedRef.current ||
+          scopeKeyRef.current !== scopeKey ||
+          getLiveTab(path) !== tab
+        )
+          throw error;
+        await new Promise<void>((resolve, reject) => {
+          conflictRef.current?.reject(
+            new WorkspaceSaveConflict("Another save is open"),
+          );
+          const request = {
+            scope: scopeKey,
+            path,
+            content,
+            disk,
+            resolve,
+            reject,
+          };
+          conflictRef.current = request;
+          setConflictError("");
+          setCompare(false);
+          setConflict(request);
+        });
+      }
       return;
     }
     const { source, path: sourcePath } = target;
@@ -892,6 +981,92 @@ export default function FilesWorkspace({
       await workspaceApi.saveDailyMemory(sourcePath, content);
     } else {
       throw new Error("This file cannot be saved in place");
+    }
+  };
+
+  const resolveSave = async (overwrite: boolean) => {
+    if (!conflict || resolvingSave || conflict.scope !== scopeKey) return;
+    const { path, disk, content } = conflict;
+    const tab = getLiveTab(path);
+    if (!tab) return;
+    const target = fileTabTarget(tab);
+    setResolvingSave(true);
+    setConflictError("");
+    try {
+      if (overwrite) {
+        let saved;
+        if (disk.missing) {
+          const segments = target.path.split("/");
+          const file = new File([content], segments.pop()!);
+          // The normal upload admission reserves the missing name exclusively.
+          await workspaceApi.uploadFiles(
+            [file],
+            segments.join("/"),
+            undefined,
+            chatId,
+            target.root,
+            projectDirOverride,
+          );
+          saved = await workspaceApi.loadFileText(
+            target.path,
+            chatId,
+            target.root,
+            projectDirOverride,
+          );
+          if (saved.content !== content)
+            throw new WorkspaceSaveConflict(target.path);
+        } else {
+          saved = await workspaceApi.saveFileContent(
+            target.path,
+            content,
+            disk.etag,
+            chatId,
+            target.root,
+            projectDirOverride,
+          );
+        }
+        if (conflictRef.current !== conflict || !getLiveTab(path)) return;
+        setTabEtag(scopeKey, path, saved.etag);
+        conflict.resolve();
+        setSavedFileRevision((revision) => revision + 1);
+      } else {
+        const latest = await loadTab(path);
+        if (conflictRef.current !== conflict || getLiveTab(path) !== tab)
+          return;
+        setTabDirty(scopeKey, path, false);
+        refreshTab(
+          scopeKey,
+          path,
+          latest.content,
+          latest.etag,
+          loadedFileSize(latest),
+          latest.readOnly,
+        );
+        conflict.reject(new WorkspaceSaveConflict("Disk version reloaded"));
+      }
+      conflictRef.current = null;
+      setConflict(null);
+    } catch (error) {
+      if (scopeKeyRef.current !== scopeKey) return;
+      if (
+        error instanceof WorkspaceSaveConflict ||
+        error instanceof UploadConflictError
+      ) {
+        try {
+          const latest = await readDiskVersion(target);
+          if (conflictRef.current === conflict) {
+            const updated = { ...conflict, disk: latest };
+            conflictRef.current = updated;
+            setConflict(updated);
+            setConflictError(t("workspaceFix.changedAgain"));
+            setCompare(true);
+          }
+        } catch (readError) {
+          setConflictError(String(readError));
+        }
+      } else setConflictError(String(error));
+    } finally {
+      setResolvingSave(false);
     }
   };
 
@@ -930,6 +1105,15 @@ export default function FilesWorkspace({
     },
   }));
 
+  useEffect(() => {
+    if (conflict && !tabs.some((tab) => tab.path === conflict.path))
+      dismissConflict();
+  }, [conflict, tabs]);
+
+  const encodingReadOnly =
+    activeTab?.source === "workspace" &&
+    activeTab.readOnly &&
+    (activeTab.previewKind === "text" || activeTab.previewKind === "csv");
   const hasDocument = tabs.length > 0 || memoryGraphRoot !== null;
   const navigatorLabel = t(
     activity === "git"
@@ -1076,6 +1260,16 @@ export default function FilesWorkspace({
       className={`${styles.workspace} ${
         headerActions || unifiedTabs ? styles.workspaceDocked : ""
       }`}
+      onDragOver={(e) => {
+        if (navigatorDrop.current && e.dataTransfer.types.includes("Files"))
+          e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (navigatorDrop.current && e.dataTransfer.files.length) {
+          e.preventDefault();
+          navigatorDrop.current.upload(Array.from(e.dataTransfer.files));
+        }
+      }}
       data-mobile-pane={hideNavigator ? "document" : mobilePane}
     >
       <div
@@ -1206,6 +1400,7 @@ export default function FilesWorkspace({
                 </button>
               )}
               <FilesNavigator
+                dropRef={navigatorDrop}
                 compact={Boolean(headerActions || unifiedTabs)}
                 key={`${scopeKey}:${
                   projectDirOverride ?? ""
@@ -1275,6 +1470,9 @@ export default function FilesWorkspace({
       </div>
       <main className={styles.documentSurface}>
         {!headerActions && !unifiedTabs && navigatorControls}
+        {!footerActions && encodingReadOnly && (
+          <div role="status">{t("workspaceFix.encoding")}</div>
+        )}
         {loadError && (
           <div className={styles.loadError} role="alert">
             <FileWarning size={24} />
@@ -1309,7 +1507,9 @@ export default function FilesWorkspace({
                 <>
                   <span>
                     {activeTab.readOnly
-                      ? t("files.readOnly", "只读")
+                      ? encodingReadOnly
+                        ? t("workspaceFix.encoding")
+                        : t("files.readOnly", "只读")
                       : isInlineGeneratedTab(activeTab)
                       ? t("files.generatedContent", "生成内容")
                       : activeTab.dirty
@@ -1333,6 +1533,75 @@ export default function FilesWorkspace({
           </footer>
         )}
       </main>
+      {conflict?.scope === scopeKey && getLiveTab(conflict.path) && (
+        <Modal
+          open
+          title={t("workspaceFix.conflict", {
+            path: getLiveTab(conflict.path)?.displayPath || conflict.path,
+          })}
+          closable={!resolvingSave}
+          keyboard={!resolvingSave}
+          maskClosable={!resolvingSave}
+          onCancel={dismissConflict}
+          footer={[
+            <Button key="compare" onClick={() => setCompare(true)}>
+              {t("workspaceFix.compare")}
+            </Button>,
+            <Button
+              key="reload"
+              disabled={resolvingSave || conflict.disk.missing}
+              onClick={() => void resolveSave(false)}
+            >
+              {t("workspaceFix.reload")}
+            </Button>,
+            <Button
+              key="save"
+              danger
+              disabled={!!conflict.disk.readOnly || resolvingSave}
+              onClick={() => void resolveSave(true)}
+            >
+              {t(
+                conflict.disk.missing
+                  ? "workspaceFix.recreate"
+                  : "workspaceFix.overwrite",
+              )}
+            </Button>,
+          ]}
+        >
+          <p>
+            {t(
+              conflict.disk.missing
+                ? "workspaceFix.fileMissing"
+                : "workspaceFix.draftKept",
+            )}
+          </p>
+          {conflictError && <p role="alert">{conflictError}</p>}
+          {compare && (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 12,
+              }}
+            >
+              {[
+                [t("workspaceFix.draft"), conflict.content],
+                [t("workspaceFix.disk"), conflict.disk.content],
+              ].map(([label, value]) => (
+                <label key={label}>
+                  {label}
+                  <textarea
+                    readOnly
+                    rows={14}
+                    style={{ width: "100%" }}
+                    value={value}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+        </Modal>
+      )}
       {artifactSave && artifactSave.scopeKey === scopeKey && (
         <WorkspaceArtifactSaveDialog
           suggestedPath={artifactSave.path}

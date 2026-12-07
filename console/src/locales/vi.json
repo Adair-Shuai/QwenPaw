@@ -1,4 +1,47 @@
 {
+  "workspaceFix": {
+    "recreate": "Tạo lại tệp",
+    "changedAgain": "Tệp lại thay đổi. Hãy kiểm tra phiên bản mới.",
+    "fileMissing": "Tệp đã bị xóa. Bạn có thể tạo lại từ bản nháp.",
+    "conflict": "{{path}} đã thay đổi trên đĩa",
+    "compare": "So sánh song song",
+    "reload": "Bỏ bản nháp và tải lại",
+    "overwrite": "Ghi đè phiên bản trên đĩa",
+    "draftKept": "Bản nháp vẫn đang mở. Hãy so sánh trước khi chọn.",
+    "draft": "Bản nháp",
+    "disk": "Bản trên đĩa",
+    "encoding": "Chỉ đọc · mã hóa không được hỗ trợ",
+    "currentChat": "Chỉ cuộc trò chuyện này",
+    "queueHint": "Enter để xuống dòng, Ctrl/⌘+Enter để lưu",
+    "sandboxHelp": "Kiểm tra khả năng cách ly của máy chủ rồi kiểm tra lại.",
+    "resend": "Gửi lại tin nhắn gốc",
+    "groupResend": "Tất cả thành viên nhóm sẽ được gọi lại.",
+    "appFailed": "Ứng dụng không khởi động được · {{reason}}",
+    "retryLoad": "Thử kích hoạt lại",
+    "tooLarge": "Tệp vượt giới hạn kích thước.",
+    "denied": "Không có quyền tải lên.",
+    "uploadFailed": "Tải lên thất bại (HTTP {{status}}).",
+    "networkError": "Mất kết nối. Kiểm tra máy chủ rồi thử lại.",
+    "destination": "Tải lên {{path}}",
+    "root": "Chuyển về thư mục gốc",
+    "testNetwork": "Kiểm tra kết nối tới PyPI",
+    "connected": "Máy chủ đã kết nối tới PyPI."
+  },
+  "network": {
+    "title": "Proxy mạng",
+    "parent": "Cài đặt",
+    "proxyModeTitle": "Chế độ proxy",
+    "proxyModeDesc": "Chọn cách máy chủ kết nối dịch vụ bên ngoài.",
+    "browserProxyAlertTitle": "Kết nối máy chủ",
+    "browserProxyAlertDesc": "Trình duyệt dùng cài đặt riêng.",
+    "modeAuto": "Hệ thống",
+    "modeDisabled": "Trực tiếp",
+    "modeCustom": "Tùy chỉnh",
+    "noProxyHint": "Bỏ qua proxy với {{hosts}}",
+    "saveSuccess": "Đã áp dụng cài đặt proxy.",
+    "saveFailed": "Không áp dụng được proxy.",
+    "proxyUrlPlaceholder": "http://127.0.0.1:7890"
+  },
   "common": {
     "save": "Lưu",
     "reset": "Đặt lại",
@@ -365,6 +408,7 @@
   "sidebar": {
     "newVersion": "Phiên bản mới: v{{version}}, nhấn để cập nhật",
     "updateModal": {
+      "componentsDisabled": "Tính năng cập nhật thành phần đã bị tắt.",
       "title": "Phiên bản mới: v{{version}}",
       "viewReleases": "Xem ghi chú phát hành",
       "close": "Đóng"
@@ -393,6 +437,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "Trò chuyện và thanh bên",
+    "chatNavigation": "Điều hướng trò chuyện",
+    "classicLayout": "Bố cục cổ điển",
+    "sidebarDensity": "Khoảng cách thanh bên",
+    "spacingComfortable": "Rộng",
+    "spacingMedium": "Vừa",
+    "spacingCompact": "Gọn",
     "backToApp": "Quay lại ứng dụng",
     "searchPlaceholder": "Tìm kiếm cài đặt",
     "noResults": "Không có cài đặt phù hợp",
@@ -730,6 +781,7 @@
         "defaultRoleHint": "Tài khoản tự đăng ký luôn là người dùng thông thường để bảo mật."
       },
       "security": {
+        "sandboxDegradedWarning": "Đã yêu cầu sandbox nhưng không khả dụng",
         "title": "Bảo vệ xác thực",
         "description": "Hạn chế lạm dụng đăng nhập và đăng ký cũng như chặn địa chỉ hoặc mạng.",
         "ipBlacklist": "danh sách đen IP",

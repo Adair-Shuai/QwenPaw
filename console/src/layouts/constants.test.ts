@@ -131,6 +131,9 @@ describe("compareVersions", () => {
     ["2.1.1-rc.3", "2.1.1rc3", 0],
     ["1.0.0", "1.0.0.post1", -1],
     ["1.0.0.post1", "1.0.0.post2", -1],
+    ["2.3.1b3.dev1", "2.3.1-beta.3", -1],
+    ["2.3.1-beta.3.dev.1+post.2", "2.3.1b3.post2.dev1", 0],
+    ["2.3.1+post.1", "2.3.1.post1", 0],
   ] as [string, string, number][])(
     "compareVersions(%s, %s) → %s",
     (a, b, expected) => {

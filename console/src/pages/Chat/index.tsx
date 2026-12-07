@@ -38,10 +38,14 @@ import {
 import { useChatRouteResolution } from "./hooks/useChatRouteResolution";
 import { useAdvisorDecisionAvailability } from "./hooks/useAdvisorDecisionAvailability";
 import { useQueueSteering } from "./hooks/useQueueSteering";
-import { useMessageEditResend } from "./hooks/useMessageEditResend";
+import {
+  StoppedRequestContext,
+  useMessageEditResend,
+} from "./hooks/useMessageEditResend";
 import { useContextInspection } from "./hooks/useContextInspection";
 import { useContextDraftSources } from "./hooks/useContextDraftSources";
 import {
+  addAnswerQuote,
   ANSWER_QUOTES_KEY,
   readAnswerQuotes,
   consumeAnswerQuotes,
@@ -49,6 +53,8 @@ import {
   quotesFromContext,
   withoutAnswerQuoteContent,
 } from "./answerQuotes";
+import { ChatImageMenu } from "./components/ChatImageMenu";
+import { ComposerMetrics } from "./components/ComposerMetrics";
 import { AnswerQuoteComposer } from "./components/AnswerQuoteComposer";
 import { renderQuotedRequest } from "./components/AnswerQuoteRequest";
 import { recoverQueuedSteering } from "./queueSteeringRecovery";
@@ -223,10 +229,7 @@ import {
 } from "./chatRunLifecycle";
 import { applyChatPayloadTransforms } from "./chatPayload";
 import ComposerAddMenu from "./components/ComposerAddMenu";
-import {
-  ComposerOptions,
-  ComposerOptionRow,
-} from "./components/ComposerOptions";
+
 import AgentMentionController from "./components/AgentMentionController";
 import ComposerTokenHighlights from "./components/ComposerTokenHighlights";
 import {
@@ -3353,7 +3356,7 @@ export default function ChatPage() {
     const handleEnterEnqueue = (e: KeyboardEvent) => {
       if (
         e.target instanceof Element &&
-        e.target.closest("[data-message-edit-resend]")
+        e.target.closest("[data-message-edit-resend], [data-queue-editor]")
       )
         return;
       if (!isChatActive() || e.key !== "Enter" || e.shiftKey) return;
@@ -3456,7 +3459,11 @@ export default function ChatPage() {
       // Preserve explicit invalidation when the surrounding owner or registry changes.
       void queueSessionId;
 
-      useMessageQueueStore.getState().remove(queueKey, id);
+      const queue = useMessageQueueStore.getState();
+      const item = queue.getQueue(queueKey).find((entry) => entry.id === id);
+      if (item && item.status !== "sending" && item.status !== "steering") {
+        queue.remove(queueKey, id);
+      }
     },
     [queueSessionId, queueKey],
   );
@@ -3585,6 +3592,103 @@ export default function ChatPage() {
     [executeQueuedItem, queueSessionId, selectedAgent, queueKey, i18n],
   );
 
+  const [sideChat, setSideChat] = useState<{
+    source: string;
+    id: string;
+  } | null>(null);
+  const handleSidebarSend = useCallback(
+    async (item: QueueItem) => {
+      const source = queueKey;
+      const signal = queueExecutionScopeRef.current.signal;
+      const result = await withSendLock(source, async () => {
+        const store = useMessageQueueStore.getState();
+        const current = store
+          .getQueue(source)
+          .find((row) => row.id === item.id);
+        if (
+          signal.aborted ||
+          !isOwnerRef.current ||
+          !current ||
+          !["pending", "failed"].includes(current.status)
+        )
+          return false;
+        const target = current.sideDestination ?? {
+          id: "",
+          session_id: "side-" + current.id,
+          channel: current.channel || DEFAULT_CHANNEL,
+          user_id: current.userId || DEFAULT_USER_ID,
+        };
+        store.setItemStatus(source, current.id, "sending", undefined, target);
+        try {
+          const agent = current.agentId || selectedAgent;
+          const destination = target.id
+            ? target
+            : await chatApi.createChat(
+                {
+                  session_id: target.session_id,
+                  user_id: target.user_id,
+                  channel: target.channel,
+                  name:
+                    current.text.slice(0, 40) || current.attachments?.[0]?.name,
+                },
+                agent,
+              );
+          store.setItemStatus(source, current.id, "sending", undefined, {
+            id: destination.id,
+            session_id: destination.session_id,
+            user_id: destination.user_id,
+            channel: destination.channel,
+          });
+          const context = getQueuedAgentMentionContext(current);
+          const payload = applyChatPayloadTransforms(
+            {
+              ...current.bizParams,
+              request_context: context,
+              input: [
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: current.text },
+                    ...buildAttachmentContentItems(current.attachments),
+                  ],
+                },
+              ],
+              session_id: destination.session_id,
+              channel: destination.channel,
+              user_id: destination.user_id,
+              stream: true,
+            },
+            getSubmittedAgentMention(context)?.targetAgentId || agent,
+            current.clientMessageId || current.id,
+            undefined,
+            context,
+          );
+          const response = await fetch(getApiUrl("/console/chat"), {
+            method: "POST",
+            headers: {
+              ...buildAuthHeaders(),
+              "X-Agent-Id": agent,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+          });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          store.remove(source, current.id);
+          void response.body?.cancel().catch(() => {});
+          document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT));
+          if (!signal.aborted) setSideChat({ source, id: destination.id });
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          store.setItemStatus(source, current.id, "failed", reason);
+          message.error(reason);
+        }
+        return true;
+      });
+      if (result === null) message.info(t("chat.queue.busyRetry"));
+    },
+    [queueKey, selectedAgent, t],
+  );
+
   const handleQueueClear = useCallback(() => {
     // Preserve explicit invalidation when the surrounding owner or registry changes.
     void queueSessionId;
@@ -3601,6 +3705,11 @@ export default function ChatPage() {
     if (current === "paused" || current === "error") {
       const store = useMessageQueueStore.getState();
       const head = store.getQueue(queueKey)[0];
+      if (head?.status === "failed" && head.sideDestination) {
+        store.setRunState(queueKey, "running");
+        void handleSidebarSend(head);
+        return;
+      }
       if (head?.status === "failed") {
         store.setItemStatus(queueKey, head.id, "pending");
       }
@@ -3617,7 +3726,7 @@ export default function ChatPage() {
     } else {
       useMessageQueueStore.getState().setRunState(queueKey, "paused");
     }
-  }, [executeQueuedItem, queueSessionId, queueKey]);
+  }, [executeQueuedItem, queueSessionId, queueKey, handleSidebarSend]);
 
   const handleQueueRetry = useCallback(
     (id: string) => {
@@ -3625,6 +3734,14 @@ export default function ChatPage() {
       void queueSessionId;
 
       if (!sessionSwitch.canSubmit()) return;
+      const row = useMessageQueueStore
+        .getState()
+        .getQueue(queueKey)
+        .find((entry) => entry.id === id);
+      if (row?.sideDestination) {
+        void handleSidebarSend(row);
+        return;
+      }
       useMessageQueueStore.getState().setItemStatus(queueKey, id, "pending");
       useMessageQueueStore.getState().setRunState(queueKey, "running");
       // Trigger send if idle
@@ -3637,7 +3754,7 @@ export default function ChatPage() {
         });
       }
     },
-    [executeQueuedItem, queueSessionId, queueKey],
+    [executeQueuedItem, queueSessionId, queueKey, handleSidebarSend],
   );
 
   const handleQueueSkip = useCallback(
@@ -4687,6 +4804,7 @@ export default function ChatPage() {
       headlineStreamFilterRef.current = createHeadlineFilterState();
 
       assertCurrentSubmission();
+      const requestStarted = performance.now();
       const response = await fetch(getApiUrl("/console/chat"), {
         method: "POST",
         headers,
@@ -4721,8 +4839,8 @@ export default function ChatPage() {
         sessionApi.triggerResolve(localIdToResolve);
       }
 
-      return wrapChatResponseUsageStream(
-        batchLiveChatDeltas(
+      return batchLiveChatDeltas(
+        wrapChatResponseUsageStream(
           wrapReplayFastForward(response, 0, () => {
             if (fallbackLocalChatId) {
               recoverReplayOverflow(
@@ -4733,13 +4851,15 @@ export default function ChatPage() {
               );
             }
           }),
-          data.signal,
+          chatRef,
+          usageTurn,
+          usesQwenPawBackend
+            ? () =>
+                document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT))
+            : undefined,
+          requestStarted,
         ),
-        chatRef,
-        usageTurn,
-        usesQwenPawBackend
-          ? () => document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT))
-          : undefined,
+        data.signal,
       );
     },
     [
@@ -4812,8 +4932,11 @@ export default function ChatPage() {
     [multimodalCaps, t, usesQwenPawBackend, message],
   );
 
-  const { renderAction: renderEditAction, renderRequest: renderEditRequest } =
-    editResend;
+  const {
+    renderAction: renderEditAction,
+    renderRequest: renderEditRequest,
+    renderStoppedActions,
+  } = editResend;
   const chatMessagesAreaRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const requestedSession = pendingLatestScrollRef.current;
@@ -6097,6 +6220,19 @@ export default function ChatPage() {
                   onEdit={handleQueueEdit}
                   onReorder={handleQueueReorder}
                   onInterruptAndSend={handleQueueInterruptAndSend}
+                  onQuote={(item) => {
+                    if (
+                      !addAnswerQuote(quoteDraftKey, {
+                        messageId: item.id,
+                        text: item.text,
+                      })
+                    ) {
+                      message.warning(t("chat.answerQuote.limit"));
+                      return;
+                    }
+                    getActiveSenderTextarea()?.focus();
+                  }}
+                  onSideSend={isQueueOnlyTab ? undefined : handleSidebarSend}
                   onSteer={handleQueueSteer}
                   steeringRunId={steeringRunId}
                   steeringAgentId={selectedAgent}
@@ -6107,69 +6243,6 @@ export default function ChatPage() {
                 />
               </>
             )}
-            <div className={styles.composerMetadata} data-composer-metadata>
-              <ComposerOptions enabled={false} persistent>
-                {usesQwenPawBackend && !isSessionTransition && (
-                  <ComposerOptionRow label={t("chat.composer.workspaceLabel")}>
-                    <SessionProjectDirectory
-                      scope={sessionScope}
-                      className={styles.senderProjectControl}
-                    />
-                  </ComposerOptionRow>
-                )}
-                {(usesQwenPawBackend || backendCapabilities?.context_usage) && (
-                  <ComposerOptionRow
-                    label={t("chat.composer.contextLabel", "Context usage")}
-                  >
-                    <span className={styles.senderContextAffix}>
-                      <ContextUsageIndicator
-                        showValue
-                        scopeKey={contextInspectionScopeKey}
-                        draftSources={visibleContextDraftSources}
-                        details={contextDetails}
-                        detailsLoading={contextDetailsLoading}
-                        detailsError={contextDetailsError}
-                        onOpenChange={onContextOpenChange}
-                        onRetry={retryContextInspection}
-                        onRemoveSource={handleRemoveContextSource}
-                        removedSource={
-                          contextAdmissionBusy ? null : removedContextSource
-                        }
-                        onUndoRemove={handleUndoContextRemoval}
-                        executionBusy={contextExecutionBusy}
-                        onCompact={handleCompactCommand}
-                        onNew={handleNewCommand}
-                      />
-                    </span>
-                  </ComposerOptionRow>
-                )}
-                {usesQwenPawBackend ? (
-                  <ComposerOptionRow>
-                    <ApprovalLevelToggle
-                      sessionId={queueKey}
-                      runningConfigApprovalLevel={runningConfigApprovalLevel}
-                      decisionModelConfigured={decisionModelConfigured}
-                      className={styles.senderApprovalControl}
-                      onChange={(sessionOverride) => {
-                        sessionApprovalLevelRef.current = sessionOverride;
-                      }}
-                    />
-                  </ComposerOptionRow>
-                ) : approvalPresets.length > 0 ? (
-                  <ComposerOptionRow>
-                    <BackendApprovalToggle
-                      backend={selectedAgentBackend}
-                      sessionId={queueKey}
-                      presets={approvalPresets}
-                      className={styles.senderApprovalControl}
-                      onChange={(settings) => {
-                        backendControlsRef.current = settings;
-                      }}
-                    />
-                  </ComposerOptionRow>
-                ) : null}
-              </ComposerOptions>
-            </div>
             <AnswerQuoteComposer
               key={quoteDraftKey}
               expertConclusionScope={
@@ -6185,35 +6258,83 @@ export default function ChatPage() {
         ),
         prefix: (
           <>
-            {!supportsAttachments && (
-              <ComposerAddMenu
-                commands={composerCommands}
-                allowAgent={usesQwenPawBackend}
-              />
+            {usesQwenPawBackend && !isSessionTransition && (
+              <span data-composer-directory>
+                <SessionProjectDirectory
+                  compact
+                  scope={sessionScope}
+                  className={styles.senderProjectControl}
+                />
+              </span>
             )}
-            {expertMode && expertMembers.length > 0 && usesQwenPawBackend && (
+            {usesQwenPawBackend && expertMode && expertMembers.length > 0 && (
               <ExpertComposerMention
                 disabled={expertInputPending || isSessionTransition}
               />
             )}
-            {whisperEnabled ? (
-              <span data-composer-voice>
-                <WhisperSpeechButton
-                  ref={whisperSpeechRef}
-                  onTranscription={handleWhisperTranscription}
+            {!supportsAttachments && (
+              <ComposerAddMenu
+                commands={composerCommands}
+                allowAgent={usesQwenPawBackend}
+                modeControl={
+                  usesQwenPawBackend && (
+                    <LoopModeSelector
+                      chatId={backendChatId}
+                      agentId={selectedAgent}
+                    />
+                  )
+                }
+              />
+            )}
+            {usesQwenPawBackend ? (
+              <span data-composer-approval>
+                <ApprovalLevelToggle
+                  sessionId={queueKey}
+                  compact
+                  runningConfigApprovalLevel={runningConfigApprovalLevel}
+                  decisionModelConfigured={decisionModelConfigured}
+                  className={styles.senderApprovalControl}
+                  onChange={(sessionOverride) => {
+                    sessionApprovalLevelRef.current = sessionOverride;
+                  }}
+                />
+              </span>
+            ) : approvalPresets.length > 0 ? (
+              <span data-composer-approval>
+                <BackendApprovalToggle
+                  backend={selectedAgentBackend}
+                  sessionId={queueKey}
+                  compact
+                  presets={approvalPresets}
+                  className={styles.senderApprovalControl}
+                  onChange={(settings) => {
+                    backendControlsRef.current = settings;
+                  }}
                 />
               </span>
             ) : null}
-            {usesQwenPawBackend && (
-              <span data-composer-mode>
-                <LoopModeSelector
-                  className={
-                    isMobile ? styles.mobileComposerControl : undefined
-                  }
-                  compact={isMobile}
-                  chatId={backendChatId}
-                  agentId={selectedAgent}
-                />
+            {(usesQwenPawBackend || backendCapabilities?.context_usage) && (
+              <span data-composer-context>
+                <span className={styles.senderContextAffix}>
+                  <ContextUsageIndicator
+                    showValue
+                    scopeKey={contextInspectionScopeKey}
+                    draftSources={visibleContextDraftSources}
+                    details={contextDetails}
+                    detailsLoading={contextDetailsLoading}
+                    detailsError={contextDetailsError}
+                    onOpenChange={onContextOpenChange}
+                    onRetry={retryContextInspection}
+                    onRemoveSource={handleRemoveContextSource}
+                    removedSource={
+                      contextAdmissionBusy ? null : removedContextSource
+                    }
+                    onUndoRemove={handleUndoContextRemoval}
+                    executionBusy={contextExecutionBusy}
+                    onCompact={handleCompactCommand}
+                    onNew={handleNewCommand}
+                  />
+                </span>
               </span>
             )}
             <span data-composer-model>
@@ -6235,6 +6356,14 @@ export default function ChatPage() {
                 />
               ) : null}
             </span>
+            {whisperEnabled && (
+              <span data-composer-voice>
+                <WhisperSpeechButton
+                  ref={whisperSpeechRef}
+                  onTranscription={handleWhisperTranscription}
+                />
+              </span>
+            )}
             {showDetachedRunStop && !chatLoading && (
               <Tooltip title={t("chat.composer.stop")}>
                 <Button
@@ -6275,6 +6404,14 @@ export default function ChatPage() {
                     <ComposerAddMenu
                       commands={composerCommands}
                       allowAgent={usesQwenPawBackend}
+                      modeControl={
+                        usesQwenPawBackend && (
+                          <LoopModeSelector
+                            chatId={backendChatId}
+                            agentId={selectedAgent}
+                          />
+                        )
+                      }
                       uploadEnabled
                       attachmentTooltip={tooltipTitle}
                       disabled={props?.disabled}
@@ -6286,7 +6423,12 @@ export default function ChatPage() {
             }
           : {}),
         placeholder: extPlaceholder ?? t("chat.composer.placeholder"),
-        ...(extDisclaimer !== undefined ? { disclaimer: extDisclaimer } : {}),
+        disclaimer: "",
+        afterUI: (
+          <ComposerMetrics
+            disclaimer={extDisclaimer ?? t("chat.queue.disclaimer")}
+          />
+        ),
         suggestions: [...baseSuggestions, ...activePluginSuggestions],
       },
       session: {
@@ -6759,6 +6901,7 @@ export default function ChatPage() {
     handleQueueEdit,
     handleQueueReorder,
     handleQueueInterruptAndSend,
+    handleSidebarSend,
     handleQueueSteer,
     steeringRunId,
     handleQueueClear,
@@ -6932,11 +7075,15 @@ export default function ChatPage() {
                             : null
                         }
                       >
-                        <AgentScopeRuntimeWebUI
-                          ref={chatRef}
-                          key={refreshKey}
-                          options={options}
-                        />
+                        <StoppedRequestContext.Provider
+                          value={renderStoppedActions}
+                        >
+                          <AgentScopeRuntimeWebUI
+                            ref={chatRef}
+                            key={refreshKey}
+                            options={options}
+                          />
+                        </StoppedRequestContext.Provider>
                       </SessionModelControlContext.Provider>
                     </TurnFilesScopeProvider>
                   )}
@@ -7172,7 +7319,28 @@ export default function ChatPage() {
                 : null
             }
           >
-            {chatSurface}
+            <ChatImageMenu scope={queueKey}>{chatSurface}</ChatImageMenu>
+            {sideChat?.source === queueKey && (
+              <aside
+                className={styles.queueSideChat}
+                aria-label={t("chat.queue.sidebarTitle")}
+              >
+                <header>
+                  {t("chat.queue.sidebarTitle")}
+                  <button
+                    type="button"
+                    aria-label={t("common.close")}
+                    onClick={() => setSideChat(null)}
+                  >
+                    ×
+                  </button>
+                </header>
+                <iframe
+                  title={t("chat.queue.sidebarTitle")}
+                  src={`/chat/${encodeURIComponent(sideChat.id)}?sidePanel=1`}
+                />
+              </aside>
+            )}
           </ExpertRetryContext.Provider>
         </ExpertSpeaker.Provider>
       </ExpertGroupPresentation.Provider>

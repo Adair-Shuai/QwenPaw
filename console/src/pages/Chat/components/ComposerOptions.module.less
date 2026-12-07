@@ -51,10 +51,13 @@
       gap: 2px 8px;
     }
     .row:nth-child(2) {
-      flex-basis: 100%;
+      flex-basis: auto;
     }
     .row:not(:nth-child(2)) {
-      flex: 1 1 auto;
+      flex: 0 1 auto;
+      .label {
+        display: none;
+      }
     }
     .control > button {
       min-height: 38px !important;

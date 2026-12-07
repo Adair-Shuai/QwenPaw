@@ -159,6 +159,23 @@ def test_builds_and_verifies_signed_deltas_in_deep_release_tree(release):
     assert result["artifacts"] == 5
 
 
+def test_partial_component_release_cannot_be_published_as_desktop(release):
+    _, output, manifest, _, public = release
+    target = json.loads(manifest.read_bytes())["target"]
+    with pytest.raises(
+        ValueError,
+        match="Desktop component set mismatch.*backend",
+    ):
+        verify_release(
+            output,
+            manifest,
+            target=target,
+            base_url=BASE_URL,
+            public_key=public,
+            require_desktop_set=True,
+        )
+
+
 def resign_manifest(path, document, private):
     path.write_bytes(canonical_json(document))
     path.with_suffix(".json.sig").write_text(

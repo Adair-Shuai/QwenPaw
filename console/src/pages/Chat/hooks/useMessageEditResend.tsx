@@ -1,4 +1,5 @@
 import {
+  createContext,
   useCallback,
   useEffect,
   useMemo,
@@ -30,6 +31,10 @@ import { withExpertGroupDispatch } from "../agentMentionSubmission";
 import styles from "../components/MessageEditResend.module.less";
 import { ANSWER_QUOTES_KEY } from "../answerQuotes";
 import { AnswerQuoteSummary } from "../components/AnswerQuoteRequest";
+
+export const StoppedRequestContext = createContext<
+  ((request: unknown) => ReactNode) | null
+>(null);
 
 interface Options {
   visit: object;
@@ -112,6 +117,7 @@ export function useMessageEditResend(options: Options) {
   current.current = options;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string>();
+  const queuedRetry = useRef<{ key: RequestKey; itemId: string } | null>(null);
   const admitted = useRef(false);
   const activeEdit = useRef<object | null>(null);
   const visit = options.visit;
@@ -153,7 +159,7 @@ export function useMessageEditResend(options: Options) {
   }, [visit, options.enabled]);
 
   const open = useCallback(
-    (data: unknown, button: HTMLElement) => {
+    (data: unknown, button: HTMLElement, keepOriginal = false) => {
       const now = current.current;
       if (now.visit !== visit || !now.enabled || !now.isReady()) return;
       const snapshot = getRequestEditSnapshot(data);
@@ -173,7 +179,7 @@ export function useMessageEditResend(options: Options) {
       activeEdit.current = token;
       trigger.current = button;
       setError(undefined);
-      setDraft({
+      const nextDraft: Draft = {
         requestKey: resolveRequestKey(data),
         token,
         visit,
@@ -182,11 +188,13 @@ export function useMessageEditResend(options: Options) {
         identity: { ...identity },
         snapshot,
         text: snapshot.text,
-        keepOriginal: false,
+        keepOriginal,
         target: getRequestEditTarget(data),
         // Never inherit the unrelated composer/global mention preferences.
         modes: { ...snapshot.mentionModes },
-      });
+      };
+      setDraft(nextDraft);
+      return nextDraft;
     },
     [visit, resolveRequestKey],
   );
@@ -201,7 +209,7 @@ export function useMessageEditResend(options: Options) {
     });
   };
 
-  const send = () => {
+  const submitDraft = (draft: Draft | null) => {
     if (!draft || admitted.current || activeEdit.current !== draft.token)
       return;
     const now = current.current;
@@ -234,10 +242,16 @@ export function useMessageEditResend(options: Options) {
     }
     const query = now.prepareQuery(text);
     const retryAgent = draft.snapshot.retryAgentId;
-    if (retryAgent && (
-      (now.groupMembers && !now.groupMembers.includes(retryAgent)) ||
-      !now.agents.some(agent => agent.id === retryAgent && agent.enabled && agent.available_in_chat !== false)
-    )) {
+    if (
+      retryAgent &&
+      ((now.groupMembers && !now.groupMembers.includes(retryAgent)) ||
+        !now.agents.some(
+          (agent) =>
+            agent.id === retryAgent &&
+            agent.enabled &&
+            agent.available_in_chat !== false,
+        ))
+    ) {
       setError(t("expertChat.missingMembers", { names: retryAgent }));
       return;
     }
@@ -255,9 +269,15 @@ export function useMessageEditResend(options: Options) {
         requestContext: {
           ...(retryAgent
             ? withExpertGroupDispatch(
-                now.captureContext(undefined, query, {}, text), text, [retryAgent],
-                query.endsWith(text) ? query.slice(0, query.length - text.length) : "",
-                text === draft.snapshot.text.trim() ? draft.snapshot.retryTask ?? text : text,
+                now.captureContext(undefined, query, {}, text),
+                text,
+                [retryAgent],
+                query.endsWith(text)
+                  ? query.slice(0, query.length - text.length)
+                  : "",
+                text === draft.snapshot.text.trim()
+                  ? draft.snapshot.retryTask ?? text
+                  : text,
               )
             : now.captureContext(undefined, query, { ...draft.modes }, text)),
           ...(draft.snapshot.answerQuotes?.length
@@ -273,20 +293,24 @@ export function useMessageEditResend(options: Options) {
       activeEdit.current = null;
       setDraft(null);
       message.success(t("chat.editResend.queued"));
+      const queued = store.getQueue(draft.queueKey);
+      return queued[queued.length - 1]?.id;
     } catch {
       admitted.current = false;
       setError(t("chat.editResend.failed"));
     }
   };
 
+  const send = () => submitDraft(draft);
   const activeDraft = options.enabled && draft?.visit === visit ? draft : null;
-  const mentioned = activeDraft && !activeDraft.snapshot.retryAgentId
-    ? extractAgentMentions(
-        activeDraft.text,
-        options.agents,
-        options.displayName,
-      ).agentIds
-    : [];
+  const mentioned =
+    activeDraft && !activeDraft.snapshot.retryAgentId
+      ? extractAgentMentions(
+          activeDraft.text,
+          options.agents,
+          options.displayName,
+        ).agentIds
+      : [];
 
   const renderAction = useCallback(
     ({ data }: { data: unknown }) => {
@@ -491,5 +515,50 @@ export function useMessageEditResend(options: Options) {
     );
   };
 
-  return { renderAction, renderRequest };
+  const renderStoppedActions = (request: unknown) => {
+    const snapshot = getRequestEditSnapshot(request);
+    if (
+      !snapshot ||
+      snapshot.unsupported ||
+      !options.enabled ||
+      (snapshot.attachments.length && !options.supportsAttachments)
+    )
+      return null;
+    const key = resolveRequestKey(request);
+    return (
+      <>
+        {options.groupMembers?.length &&
+        !snapshot.retryAgentId &&
+        !snapshot.legacyGroupTarget ? (
+          <span>{t("workspaceFix.groupResend")}</span>
+        ) : null}
+        <Button
+          size="small"
+          onClick={(event) => {
+            const queued = queuedRetry.current;
+            if (
+              queued?.key === key &&
+              useMessageQueueStore
+                .getState()
+                .getQueue(options.queueKey)
+                .some((item) => item.id === queued.itemId)
+            )
+              return;
+            const next = open(request, event.currentTarget, true);
+            const itemId = next && submitDraft(next);
+            if (itemId) queuedRetry.current = { key, itemId };
+          }}
+        >
+          {t("workspaceFix.resend")}
+        </Button>
+        <Button
+          size="small"
+          onClick={(event) => open(request, event.currentTarget, true)}
+        >
+          {t("chat.editResend.action")}
+        </Button>
+      </>
+    );
+  };
+  return { renderAction, renderRequest, renderStoppedActions };
 }

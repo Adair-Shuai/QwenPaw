@@ -231,6 +231,40 @@ beforeEach(() => {
 });
 
 describe("ChatSenderTabsPanel visibility", () => {
+  it("previews pending messages while running and opens their original queue actions", () => {
+    h.runState = "running";
+    h.queueItems = [
+      queueItem(),
+      queueItem({ id: "q2", text: "second queued message" }),
+    ];
+    const { props, rerender } = renderPanel();
+
+    expect(screen.getByTestId("queue-panel")).toBeVisible();
+    fireEvent.click(queueTab());
+    expect(screen.getByText("first queued message")).toBeVisible();
+    expect(screen.queryByTestId("queue-panel")).toBeNull();
+    expect(screen.getByRole("button", { name: "Pause queue" })).toBeVisible();
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);
+    expect(props.onRemove).toHaveBeenCalledWith("q2");
+
+    fireEvent.click(queueTab());
+    expect(screen.getByTestId("queue-panel")).toBeVisible();
+    expect(h.queuePanelProps).toContainEqual(
+      expect.objectContaining({ onReorder: props.onReorder }),
+    );
+
+    fireEvent.click(queueTab());
+    h.queueItems = [queueItem({ status: "steering" })];
+    rerender(
+      <ChatSenderTabsPanel
+        bgSessionId={BG_SESSION}
+        queueSessionId={QUEUE_SESSION}
+        {...props}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+  });
+
   it("falls back to an empty queue and the idle run state when the session has no store entry", () => {
     // Both stores are read through a `?? ` fallback: a session that never
     // enqueued anything has no key at all, and the panel must not crash nor

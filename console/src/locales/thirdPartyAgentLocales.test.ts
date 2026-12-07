@@ -20,6 +20,7 @@ const [codexMessages, qoderMessages] = ["codex", "qoder"].map(
 const locales = { en, id, ja, "pt-BR": ptBR, ru, vi, zh };
 
 const requiredPaths = [
+  "sidebar.updateModal.componentsDisabled",
   "chat.fork",
   "chat.forkTitle",
   "chat.forkDescription",

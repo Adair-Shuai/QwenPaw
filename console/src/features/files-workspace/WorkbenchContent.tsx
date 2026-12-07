@@ -842,6 +842,9 @@ export default function WorkbenchContent({
         }
         onMerge={() => useWorkbenchTabsStore.getState().merge(scopeKey)}
         onNew={() => openTool("browser", true)}
+        indicators={{ interactions: pending.length, agents: tasks.length }}
+        recent={model.recent}
+        onReopen={(tab) => reopen(tab)}
         actions={
           <>
             {toolbarFile && (

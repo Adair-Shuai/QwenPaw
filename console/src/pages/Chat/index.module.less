@@ -1049,6 +1049,7 @@
 .pageAgentControl {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   min-height: 32px;
   padding: 6px;
   border: 0;
@@ -1067,7 +1068,7 @@
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 480px) {
   .pageAgentControl {
     justify-content: center;
     > span {
@@ -1080,33 +1081,43 @@
   display: inline-flex;
 }
 
-/* One writing surface, a primary toolbar, and always-visible session controls.
- * Keep SDK controls mounted; only their geometry changes between page styles. */
+/* The SDK editor, toolbar and session controls share the same writing surface. */
 .chatPageRoot :global {
   .qwenpaw-chat-anywhere-input-wrapper {
     min-width: 0;
+    --composer-radius: 20px;
+    --composer-control-height: max(28px, calc(28px * var(--app-font-scale)));
+    --composer-model-max-width: 195px;
+    --composer-submit-size: 35px;
   }
   .qwenpaw-sender {
     border: 1px solid var(--app-border) !important;
-    border-radius: 16px !important;
+    border-radius: var(--composer-radius) !important;
     background: var(--app-composer-bg, var(--app-surface)) !important;
-    box-shadow: none !important;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 5%) !important;
     overflow: visible;
   }
-  .qwenpaw-chat-anywhere-input-wrapper:has([data-composer-metadata] button)
+  .qwenpaw-chat-anywhere-input-wrapper:has(
+      [data-composer-metadata] button,
+      [data-composer-queue-preview]
+    )
     .qwenpaw-sender {
     border-top-left-radius: 0 !important;
     border-top-right-radius: 0 !important;
     border-top: 0 !important;
   }
+  [data-composer-queue-preview] + [data-composer-metadata] {
+    border-top: 0;
+    border-radius: 0;
+  }
   .qwenpaw-sender-content {
-    padding: 15px 12px 10px !important;
+    padding: 3px 11px 10px !important;
     border-radius: inherit;
     overflow: visible;
   }
   .qwenpaw-sender-input {
-    min-height: 78px !important;
-    padding: 4px 6px !important;
+    min-height: 58px !important;
+    padding: 8px 2px !important;
   }
   .qwenpaw-sender textarea::placeholder {
     color: var(--app-text-secondary) !important;
@@ -1114,27 +1125,53 @@
   }
   .qwenpaw-sender-content-bottom {
     display: flex !important;
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
     gap: 5px !important;
-    align-items: center;
-    padding-top: 6px;
+    align-items: flex-end !important;
+    padding-top: 4px;
     margin-top: 0;
   }
-  .qwenpaw-sender-prefix,
-  .qwenpaw-sender-prefix > div {
-    display: contents !important;
+  .qwenpaw-sender-prefix {
+    display: flex !important;
+    flex: 1 1 0 !important;
+    min-width: 0;
     overflow: visible !important;
   }
-  [data-composer-mode] {
-    display: inline-flex;
-    order: 1;
-    min-width: 0;
+  .qwenpaw-sender-prefix > div {
+    flex: 1 1 0;
+    flex-wrap: wrap !important;
+    align-items: center;
+    min-height: var(--composer-submit-size);
+    gap: 5px !important;
+    overflow: visible !important;
   }
+  [data-composer-agent],
+  [data-composer-mode],
+  [data-composer-approval],
   [data-composer-model] {
     display: inline-flex;
-    order: 2;
     min-width: 0;
-    max-width: min(260px, 100%);
+  }
+  [data-composer-agent] {
+    order: -4;
+  }
+  [data-composer-add],
+  .qwenpaw-sender-prefix .qwenpaw-upload-wrapper {
+    order: -3;
+  }
+  [data-composer-mode] {
+    order: -2;
+  }
+  [data-composer-approval] {
+    order: -1;
+  }
+  [data-composer-model]:empty {
+    display: none;
+  }
+  .qwenpaw-sender-content-bottom .qwenpaw-sender-prefix [data-composer-model] {
+    order: 3;
+    margin-inline-start: auto;
+    max-width: min(var(--composer-model-max-width), 100%);
   }
   [data-composer-model] > * {
     min-width: 0;
@@ -1146,60 +1183,76 @@
   .qwenpaw-sender-prefix > div > button.qwenpaw-sender-actions-btn,
   [data-composer-voice] > button {
     order: 4;
-    margin-left: auto;
   }
   .qwenpaw-sender-actions-list {
     order: 5;
-    margin-left: auto;
+    margin-inline-start: auto;
     flex: 0 0 auto;
     overflow: visible;
   }
-  .qwenpaw-sender-content-bottom:has(
-      .qwenpaw-sender-prefix > div > button.qwenpaw-sender-actions-btn
-    )
-    .qwenpaw-sender-actions-list,
-  .qwenpaw-sender-content-bottom:has([data-composer-voice] > button)
-    .qwenpaw-sender-actions-list {
-    margin-left: 0;
-  }
   .qwenpaw-sender-content-bottom button:not([data-qwenpaw-composer-submit]) {
-    border-color: transparent !important;
+    border: 1px solid var(--app-border-subtle) !important;
     box-shadow: none !important;
-    background: transparent;
-    border-radius: 8px;
-    min-height: 32px;
+    background: transparent !important;
+    border-radius: 999px !important;
+    min-height: var(--composer-control-height) !important;
     font-weight: 400;
-    &:hover,
+    &:hover:not(:disabled),
     &[aria-expanded="true"] {
-      background: var(--app-fill);
+      background: var(--app-fill) !important;
       color: var(--app-text);
     }
+    &:focus-visible {
+      outline: 2px solid var(--app-focus-ring);
+      outline-offset: 2px;
+    }
+  }
+  [data-composer-agent] > button,
+  [data-composer-mode] > button,
+  [data-composer-approval] > button,
+  [data-composer-model] > button {
+    padding-inline: 9px;
+  }
+  [data-composer-add] button:has(.lucide-slash),
+  .qwenpaw-sender-prefix > div > button.qwenpaw-sender-actions-btn,
+  [data-composer-voice] > button {
+    width: var(--composer-control-height);
   }
   .qwenpaw-sender-content-bottom .lucide {
     stroke-width: 1.6;
   }
   [data-composer-mode] button > .lucide:not(.lucide-chevron-down),
   [data-composer-model] button > .lucide-layers-2 {
-    width: 18px;
-    height: 18px;
+    width: 15px;
+    height: 15px;
     flex-shrink: 0;
   }
   [data-qwenpaw-composer-submit="true"] {
-    border-radius: 9px !important;
+    width: var(--composer-submit-size) !important;
+    min-width: var(--composer-submit-size) !important;
+    height: var(--composer-submit-size) !important;
+    min-height: var(--composer-submit-size) !important;
+    border-radius: 50% !important;
+
+    &:not(:disabled):not([aria-disabled="true"]) {
+      background: var(--app-text) !important;
+      border-color: var(--app-text) !important;
+      color: var(--app-surface) !important;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--app-focus-ring);
+      outline-offset: 2px;
+    }
   }
 }
 
 .composerMetadata {
   position: relative;
-  padding: 6px 12px;
+  padding: 3px 12px 0;
   border: 1px solid var(--app-border);
-  border-bottom-color: var(--app-border-subtle);
-  border-radius: 16px 16px 0 0;
-  background: color-mix(
-    in srgb,
-    var(--app-composer-bg, var(--app-surface)) 88%,
-    var(--app-fill)
-  );
+  border-bottom: 0;
+  border-radius: var(--composer-radius) var(--composer-radius) 0 0;
+  background: var(--app-composer-bg, var(--app-surface));
   color: var(--app-text);
   &:not(:has(button)) {
     display: none;
@@ -1211,14 +1264,12 @@
     stroke-width: 1.6;
     flex-shrink: 0;
   }
-  .senderProjectControl :global(.lucide):not(:global(.lucide-chevron-down)),
-  .senderApprovalControl :global(.lucide):not(:global(.lucide-chevron-down)) {
-    width: 16px;
-    height: 16px;
+  .senderProjectControl :global(.lucide):not(:global(.lucide-chevron-down)) {
+    width: 14px;
+    height: 14px;
   }
-  .senderProjectControl,
-  .senderApprovalControl {
-    min-height: 32px !important;
+  .senderProjectControl {
+    min-height: 28px !important;
     max-width: 240px;
     padding: 4px 6px;
     border: 0 !important;
@@ -1232,8 +1283,11 @@
     }
   }
 }
-@media (pointer: coarse) {
-  .chatPageRoot :global(.qwenpaw-sender-content-bottom) button,
+@media (pointer: coarse), (max-width: 600px) {
+  .chatPageRoot :global(.qwenpaw-chat-anywhere-input-wrapper) {
+    --composer-control-height: 44px;
+    --composer-submit-size: 44px;
+  }
   .composerMetadata button {
     min-height: 44px !important;
   }
@@ -1253,57 +1307,31 @@
 }
 @media (max-width: 768px) {
   .chatPageRoot :global {
+    .qwenpaw-chat-anywhere-input-wrapper {
+      --composer-model-max-width: 170px;
+    }
     .qwenpaw-sender-input {
-      min-height: 76px !important;
+      min-height: 60px !important;
       font-size: 16px !important;
     }
     .qwenpaw-sender-content-bottom {
       gap: 3px !important;
     }
-    .qwenpaw-sender-prefix > div > button.qwenpaw-sender-actions-btn {
-      min-width: 44px;
-      min-height: 44px;
-    }
-    [data-composer-model] {
-      max-width: min(210px, 100%);
+    [data-composer-approval] > button {
+      width: max(44px, var(--composer-control-height)) !important;
     }
   }
   .composerMetadata {
-    padding: 5px 9px;
+    padding: 3px 9px 0;
   }
 }
 @media (max-width: 600px) {
   .chatPageRoot :global {
-    .qwenpaw-sender-content-bottom {
-      display: grid !important;
-      grid-template-columns: 44px 44px minmax(0, 1fr) auto;
-      row-gap: 4px !important;
-    }
-    .qwenpaw-sender-prefix > div > .qwenpaw-upload-wrapper {
-      grid-row: 1;
-      grid-column: 1;
-    }
-    [data-composer-mode] {
-      grid-row: 1;
-      grid-column: 2;
-    }
-    [data-composer-model] {
-      grid-row: 1;
-      grid-column: 3 / -1;
-      max-width: 100%;
-    }
-    .qwenpaw-sender-prefix > div > button.qwenpaw-sender-actions-btn,
-    [data-composer-voice] > button {
-      grid-row: 2;
-      grid-column: 3;
-      justify-self: end;
-      margin: 0;
-    }
-    .qwenpaw-sender-actions-list {
-      grid-row: 2;
-      grid-column: 4;
-      justify-self: end;
-      margin-left: 0 !important;
+    .qwenpaw-sender-content-bottom
+      .qwenpaw-sender-prefix
+      [data-composer-model] {
+      flex: 1 1 105px;
+      margin-inline-start: 0;
     }
   }
 }
@@ -1312,18 +1340,6 @@
   :global(.qwenpaw-chat-anywhere-layout-right-header) {
     min-height: 58px;
     border-bottom: 1px solid var(--app-border-subtle);
-  }
-  :global(.qwenpaw-sender) {
-    border-color: color-mix(in srgb, #518468 28%, var(--app-border)) !important;
-    box-shadow: 0 3px 13px rgb(30 62 45 / 5%) !important;
-  }
-  :global(
-      [data-qwenpaw-composer-submit="true"]:not(:disabled):not(
-          [aria-disabled="true"]
-        )
-    ) {
-    background: #285e49 !important;
-    color: #fff !important;
   }
   :global([data-role="user"] [class$="-bubble-content"]) {
     background: color-mix(in srgb, #718979 11%, var(--app-surface));
@@ -1365,4 +1381,94 @@
     padding: 8px 14px;
     text-align: start;
   }
+}
+
+.queueSideChat {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(540px, 100vw);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: var(--app-surface);
+  border-inline-start: 1px solid var(--app-border);
+  box-shadow: -6px 0 24px #0001;
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    color: var(--app-text);
+    font-weight: 600;
+  }
+  button {
+    background: transparent;
+    color: inherit;
+    border: 0;
+    cursor: pointer;
+    font-size: 20px;
+  }
+  iframe {
+    border: 0;
+    flex: 1;
+    width: 100%;
+  }
+}
+.chatPageRoot :global {
+  .qwenpaw-sender-content-bottom button:not([data-qwenpaw-composer-submit]) {
+    border-color: transparent !important;
+  }
+  [data-composer-directory] {
+    display: inline-flex;
+    order: -2;
+  }
+  [data-composer-context] {
+    display: inline-flex;
+    order: 2;
+    margin-inline-start: auto;
+  }
+  .qwenpaw-sender-content-bottom
+    .qwenpaw-sender-prefix
+    [data-composer-context]
+    ~ [data-composer-model] {
+    margin-inline-start: 0;
+  }
+}
+
+.composerMetrics {
+  box-sizing: border-box;
+  padding: 3px 8px 0;
+  line-height: 1.4;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--app-text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.composerMetrics small {
+  margin-inline-start: auto;
+  font-size: inherit;
+}
+
+@media (hover: hover) {
+  .chatPageRoot :global([data-queue-secondary]) {
+    display: none;
+  }
+  .chatPageRoot :global([draggable]:focus-within [data-queue-secondary]) {
+    display: inline-flex;
+  }
+}
+.chatPageRoot :global([data-composer-context]) .senderContextAffix {
+  display: inline-flex;
+}
+
+.chatPageRoot :global([data-composer-context] button[data-show-value] > span) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

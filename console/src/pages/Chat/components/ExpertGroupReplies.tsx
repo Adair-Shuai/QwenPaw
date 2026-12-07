@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown";
 import { AgentAvatar } from "../../../components/AgentAvatar";
 import { useAgentStore } from "../../../stores/agentStore";
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
+import { useMinimaxStyle } from "../../../utils/ugsciStylePreference";
 import type { ExpertReplies } from "../expertReplies";
 import { ExpertRetryContext } from "../expertRetry";
 import styles from "./ExpertGroupReplies.module.less";
@@ -64,6 +65,7 @@ export function ExpertGroupReplies({
   finished: boolean;
 }) {
   const { t } = useTranslation();
+  const minimax = useMinimaxStyle();
   const agent = useAgentStore(
     (state) => state.agents?.find((item) => item.id === expert.agentId),
   );
@@ -71,6 +73,9 @@ export function ExpertGroupReplies({
   const retry = useContext(ExpertRetryContext);
   const [retrying, setRetrying] = useState<"pending" | "sent" | "error">();
   const latest = expert.attempts[expert.attempts.length - 1];
+  const sourceVerified = expert.attempts.some(
+    (attempt) => attempt.sourceVerified,
+  );
   const texts = [
     ...new Set(expert.attempts.map((attempt) => attempt.text).filter(Boolean)),
   ];
@@ -83,12 +88,38 @@ export function ExpertGroupReplies({
       <header>
         <AgentAvatar id={expert.agentId} size={26} />
         <strong>{name}</strong>
-        {expert.attempts.length > 1 && (
-          <small>
-            {t("expertChat.attemptCount", { count: expert.attempts.length })}
-          </small>
+        {minimax ? (
+          <>
+            <span
+              className={styles.statusDot}
+              data-status={latest.providerDisabled ? "provider" : latest.status}
+              aria-hidden="true"
+            />
+            <small className={styles.badge}>
+              {t("expertChat.attemptCount", {
+                count: expert.attempts.length,
+              })}
+            </small>
+            {sourceVerified && (
+              <small className={styles.source}>
+                {t("expertChat.sourceVerified")}
+              </small>
+            )}
+          </>
+        ) : (
+          expert.attempts.length > 1 && (
+            <small>
+              {t("expertChat.attemptCount", { count: expert.attempts.length })}
+            </small>
+          )
         )}
       </header>
+      {minimax && latest.task.trim() && (
+        <details className={styles.task}>
+          <summary>{t("expertChat.assignedTask")}</summary>
+          <p>{latest.task}</p>
+        </details>
+      )}
       {texts.map((text, index) => (
         <ReplyText key={index} text={text} />
       ))}

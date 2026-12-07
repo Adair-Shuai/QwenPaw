@@ -25,6 +25,9 @@ function SecurityPage() {
     setEnabled,
     sandboxEnabled,
     setSandboxEnabled,
+    sandboxEffective,
+    sandboxPlatform,
+    sandboxDetail,
     sandboxReason,
     denyPathsActive,
     denyPathsLoading,
@@ -136,6 +139,9 @@ function SecurityPage() {
                   setEnabled={setEnabled}
                   sandboxEnabled={sandboxEnabled}
                   setSandboxEnabled={setSandboxEnabled}
+                  sandboxPlatform={sandboxPlatform}
+                  sandboxEffective={sandboxEffective}
+                  sandboxDetail={sandboxDetail}
                   sandboxReason={sandboxReason}
                   toolOptions={toolOptions}
                   mergedRules={mergedRules}

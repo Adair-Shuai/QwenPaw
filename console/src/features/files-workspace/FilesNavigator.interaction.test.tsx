@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   listMemoryFiles: vi.fn(),
   setSystemPromptFiles: vi.fn(),
   fileGlyphRender: vi.fn(),
+  uploadFiles: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -44,9 +45,11 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-vi.mock("../../api/modules/workspace", () => ({
+vi.mock("../../api/modules/workspace", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/modules/workspace")>()),
   UploadConflictError: class extends Error {},
   workspaceApi: {
+    uploadFiles: mocks.uploadFiles,
     getSystemPromptFiles: mocks.getSystemPromptFiles,
     listDirectory: mocks.listDirectory,
     listFiles: mocks.listFiles,
@@ -168,6 +171,33 @@ describe("FilesNavigator interactions", () => {
     mocks.getSystemPromptFiles.mockResolvedValue([]);
     mocks.setSystemPromptFiles.mockImplementation(async (files) => files);
     mocks.fileGlyphRender.mockClear();
+  });
+
+  it("retries a failed drop in its original subdirectory", async () => {
+    mocks.listDirectory.mockResolvedValue(
+      page([entry("reports", "directory")]),
+    );
+    mocks.uploadFiles
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValue({ files: [] });
+    renderNavigator();
+    const folder = await screen.findByRole("treeitem", { name: /reports/ });
+    const file = new File(["report"], "summary.txt");
+    fireEvent.drop(folder, {
+      dataTransfer: { files: [file], types: ["Files"] },
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("workspaceFix.networkError");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "common.retry" }),
+    );
+    await waitFor(() => expect(mocks.uploadFiles).toHaveBeenCalledTimes(2));
+    expect(
+      mocks.uploadFiles.mock.calls.map((args) => args.slice(0, 2)),
+    ).toEqual([
+      [[file], "reports"],
+      [[file], "reports"],
+    ]);
   });
 
   it("switches compact file sources and memory tags through the actual source menu", async () => {

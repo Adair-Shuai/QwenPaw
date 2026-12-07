@@ -9,6 +9,11 @@
   border-bottom: 1px solid var(--app-border);
   background: var(--app-surface);
 }
+:global([data-file-preview]) .tabBar {
+  min-height: max(36px, calc(36px * var(--app-font-scale)));
+  padding-block: 2px;
+}
+
 .tabViewport {
   display: flex;
   align-items: center;
@@ -229,6 +234,31 @@
 .listFooter button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+.tabBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  color: var(--app-text-inverse);
+  background: var(--app-accent);
+  font-size: calc(10px * var(--app-font-scale));
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+.recentSection {
+  padding: 5px;
+  border-top: 1px solid var(--app-border);
+}
+.recentTitle {
+  margin: 4px 8px;
+  color: var(--app-text-secondary);
+  font-size: var(--app-font-caption);
 }
 .content {
   min-width: 0;

@@ -15,6 +15,7 @@ export default function AppearanceNavigation({
   showPrimary = true,
   excludedKeys = [],
   onPin,
+  appList,
 }: {
   entries: FlatMenuEntry[];
   shortcuts: FlatMenuEntry[];
@@ -25,6 +26,7 @@ export default function AppearanceNavigation({
   showPrimary?: boolean;
   excludedKeys?: readonly string[];
   onPin?: (entry: FlatMenuEntry) => void;
+  appList?: { error: boolean; refresh: () => void };
 }) {
   const { t } = useTranslation();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -59,6 +61,7 @@ export default function AppearanceNavigation({
     {
       label: t("nav.apps", "Apps"),
       entries: extraEntries.filter((entry) => entry.key.startsWith("pawapp:")),
+      loadError: appList?.error,
     },
     {
       label: t("sidebar.moreGroups.extensions", "Extensions"),
@@ -108,7 +111,11 @@ export default function AppearanceNavigation({
       )}
       <Popover
         open={moreOpen}
-        onOpenChange={setMoreOpen}
+        onOpenChange={(open) => {
+          setMoreOpen(open);
+          // The sidebar may have mounted before installed apps finished activating.
+          if (open) appList?.refresh();
+        }}
         trigger="click"
         placement="rightTop"
         arrow={false}
@@ -130,7 +137,7 @@ export default function AppearanceNavigation({
             }}
           >
             {groups
-              .filter((group) => group.entries.length > 0)
+              .filter((group) => group.entries.length > 0 || group.loadError)
               .map((group) => (
                 <section
                   key={group.label}
@@ -138,6 +145,17 @@ export default function AppearanceNavigation({
                   aria-label={group.label}
                 >
                   <div className={styles.groupHeading}>{group.label}</div>
+                  {group.loadError && (
+                    <div className={styles.appListError} role="alert">
+                      {t(
+                        "settingsCenter.sidebarAppsError",
+                        "Unable to load apps.",
+                      )}
+                      <button type="button" onClick={appList?.refresh}>
+                        {t("common.retry", "Retry")}
+                      </button>
+                    </div>
+                  )}
                   <div
                     className={styles.entryGrid}
                     onClick={() => setMoreOpen(false)}

@@ -79,6 +79,7 @@ import legacyAppearance from "./styles/lobehub-override.css?inline";
 import "./styles/interface-style.css";
 import "./styles/page-style.css";
 import "./styles/card-theme.css";
+import "./styles/ugsci-minimax.css";
 import type { PageStyle } from "./utils/pageStyle";
 import {
   getInterfaceTheme,
@@ -439,9 +440,19 @@ function AppInner({
         interfaceStyle,
         pageStyle,
       ),
-      components: getAppComponentTokens(sparkTheme?.components, effectiveFontSize),
+      components: getAppComponentTokens(
+        sparkTheme?.components,
+        effectiveFontSize,
+      ),
     }),
-    [sparkTheme, userTheme, isDark, effectiveFontSize, interfaceStyle, pageStyle],
+    [
+      sparkTheme,
+      userTheme,
+      isDark,
+      effectiveFontSize,
+      interfaceStyle,
+      pageStyle,
+    ],
   );
   const lang = i18n.resolvedLanguage || i18n.language || "en";
   const antdLocale = useUiLocale(lang);
@@ -598,7 +609,10 @@ function App({
     let cancelled = false;
     setBackendInfo("loading");
     setErrorMessage("");
-    (retryKey === 0 && initialBackendInfo ? initialBackendInfo : resolveBackendInfo())
+    (retryKey === 0 && initialBackendInfo
+      ? initialBackendInfo
+      : resolveBackendInfo()
+    )
       .then((nextInfo) => {
         if (!cancelled) setBackendInfo(nextInfo);
       })

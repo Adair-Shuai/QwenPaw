@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import threading
 import logging
@@ -20,7 +21,12 @@ import httpx
 from packaging.version import InvalidVersion, Version
 
 from ..utils.windows_paths import io_path
-from .update import ComponentUpdateError, ComponentUpdater
+from .update import (
+    ComponentUpdateError,
+    ComponentUpdater,
+    _active_file_lock,
+    _is_link_like,
+)
 
 logger = logging.getLogger(__name__)
 _LEGACY_WARNING_EMITTED = False
@@ -82,7 +88,7 @@ class ComponentClient:
             else None
         )
         self._download_lock = threading.RLock()
-        self._manifest_lock = threading.RLock()
+        self._manifest_lock_path = self.cache_root / "manifests"
         self.manifest_cache_id: str | None = None
         self.protected_paths: set[Path] = set()
 
@@ -96,11 +102,6 @@ class ComponentClient:
         allowed = set(self.allowed_hosts)
         if self.default_allowed_host:
             allowed.add(self.default_allowed_host)
-        # Backwards compatibility for tests/custom clients that do not pass
-        # either allowlist input. Production ``configured_service`` always
-        # passes the signed manifest host as the default.
-        if not allowed and self.default_allowed_host is None:
-            return
         if host not in allowed:
             raise ComponentUpdateError(
                 f"component artifact host is not allowlisted: {host}",
@@ -133,7 +134,10 @@ class ComponentClient:
             and pointer.get("schema_version") == 1
             and pointer_fields.issubset(pointer)
         ):
-            return self._fetch_signed_pointer(url, pointer)
+            manifest = self._fetch_signed_pointer(url, pointer)
+            if not self.default_allowed_host and not self.allowed_hosts:
+                self.default_allowed_host = urlparse(url).hostname
+            return manifest
         pointer_only = {
             "release_id",
             "manifest_url",
@@ -200,7 +204,10 @@ class ComponentClient:
             response.content,
             signature_response.content,
         )
-        return self.updater.load_manifest(manifest_path, signature_path)
+        manifest = self.updater.load_manifest(manifest_path, signature_path)
+        if not self.default_allowed_host and not self.allowed_hosts:
+            self.default_allowed_host = manifest_host
+        return manifest
 
     def _fetch_signed_pointer(self, pointer_url: str, pointer: dict) -> dict:
         # pylint: disable=too-many-branches
@@ -260,6 +267,41 @@ class ComponentClient:
                 ) from exc
             if expires_at <= datetime.now(timezone.utc):
                 raise ComponentUpdateError("component pointer has expired")
+        digest = str(payload["manifest_sha256"]).lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ComponentUpdateError("invalid component manifest digest")
+        expected_signature = (
+            str(payload["manifest_signature"]).strip().encode("utf-8")
+        )
+        with _active_file_lock(self._manifest_lock_path):
+            staged = self.cache_root / "manifests" / digest
+            cached = staged / "manifest.json"
+            signature = staged / "manifest.json.sig"
+            if not any(_is_link_like(p) for p in (staged, cached, signature)):
+                try:
+                    if cached.stat().st_size == payload["manifest_size"]:
+                        raw = cached.read_bytes()
+                        sig = signature.read_bytes().strip()
+                        if (
+                            _sha256_bytes(raw) == digest
+                            and sig == expected_signature
+                        ):
+                            verified = self.updater.load_manifest_bytes(
+                                raw,
+                                sig.decode("ascii"),
+                            )
+                            os.utime(staged, None)
+                            self.manifest_cache_id = digest
+                            return verified
+                except OSError:
+                    pass  # Fetch a fresh copy if the cache is unreadable.
+            return self._download_pointer_manifest(payload, manifest_url)
+
+    def _download_pointer_manifest(
+        self,
+        payload: dict,
+        manifest_url: str,
+    ) -> dict:
         manifest_response = self.client.get(
             manifest_url,
             headers={"Cache-Control": "no-cache"},
@@ -288,18 +330,32 @@ class ComponentClient:
             raise ComponentUpdateError(
                 "component manifest signature does not match pointer",
             )
-        manifest_path, signature_path = self._stage_manifest(
+        try:
+            verified = self.updater.load_manifest_bytes(
+                manifest_response.content,
+                signature_response.text.strip(),
+            )
+        except ComponentUpdateError as exc:
+            # Compatibility is checked after the manifest's own signature.
+            # Retain those signed bytes, while still rejecting their use.
+            if exc.reason == "core_below_minimum":
+                self._stage_manifest(
+                    manifest_response.content,
+                    signature_response.content,
+                )
+            raise
+        self._stage_manifest(
             manifest_response.content,
             signature_response.content,
         )
-        return self.updater.load_manifest(manifest_path, signature_path)
+        return verified
 
     def _stage_manifest(
         self,
         manifest: bytes,
         signature: bytes,
     ) -> tuple[Path, Path]:
-        with self._manifest_lock:
+        with _active_file_lock(self._manifest_lock_path):
             self.cache_root.mkdir(parents=True, exist_ok=True)
             # Keep each verified JSON/signature pair in its own immutable cache
             # directory.  A crash or concurrent fetch can therefore never leave
@@ -310,7 +366,14 @@ class ComponentClient:
             staged = manifests_root / digest
             valid_cached = (
                 staged.is_dir()
-                and not staged.is_symlink()
+                and not any(
+                    _is_link_like(p)
+                    for p in (
+                        staged,
+                        staged / "manifest.json",
+                        staged / "manifest.json.sig",
+                    )
+                )
                 and (staged / "manifest.json").is_file()
                 and (staged / "manifest.json.sig").is_file()
                 and _sha256_file(staged / "manifest.json") == digest
@@ -318,7 +381,7 @@ class ComponentClient:
             )
             if not valid_cached:
                 if staged.exists() or staged.is_symlink():
-                    if staged.is_symlink():
+                    if staged.is_symlink() or staged.is_file():
                         staged.unlink()
                     else:
                         shutil.rmtree(staged)
@@ -542,6 +605,10 @@ class ComponentClient:
 
     def _prune_cache(self, *, protected: set[Path]) -> None:
         """Run best-effort bounded LRU cleanup without failing updates."""
+        with _active_file_lock(self._manifest_lock_path):
+            self._prune_cache_locked(protected)
+
+    def _prune_cache_locked(self, protected: set[Path]) -> None:
         # pylint: disable=too-many-branches
         protected = protected | self.protected_paths
         now = time.time()

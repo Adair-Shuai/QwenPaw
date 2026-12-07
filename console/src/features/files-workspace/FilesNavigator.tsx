@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import {
   useCallback,
+  useImperativeHandle,
+  type Ref,
   useEffect,
   memo,
   useMemo,
@@ -40,6 +42,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { UploadHttpError } from "../../api/workspaceErrors";
 import { UploadConflictError, workspaceApi } from "../../api/modules/workspace";
 import {
   chatProjectDirectoryApi,
@@ -290,6 +293,7 @@ function DirectoryNode({
         type="button"
         className={styles.treeRow}
         style={{ paddingInlineStart: 12 + depth * 16 }}
+        data-upload-directory={entry.path}
         onClick={() => onToggle(entry.path)}
         aria-expanded={expanded}
         {...treeItemAttributes(
@@ -496,7 +500,11 @@ function MemoryDirectoryNode({
   );
 }
 
+export interface FileDropTarget {
+  upload: (files: File[]) => void;
+}
 interface FilesNavigatorProps {
+  dropRef?: Ref<FileDropTarget>;
   compact?: boolean;
   selectedPath: string;
   onSelect: (target: FileTarget) => void;
@@ -510,6 +518,7 @@ interface FilesNavigatorProps {
 }
 
 export default function FilesNavigator({
+  dropRef,
   compact = false,
   selectedPath,
   onSelect,
@@ -546,6 +555,11 @@ export default function FilesNavigator({
   const [enabledFiles, setEnabledFiles] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const transferRef = useRef<AbortController | null>(null);
+  const [percent, setPercent] = useState(0);
+  const [destination, setDestination] = useState({ identity: "", path: "" });
+  const [uploadProblem, setUploadProblem] = useState("");
+  const pendingPath = useRef("");
   const [pendingUploads, setPendingUploads] = useState<File[] | null>(null);
   const [conflictingNames, setConflictingNames] = useState<string[]>([]);
   const [profilePickerOpen, setProfilePickerOpen] = useState(false);
@@ -569,15 +583,38 @@ export default function FilesNavigator({
     projectDirOverride,
     workspaceRoot,
   ]);
+  const selectedDirectory =
+    destination.identity === directoryIdentity ? destination.path : "";
+  useEffect(() => {
+    setPendingUploads(null);
+    setUploadProblem("");
+    setUploading(false);
+    return () => {
+      transferRef.current?.abort();
+      transferRef.current = null;
+    };
+  }, [directoryIdentity]);
+  const selectWorkspaceFile = useCallback(
+    (target: FileTarget) => {
+      setDestination({
+        identity: directoryIdentity,
+        path: target.path.split("/").slice(0, -1).join("/"),
+      });
+      onSelect(target);
+    },
+    [directoryIdentity, onSelect],
+  );
   const expandedPaths = expansion[directoryIdentity] ?? new Set<string>();
   const toggleDirectory = useCallback(
-    (path: string) =>
+    (path: string) => {
+      setDestination({ identity: directoryIdentity, path });
       setExpansion((current) => {
         const paths = new Set(current[directoryIdentity]);
         if (paths.has(path)) paths.delete(path);
         else paths.add(path);
         return { ...current, [directoryIdentity]: paths };
-      }),
+      });
+    },
     [directoryIdentity],
   );
   const {
@@ -937,32 +974,63 @@ export default function FilesNavigator({
   const runUpload = async (
     files: File[],
     conflict?: "overwrite" | "skip" | "rename",
+    path = selectedDirectory,
   ) => {
+    if (transferRef.current || !files.length || activeSource !== "workspace")
+      return;
+    const controller = new AbortController();
+    transferRef.current = controller;
+    pendingPath.current = path;
+    setPendingUploads(null);
+    setConflictingNames([]);
     setUploading(true);
+    setPercent(0);
+    setUploadProblem("");
     try {
       await workspaceApi.uploadFiles(
         files,
-        "",
+        path,
         conflict,
         chatId,
         workspaceRoot,
         projectDirOverride,
+        { signal: controller.signal, progress: setPercent },
       );
+      if (controller.signal.aborted) return;
       setPendingUploads(null);
       setConflictingNames([]);
-      await Promise.all([loadRoot(), loadProfile()]);
+      setDirectoryRevision((value) => value + 1);
+      await loadRoot();
     } catch (error) {
+      if (controller.signal.aborted) return;
+      setPendingUploads(files);
       if (error instanceof UploadConflictError) {
-        setPendingUploads(files);
         setConflictingNames(error.files);
-        return;
+      } else {
+        const status = error instanceof UploadHttpError ? error.status : 0;
+        setUploadProblem(
+          t(
+            status === 413
+              ? "workspaceFix.tooLarge"
+              : status === 401 || status === 403
+              ? "workspaceFix.denied"
+              : status
+              ? "workspaceFix.uploadFailed"
+              : "workspaceFix.networkError",
+            { status },
+          ),
+        );
       }
-      throw error;
     } finally {
-      setUploading(false);
+      if (transferRef.current === controller) {
+        transferRef.current = null;
+        setUploading(false);
+      }
     }
   };
-
+  useImperativeHandle(dropRef, () => ({
+    upload: (files) => void runUpload(files),
+  }));
   const toggleProfileFile = async (filename: string) => {
     const next = enabledFiles.includes(filename)
       ? enabledFiles.filter((file) => file !== filename)
@@ -1287,6 +1355,25 @@ export default function FilesNavigator({
         </div>
       )}
       {memoryTagsActive && memoryTagsPanel}
+      {activeSource === "workspace" && selectedDirectory && (
+        <button
+          type="button"
+          onClick={() =>
+            setDestination({ identity: directoryIdentity, path: "" })
+          }
+        >
+          {t("workspaceFix.destination", { path: selectedDirectory })} ·{" "}
+          {t("workspaceFix.root")}
+        </button>
+      )}
+      {uploading && (
+        <div role="status">
+          <progress max={100} value={percent} />
+          <button onClick={() => transferRef.current?.abort()}>
+            {t("common.cancel")}
+          </button>
+        </div>
+      )}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -1297,6 +1384,27 @@ export default function FilesNavigator({
           strategy={verticalListSortingStrategy}
         >
           <div
+            onDragOver={(e) => {
+              if (
+                source === "workspace" &&
+                e.dataTransfer.types.includes("Files")
+              )
+                e.preventDefault();
+            }}
+            onDrop={(e) => {
+              if (source !== "workspace" || !e.dataTransfer.files.length)
+                return;
+              e.preventDefault();
+              e.stopPropagation();
+              const folder = (e.target as Element).closest<HTMLElement>(
+                "[data-upload-directory]",
+              )?.dataset.uploadDirectory;
+              void runUpload(
+                Array.from(e.dataTransfer.files),
+                undefined,
+                folder ?? selectedDirectory,
+              );
+            }}
             ref={treeRef}
             className={styles.tree}
             hidden={memoryTagsActive}
@@ -1347,7 +1455,7 @@ export default function FilesNavigator({
                       projectDirOverride={projectDirOverride}
                       depth={0}
                       selectedPath={selectedPath}
-                      onSelect={onSelect}
+                      onSelect={selectWorkspaceFile}
                       root={workspaceRoot}
                       scopeKey={scopeKey}
                       revision={directoryRevision}
@@ -1390,7 +1498,7 @@ export default function FilesNavigator({
                         (activeTreeItemPath ?? defaultTreeItemPath) ===
                         entry.path
                       }
-                      onSelect={onSelect}
+                      onSelect={selectWorkspaceFile}
                       onTreeItemFocus={setActiveTreeItemPath}
                     />
                   );
@@ -1501,7 +1609,7 @@ export default function FilesNavigator({
       <Modal
         className={styles.conflictModal}
         open={pendingUploads !== null}
-        title={t("files.uploadConflictTitle")}
+        title={uploadProblem || t("files.uploadConflictTitle")}
         footer={null}
         centered
         onCancel={() => {
@@ -1509,38 +1617,65 @@ export default function FilesNavigator({
           setConflictingNames([]);
         }}
       >
-        <p className={styles.conflictDescription}>
-          {t("files.uploadConflictDescription", {
-            files: conflictingNames.join(", "),
-          })}
-        </p>
-        <div className={styles.conflictChoices}>
-          {(["rename", "skip", "overwrite"] as const).map((policy) => (
+        {uploadProblem ? (
+          <>
+            <p>
+              {pendingPath.current || "/"} ·{" "}
+              {pendingUploads?.map((file) => file.name).join(", ")}
+            </p>
             <button
-              type="button"
-              key={policy}
-              className={styles.conflictChoice}
-              data-danger={policy === "overwrite" || undefined}
               disabled={uploading}
-              onClick={() => {
-                if (pendingUploads) void runUpload(pendingUploads, policy);
-              }}
+              onClick={() =>
+                pendingUploads &&
+                void runUpload(pendingUploads, undefined, pendingPath.current)
+              }
             >
-              <strong>
-                {t(
-                  `files.conflict${policy[0].toUpperCase()}${policy.slice(1)}`,
-                )}
-              </strong>
-              <span>
-                {t(
-                  `files.conflict${policy[0].toUpperCase()}${policy.slice(
-                    1,
-                  )}Description`,
-                )}
-              </span>
+              {t("common.retry")}
             </button>
-          ))}
-        </div>
+          </>
+        ) : (
+          <>
+            <p className={styles.conflictDescription}>
+              {t("files.uploadConflictDescription", {
+                files: conflictingNames.join(", "),
+              })}
+            </p>
+            <div className={styles.conflictChoices}>
+              {(["rename", "skip", "overwrite"] as const).map((policy) => (
+                <button
+                  type="button"
+                  key={policy}
+                  className={styles.conflictChoice}
+                  data-danger={policy === "overwrite" || undefined}
+                  disabled={uploading}
+                  onClick={() => {
+                    if (pendingUploads)
+                      void runUpload(
+                        pendingUploads,
+                        policy,
+                        pendingPath.current,
+                      );
+                  }}
+                >
+                  <strong>
+                    {t(
+                      `files.conflict${policy[0].toUpperCase()}${policy.slice(
+                        1,
+                      )}`,
+                    )}
+                  </strong>
+                  <span>
+                    {t(
+                      `files.conflict${policy[0].toUpperCase()}${policy.slice(
+                        1,
+                      )}Description`,
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </Modal>
     </aside>
   );

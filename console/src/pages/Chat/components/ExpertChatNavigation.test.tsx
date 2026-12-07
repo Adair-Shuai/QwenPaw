@@ -1,0 +1,214 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { AgentSummary } from "../../../api/types";
+import ExpertChatNavigation, {
+  type ExpertChatEntry,
+} from "./ExpertChatNavigation";
+
+const readComputedStyle = window.getComputedStyle.bind(window);
+let restoreComputedStyle: (() => void) | undefined;
+beforeAll(() => {
+  // jsdom reports pseudo-element queries as unhandled errors even though the
+  // component only needs the element's own style.
+  const spy = vi
+    .spyOn(window, "getComputedStyle")
+    .mockImplementation((element) => readComputedStyle(element));
+  restoreComputedStyle = () => spy.mockRestore();
+});
+afterAll(() => restoreComputedStyle?.());
+
+vi.mock("react-i18next", () => {
+  const messages: Record<string, string> = {
+    "agent.status.running": "Running",
+    "agent.status.starting": "Starting",
+    "agent.status.pending": "Waiting",
+    "agent.status.failed": "Failed",
+    "expertChat.pinned": "Pinned",
+    "expertChat.recent": "Recent conversations",
+    "expertChat.today": "Today",
+    "expertChat.yesterday": "Yesterday",
+    "expertChat.earlier": "Earlier",
+    "expertChat.backgroundTasks": "Background tasks",
+    "expertChat.channelHistory": "Channel history",
+    "expertChat.contacts": "Contacts",
+  };
+  return {
+    useTranslation: () => ({
+      t: (
+        key: string,
+        options?: Record<string, unknown> | string,
+        fallback?: unknown,
+      ) => {
+        const label =
+          typeof options === "string"
+            ? options
+            : typeof options?.defaultValue === "string"
+            ? options.defaultValue
+            : fallback;
+        if (
+          key === "expertChat.groupNameSuggestion" &&
+          typeof options === "object" &&
+          options?.names
+        )
+          return `${String(options.names)} collaboration`;
+        return (
+          (typeof label === "string" ? label : undefined) ??
+          messages[key] ??
+          key.replace(/^expertChat\./, "").replace(/^common\./, "")
+        );
+      },
+      i18n: { language: "en" },
+    }),
+  };
+});
+
+vi.mock("../../../components/AgentAvatar", () => ({
+  AgentAvatar: ({ id }: { id: string }) => (
+    <span data-testid="agent-avatar" data-agent-id={id} />
+  ),
+}));
+
+vi.mock("../../../utils/agentDisplayName", () => ({
+  getAgentDisplayName: (agent: { name?: string; id: string }) =>
+    agent.name ?? agent.id,
+}));
+
+vi.mock("../../../utils/ugsciStylePreference", () => ({
+  useMinimaxStyle: () => false,
+}));
+
+function agent(
+  id: string,
+  name: string,
+  description: string,
+  startup_status: AgentSummary["startup_status"] = "running",
+): AgentSummary {
+  return {
+    id,
+    name,
+    description,
+    enabled: true,
+    backend: "qwenpaw",
+    workspace_dir: "/tmp/" + id,
+    startup_status,
+  };
+}
+
+const agents = [
+  agent("default", "Default", "Coordinates the group."),
+  agent("peer", "Peer", "Reviews evidence independently."),
+  agent("data", "Data", "Prepares the data set.", "pending"),
+];
+
+const sessions: ExpertChatEntry[] = [
+  {
+    id: "group-1",
+    agentId: "default",
+    title: "Fracture review",
+    conversationId: "group-1",
+    conversationTitle: "Fracture review",
+    kind: "group",
+    members: ["peer", "data"],
+    updatedAt: "2026-12-06T12:00:00Z",
+    pinned: true,
+  },
+  {
+    id: "direct-1",
+    agentId: "peer",
+    title: "Peer room",
+    updatedAt: "2026-12-05T12:00:00Z",
+  },
+];
+
+function renderNavigation(
+  overrides: Partial<Parameters<typeof ExpertChatNavigation>[0]> = {},
+) {
+  const { onCreateGroup: overrideCreateGroup, ...rest } = overrides;
+  const onCreateGroup =
+    overrideCreateGroup ?? vi.fn().mockResolvedValue(undefined);
+  const props = {
+    agents,
+    sessions,
+    currentAgentId: "default",
+    currentSessionId: null,
+    onOpenSession: vi.fn(),
+    onOpenContact: vi.fn(),
+    ...rest,
+    onCreateGroup,
+  };
+  render(<ExpertChatNavigation {...props} />);
+  return props;
+}
+
+describe("ExpertChatNavigation", () => {
+  it("renders group member avatars, contact presence and the group action", () => {
+    renderNavigation();
+    const nav = within(
+      screen.getByRole("navigation", { name: "Expert chats" }),
+    );
+    const group = nav.getByTitle("Fracture review");
+    expect(within(group).getAllByTestId("agent-avatar")).toHaveLength(3);
+    expect(nav.getByText("Pinned")).toBeVisible();
+    expect(nav.getByText("Recent conversations")).toBeVisible();
+
+    fireEvent.click(nav.getByRole("button", { name: "Contacts" }));
+    expect(nav.getByText("Reviews evidence independently.")).toBeVisible();
+    const peer = nav.getByRole("button", { name: /Peer/ });
+    expect(within(peer).getByText("Running")).toBeVisible();
+    expect(
+      nav.getByRole("button", { name: /Start a group chat/ }),
+    ).toBeVisible();
+  });
+
+  it("creates a group from selected collaborators and a suggested name", async () => {
+    const { onCreateGroup } = renderNavigation();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New group" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
+    await user.click(dialog.getByRole("checkbox", { name: /Peer/ }));
+    expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
+    expect(dialog.getByRole("textbox", { name: "Group name" })).toHaveAttribute(
+      "placeholder",
+      "Peer collaboration",
+    );
+    fireEvent.change(dialog.getByRole("textbox", { name: "Group name" }), {
+      target: { value: "Review group" },
+    });
+    await waitFor(() =>
+      expect(dialog.getByRole("button", { name: "Create" })).toBeEnabled(),
+    );
+    await user.click(dialog.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(onCreateGroup).toHaveBeenCalledWith(
+        "Review group",
+        ["peer"],
+        "default",
+      ),
+    );
+  });
+
+  it("filters the collaborator picker without losing the selected coordinator", () => {
+    renderNavigation();
+    fireEvent.click(screen.getByRole("button", { name: "New group" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(
+      document.querySelector(".ant-select-selection-item"),
+    ).toHaveTextContent("Default");
+    fireEvent.change(dialog.getByRole("textbox", { name: "Search experts" }), {
+      target: { value: "Data" },
+    });
+    expect(dialog.queryByRole("checkbox", { name: /Peer/ })).toBeNull();
+    expect(dialog.getByRole("checkbox", { name: /Data/ })).toBeInTheDocument();
+    expect(
+      document.querySelector(".ant-select-selection-item"),
+    ).toHaveTextContent("Default");
+  });
+});

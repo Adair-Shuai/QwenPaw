@@ -210,7 +210,11 @@ export default function Sidebar({
   const [historyPopoverOpen, setHistoryPopoverOpen] = useState(false);
   const redesigned = pageStyle !== "classic";
   const dualSidebar = pageStyle === "dual-sidebar";
-  const { entries: appEntries } = useSidebarAppEntries(dualSidebar);
+  const {
+    entries: appEntries,
+    error: appListError,
+    retry: refreshAppEntries,
+  } = useSidebarAppEntries(dualSidebar);
   const [agentPopoverOpen, setAgentPopoverOpen] = useState(false);
   const [version, setVersion] = useState("");
   const [accountForm] = Form.useForm();
@@ -1111,6 +1115,7 @@ export default function Sidebar({
                 onNavigate={navigateEntry}
                 renderEntry={(entry) => renderNavItem(entry, true)}
                 showPrimary={false}
+                appList={{ error: appListError, refresh: refreshAppEntries }}
                 excludedKeys={[...DUAL_SIDEBAR_FIXED_KEYS, ...railItemIds]}
                 onPin={(entry) => setRailItemIds([...railItemIds, entry.key])}
               />

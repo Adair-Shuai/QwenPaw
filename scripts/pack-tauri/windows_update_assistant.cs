@@ -237,7 +237,14 @@ internal static class UGSciUpdateAssistant
                 SetStage("Installing update", "Backing up data and replacing application components...", 76);
                 string transactionFile = Path.Combine(stateRoot, "install-transaction-" +
                     Guid.NewGuid().ToString("N") + ".json");
-                RunSetup(setup, stagingRoot, transactionFile);
+                try { RunSetup(setup, stagingRoot, transactionFile); }
+                catch
+                {
+                    // Setup removes its journal after a successful internal rollback.
+                    // A remaining journal describes work that still needs recovery.
+                    if (File.Exists(transactionFile)) transaction = ReadTransaction(transactionFile);
+                    throw;
+                }
                 transaction = ReadTransaction(transactionFile);
                 WriteJournal("installed", null);
 
@@ -506,7 +513,13 @@ internal static class UGSciUpdateAssistant
             using (process)
             {
                 if (process == null) throw new InvalidOperationException("UGSci Setup did not start.");
-                process.WaitForExit();
+                if (!process.WaitForExit(30 * 60 * 1000))
+                {
+                    AppendLog("Setup is still running after 30 minutes.");
+                    SetStage("Waiting for Setup", "Setup is taking longer than expected. Keep this window open while it finishes.", 76);
+                    // Do not release the update lock or roll back while elevated Setup is writing.
+                    process.WaitForExit();
+                }
                 if (process.ExitCode == 0) return;
                 string detail = ReadSetupFailure(Path.GetTempPath(), process.Id, started, AppendLog);
                 throw new InvalidOperationException("UGSci Setup failed with exit code " +
@@ -603,9 +616,29 @@ internal static class UGSciUpdateAssistant
                 value.staging_dir = Path.GetFullPath(value.staging_dir).TrimEnd(Path.DirectorySeparatorChar);
             value.transaction_file = path;
             string parent = Path.GetDirectoryName(value.install_dir);
-            if (string.IsNullOrWhiteSpace(parent) ||
-                !string.Equals(Path.GetDirectoryName(value.backup_dir), parent, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The deferred update backup is outside the installation parent.");
+            string backupParent = Path.GetDirectoryName(value.backup_dir);
+            if (!string.Equals(parent, backupParent, StringComparison.OrdinalIgnoreCase))
+            {
+                // Beta 4 wrote paired short names at the drive root. Require the
+                // live registered target as independent evidence before using them.
+                string root = Path.GetPathRoot(value.install_dir);
+                string backup = Path.GetFileName(value.backup_dir);
+                if (value.schema_version != 2 || root.Length != 3 || root[1] != ':' ||
+                    !string.Equals(backupParent, root, StringComparison.OrdinalIgnoreCase) ||
+                    !backup.StartsWith(".ug-b-", StringComparison.Ordinal) ||
+                    string.IsNullOrWhiteSpace(value.staging_dir) ||
+                    !string.Equals(value.staging_dir, Path.Combine(root, ".ug-i-" + backup.Substring(6)),
+                        StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The deferred update backup is outside the installation parent.");
+                if (!string.Equals(FindTrustedRegisteredInstallLocation(), value.install_dir,
+                        StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Cannot confirm the registered target of the previous update: " + value.install_dir);
+                parent = root;
+            }
+            foreach (string directory in new[] { value.backup_dir, value.staging_dir })
+                if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory) &&
+                    (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("The deferred update transaction directory is a link.");
             string trustedInstall = NormalizeRegisteredInstallLocation(
                 SnapshotValue(value, "InstallLocation") ?? FindTrustedRegisteredInstallLocation());
             if (string.IsNullOrWhiteSpace(trustedInstall) || !Path.IsPathRooted(trustedInstall) ||

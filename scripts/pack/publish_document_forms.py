@@ -115,6 +115,9 @@ def main() -> None:
     catalog_key = "metadata/plugins/index.json"
     old_bytes = bucket.get_object(catalog_key).read()
     old = json.loads(old_bytes)
+    from market_compatibility import bucket_window, market_row
+
+    market_entry = market_row(entry, bucket_window(old, bucket))
     assert (
         isinstance(old.get("files"), dict) and old["files"]
     ), "Existing catalog must be valid and non-empty"
@@ -143,7 +146,7 @@ def main() -> None:
             old["files"][file_id]["sha256"] == digest
         ), "Version already exists with a different digest"
     merged = copy.deepcopy(old)
-    merged["files"][file_id] = entry
+    merged["files"][file_id] = market_entry
     versions = (
         merged.setdefault("platforms", {})
         .setdefault("apps", {})

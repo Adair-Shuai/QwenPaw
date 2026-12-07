@@ -660,7 +660,12 @@ async def write_workspace_file_content(
     except FileVersionConflict as exc:
         raise HTTPException(
             status_code=409,
-            detail="File changed on disk",
+            detail={"code": "file_version_conflict", "path": path},
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise HTTPException(
+            status_code=415,
+            detail={"code": "unsupported_text_encoding", "path": path},
         ) from exc
     except OSError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -938,6 +943,11 @@ async def upload_workspace_files(
 
     try:
         directory = await asyncio.to_thread(_resolve_directory)
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="Upload permission denied",
+        ) from exc
     except InvalidWorkspacePath as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (FileNotFoundError, NotADirectoryError) as exc:
@@ -946,11 +956,17 @@ async def upload_workspace_files(
             detail="Upload directory not found",
         ) from exc
 
-    upload_targets, conflicts = await asyncio.to_thread(
-        _prepare_upload_targets,
-        directory,
-        files,
-    )
+    try:
+        upload_targets, conflicts = await asyncio.to_thread(
+            _prepare_upload_targets,
+            directory,
+            files,
+        )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="Upload permission denied",
+        ) from exc
 
     if conflicts and conflict is None:
         raise HTTPException(
@@ -967,6 +983,11 @@ async def upload_workspace_files(
             upload_targets,
             conflict,
         )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="Upload permission denied",
+        ) from exc
     except FileExistsError as exc:
         raise HTTPException(
             status_code=409,
@@ -1006,6 +1027,11 @@ async def upload_workspace_files(
                     "status": "uploaded",
                 },
             )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="Upload permission denied",
+        ) from exc
     finally:
         await asyncio.to_thread(
             _cleanup_upload_reservations,

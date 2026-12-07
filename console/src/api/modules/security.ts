@@ -31,6 +31,8 @@ export interface SandboxSetting {
 export interface SandboxStatusResponse {
   enabled: boolean;
   effective: boolean;
+  detail?: string | null;
+  platform?: string;
   reason: string | null;
 }
 

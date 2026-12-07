@@ -94,9 +94,16 @@ def main():
     release_id = f"flowforge-{entry['version']}-{sequence}-{attempt}"
     catalog_key = "metadata/plugins/index.json"
     before = bucket.get_object(catalog_key).read()
+    from market_compatibility import bucket_window
+
+    catalog = json.loads(before)
     after = canonical_json(
         merge_catalog(
-            json.loads(before), new, plugin_id=PLUGIN_ID, platform="bundle"
+            catalog,
+            new,
+            plugin_id=PLUGIN_ID,
+            platform="bundle",
+            window=bucket_window(catalog, bucket),
         )
     )
     (root / "catalog-before.json").write_bytes(before)

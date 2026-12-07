@@ -417,6 +417,7 @@ async def install_confirmed_update(
         else loader.load_plugin_from_path
     )
     origin_options = {
+        "confirmed_update": True,
         "installation_source": (
             downloaded.get("source", "")
             if matching and downloaded

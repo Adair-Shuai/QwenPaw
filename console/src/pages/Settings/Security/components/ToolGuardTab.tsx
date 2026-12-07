@@ -1,18 +1,11 @@
 import InlineHelp from "@/components/InlineHelp";
 import { SettingsField } from "@/components/interaction/SettingsField";
-import {
-  Form,
-  Switch,
-  Button,
-  Card,
-  Select,
-  Alert,
-} from "@agentscope-ai/design";
+import { Form, Switch, Button, Card, Select } from "@agentscope-ai/design";
 import { CirclePlus as PlusCircleOutlined } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { MergedRule } from "../useToolGuard";
 import type { ToolGuardConfig } from "../../../../api/modules/security";
-import type { FormInstance } from "antd";
+import { Alert, type FormInstance } from "antd";
 import { RuleTable, ShellEvasionSection } from "./index";
 import styles from "../index.module.less";
 
@@ -24,6 +17,9 @@ interface ToolGuardTabProps {
   setEnabled: (val: boolean) => void;
   sandboxEnabled: boolean;
   setSandboxEnabled: (val: boolean) => void;
+  sandboxEffective?: boolean;
+  sandboxPlatform?: string;
+  sandboxDetail?: string;
   sandboxReason: string | null;
   toolOptions: { label: string; value: string }[];
   mergedRules: MergedRule[];
@@ -45,6 +41,9 @@ export function ToolGuardTab({
   setEnabled,
   sandboxEnabled,
   setSandboxEnabled,
+  sandboxPlatform,
+  sandboxEffective,
+  sandboxDetail,
   sandboxReason,
   toolOptions,
   mergedRules,
@@ -92,15 +91,41 @@ export function ToolGuardTab({
                 onChange={(val) => setSandboxEnabled(val)}
               />
             </SettingsField>
-            {sandboxEnabled && sandboxReason === null && (
+            {sandboxEnabled && sandboxReason === "probe_failed" && (
               <Alert
                 type="warning"
                 showIcon
-                style={{ marginBottom: 16 }}
-                message={t("security.sandboxElevatedWarning")}
-                description={t("security.sandboxElevatedDescription")}
+                message={t("common.loadFailed")}
+                description={sandboxDetail}
+                action={
+                  <Button onClick={() => setSandboxEnabled(true)}>
+                    {t("common.retry")}
+                  </Button>
+                }
               />
             )}
+            {sandboxEnabled && sandboxEffective === false && (
+              <Alert
+                type="warning"
+                showIcon
+                message={t("security.sandboxDegradedWarning")}
+                description={[sandboxDetail, t("workspaceFix.sandboxHelp")]
+                  .filter(Boolean)
+                  .join(" ")}
+              />
+            )}
+            {sandboxEnabled &&
+              sandboxEffective &&
+              sandboxPlatform === "win32" &&
+              sandboxReason === null && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  style={{ marginBottom: 16 }}
+                  message={t("security.sandboxElevatedWarning")}
+                  description={t("security.sandboxElevatedDescription")}
+                />
+              )}
             {sandboxEnabled && sandboxReason === "unelevated" && (
               <Alert
                 type="warning"

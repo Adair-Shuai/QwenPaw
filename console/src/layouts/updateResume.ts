@@ -3,6 +3,7 @@ export const RESUME_COMPONENT_UPDATES_AFTER_CORE_KEY =
   "ugsci.resumeComponentUpdatesAfterCore";
 
 export const RESUME_COMPONENT_UPDATES_RETRY_MS = 2000;
+export const RESUME_COMPONENT_UPDATES_MAX_RETRIES = 5;
 
 let markedInThisRuntime = false;
 
@@ -48,8 +49,10 @@ export type ResumeComponentUpdatesDecision = "retry" | "open" | "done";
 export function decideResumeComponentUpdates(result: {
   ok: boolean;
   componentsChecked?: boolean;
+  componentsDeferred?: boolean;
   componentCount?: number;
 }): ResumeComponentUpdatesDecision {
+  if (result.ok && result.componentsDeferred) return "done";
   if (!result.ok || !result.componentsChecked) return "retry";
   return (result.componentCount ?? 0) > 0 ? "open" : "done";
 }

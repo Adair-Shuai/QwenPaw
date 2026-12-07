@@ -11,6 +11,11 @@ on:
     types: [published]
   workflow_dispatch:
   workflow_call:
+    secrets:
+      VITE_SUPABASE_URL:
+        required: false
+      VITE_SUPABASE_ANON_KEY:
+        required: false
     inputs:
       ref:
         description: "Commit SHA to build/deploy (empty = the triggering ref)"

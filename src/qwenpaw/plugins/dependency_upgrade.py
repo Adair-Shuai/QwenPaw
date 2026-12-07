@@ -486,6 +486,8 @@ class DependencyUpgradeManager:
             self.loader.read_source_manifest,
             source,
         )
+        # Dependency maintenance uses the loader's compatibility decision.
+        # pylint: disable-next=protected-access
         compatible, message = self.loader._check_version_compatibility(
             manifest,
         )
@@ -1733,9 +1735,14 @@ class DependencyUpgradeManager:
 
     @classmethod
     def _seal_operation(cls, directory, operation):
-        from .dependency_transaction import authenticate_plan
+        from .dependency_transaction import (
+            authenticate_plan,
+            source_manifest_digest,
+        )
 
         retain_maintenance_assets(directory, operation, operation["runtime"])
+        target = Path(operation["plugin_dirs"][0]) / operation["plugin_id"]
+        operation["installed_manifest_sha256"] = source_manifest_digest(target)
         with get_sync_path_lock(directory.parent / ".key"):
             authenticate_plan(directory, operation, seal=True)
         cls._save(directory, operation)
@@ -2383,6 +2390,11 @@ async def continue_operation(directory, *, preflight=False):
         context = await manager._environment(binding, observed, operation)
         await run_sync_io(context.inspect_executor)
         if preflight:
+            await run_sync_io(
+                loader._check_confirmed_version,
+                binding.description.manifest,
+                None,
+            )
             if (
                 await run_sync_io(
                     environment_fingerprint,

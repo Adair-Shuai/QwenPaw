@@ -4,6 +4,7 @@ export { request } from "./request";
 
 export { getApiUrl, getApiToken } from "./config";
 
+import { networkApi } from "./modules/network";
 import { rootApi } from "./modules/root";
 import { acpApi } from "./modules/acp";
 import { channelApi } from "./modules/channel";
@@ -23,7 +24,6 @@ import { tokenUsageApi } from "./modules/tokenUsage";
 import { agentStatsApi } from "./modules/agentStats";
 import { toolsApi } from "./modules/tools";
 import { securityApi } from "./modules/security";
-import { networkApi } from "./modules/network";
 import { userTimezoneApi } from "./modules/userTimezone";
 import { languageApi } from "./modules/language";
 import { backupApi } from "./modules/backup";

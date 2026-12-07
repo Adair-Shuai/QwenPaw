@@ -164,7 +164,12 @@ export default function AppCenterPage() {
   }, []);
 
   const handleMarketInstalled = async (result?: AppMarketInstallResult) => {
-    if (!result || result.method === "queued" || result.loaded === false) {
+    if (
+      !result ||
+      result.method === "queued" ||
+      result.loaded === false ||
+      result.status === "failed"
+    ) {
       await fetchApps();
       return;
     }
@@ -185,6 +190,23 @@ export default function AppCenterPage() {
         installCallbacks.current.t,
         async (result) => {
           // The shared recovery queue can also contain non-app plugins.
+          if (
+            result.status === "failed" ||
+            (result.loaded === false && result.enabled !== false)
+          ) {
+            await fetchApps();
+            installCallbacks.current.message.warning(
+              installCallbacks.current.t("workspaceFix.appFailed", {
+                reason:
+                  result.diagnostics?.join("\n") || result.message || result.id,
+              }),
+            );
+            return;
+          }
+          if (result.loaded === false) {
+            await fetchApps();
+            return;
+          }
           await Promise.all([reloadFrontendPlugin(result.id), fetchApps()]);
         },
         (error) => installCallbacks.current.message.error(error.message),

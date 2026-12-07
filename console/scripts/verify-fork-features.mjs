@@ -124,6 +124,10 @@ requireCases("src/pages/Agent/Tools/WebSearchConfigModal.test.tsx", [
   "loads the separate DeepSeek search credential when selected",
 ]);
 const suites = {
+  networkSettings: ["src/pages/Settings/Network/index.test.tsx"],
+  sandboxStatus: [
+    "src/pages/Settings/Security/components/ToolGuardTab.status.test.tsx",
+  ],
   webSearchSettings: ["src/pages/Agent/Tools/WebSearchConfigModal.test.tsx"],
   upstreamWeek20261109: [
     "src/api/modules/agent.test.ts",
@@ -237,11 +241,14 @@ const suites = {
     "src/features/thinking/SessionThinking.test.tsx",
     "src/features/thinking/SessionThinking.saving.test.tsx",
   ],
-  sessionHistoryFreshness: ["src/pages/Chat/tests/sessionCacheStaleness.test.ts"],
+  sessionHistoryFreshness: [
+    "src/pages/Chat/tests/sessionCacheStaleness.test.ts",
+  ],
   globalSearch: [
     "src/features/global-search/GlobalSearch.test.tsx",
     "src/features/global-search/messageSearchIndex.test.ts",
   ],
+  expertDirectory: ["src/pages/Chat/components/ExpertChatNavigation.test.tsx"],
   deploymentConfiguration: ["vite.config.test.ts"],
   skillImport: ["src/pages/Agent/Skills/useSkills.paths.test.ts"],
   turnFileDelivery: [
@@ -249,6 +256,7 @@ const suites = {
     "src/features/files-workspace/TurnFileSummary.test.tsx",
     "src/features/files-workspace/TurnFileDiffViewer.test.tsx",
     "src/features/files-workspace/DeliveryFileActions.test.tsx",
+    "src/pages/Chat/components/ChatImageMenu.test.tsx",
     "src/features/files-workspace/deliveryFileContent.test.ts",
     "src/features/files-workspace/deliveryFileNative.test.ts",
     "src/features/files-workspace/ResponseArtifactList.test.tsx",
@@ -378,6 +386,9 @@ const suites = {
     "src/pages/Chat/ChatPage.openFilePreview.test.tsx",
     "src/features/files-workspace/FilesDrawer.test.tsx",
     "src/features/files-workspace/workbenchTabsStore.test.ts",
+    "src/features/files-workspace/WorkbenchTabBar.test.tsx",
+    "src/pages/Chat/components/ExpertGroupReplies.test.tsx",
+    "src/pages/Chat/expertAssignmentDetails.test.ts",
     "src/features/files-workspace/TurnReviewPanel.test.tsx",
     "src/features/terminal/TerminalWorkbench.integration.test.tsx",
     "src/features/files-workspace/FilesWorkspace.test.tsx",
@@ -933,8 +944,9 @@ const settingsTests = readFileSync(
 );
 for (const title of [
   "opens packaged UGSci settings in Settings Center and persists the GenUI switch",
-  "changes sidebar density from packaged settings without remounting navigation",
-  "switches expert chat navigation from packaged settings and restores classic mode",
+  "changes sidebar density from General settings without remounting navigation",
+  "switches expert chat navigation from General settings and restores classic mode",
+  "switches the Minimax interface style from packaged settings and restores the default",
   "redirects the old GenUI address into UGSci settings",
   "keeps GenUI settings disabled when the backend is unavailable",
 ]) {
@@ -1150,7 +1162,13 @@ requireCases("src/layouts/Sidebar.render.test.tsx", [
   "supports width limits, keyboard resizing and double-click reset on the mounted sidebar",
   "preserves the custom desktop width through the mobile overlay",
 ]);
+requireCases("src/contexts/DesktopUpdateContext.test.tsx", [
+  "distinguishes disabled component checks from a current installation",
+]);
 requireCases("src/layouts/Header.test.tsx", [
+  "explains disabled component updates when the version button is checked",
+  "stops post-upgrade polling when the component manifest requires another desktop",
+  "backs off and limits transient post-upgrade retries",
   "uses the version as the only update entry",
   "shows background progress on the version and retries a failed download from it",
   "opens a downloaded update from the version and installs it only after confirmation",
@@ -1297,6 +1315,9 @@ requireCases("src/pages/Chat/components/ComposerOptions.test.tsx", [
 requireCases("src/pages/Chat/components/ComposerAddMenu.test.tsx", [
   "delegates file selection to the original Upload without opening it for menu navigation",
   "keeps drafts while inserting available commands and mentions and restores focus on Escape",
+]);
+requireCases("src/pages/Chat/components/ChatSenderTabsPanel.test.tsx", [
+  "previews pending messages while running and opens their original queue actions",
 ]);
 requireCases(
   "src/pages/Chat/components/ContextUsageIndicator/ContextUsageIndicator.test.tsx",
@@ -1501,6 +1522,7 @@ requireCases(
 );
 
 requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "UGSci fork feature: quote and sidebar delivery preserve the queued message until accepted",
   "UGSci fork feature: mounted normal queue editing sorting deletion and clearing update persisted items while paused",
   "UGSci fork feature: mounted normal queue pause and resume drain accepted turns once in FIFO order",
   "UGSci fork feature: mounted failed queue %s advances through real persisted state and SDK acceptance",
@@ -1510,7 +1532,7 @@ requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
 requireCases("src/pages/Chat/components/MessageQueuePanel.keyboard.test.tsx", [
   "keeps candidate confirmation Enter in the queue editor (%s) and saves only the committed legitimate Enter",
   "keeps the editor during composing Escape and cancels only a legitimate Escape without persisting its draft",
-  "saves one ordinary Enter edit without changing identity, attachments or pause state",
+  "saves a multiline Ctrl+Enter edit without changing identity, attachments or pause state",
   "gives every queue action a localized accessible button name and updates pause or resume with its run state",
   "preserves explicit blur saving and resets composition state before the next edit",
 ]);
@@ -2083,6 +2105,8 @@ requireCases("src/plugins/flowForgeWorkbench.test.tsx", [
 
 requireCases("src/layouts/Sidebar.render.test.tsx", [
   "pins More entries and installed apps through the existing sidebar preference",
+  "refreshes apps when More opens after startup and launches a newly available app",
+  "retries a failed app list inside More without closing the menu",
 ]);
 requireCases("src/plugins/capabilitiesWorkspace.test.tsx", [
   "shows Chinese preset names and searches and toggles skills using stable identifiers",
@@ -2150,6 +2174,68 @@ requireCases("src/stores/agentStore.test.ts", [
   "reuses the startup directory for the selector and refreshes on explicit requests",
   "discards a late directory and reads fresh agents after the account changes",
 ]);
+requireCases("src/pages/Chat/components/ExpertChatNavigation.test.tsx", [
+  "renders group member avatars, contact presence and the group action",
+  "creates a group from selected collaborators and a suggested name",
+  "filters the collaborator picker without losing the selected coordinator",
+]);
+requireCases("src/pages/Chat/components/ExpertGroupReplies.test.tsx", [
+  "keeps the default card free of Minimax extras",
+  "keeps the default attempt count for repeated calls",
+  "shows the attempt count, verified source and reply status for one expert reply",
+  "keeps the assigned task available without exposing the coordination envelope",
+  "marks an unverified empty reply and retries only that expert",
+  "marks a disabled provider reply and offers the model repair action",
+]);
+requireCases("src/pages/Chat/expertAssignmentDetails.test.ts", [
+  "reads the generated assignment block into ordered roles",
+  "keeps an assignment without a duty line",
+  "returns nothing for ordinary user text",
+]);
+requireCases("src/features/files-workspace/WorkbenchTabBar.test.tsx", [
+  "keeps the default tab bar free of Minimax controls",
+  "shows a pending badge on the matching tab",
+  "splits the active tab from the toolbar",
+  "reopens a recently closed tab from the content list",
+]);
+
+requireCases(
+  "src/features/files-workspace/FilesWorkspace.revalidation.test.tsx",
+  [
+    "compares a conflicted draft and overwrites only the reviewed version",
+    "recreates an externally deleted file using exclusive upload",
+    "reloads the disk version only after the user selects it",
+  ],
+);
+requireCases("src/features/global-search/GlobalSearch.test.tsx", [
+  "scopes message search to the active chat before reading histories",
+]);
+requireCases("src/pages/AppCenter/AppMarket.test.tsx", [
+  "uses signed catalog installation state for QwenPaw app upgrades",
+  "retries a failed app activation on its installed plugin ID",
+]);
+
+requireCases(
+  "src/features/files-workspace/FilesNavigator.interaction.test.tsx",
+  ["retries a failed drop in its original subdirectory"],
+);
+
+requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "offers recovery only for the latest stopped request in both response layouts",
+]);
+
+requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "resends a stopped request once with the original text and attachments",
+]);
+
+requireCases("src/pages/Settings/Network/index.test.tsx", [
+  "tests the saved backend proxy after applying an edited URL",
+]);
+
+requireCases(
+  "src/pages/Settings/Security/components/ToolGuardTab.status.test.tsx",
+  ["shows the host probe reason and retries only the sandbox check"],
+);
 
 if (!process.argv.includes("--check")) {
   const result = spawnSync(

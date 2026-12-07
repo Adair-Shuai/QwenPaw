@@ -8,6 +8,10 @@ import gzip
 import http.client
 import json
 import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from functools import lru_cache
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -24,22 +28,51 @@ logger = logging.getLogger(__name__)
 _FETCH_TIMEOUT = 30
 
 
-def _fetch_json(url: str) -> Any:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/json",
-            "Accept-Encoding": "gzip",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=_FETCH_TIMEOUT) as resp:
-        data = resp.read()
-        if (
-            resp.headers.get("Content-Encoding") == "gzip"
-            or data[:2] == b"\x1f\x8b"
-        ):
-            data = gzip.decompress(data)
-        return json.loads(data)
+@dataclass
+class _CatalogResource:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    value: dict | None = None
+    etag: str | None = None
+    expires: float = 0
+
+
+@lru_cache(maxsize=8)
+def _resource(_url: str) -> _CatalogResource:
+    return _CatalogResource()
+
+
+def _fetch_json(url: str) -> dict:
+    # Cache the CDN document. Read installed versions on each request.
+    resource = _resource(url)
+    with resource.lock:
+        if resource.value is not None and time.monotonic() < resource.expires:
+            return resource.value
+        headers = {"Accept": "application/json", "Accept-Encoding": "gzip"}
+        if resource.etag:
+            headers["If-None-Match"] = resource.etag
+        try:
+            request = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(
+                request,
+                timeout=_FETCH_TIMEOUT,
+            ) as resp:
+                data = resp.read()
+                if (
+                    resp.headers.get("Content-Encoding") == "gzip"
+                    or data[:2] == b"\x1f\x8b"
+                ):
+                    data = gzip.decompress(data)
+                value = json.loads(data)
+                if not isinstance(value, dict):
+                    raise OSError("Invalid plugin catalog document")
+                resource.value = value
+                resource.etag = resp.headers.get("ETag")
+        except urllib.error.HTTPError as exc:
+            if exc.code != 304 or resource.value is None or not resource.etag:
+                raise
+            exc.close()
+        resource.expires = time.monotonic() + 30
+        return resource.value
 
 
 def _plugin_id_from_file_entry(entry: dict[str, Any]) -> str:

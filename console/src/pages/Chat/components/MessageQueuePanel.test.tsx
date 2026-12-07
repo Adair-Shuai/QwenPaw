@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { cloneElement } from "react";
 import type {
   ButtonHTMLAttributes,
-  InputHTMLAttributes,
+  TextareaHTMLAttributes,
   ReactElement,
   ReactNode,
 } from "react";
@@ -34,7 +34,11 @@ vi.mock("@agentscope-ai/design", () => ({
 }));
 
 vi.mock("antd", () => ({
-  Input: (props: InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  Input: {
+    TextArea: (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
+      <textarea {...props} />
+    ),
+  },
   Tooltip: ({ children, title }: { children: ReactNode; title: string }) => (
     <span title={title}>{children}</span>
   ),

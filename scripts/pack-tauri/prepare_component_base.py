@@ -26,7 +26,10 @@ from urllib.parse import urljoin, urlparse
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 
 from component_common import (
     DEFAULT_PRESERVE_PATHS,
@@ -62,9 +65,15 @@ def _private_key(value: str) -> Ed25519PrivateKey:
     return private
 
 
-def _verify(data: bytes, signature: str, private: Ed25519PrivateKey) -> None:
+def _verify(
+    data: bytes,
+    signature: str,
+    key: Ed25519PrivateKey | Ed25519PublicKey,
+) -> None:
     try:
-        public = private.public_key()
+        public = (
+            key.public_key() if isinstance(key, Ed25519PrivateKey) else key
+        )
         public.verify(base64.b64decode(signature.strip(), validate=True), data)
     except Exception as exc:  # noqa: BLE001
         raise ValueError(
@@ -82,7 +91,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _HTTP_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def _get(url: str) -> bytes:
+def _open_component_url(url: str):
     parsed = urlparse(url)
     if parsed.scheme not in {"https", "http"} or not parsed.netloc:
         raise ValueError(f"unsupported component URL: {url!r}")
@@ -96,7 +105,11 @@ def _get(url: str) -> bytes:
         url,
         headers={"Cache-Control": "no-cache"},
     )
-    with _HTTP_OPENER.open(request, timeout=60) as response:  # noqa: S310
+    return _HTTP_OPENER.open(request, timeout=60)  # noqa: S310
+
+
+def _get(url: str) -> bytes:
+    with _open_component_url(url) as response:
         return response.read()
 
 
@@ -168,9 +181,11 @@ def prepare_base(
     base_root: Path,
     *,
     manifest_url: str,
-    private_key_b64: str,
+    private_key_b64: str = "",
+    public_key_b64: str = "",
     expected_target: str | None = None,
     allow_missing: bool = True,
+    verified_manifest_output: Path | None = None,
 ) -> bool:
     # pylint: disable=too-many-branches,too-many-statements
     """Populate *base_root* from the previous signed release.
@@ -179,7 +194,13 @@ def prepare_base(
     supported first-release/missing-history case.
     """
     # pylint: disable=too-many-branches,too-many-statements
-    private = _private_key(private_key_b64)
+    verifier = (
+        Ed25519PublicKey.from_public_bytes(
+            decode_base64(public_key_b64, label="component verification key"),
+        )
+        if public_key_b64
+        else _private_key(private_key_b64)
+    )
     try:
         manifest_raw = _get(manifest_url)
     except urllib.error.HTTPError as exc:
@@ -241,7 +262,7 @@ def prepare_base(
             ).encode("utf-8")
             + b"\n",
             pointer_signature,
-            private,
+            verifier,
         )
         manifest_url = resolved_manifest_url
         manifest_raw = _get(manifest_url)
@@ -263,7 +284,7 @@ def prepare_base(
             raise ValueError("previous component manifest signature mismatch")
     else:
         signature_raw = _get(f"{manifest_url}.sig")
-    _verify(manifest_raw, signature_raw.decode("utf-8"), private)
+    _verify(manifest_raw, signature_raw.decode("utf-8"), verifier)
     manifest = json.loads(manifest_raw.decode("utf-8"))
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         raise ValueError("previous component manifest is invalid")
@@ -274,6 +295,9 @@ def prepare_base(
         raise ValueError("previous component manifest target mismatch")
     if not isinstance(manifest.get("components"), dict):
         raise ValueError("previous component manifest has no components")
+    if verified_manifest_output is not None:
+        verified_manifest_output.parent.mkdir(parents=True, exist_ok=True)
+        verified_manifest_output.write_bytes(manifest_raw)
 
     base_root.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(
@@ -325,7 +349,7 @@ def prepare_base(
                         "previous full artifact hash mismatch "
                         f"for {component}",
                     )
-                _verify(artifact, str(full["signature"]), private)
+                _verify(artifact, str(full["signature"]), verifier)
                 # Keep the source directory name because build_component_release
                 # resolves bases by source.name, while still validating the
                 # manifest/plugin ID independently.
@@ -438,6 +462,7 @@ def prepare_bases(
     history_count: int = 10,
     history_output: Path | None = None,
     history_signature_output: Path | None = None,
+    verified_manifests: Path | None = None,
 ) -> int:
     # pylint: disable=too-many-branches,too-many-statements
     """Prepare the bases bound to the currently signed pointer."""
@@ -479,6 +504,11 @@ def prepare_bases(
             source_root,
             base_root / release_id,
             manifest_url=pointer_url,
+            verified_manifest_output=(
+                verified_manifests / f"{release_id}.json"
+                if verified_manifests
+                else None
+            ),
             private_key_b64=private_key_b64,
             expected_target=expected_target,
         )
@@ -607,6 +637,11 @@ def prepare_bases(
         # entries. Authenticate every historical manifest before considering
         # reuse, then download each distinct selected baseline only once.
         _verify(manifest_raw, manifest_signature, private)
+        if verified_manifests is not None:
+            verified_manifests.mkdir(parents=True, exist_ok=True)
+            (verified_manifests / f"{release_id}.json").write_bytes(
+                manifest_raw,
+            )
         baseline_key = _selected_baseline_key(
             source_root,
             manifest_raw,
@@ -640,6 +675,7 @@ def main() -> int:
     parser.add_argument("--history-count", type=int, default=10)
     parser.add_argument("--history-output", type=Path)
     parser.add_argument("--history-signature-output", type=Path)
+    parser.add_argument("--verified-manifests", type=Path)
     parser.add_argument("--target")
     parser.add_argument(
         "--private-key",
@@ -657,6 +693,7 @@ def main() -> int:
         private_key_b64=args.private_key,
         expected_target=args.target,
         history_count=args.history_count,
+        verified_manifests=args.verified_manifests,
         history_output=(
             args.history_output.resolve() if args.history_output else None
         ),

@@ -15,11 +15,13 @@ import {
   Network,
   ListChecks,
   SquareTerminal,
+  FileDiff,
   GitCompareArrows,
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Tooltip } from "antd";
+import { useMinimaxStyle } from "../../utils/ugsciStylePreference";
 import { SlotErrorBoundary } from "../../plugins/registry/Slot";
 import type { FilesWorkspaceScope } from "./filesWorkspaceScope";
 import type {
@@ -194,8 +196,9 @@ export function WorkbenchTitle({ mode }: { mode: WorkbenchMode }) {
 }
 
 export function WorkbenchIcon({ mode }: { mode: WorkbenchMode }) {
-  const Icon = (activities.find((item) => item.id === mode) ?? activities[0])
-    .icon;
+  const minimax = useMinimaxStyle();
+  const item = activities.find((item) => item.id === mode) ?? activities[0];
+  const Icon = minimax && mode === "review" ? FileDiff : item.icon;
   return <Icon size={17} aria-hidden="true" />;
 }
 

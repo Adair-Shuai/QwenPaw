@@ -157,7 +157,7 @@ def _select_latest_version(
     return str(max(candidates))
 
 
-def _fetch_core_manifest_version() -> str:
+def _fetch_core_manifest_version(*, include_prerelease: bool = False) -> str:
     """Read the fork's core version advertisement from OSS."""
     try:
         resp = httpx.get(
@@ -184,7 +184,24 @@ def _fetch_core_manifest_version() -> str:
         raise click.ClickException(
             "UGSci core version manifest is missing a version field.",
         )
-    return version
+    try:
+        latest = Version(version)
+        if include_prerelease or not latest.is_prerelease:
+            return version
+        stable = data.get("stable_version")
+        if stable:
+            parsed = Version(stable)
+            if parsed.is_prerelease or parsed > latest:
+                raise ValueError("invalid stable_version")
+            return stable
+    except (ValueError, TypeError) as exc:
+        raise click.ClickException(
+            "Invalid version in UGSci core manifest.",
+        ) from exc
+    raise click.ClickException(
+        "The server advertises only a pre-release. "
+        "Use --prerelease to select it.",
+    )
 
 
 def _fetch_latest_version(*, include_prerelease: bool = False) -> str:
@@ -195,7 +212,7 @@ def _fetch_latest_version(*, include_prerelease: bool = False) -> str:
             data,
             include_prerelease=include_prerelease,
         )
-    return _fetch_core_manifest_version()
+    return _fetch_core_manifest_version(include_prerelease=include_prerelease)
 
 
 def _require_self_hosted_core_index() -> None:

@@ -86,6 +86,8 @@ def _order(entry: dict) -> tuple[Version, int, int]:
     )
 
 
+# Keep signature checks and history replacement in the same transaction.
+# pylint: disable-next=too-many-branches
 def merge_history(
     local_pointer_path: Path,
     local_history_path: Path,
@@ -97,6 +99,7 @@ def merge_history(
     private_key_b64: str,
     expected_target: str,
     limit: int = 10,
+    require_current_base: bool = False,
 ) -> None:
     if not 1 <= limit <= 10:
         raise ValueError("history limit must be between 1 and 10")
@@ -142,6 +145,15 @@ def merge_history(
             or head.get("manifest_url") != pointer.get("manifest_url")
         ):
             raise ValueError("component history head does not match pointer")
+    if require_current_base:
+        expected = {
+            entry["manifest_sha256"] for entry in local_history["releases"][:2]
+        }
+        if remote_pointer["manifest_sha256"] not in expected:
+            raise ValueError(
+                "A component was published after this desktop release was built. "
+                "Rebuild the component artifacts against the current signed baseline.",
+            )
     releases: dict[str, dict] = {}
     for entry in [*local_history["releases"], *remote_history["releases"]]:
         if (
@@ -192,6 +204,7 @@ def main() -> int:
     parser.add_argument("--remote-history-signature", type=Path, required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--limit", type=int, default=10)
+    parser.add_argument("--require-current-base", action="store_true")
     parser.add_argument(
         "--private-key",
         default=os.environ.get("COMPONENT_SIGNING_PRIVATE_KEY", ""),
@@ -211,6 +224,7 @@ def main() -> int:
         private_key_b64=args.private_key,
         expected_target=args.target,
         limit=args.limit,
+        require_current_base=args.require_current_base,
     )
     print(f"merged signed component history: {args.local_history}")
     return 0

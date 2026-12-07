@@ -487,6 +487,8 @@ def test_docker_carries_console_brand_and_offline_mcp_assets():
     assert (ROOT / frontend / "index.js").stat().st_size > 0
 
 
+# Verify the packaged import using one isolated runtime and data fixture.
+# pylint: disable-next=too-many-statements
 def test_packaged_visualization_imports_user_data_without_shipped_examples(
     tmp_path,
     monkeypatch,
@@ -522,7 +524,7 @@ def test_packaged_visualization_imports_user_data_without_shipped_examples(
     package = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, name, package)
     spec.loader.exec_module(package)
-    api = importlib.import_module(f"{name}.backend.api")
+    provider = importlib.import_module(f"{name}.provider")
     simulation = importlib.import_module(f"{name}.backend.simulation")
     assert (
         simulation.runtime_directory()
@@ -531,7 +533,24 @@ def test_packaged_visualization_imports_user_data_without_shipped_examples(
     manager = importlib.import_module(f"{name}.backend.jobs.manager")
     monkeypatch.setattr(manager, "_job_store", lambda: None)
     app = FastAPI()
-    app.include_router(api.build_router(visual), prefix="/visualization")
+    from qwenpaw.config import utils as config_utils
+
+    monkeypatch.setattr(
+        config_utils,
+        "get_plugins_dir",
+        lambda: packaged.parent,
+    )
+    old_file = _write(visual, "data/imports/old.bin", b"previous user data")
+    app.include_router(
+        provider.build_visualization_router(),
+        prefix="/visualization",
+    )
+    durable = working_dir / "ugsci/visualization/user-imports/data"
+    assert (durable / "imports/old.bin").read_bytes() == old_file.read_bytes()
+    # Simulate replacing the installed plugin directory on a legacy host.
+    old_file.unlink()
+    assert provider._user_import_root() / "data" == durable
+    assert (durable / "imports/old.bin").read_bytes() == b"previous user data"
     fixture = ROOT / "tests/unit/plugins/ugsci/fixtures/minimal_valid.las"
     with TestClient(app) as client:
         assert client.get("/visualization/health").status_code == 200

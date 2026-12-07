@@ -1,4 +1,47 @@
 {
+  "workspaceFix": {
+    "recreate": "Buat kembali berkas",
+    "changedAgain": "Berkas berubah lagi. Periksa versi terbaru.",
+    "fileMissing": "Berkas dihapus dari disk. Anda dapat membuatnya kembali dari draf.",
+    "conflict": "{{path}} berubah di disk",
+    "compare": "Bandingkan",
+    "reload": "Buang draf dan muat ulang",
+    "overwrite": "Timpa versi disk",
+    "draftKept": "Draf masih terbuka. Bandingkan kedua versi sebelum memilih.",
+    "draft": "Draf Anda",
+    "disk": "Versi disk",
+    "encoding": "Hanya baca · pengodean tidak didukung",
+    "currentChat": "Hanya percakapan ini",
+    "queueHint": "Enter untuk baris baru, Ctrl/⌘+Enter untuk menyimpan",
+    "sandboxHelp": "Periksa dukungan sandbox pada host, lalu periksa kembali.",
+    "resend": "Kirim ulang pesan asli",
+    "groupResend": "Semua anggota grup akan dipanggil kembali.",
+    "appFailed": "Aplikasi gagal berjalan · {{reason}}",
+    "retryLoad": "Coba aktifkan lagi",
+    "tooLarge": "Unggahan terlalu besar.",
+    "denied": "Izin unggah ditolak.",
+    "uploadFailed": "Unggahan gagal (HTTP {{status}}).",
+    "networkError": "Koneksi terputus. Periksa server lalu coba lagi.",
+    "destination": "Unggah ke {{path}}",
+    "root": "Alih ke akar",
+    "testNetwork": "Uji koneksi ke PyPI",
+    "connected": "Backend terhubung ke PyPI."
+  },
+  "network": {
+    "title": "Proksi jaringan",
+    "parent": "Pengaturan",
+    "proxyModeTitle": "Mode proksi",
+    "proxyModeDesc": "Pilih cara backend terhubung ke layanan eksternal.",
+    "browserProxyAlertTitle": "Koneksi backend",
+    "browserProxyAlertDesc": "Koneksi peramban mengikuti pengaturan peramban.",
+    "modeAuto": "Sistem",
+    "modeDisabled": "Langsung",
+    "modeCustom": "Kustom",
+    "noProxyHint": "Lewati proksi untuk {{hosts}}",
+    "saveSuccess": "Pengaturan proksi diterapkan.",
+    "saveFailed": "Gagal menerapkan proksi.",
+    "proxyUrlPlaceholder": "http://127.0.0.1:7890"
+  },
   "common": {
     "save": "Simpan",
     "reset": "Atur ulang",
@@ -368,6 +411,7 @@
   "sidebar": {
     "newVersion": "Versi baru tersedia: v{{version}}, klik untuk meningkatkan",
     "updateModal": {
+      "componentsDisabled": "Pembaruan komponen dinonaktifkan.",
       "title": "Versi baru tersedia: v{{version}}",
       "viewReleases": "Lihat Rilis",
       "installDesktopUpdate": "Perbarui Sekarang",
@@ -422,6 +466,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "Obrolan dan bilah sisi",
+    "chatNavigation": "Navigasi obrolan",
+    "classicLayout": "Tata letak klasik",
+    "sidebarDensity": "Jarak item bilah sisi",
+    "spacingComfortable": "Longgar",
+    "spacingMedium": "Sedang",
+    "spacingCompact": "Rapat",
     "backToApp": "Kembali ke aplikasi",
     "searchPlaceholder": "Cari pengaturan",
     "noResults": "Tidak ada pengaturan yang cocok",
@@ -744,6 +795,7 @@
         "defaultRoleHint": "Akun yang didaftarkan sendiri selalu menjadi pengguna biasa demi keamanan."
       },
       "security": {
+        "sandboxDegradedWarning": "Sandbox diminta tetapi tidak tersedia",
         "title": "Perlindungan otentikasi",
         "description": "Batasi penyalahgunaan login dan registrasi dan blokir alamat atau jaringan.",
         "ipBlacklist": "Daftar hitam IP",

@@ -343,6 +343,7 @@ def test_installer_stages_at_short_same_volume_path() -> None:
     script = _script()
 
     assert "$transactionParent = if (" in script
+    assert "-not $DeferredCommit -and (Test-CurrentProcessElevated)" in script
     assert "$installRoot -match '^[A-Za-z]:\\\\$'" in script
     assert (
         '$stagingDir = Join-Path $transactionParent ".ug-i-$transactionId"'

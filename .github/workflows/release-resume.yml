@@ -61,6 +61,7 @@ concurrency:
   # for the same tag to race GitHub assets or mutable OSS pointers.
   group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   # ── Resolve the draft, pin the commit, fail fast on missing secrets ─────────
@@ -77,6 +78,13 @@ jobs:
       components_artifacts_run_id: ${{ steps.pick.outputs.components_artifacts_run_id }}
       was_draft: ${{ steps.pick.outputs.was_draft }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: scripts/pack/verify_desktop_artifact_reuse.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Resolve target draft release and commit
         id: pick
         env:
@@ -101,6 +109,9 @@ jobs:
               echo "::error::Artifact source $base_sha is not an ancestor of release commit $head_sha"
               exit 1
             fi
+            local paths
+            paths=$(python .release-tools/scripts/pack/verify_desktop_artifact_reuse.py --paths <<<"$comparison")
+            test -n "$paths" || return 0
             while IFS= read -r file; do
               case "$file" in
                 .pre-commit-config.yaml|\
@@ -189,7 +200,7 @@ jobs:
                   exit 1
                   ;;
               esac
-            done < <(jq -r '.files[]?.filename' <<<"$comparison")
+            done <<<"$paths"
             echo "Reusing product artifacts across release tooling and test-only changes"
           }
           verify_cleanup_only_failure() {
@@ -473,22 +484,39 @@ jobs:
           OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
         run: &check_core_draft |
-          python -m pip install --quiet packaging oss2
+          set -euo pipefail
+          tool_dir="$(mktemp -d)"
+          trap 'rm -rf "$tool_dir"' EXIT
+          if command -v ossutil >/dev/null; then
+            export OSSUTIL="$(command -v ossutil)"
+          else
+            curl -fsSL --retry 3 https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil-v1.7.18-linux-amd64.zip -o "$tool_dir/ossutil.zip"
+            echo "08fda8cb7551e1c09a287d840b2742270e21044f146fdfd8df0bea63f5f1a261  $tool_dir/ossutil.zip" | sha256sum --check --status
+            unzip -q "$tool_dir/ossutil.zip" -d "$tool_dir"
+            export OSSUTIL="$tool_dir/ossutil-v1.7.18-linux-amd64/ossutil64"
+            chmod +x "$OSSUTIL"
+          fi
+          export OSS_CONFIG="$tool_dir/config"
+          "$OSSUTIL" config -c "$OSS_CONFIG" -e "$OSS_ENDPOINT" -i "$OSS_ACCESS_KEY_ID" -k "$OSS_ACCESS_KEY_SECRET" -L CH
           python - <<'PY'
-          import json, os
-          import oss2
-          from packaging.version import Version
-          endpoint = os.environ["OSS_ENDPOINT"]
-          if "://" not in endpoint:
-              endpoint = "https://" + endpoint
-          bucket = oss2.Bucket(oss2.Auth(os.environ["OSS_ACCESS_KEY_ID"], os.environ["OSS_ACCESS_KEY_SECRET"]),
-                               endpoint, os.environ["OSS_BUCKET"])
+          import json, os, re, subprocess, tempfile
+          from pathlib import Path
           try:
-              current = json.loads(bucket.get_object("metadata/ugsci-core-latest.json").read())
-          except oss2.exceptions.NoSuchKey:
-              pass
-          else:
-              if Version(os.environ["TAG"]) < Version(current["version"]):
+              from packaging.version import Version
+          except ImportError:
+              from pip._vendor.packaging.version import Version
+          with tempfile.TemporaryDirectory() as directory:
+              latest = Path(directory) / "latest.json"
+              result = subprocess.run(
+                  [os.environ["OSSUTIL"], "cp", "-c", os.environ["OSS_CONFIG"],
+                   f"oss://{os.environ['OSS_BUCKET']}/metadata/ugsci-core-latest.json", str(latest)],
+                  capture_output=True, text=True,
+              )
+              if result.returncode:
+                  diagnostic = result.stderr + result.stdout
+                  if not re.search(r"\b(?:ErrorCode|Code)\s*[:=]\s*NoSuchKey\b", diagnostic):
+                      raise RuntimeError(f"Cannot read core latest: {diagnostic}")
+              elif Version(os.environ["TAG"]) < Version(json.loads(latest.read_bytes())["version"]):
                   raise SystemExit("Refusing to publish a stale core draft")
           PY
 
@@ -602,7 +630,6 @@ jobs:
       verify_script_install: true
       artifacts_run_id: ${{ needs.resolve.outputs.artifacts_run_id }}
       ref: ${{ needs.resolve.outputs.sha }}
-    secrets: inherit
 
   build-desktop:
     needs: [resolve]
@@ -611,7 +638,10 @@ jobs:
     with:
       ref: ${{ needs.resolve.outputs.sha }}
       require_updater_assets: true
-    secrets: inherit
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      QWENPAW_DASHSCOPE_API_KEY: ${{ secrets.QWENPAW_DASHSCOPE_API_KEY }}
 
   build-components:
     needs: [resolve, build-desktop]
@@ -630,93 +660,14 @@ jobs:
       dry_run: ${{ inputs.dry_run }}
       windows_desktop_artifacts_run_id: ${{ format('{0}', github.run_id) }}
       macos_desktop_artifacts_run_id: ${{ format('{0}', github.run_id) }}
-    secrets: inherit
-
-  # Failed draft retries may leave immutable objects behind before the final
-  # publish transaction completes. They are not reachable from a published
-  # pointer, so remove only the exact version being retried before republishing.
-  cleanup-draft-immutable-artifacts:
-    needs: [resolve]
-    if: ${{ !inputs.dry_run && needs.resolve.outputs.was_draft == 'true' }}
-    runs-on: ubuntu-latest
-    # Cleanup is deliberately best-effort; a failed delete must not block a
-    # release whose build and verification gates are otherwise healthy.
-    continue-on-error: true
-    permissions:
-      contents: write
-    concurrency:
-      group: release-draft-cleanup
-      cancel-in-progress: false
-    env:
-      OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.resolve.outputs.sha }}
-
-      - name: Install ossutil
-        run: |
-          wget -q https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil-v1.7.18-linux-amd64.zip
-          unzip -q ossutil-v1.7.18-linux-amd64.zip
-          chmod +x ossutil-v1.7.18-linux-amd64/ossutil64
-          sudo mv ossutil-v1.7.18-linux-amd64/ossutil64 /usr/local/bin/ossutil
-
-      - name: Configure ossutil
-        run: |
-          ossutil config -e ${{ secrets.OSS_ENDPOINT }} \
-            -i ${{ secrets.OSS_ACCESS_KEY_ID }} \
-            -k ${{ secrets.OSS_ACCESS_KEY_SECRET }} \
-            -L CH
-
-      - name: Remove unpublished draft-version immutable objects
-        env:
-          RELEASE_ID: ${{ needs.resolve.outputs.release_id }}
-        run: |
-          set -euo pipefail
-          test "$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" --jq '.draft')" = true
-          VERSION="$(python -c 'import re; from pathlib import Path; text=Path("src/qwenpaw/__version__.py").read_text(encoding="utf-8"); print(re.search(r"__version__\s*=\s*\"([^\"]+)\"", text).group(1))')"
-          echo "Cleaning unpublished immutable objects for ${VERSION}"
-
-          for object in \
-            "files/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-portable.zip" \
-            "files/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-setup.exe" \
-            "files/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-updater.exe" \
-            "files/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.dmg" \
-            "files/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.zip" \
-            "files/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.app.tar.gz" \
-            "metadata/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-portable.zip.json" \
-            "metadata/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-setup.exe.json" \
-            "metadata/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-updater.exe.json" \
-            "metadata/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.dmg.json" \
-            "metadata/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.zip.json" \
-            "metadata/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.app.tar.gz.json"; do
-            ossutil rm "oss://${OSS_BUCKET}/${object}" --force || true
-          done
-
-          for target in windows-x86_64 macos-aarch64; do
-            for component in officecli backend python-packages python-runtime tools; do
-              ossutil rm "oss://${OSS_BUCKET}/artifacts/components/${target}/${component}/${VERSION}/" \
-                --recursive --force || true
-            done
-            ossutil rm "oss://${OSS_BUCKET}/artifacts/components/${target}/" \
-              --include "*${VERSION}*" --recursive --force || true
-            ossutil rm "oss://${OSS_BUCKET}/metadata/components/stable/" \
-              --include "*${VERSION}*" --recursive --force || true
-          done
-
-          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" \
-            --jq ".[] | select(.name | contains(\"$VERSION\")) | .id" |
-            while IFS= read -r asset_id; do
-              [ -n "$asset_id" ] && gh api -X DELETE \
-                "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}"
-            done || true
+    secrets:
+      COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
 
   # ── Gate: publish jobs below run only if every prepare job above is green ──
 
   publish-desktop:
-    needs: [resolve, build-wheel, verify-web, build-desktop, build-components, cleanup-draft-immutable-artifacts, full-test-gate]
-    if: ${{ always() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (needs.cleanup-draft-immutable-artifacts.result == 'success' || (inputs.dry_run && needs.cleanup-draft-immutable-artifacts.result == 'skipped')) && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
+    needs: [resolve, build-wheel, verify-web, build-desktop, build-components, full-test-gate]
+    if: ${{ always() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
     uses: ./.github/workflows/desktop-publish.yml
     with:
       tag: ${{ needs.resolve.outputs.tag }}
@@ -726,18 +677,20 @@ jobs:
       artifacts_run_id: ${{ needs.resolve.outputs.artifacts_run_id }}
       windows_artifacts_run_id: ${{ needs.resolve.outputs.windows_artifacts_run_id }}
       macos_artifacts_run_id: ${{ needs.resolve.outputs.macos_artifacts_run_id }}
-    secrets: inherit
+    secrets:
+      OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+      OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+      OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
 
   publish-components:
-    needs: [resolve, build-wheel, verify-web, build-desktop, build-components, cleanup-draft-immutable-artifacts, full-test-gate]
-    if: ${{ always() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (needs.cleanup-draft-immutable-artifacts.result == 'success' || (inputs.dry_run && needs.cleanup-draft-immutable-artifacts.result == 'skipped')) && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
+    needs: [resolve, build-wheel, verify-web, build-desktop, build-components, full-test-gate]
+    if: ${{ always() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
     runs-on: ubuntu-latest
+    outputs:
+      promotion_artifact_id: ${{ steps.promotion-metadata.outputs.artifact-id }}
     permissions:
       actions: read
       contents: read
-    concurrency:
-      group: component-pointer-promotion
-      cancel-in-progress: false
     env:
       OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
       COMPONENT_BASE_URL: ${{ vars.COMPONENT_BASE_URL || 'https://ugsci-download.oss-cn-beijing.aliyuncs.com' }}
@@ -775,7 +728,7 @@ jobs:
             test -s "$pointer"
             manifest=$(python -c 'import json,sys; from urllib.parse import urlparse; print(urlparse(json.load(open(sys.argv[1]))["manifest_url"]).path.lstrip("/"))' "$pointer")
             python scripts/pack-tauri/verify_component_release.py \
-              --release-root component-release --manifest "component-release/$manifest" \
+              --release-root component-release --manifest "component-release/$manifest" --require-desktop-set \
               --target "$target" --base-url "$COMPONENT_BASE_URL"
           done
 
@@ -786,7 +739,7 @@ jobs:
           unzip -q ossutil-v1.7.18-linux-amd64.zip
           sudo install ossutil-v1.7.18-linux-amd64/ossutil64 /usr/local/bin/ossutil
           ossutil config -e '${{ secrets.OSS_ENDPOINT }}' -i '${{ secrets.OSS_ACCESS_KEY_ID }}' -k '${{ secrets.OSS_ACCESS_KEY_SECRET }}' -L CH
-      - name: Upload immutable component artifacts and manifests
+      - name: Upload verified immutable component packages
         if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
@@ -813,22 +766,14 @@ jobs:
             relative="${file#component-release/}"
             publish_immutable "$file" "oss://${OSS_BUCKET}/${relative}" "artifact ${relative}"
           done < <(find component-release/artifacts -type f)
-          while IFS= read -r manifest; do
-            base="$(basename "$manifest")"
-            manifest_uri="oss://${OSS_BUCKET}/metadata/components/stable/${base}"
-            manifest_sig_uri="${manifest_uri}.sig"
-            publish_immutable "$manifest" "$manifest_uri" "manifest ${base}"
-            publish_immutable "${manifest}.sig" "$manifest_sig_uri" "signature ${base}.sig"
-          done < <(find component-release/metadata/components/stable -maxdepth 1 -type f -name '*-*.json' ! -name '*.current.json' ! -name '*.history.json' -print)
       - name: Upload prepared component promotion metadata
         if: ${{ !inputs.dry_run }}
+        id: promotion-metadata
         uses: actions/upload-artifact@v4
         with:
           name: component-promotion-metadata
-          path: |
-            component-release/metadata/components/stable/*.current.json
-            component-release/metadata/components/stable/*.history.json
-            component-release/metadata/components/stable/*.history.json.sig
+          path: component-release/metadata/components/stable/
+          overwrite: true
           if-no-files-found: error
 
   # Release-time full regression gate against the exact release workflow SHA.
@@ -840,7 +785,8 @@ jobs:
     with:
       form: release
       coverage_platforms: all
-    secrets: inherit
+    secrets:
+      QWENPAW_DASHSCOPE_API_KEY: ${{ secrets.QWENPAW_DASHSCOPE_API_KEY }}
 
   finalize:
     needs: [resolve, publish-desktop, publish-components, full-test-gate]
@@ -910,11 +856,13 @@ jobs:
     needs: [resolve, publish-components, finalize]
     if: ${{ always() && needs.resolve.result == 'success' && needs.publish-components.result == 'success' && needs.finalize.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     permissions:
       actions: read
       contents: read
     concurrency: *metadata_writer
     env:
+      COMPONENT_BASE_URL: ${{ vars.COMPONENT_BASE_URL || 'https://ugsci-download.oss-cn-beijing.aliyuncs.com' }}
       OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
       COMPONENT_SIGNING_PUBLIC_KEY: T0VO6V4iNHzSxU3eV68N4nifjq2CqtDfMO0QPtH72mw=
     steps:
@@ -932,8 +880,9 @@ jobs:
       - name: Download prepared component pointers
         uses: actions/download-artifact@v4
         with:
-          name: component-promotion-metadata
+          artifact-ids: ${{ needs.publish-components.outputs.promotion_artifact_id || '0' }}
           path: promotion/components
+          merge-multiple: true
           run-id: ${{ github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -947,25 +896,12 @@ jobs:
       - name: Promote core version and component pointers atomically
         env:
           COMPONENT_SIGNING_PRIVATE_KEY: ${{ secrets.COMPONENT_SIGNING_PRIVATE_KEY }}
+          RELEASE_SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
         run: |
           set -euo pipefail
           mapfile -t component_pointers < <(find promotion/components -type f -name '*.current.json' | sort)
           test "${#component_pointers[@]}" -eq 2
-
-          read_remote_or_default() {
-            local key="$1" output="$2" fallback="$3"
-            local uri="oss://${OSS_BUCKET}/${key}"
-            local stat_output
-            if stat_output="$(ossutil stat "$uri" 2>&1)"; then
-              ossutil cp "$uri" "$output" >/dev/null
-            elif grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$stat_output"; then
-              printf '%s\n' "$fallback" > "$output"
-            else
-              echo "$stat_output" >&2
-              echo "ERROR: could not read current metadata: $key" >&2
-              exit 1
-            fi
-          }
+          mkdir -p promotion/receipts
 
           publish_immutable() {
             local file="$1" uri="$2" label="$3"
@@ -992,41 +928,35 @@ jobs:
             esac
             remote_pointer="${RUNNER_TEMP}/${target}.remote-current.json"
             pointer_uri="oss://${OSS_BUCKET}/metadata/components/stable/${base}"
+            receipt="promotion/receipts/${target}.json"
             if pointer_stat="$(ossutil stat "$pointer_uri" 2>&1)"; then
               ossutil cp "$pointer_uri" "$remote_pointer" >/dev/null
-              remote_exists=true
-              python scripts/pack-tauri/check_component_pointer_promotion.py \
-                --local "$pointer" --remote "$remote_pointer" --target "$target"
+              python scripts/pack-tauri/reconcile_core_manifest.py --rebase \
+                --target "$target" --base-url "$COMPONENT_BASE_URL" \
+                --pointer "$pointer" --remote-pointer "$remote_pointer" \
+                --promotion-receipt "$receipt"
             elif grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$pointer_stat"; then
-              remote_exists=false
               python scripts/pack-tauri/check_component_pointer_promotion.py \
                 --local "$pointer" --target "$target"
+              python scripts/pack-tauri/reconcile_core_manifest.py \
+                --target "$target" --base-url "$COMPONENT_BASE_URL" \
+                --pointer "$pointer" --promotion-receipt "$receipt"
             else
               echo "$pointer_stat" >&2
               echo "ERROR: could not read current component pointer: $base" >&2
               exit 1
             fi
-            history=$(find promotion/components -type f -name "${target}-*.history.json" -print -quit)
-            test -s "$history"
-            test -s "${history}.sig"
-            if [[ "$remote_exists" == true ]]; then
-              remote_history_url=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("history_url", ""))' "$remote_pointer")
-              if [[ -n "$remote_history_url" ]]; then
-                remote_history_key=$(python -c 'from urllib.parse import urlparse; import sys; print(urlparse(sys.argv[1]).path.lstrip("/"))' "$remote_history_url")
-                remote_history="${RUNNER_TEMP}/${target}.remote-history.json"
-                remote_history_sig="${RUNNER_TEMP}/${target}.remote-history.json.sig"
-                ossutil cp "oss://${OSS_BUCKET}/${remote_history_key}" "$remote_history" >/dev/null
-                ossutil cp "oss://${OSS_BUCKET}/${remote_history_key}.sig" "$remote_history_sig" >/dev/null
-                python scripts/pack-tauri/merge_component_history.py \
-                  --local-pointer "$pointer" \
-                  --local-history "$history" \
-                  --local-history-signature "${history}.sig" \
-                  --remote-pointer "$remote_pointer" \
-                  --remote-history "$remote_history" \
-                  --remote-history-signature "$remote_history_sig" \
-                  --target "$target" --limit 10
-              fi
-            fi
+          done
+          # The two final manifests must both pass verification before any
+          # of their immutable metadata is published.
+          for pointer in "${component_pointers[@]}"; do
+            base="$(basename "$pointer")"
+            target="${base%.current.json}"
+            release_id=$(python -c 'import json,re,sys; value=json.load(open(sys.argv[1]))["release_id"]; assert re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", value); print(value)' "$pointer")
+            manifest="$(dirname "$pointer")/${target}-${release_id}.json"
+            history="${manifest%.json}.history.json"
+            publish_immutable "$manifest" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$manifest")" "manifest $(basename "$manifest")"
+            publish_immutable "${manifest}.sig" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$manifest").sig" "manifest signature $(basename "$manifest").sig"
             publish_immutable "$history" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$history")" "history $(basename "$history")"
             publish_immutable "${history}.sig" "oss://${OSS_BUCKET}/metadata/components/stable/$(basename "$history").sig" "history signature $(basename "$history").sig"
           done
@@ -1045,6 +975,17 @@ jobs:
               return Version(json.loads(Path(path).read_bytes())["version"])
           if version("ugsci-core-latest.json") < version(sys.argv[1]):
               raise SystemExit("Refusing to downgrade the published core latest version")
+          previous = json.loads(Path(sys.argv[1]).read_bytes())
+          path = Path("ugsci-core-latest.json")
+          result = json.loads(path.read_bytes())
+          stable = previous.get("stable_version") if version(sys.argv[1]).is_prerelease else previous["version"]
+          if not version(path).is_prerelease:
+              stable = result["version"]
+          if stable:
+              if Version(stable).is_prerelease or Version(stable) > version(path):
+                  raise SystemExit("Invalid previous stable core version")
+              result["stable_version"] = stable
+              path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
           PY
           elif ! grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$latest_stat"; then
             echo "::error::Could not verify the existing core latest version"
@@ -1073,23 +1014,39 @@ jobs:
             fi
           done < "$entries"
 
-          rollback_metadata() {
+          finish_metadata_transaction() {
             local code=$?
+            trap - EXIT
+            trap '' INT TERM
             if [[ "$code" -ne 0 ]]; then
+              local failed=0 readback="$backup_dir/readback"
               while IFS= read -r key; do
                 [[ -n "$key" ]] || continue
                 uri="oss://${OSS_BUCKET}/${key}"
                 backup="$backup_dir/${key//\//__}"
                 if grep -Fxq "$key" "$backup_dir/existing.txt"; then
-                  ossutil cp "$backup" "$uri" --acl public-read --force >/dev/null || true
+                  if ossutil cp "$backup" "$uri" --acl public-read --force >/dev/null &&
+                     ossutil cp "$uri" "$readback" --force >/dev/null &&
+                     cmp -s "$backup" "$readback"; then continue; fi
                 else
-                  ossutil rm "$uri" --force >/dev/null || true
+                  if ossutil rm "$uri" --force >/dev/null &&
+                     ! status=$(ossutil stat "$uri" 2>&1) &&
+                     grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$status"; then continue; fi
                 fi
-              done < "$backup_dir/promoted.txt"
+                echo "::error::Rollback could not verify restoration of $key"
+                failed=1
+              done < <(awk '{line[NR]=$0} END {for (i=NR; i>0; i--) print line[i]}' "$backup_dir/promoted.txt")
+              if (( failed )); then code=1; fi
             fi
-            return "$code"
+            while IFS=$'\t' read -r local key cache; do
+              staged_key="oss://${OSS_BUCKET}/${key}.staging-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+              ossutil rm "$staged_key" --force >/dev/null 2>&1 || true
+            done < "$entries"
+            exit "$code"
           }
-          trap 'rollback_metadata' ERR
+          trap finish_metadata_transaction EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
 
           while IFS=$'\t' read -r local key cache; do
             uri="oss://${OSS_BUCKET}/${key}"
@@ -1100,12 +1057,17 @@ jobs:
             cmp -s "$local" "$staged" || { echo "ERROR: staged metadata verification failed: $key" >&2; exit 1; }
             echo "$key" >> "$backup_dir/promoted.txt"
             ossutil cp "$staging" "$uri" --acl public-read --force --meta "Cache-Control:${cache}"
-            ossutil rm "$staging" --force || true
             promoted="${RUNNER_TEMP}/promoted-${RANDOM}-$(basename "$key")"
             ossutil cp "$uri" "$promoted"
             cmp -s "$local" "$promoted" || { echo "ERROR: promoted metadata verification failed: $key" >&2; exit 1; }
           done < "$entries"
-          trap - ERR
+      - name: Archive checked component promotion metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: component-promotion-receipts-${{ github.run_attempt }}
+          path: promotion/receipts/
+          if-no-files-found: ignore
 
   # Only expose OSS latest/updater pointers after the GitHub Release is public.
   # A failed promotion can then be retried without ever pointing clients at an
@@ -1126,7 +1088,10 @@ jobs:
       artifacts_run_id: ${{ needs.resolve.outputs.artifacts_run_id }}
       windows_artifacts_run_id: ${{ needs.resolve.outputs.windows_artifacts_run_id }}
       macos_artifacts_run_id: ${{ needs.resolve.outputs.macos_artifacts_run_id }}
-    secrets: inherit
+    secrets:
+      OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+      OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+      OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
 
   # ── Post-publish: deploy the public website (stable + post only) ────────────
   # Skipped for pre-releases (beta/alpha/rc/dev) so the site advertises only
@@ -1139,4 +1104,6 @@ jobs:
     with:
       ref: ${{ needs.resolve.outputs.sha }}
       dry_run: ${{ inputs.dry_run }}
-    secrets: inherit
+    secrets:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}

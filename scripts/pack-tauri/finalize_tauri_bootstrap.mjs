@@ -20,4 +20,17 @@ if (fs.existsSync(target)) {
 }
 
 fs.renameSync(source, target);
+// Only resources used by the embedded startup window belong in the host.
+// The running console receives its full public directory from the backend.
+const inputs = fs.readFileSync(
+  path.join(repoRoot, "console/src-tauri/bootstrap-inputs.txt"),
+  "utf8",
+);
+for (const name of inputs.trim().split(/\r?\n/)) {
+  if (name.startsWith("console/public/")) {
+    const dest = path.join(distDir, path.relative("console/public", name));
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.cpSync(path.join(repoRoot, name), dest, { recursive: true });
+  }
+}
 console.log(`Wrote Tauri bootstrap ${target}`);

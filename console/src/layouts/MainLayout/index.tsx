@@ -104,7 +104,11 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
     selectedKey === "core.settings-center" ||
     Boolean(SettingsCenterPage && pluginSettingsContext);
   const pageTitle = getRouteTitle(selectedRoute, i18n.language);
-  const showSidebar = !settingsCenterActive || pageStyle === "dual-sidebar";
+  const sidePanel =
+    window.parent !== window &&
+    new URLSearchParams(location.search).get("sidePanel") === "1";
+  const showSidebar =
+    !sidePanel && (!settingsCenterActive || pageStyle === "dual-sidebar");
 
   // PawApp inline routes (`/apps/<id>`) are rendered *inside* the App Center
   // page (with its "← App Center" bar), never as standalone full-page routes.
@@ -156,7 +160,7 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
           />
         )}
         <Layout className={styles.mainContentLayout}>
-          <Header showBrand={!showSidebar} />
+          {!sidePanel && <Header showBrand={!showSidebar} />}
           <Content
             id="main-content"
             role="main"

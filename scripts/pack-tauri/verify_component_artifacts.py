@@ -168,7 +168,12 @@ def apply_delta(
         expected_base = delta.get("base_files")
         if expected_base is not None and current != expected_base:
             raise ValueError("base component does not match delta")
-        with tempfile.TemporaryDirectory(prefix="qwenpaw-component-") as temp:
+        # Publish with an atomic rename, including when TEMP is on another disk.
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            dir=output.parent,
+            prefix=".delta-",
+        ) as temp:
             staged = Path(temp) / "component"
             shutil.copytree(base, staged)
             for relative in operations["delete"]:
@@ -200,7 +205,6 @@ def apply_delta(
                 raise ValueError(
                     "final component inventory does not match delta",
                 )
-            output.parent.mkdir(parents=True, exist_ok=True)
             previous = output.parent / f".{output.name}.previous"
             if previous.exists():
                 shutil.rmtree(previous)

@@ -1,10 +1,10 @@
 // [PROXY-BYPASS] Network proxy settings page.
 // See: src/qwenpaw/docs/proxy-bypass-design.md
 import { useState, useCallback, useEffect } from "react";
-import { Button, Alert, Input, Segmented } from "antd";
+import { Button, Alert, Input, Select, Segmented } from "antd";
 import { useTranslation } from "react-i18next";
 
-import api from "../../../api";
+import { networkApi } from "../../../api/modules/network";
 import type { NetworkConfig, ProxyMode } from "../../../api/modules/network";
 import { PageHeader } from "@/components/PageHeader";
 import { useAppMessage } from "../../../hooks/useAppMessage";
@@ -16,6 +16,8 @@ function NetworkPage() {
 
   const [config, setConfig] = useState<NetworkConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [testing, setTesting] = useState(false);
+  const [saved, setSaved] = useState<NetworkConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,8 +25,9 @@ function NetworkPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.getConfig();
+      const data = await networkApi.getConfig();
       setConfig(data);
+      setSaved(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("common.loadFailed"));
     } finally {
@@ -40,7 +43,7 @@ function NetworkPage() {
     if (!config) return;
     setSaving(true);
     try {
-      await api.updateConfig(config);
+      setSaved(await networkApi.updateConfig(config));
       message.success(t("network.saveSuccess"));
     } catch (err) {
       message.error(
@@ -125,6 +128,16 @@ function NetworkPage() {
             </div>
           )}
 
+          <Select
+            mode="tags"
+            tokenSeparators={[","]}
+            style={{ width: "100%" }}
+            aria-label={t("network.noProxyHint", { hosts: "" })}
+            value={config?.no_proxy_hosts || []}
+            onChange={(hosts) =>
+              setConfig((prev) => prev && { ...prev, no_proxy_hosts: hosts })
+            }
+          />
           <div className={styles.noProxyHint}>
             {t("network.noProxyHint", {
               hosts: config?.no_proxy_hosts?.join(", ") || "",
@@ -134,6 +147,23 @@ function NetworkPage() {
       </div>
 
       <div className={styles.footerButtons}>
+        <Button
+          loading={testing}
+          disabled={saving || JSON.stringify(config) !== JSON.stringify(saved)}
+          onClick={async () => {
+            setTesting(true);
+            try {
+              await networkApi.testConnection();
+              message.success(t("workspaceFix.connected"));
+            } catch (err) {
+              message.error(String(err));
+            } finally {
+              setTesting(false);
+            }
+          }}
+        >
+          {t("workspaceFix.testNetwork")}
+        </Button>
         <Button onClick={handleReset} disabled={saving}>
           {t("common.reset")}
         </Button>

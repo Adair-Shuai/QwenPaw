@@ -44,7 +44,10 @@ HOST_INPUTS = (
     "console/buildVersion.ts",
     "console/src-tauri/tauri.conf.json",
     "console/src-tauri/tauri.macos.conf.json",
-    "console/src",
+    "console/src-tauri/bootstrap-inputs.txt",
+    "scripts/pack-tauri/finalize_tauri_bootstrap.mjs",
+    "console/pnpm-lock.yaml",
+    "console/tsconfig.app.json",
     "console/package.json",
     "console/package-lock.json",
     "console/tauri.html",
@@ -54,6 +57,16 @@ HOST_INPUTS = (
 
 def host_fingerprint(root: Path, inputs=HOST_INPUTS) -> str:
     paths = []
+    bootstrap_list = "console/src-tauri/bootstrap-inputs.txt"
+    if bootstrap_list in inputs and (root / bootstrap_list).is_file():
+        bootstrap = (root / bootstrap_list).read_text("utf-8").splitlines()
+        for name in bootstrap:
+            if not name.startswith(("console/src/", "console/public/")) or (
+                ".." in Path(name).parts
+                or not (root / name).resolve().is_relative_to(root.resolve())
+            ):
+                raise ValueError(f"Invalid desktop bootstrap input: {name}")
+        inputs = (*inputs, *bootstrap)
     for name in inputs:
         path = root / name
         if path.is_dir():

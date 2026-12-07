@@ -52,6 +52,46 @@ export function visibleUserText(text: string): string {
   return readOrchestrationPrompt(text)?.text ?? text;
 }
 
+export interface AssignmentDetailItem {
+  order: number;
+  name: string;
+  agentId: string;
+  duty?: string;
+}
+
+/** Structured view of the generated assignment block. Returns an empty list for
+ * ordinary text so callers keep their raw fallback. */
+export function parseAssignmentDetails(
+  details: string,
+): AssignmentDetailItem[] {
+  const lines = details.split("\n");
+  const items: AssignmentDetailItem[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = /^(\d+)\. @(.+?)（agent_id: ([A-Za-z0-9_.-]+)）$/.exec(
+      lines[index],
+    );
+    if (!match) continue;
+    const duty: string[] = [];
+    for (let next = index + 1; next < lines.length; next += 1) {
+      if (/^\d+\. @/.test(lines[next])) break;
+      const dutyLine = /^ {3}分工：(.*)$/.exec(lines[next]);
+      if (dutyLine) {
+        duty.push(dutyLine[1]);
+        continue;
+      }
+      if (!duty.length || !lines[next].startsWith("   ")) break;
+      duty.push(lines[next].slice(3));
+    }
+    items.push({
+      order: Number(match[1]),
+      name: match[2],
+      agentId: match[3],
+      ...(duty.length ? { duty: duty.join("\n") } : {}),
+    });
+  }
+  return items;
+}
+
 export function visibleUserContent(content: unknown): string {
   if (typeof content === "string") return visibleUserText(content);
   if (!Array.isArray(content)) return "";

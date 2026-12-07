@@ -63,6 +63,7 @@ import {
   DEFAULT_PAGE_STYLE,
   type PageStyle,
 } from "../utils/pageStyle";
+import { useNavigationPreferences } from "../hooks/useNavigationPreferences";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { PlatformAccount } from "../features/platform-access/PlatformAccess";
 
@@ -225,6 +226,7 @@ export default function SidebarSettingsPanel({
 }: SidebarSettingsPanelProps) {
   const { t, i18n } = useTranslation();
   const compact = useIsMobile();
+  const { chat, sidebar } = useNavigationPreferences();
   const [panels, setPanels] = useState<
     Array<{ label: ReactNode; content: ReactNode }>
   >([]);
@@ -518,6 +520,28 @@ export default function SidebarSettingsPanel({
         icon={<MessageSquareText size={16} />}
         label={t("settingsCenter.chatDisplay", "Message display")}
         content={messageDisplayContent}
+      />
+      <FlyoutItem
+        icon={<BrainCircuit size={16} />}
+        label={chat.label}
+        content={
+          <ChoicePanel
+            choices={chat.options}
+            value={chat.value}
+            onChange={(value) => finishAction(() => chat.set(value))}
+          />
+        }
+      />
+      <FlyoutItem
+        icon={<ListCollapse size={16} />}
+        label={sidebar.label}
+        content={
+          <ChoicePanel
+            choices={sidebar.options}
+            value={sidebar.value}
+            onChange={(value) => finishAction(() => sidebar.set(value))}
+          />
+        }
       />
       <button
         type="button"

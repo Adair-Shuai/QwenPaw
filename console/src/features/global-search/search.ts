@@ -54,6 +54,7 @@ export function excerpt(text: string, query: string, length = 260): string {
 export async function searchWorkspace(options: {
   query: string;
   agentId: string;
+  chatId?: string;
   kind: SearchKind;
   archived: boolean;
   days: number;
@@ -99,6 +100,7 @@ export async function searchWorkspace(options: {
     .filter(
       (c) =>
         c.id &&
+        (!options.chatId || c.id === options.chatId) &&
         (options.archived || !(c.archived || c.archived_at)) &&
         // Some older servers ignore include_app_owned on the list endpoint.
         !(c.meta?.pawapp as { app_id?: string } | undefined)?.app_id &&
@@ -141,10 +143,12 @@ export async function searchWorkspace(options: {
   let batch = eligible.slice(0, options.limit);
   state.limited = state.limited || batch.length < eligible.length;
   publish();
+  const searchedMessages = new Set<string>();
   if (
     supportsMessageSearch &&
-    options.messageIndex &&
-    kind === "message" &&
+    (options.messageIndex || options.chatId) &&
+    !!query &&
+    (kind === "message" || (kind === "all" && !!options.chatId)) &&
     query.length <= 512 &&
     batch.length
   ) {
@@ -152,7 +156,6 @@ export async function searchWorkspace(options: {
     const missing = batch.filter(
       (chat) => !options.messageIndex?.get(agentId, chat),
     );
-    const handled = new Set<string>();
     for (let offset = 0; offset < missing.length; offset += 100) {
       if (signal.aborted) return;
       const chunk = missing.slice(offset, offset + 100);
@@ -194,19 +197,23 @@ export async function searchWorkspace(options: {
       state.limited ||= result.limited;
       const fallback = new Set(result.fallback_ids);
       for (const chat of chunk) {
-        if (!fallback.has(chat.id)) handled.add(chat.id);
+        if (!fallback.has(chat.id)) searchedMessages.add(chat.id);
       }
-      state.scanned += result.scanned;
+      if (kind === "message") state.scanned += result.scanned;
       publish();
     }
-    batch = batch.filter((chat) => !handled.has(chat.id));
+    if (kind === "message")
+      batch = batch.filter((chat) => !searchedMessages.has(chat.id));
   }
   let cursor = 0;
   await Promise.all(
     Array.from({ length: options.read ? 6 : 3 }, async () => {
       while (cursor < batch.length && !signal.aborted) {
         const chat = batch[cursor++];
-        if (kind === "all" || kind === "message") {
+        if (
+          !searchedMessages.has(chat.id) &&
+          (kind === "all" || kind === "message")
+        ) {
           try {
             let messages = options.messageIndex?.get(agentId, chat);
             if (!messages) {

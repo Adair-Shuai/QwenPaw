@@ -72,6 +72,12 @@ const SETTINGS_ITEMS: SettingsItem[] = [
     Icon: Globe,
   },
   {
+    routeId: "core.network",
+    labelKey: "network.title",
+    fallback: "Network proxy",
+    Icon: Globe,
+  },
+  {
     routeId: "core.security",
     labelKey: "nav.security",
     fallback: "Security",

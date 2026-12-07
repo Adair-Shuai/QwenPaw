@@ -6,7 +6,7 @@
   "author": "QwenPaw Team",
   "type": "general",
   "entry": {"backend": "plugin.py"},
-  "qwenpaw_version": {"min": "2.3.1"},
+  "qwenpaw_version": {"min": "2.3.1", "max": "3.0.0"},
   "sdk": {"version": "1.1", "capabilities": ["transcription", "resources"]},
   "dependencies": ["openai-whisper>=20231117", "torch"],
   "meta": {"dependency_install_timeout": 1800}

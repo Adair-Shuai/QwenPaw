@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import api from "../../../api";
 import type {
+  SandboxStatusResponse,
   ToolGuardConfig,
   ToolGuardRule,
 } from "../../../api/modules/security";
@@ -26,7 +27,10 @@ export function useToolGuard() {
   // skip the API call when nothing changed (avoids unnecessary 403s
   // and partial-save side-effects).
   const savedSandboxEnabledRef = useRef(false);
-  const [sandboxEffective, setSandboxEffective] = useState(true);
+  const [sandboxEffective, setSandboxEffective] = useState<boolean>();
+  const probeSequence = useRef(0);
+  const [sandboxPlatform, setSandboxPlatform] = useState("");
+  const [sandboxDetail, setSandboxDetail] = useState("");
   const [sandboxReason, setSandboxReason] = useState<string | null>(null);
 
   // ── Deny Paths Protection state ──────────────────────────────
@@ -53,21 +57,27 @@ export function useToolGuard() {
     }
   }, []);
 
-  // Wrapped setter: when the sandbox toggle changes, immediately re-fetch
-  // the effective status from the backend so the degradation warning
-  // (enabled but not effective due to non-admin) appears right away,
-  // rather than only after a full page reload.
+  // Preview the proposed setting against the capabilities of the running host.
   const handleSandboxToggle = useCallback(async (val: boolean) => {
+    const seq = ++probeSequence.current;
     setSandboxEnabled(val);
+    setSandboxEffective(undefined);
+    setSandboxReason(null);
+    setSandboxDetail("");
     try {
       // Pass the proposed value so the backend computes effective/reason
       // for the toggle target, not the current (unsaved) config value.
       const sandbox = await api.getSandbox(val);
+      if (seq !== probeSequence.current) return;
       setSandboxEffective(sandbox.effective);
       setSandboxReason(sandbox.reason);
-    } catch {
-      // Best-effort: if the fetch fails, keep the previous effective/reason.
-      // The save handler will surface any real errors.
+      setSandboxDetail(sandbox.detail || "");
+      setSandboxPlatform(sandbox.platform || "");
+    } catch (err) {
+      if (seq === probeSequence.current) {
+        setSandboxReason("probe_failed");
+        setSandboxDetail(err instanceof Error ? err.message : String(err));
+      }
     }
   }, []);
   const [loading, setLoading] = useState(true);
@@ -94,6 +104,8 @@ export function useToolGuard() {
       savedSandboxEnabledRef.current = sandbox.enabled;
       setSandboxEffective(sandbox.effective);
       setSandboxReason(sandbox.reason);
+      setSandboxDetail(sandbox.detail || "");
+      setSandboxPlatform(sandbox.platform || "");
       // Deny paths protection
       setDenyPathsActive(denyPaths.active);
       setDenyPathsProtectedPaths(denyPaths.protected_paths);
@@ -218,10 +230,21 @@ export function useToolGuard() {
     setEnabled,
     sandboxEnabled,
     savedSandboxEnabled: savedSandboxEnabledRef.current,
-    markSandboxSaved: useCallback(() => {
-      savedSandboxEnabledRef.current = sandboxEnabled;
-    }, [sandboxEnabled]),
+    markSandboxSaved: useCallback(
+      (status?: SandboxStatusResponse) => {
+        if (status && status.enabled === sandboxEnabled) {
+          setSandboxEffective(status.effective);
+          setSandboxReason(status.reason);
+          setSandboxDetail(status.detail || "");
+          setSandboxPlatform(status.platform || "");
+        }
+        savedSandboxEnabledRef.current = sandboxEnabled;
+      },
+      [sandboxEnabled],
+    ),
     setSandboxEnabled: handleSandboxToggle,
+    sandboxPlatform,
+    sandboxDetail,
     sandboxEffective,
     sandboxReason,
     // Deny paths protection

@@ -24,6 +24,10 @@ import {
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAgentStore } from "../../stores/agentStore";
+import {
+  useSessionListStore,
+  findSessionByReference,
+} from "../../stores/sessionListStore";
 import { getSessionIdFromPath } from "../../utils/sessionRoute";
 import { OPEN_SEARCH_EVENT } from "./SearchTrigger";
 import { findSearchMessage } from "./messageTarget";
@@ -71,6 +75,19 @@ export default function GlobalSearch() {
   const agents = useAgentStore((s) => s.agents);
   const navigate = useNavigate();
   const location = useLocation();
+  const routeChat = getSessionIdFromPath(location.pathname);
+  const session = useSessionListStore((state) =>
+    routeChat
+      ? findSessionByReference(
+          state.sessions,
+          routeChat,
+          state.resolvedRouteSession,
+        )
+      : undefined,
+  );
+  const [currentOnly, setCurrentOnly] = useState(false);
+  const currentChatId =
+    routeChat && (session?.realId || session?.id || routeChat);
   const [open, setOpen] = useState(false);
   const [agentId, setAgentId] = useState(selectedAgent);
   const [query, setQuery] = useState("");
@@ -142,7 +159,8 @@ export default function GlobalSearch() {
       () => {
         void searchWorkspace({
           query: trimmed,
-          agentId,
+          agentId: currentOnly && currentChatId ? selectedAgent : agentId,
+          chatId: currentOnly ? currentChatId : undefined,
           kind,
           archived,
           days,
@@ -167,7 +185,19 @@ export default function GlobalSearch() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [open, trimmed, agentId, kind, archived, days, limit, retry]);
+  }, [
+    open,
+    trimmed,
+    agentId,
+    kind,
+    archived,
+    days,
+    limit,
+    retry,
+    currentOnly,
+    currentChatId,
+    selectedAgent,
+  ]);
 
   const results = useMemo(
     () =>
@@ -232,9 +262,11 @@ export default function GlobalSearch() {
       target.scrollIntoView?.({ block: "center", behavior: "auto" });
       target.setAttribute("tabindex", "-1");
       target.focus({ preventScroll: true });
-      target.closest(
-        "[data-history-message-window], .qwenpaw-chat-anywhere-message-list-bubble-scroll",
-      )?.dispatchEvent(new Event("chat-history-navigated"));
+      target
+        .closest(
+          "[data-history-message-window], .qwenpaw-chat-anywhere-message-list-bubble-scroll",
+        )
+        ?.dispatchEvent(new Event("chat-history-navigated"));
       return true;
     };
     const observer = new MutationObserver(() => {
@@ -255,7 +287,11 @@ export default function GlobalSearch() {
       );
     const deadline = Date.now() + 60_000;
     const finish = () => {
-      if (!highlighted && Date.now() < deadline && getRoot()?.dataset.globalSearchLoadingMessage === id) {
+      if (
+        !highlighted &&
+        Date.now() < deadline &&
+        getRoot()?.dataset.globalSearchLoadingMessage === id
+      ) {
         timeout = setTimeout(finish, 1000);
         return;
       }
@@ -354,10 +390,19 @@ export default function GlobalSearch() {
         items={KINDS.map((key) => ({ key, label: t(`globalSearch.${key}`) }))}
       />
       <div className={styles.filters}>
+        {currentChatId && (
+          <Checkbox
+            checked={currentOnly}
+            onChange={(e) => setCurrentOnly(e.target.checked)}
+          >
+            {t("workspaceFix.currentChat")}
+          </Checkbox>
+        )}
         <Select
+          disabled={!!currentChatId && currentOnly}
           variant="borderless"
           aria-label={t("globalSearch.agent")}
-          value={agentId}
+          value={currentOnly && currentChatId ? selectedAgent : agentId}
           style={{ minWidth: 130, maxWidth: 220 }}
           onChange={setAgentId}
           options={(agents.some((a) => a.id === agentId)

@@ -1,0 +1,113 @@
+/**
+ * Minimax 界面样式（可选）。
+ *
+ * 只有在「设置中心 → UGSci 设置 → 界面样式」里选择 Minimax 之后，<html> 才会带上
+ * data-ugsci-style="minimax"，这里的规则才会生效。未选择时本文件不产生任何影响，
+ * 现有布局与样式保持原样。
+ *
+ * 令牌都带 !important：控制台的界面风格会把 --app-* 直接写进 <html> 的内联样式，
+ * 普通样式表覆盖不了内联值，只有 !important 才能让本样式真正生效。
+ *
+ * 调整方式：
+ *   1. 改下面的令牌即可整体换肤（表面、描边、文字、强调色、圆角、阴影）。
+ *   2. 组件级细化放在各自的 *.module.less 里，用
+ *      `:global(html[data-ugsci-style="minimax"])` 包住，保持默认样式不变。
+ *   3. 需要新增元素时，在组件里用 `useMinimaxStyle()` 决定是否渲染。
+ */
+
+/* ── 浅色令牌 ─────────────────────────────────────────────────────────── */
+html[data-ugsci-style="minimax"] {
+  /* 表面 */
+  --app-bg: #ffffff !important;
+  --app-shell-bg: #f9f9f9 !important;
+  --app-surface: #ffffff !important;
+  --app-surface-raised: #ffffff !important;
+  --app-surface-subtle: #f4f4f4 !important;
+  --app-surface-sunken: #f4f4f4 !important;
+  --app-glass: #ffffff !important;
+
+  /* 描边：1px 细线取代大部分阴影 */
+  --app-border: #eaeaea !important;
+  --app-border-subtle: #f0f0f0 !important;
+  --app-border-strong: #d9d9d9 !important;
+  --app-border-hover: #d9d9d9 !important;
+
+  /* 文字 */
+  --app-text: #0d0d0d !important;
+  --app-text-secondary: #5d5d5d !important;
+  --app-text-tertiary: #8e8e8e !important;
+  --app-text-quaternary: #b4b4b4 !important;
+
+  /* 强调色：只用于主操作、选中态与链接 */
+  --app-accent: #4d6bfe !important;
+  --app-accent-hover: #3d5ce8 !important;
+  --app-accent-text: #3a52d9 !important;
+  --app-accent-soft: rgb(77 107 254 / 10%) !important;
+  --app-nav-selected-bg: rgb(77 107 254 / 10%) !important;
+  --app-nav-selected-bg-hover: rgb(77 107 254 / 16%) !important;
+  --app-nav-selected-text: #3a52d9 !important;
+
+  /* 圆角与阴影 */
+  --app-radius: 10px !important;
+  --app-radius-card: 14px !important;
+  --app-radius-panel: 20px !important;
+  --app-shadow-sm: 0 1px 2px rgb(0 0 0 / 4%) !important;
+  --app-shadow-md: 0 4px 16px rgb(0 0 0 / 6%) !important;
+  --app-shadow-panel: 0 2px 6px rgb(0 0 0 / 3%), 0 24px 64px rgb(0 0 0 / 10%) !important;
+}
+
+/* ── 深色令牌 ─────────────────────────────────────────────────────────── */
+html.dark-mode[data-ugsci-style="minimax"] {
+  --app-bg: #212121 !important;
+  --app-shell-bg: #171717 !important;
+  --app-surface: #2a2a2a !important;
+  --app-surface-raised: #303030 !important;
+  --app-surface-subtle: #2f2f2f !important;
+  --app-surface-sunken: #2f2f2f !important;
+  --app-glass: #303030 !important;
+
+  --app-border: rgb(255 255 255 / 9%) !important;
+  --app-border-subtle: rgb(255 255 255 / 6%) !important;
+  --app-border-strong: rgb(255 255 255 / 18%) !important;
+  --app-border-hover: rgb(255 255 255 / 18%) !important;
+
+  --app-text: #ececec !important;
+  --app-text-secondary: #b4b4b4 !important;
+  --app-text-tertiary: #8a8a8a !important;
+  --app-text-quaternary: #6f6f6f !important;
+
+  --app-accent: #6b83ff !important;
+  --app-accent-hover: #8a9dff !important;
+  --app-accent-text: #8a9dff !important;
+  --app-accent-soft: rgb(107 131 255 / 18%) !important;
+  --app-nav-selected-bg: rgb(107 131 255 / 18%) !important;
+  --app-nav-selected-bg-hover: rgb(107 131 255 / 24%) !important;
+  --app-nav-selected-text: #8a9dff !important;
+
+  --app-shadow-sm: 0 1px 2px rgb(0 0 0 / 30%) !important;
+  --app-shadow-md: 0 4px 16px rgb(0 0 0 / 36%) !important;
+  --app-shadow-panel: 0 2px 6px rgb(0 0 0 / 12%), 0 24px 64px rgb(0 0 0 / 36%) !important;
+}
+
+/* ── 通用细化 ─────────────────────────────────────────────────────────── */
+/* 聊天正文与输入框保持同一套表面，避免出现色块拼接 */
+html[data-ugsci-style="minimax"] .qwenpaw-bubble-list-wrapper,
+html[data-ugsci-style="minimax"] .qwenpaw-chat-anywhere-input,
+html[data-ugsci-style="minimax"] .qwenpaw-chat-anywhere-message-list-welcome {
+  background: var(--app-surface);
+}
+
+/* 用户气泡：中性浅底，不与强调色抢注意力 */
+html[data-ugsci-style="minimax"] .qwenpaw-bubble-end .qwenpaw-bubble-content {
+  background: var(--app-surface-subtle);
+  border-radius: 16px;
+}
+
+/* 浮层去掉毛玻璃，统一用细线 + 轻阴影 */
+html[data-ugsci-style="minimax"] .ant-popover-inner,
+html[data-ugsci-style="minimax"] .ant-dropdown-menu,
+html[data-ugsci-style="minimax"] .ant-select-dropdown {
+  backdrop-filter: none;
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow-md);
+}

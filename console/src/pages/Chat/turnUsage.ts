@@ -10,6 +10,8 @@ import type { TurnUsageToken } from "./turnUsageStore";
 export const TURN_USAGE_META_KEY = "qwenpaw_turn_usage";
 
 export interface TurnUsage {
+  ttft_ms?: number;
+  output_tokens_per_second?: number;
   provider_id?: string;
   model_name?: string;
   prompt_tokens?: number;
@@ -456,6 +458,7 @@ export function wrapChatResponseUsageStream(
   chatRef: React.RefObject<IAgentScopeRuntimeWebUIRef | null>,
   turn?: TurnUsageToken,
   onSuccessfulCompletion?: () => void,
+  requestStarted?: number,
 ): Response {
   if (!response.body) return response;
 
@@ -465,7 +468,29 @@ export function wrapChatResponseUsageStream(
   let completedSuccessfully = false;
   const sessionBase = useTurnUsageStore.getState().snapshot?.usage;
 
+  let firstText: number | undefined;
+  let lastText: number | undefined;
   const publishUsage = (snapshot: TurnUsageSnapshot) => {
+    if (
+      snapshot.usage &&
+      requestStarted !== undefined &&
+      firstText !== undefined
+    ) {
+      const duration = (lastText ?? firstText) - firstText;
+      snapshot = {
+        ...snapshot,
+        usage: {
+          ...snapshot.usage,
+          ttft_ms: firstText - requestStarted,
+          ...(duration > 0 && snapshot.usage.completion_tokens
+            ? {
+                output_tokens_per_second:
+                  (snapshot.usage.completion_tokens * 1000) / duration,
+              }
+            : {}),
+        },
+      };
+    }
     const usage = snapshot.usage;
     const projected =
       usage && sessionBase
@@ -515,6 +540,7 @@ export function wrapChatResponseUsageStream(
         buffer += decoder.decode(chunk, { stream: true });
         const parsed = parseSseDataLines(buffer);
         buffer = parsed.rest;
+        const received = performance.now();
         for (const raw of parsed.events) {
           completedSuccessfully ||= isSuccessfulResponseTerminal(raw);
           const snap = snapshotFromSsePayload(raw);
@@ -527,6 +553,8 @@ export function wrapChatResponseUsageStream(
             const payload = JSON.parse(raw) as Record<string, unknown>;
             const text = extractTextFromSseEvent(payload);
             if (text) {
+              lastText = received;
+              firstText ??= lastText;
               streamingTokenCount += estimateTokensFromText(text);
               _state = {
                 estimatedTokens: streamingTokenCount,
@@ -542,6 +570,7 @@ export function wrapChatResponseUsageStream(
       flush() {
         buffer += decoder.decode();
         const parsed = parseSseDataLines(`${buffer}\n\n`);
+        const received = performance.now();
         for (const raw of parsed.events) {
           completedSuccessfully ||= isSuccessfulResponseTerminal(raw);
           const snap = snapshotFromSsePayload(raw);
@@ -553,6 +582,8 @@ export function wrapChatResponseUsageStream(
             const payload = JSON.parse(raw) as Record<string, unknown>;
             const text = extractTextFromSseEvent(payload);
             if (text) {
+              lastText = received;
+              firstText ??= lastText;
               streamingTokenCount += estimateTokensFromText(text);
             }
           } catch {

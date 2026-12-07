@@ -1,23 +1,22 @@
 name: FlowForge Plugin Release
 
 on:
-  push:
-    branches: [codex/flowforge-release-0.1.11]
-    paths:
-      - "plugins/bundle/flowforge/**"
-      - "scripts/pack/publish_flowforge.py"
-      - ".github/workflows/flowforge-release.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: oss-production-metadata
+  group: market-release-flowforge
   cancel-in-progress: false
+  queue: max
 
 jobs:
-  publish:
+  prepare:
+    outputs:
+      source: ${{ steps.candidate.outputs.source }}
+      index-sha: ${{ steps.candidate.outputs.index-sha }}
+      artifact-id: ${{ steps.candidate.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -59,6 +58,38 @@ jobs:
         run: python scripts/verify_update_regressions.py
       - name: Package FlowForge
         run: python scripts/pack/generate_plugin_metadata.py --plugins-root plugins --dist dist/flowforge --cdn-prefix /files/plugins --only flowforge
+      - name: Preserve verified candidate
+        id: candidate
+        uses: ./.github/actions/stage-market-candidate
+        with:
+          root: dist/flowforge
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: oss-production-metadata
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: ./.github/actions/restore-market-candidate
+        with:
+          root: dist/flowforge
+          artifact-id: ${{ needs.prepare.outputs.artifact-id }}
+          index-sha: ${{ needs.prepare.outputs.index-sha }}
+          plugin-id: flowforge
+        env:
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
       - name: Publish catalog and signed Windows and macOS updates
         env:
           OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}

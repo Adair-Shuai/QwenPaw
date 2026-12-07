@@ -25,6 +25,7 @@ const EXPECTED_ROUTES = [
   ["core.environments", "/environments"],
   ["core.offload-policy", "/offload-policy"],
   ["core.agent-config", "/agent-config"],
+  ["core.network", "/network"],
   ["core.security", "/security"],
   ["core.token-usage", "/token-usage"],
   ["core.agent-stats", "/agent-stats"],

@@ -50,6 +50,7 @@ import { Dropdown, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import FilePreview, { isPreviewable } from "./FilePreview";
 import { workspaceApi } from "../../api/modules/workspace";
+import { WorkspaceSaveConflict } from "../../api/workspaceErrors";
 import { useWorkspaceWatch } from "../../hooks/useWorkspaceWatch";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useAppMessage } from "../../hooks/useAppMessage";
@@ -253,6 +254,8 @@ export default function TabbedEditor({
   const tabViewportRef = useRef<HTMLDivElement | null>(null);
   const openFilesPanelRef = useRef<HTMLDivElement | null>(null);
   const openFilesButtonRef = useRef<HTMLButtonElement | null>(null);
+  const latestTabs = useRef(tabs);
+  latestTabs.current = tabs;
   const activeTabPathRef = useRef(activeTabPath);
   const activeDisplayPathRef = useRef(activeTabPath);
   const navigationRef = useRef(navigation);
@@ -710,10 +713,15 @@ export default function TabbedEditor({
       } else {
         await workspaceApi.saveCodeFile(activeTabPath, content);
       }
-      onTabDirtyChange(activeTabPath, false);
+      if (
+        latestTabs.current.find((tab) => tab.path === activeTabPath)
+          ?.content === content
+      )
+        onTabDirtyChange(activeTabPath, false);
       onFileSaved?.(activeTabPath);
-    } catch {
-      // ignore
+    } catch (error) {
+      if (!(error instanceof WorkspaceSaveConflict))
+        message.error(String(error));
     } finally {
       setSaving(false);
     }
@@ -1363,7 +1371,9 @@ export default function TabbedEditor({
       {/* ── Toolbar ────────────────────────────────────────────────────── */}
       <div className={styles.toolbar}>
         {hideTabBar && headerLeading}
-        <span className={styles.fileName}>{activeDisplayPath}</span>
+        <span className={styles.fileName} title={activeDisplayPath}>
+          {activeDisplayPath}
+        </span>
 
         <div className={styles.toolbarRight}>
           {activeDiff && (

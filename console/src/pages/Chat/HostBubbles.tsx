@@ -38,6 +38,10 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
+import { StoppedRequestContext } from "./hooks/useMessageEditResend";
+import { displayExpertRequest } from "./readOrchestrationPrompt";
+import { useContextSelector } from "use-context-selector";
+import { ChatAnywhereMessagesContext } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Context/ChatAnywhereMessagesContext";
 import VendorRequestCard from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/Request/Card";
 import AgentScopeRuntimeResponseBuilder from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/Response/Builder";
 import ResponseActions from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/Response/Actions";
@@ -409,6 +413,21 @@ function renderResponseMessageContent(item: IAgentScopeRuntimeMessage) {
   }
 }
 
+function StoppedRequestActions({ messageId }: { messageId?: string }) {
+  const request = useContextSelector(ChatAnywhereMessagesContext, (context) => {
+    const messages = context?.messages ?? [];
+    const at = messages.findIndex((item) => item.id === messageId);
+    const previous = messages[at - 1];
+    return previous?.role === "user"
+      ? previous.cards?.find(
+          (card) => card.code === "AgentScopeRuntimeRequestCard",
+        )?.data
+      : undefined;
+  });
+  const render = React.useContext(StoppedRequestContext);
+  return request && render ? render(displayExpertRequest(request)) : null;
+}
+
 function EmptyResponseFork({ data }: { data: IAgentScopeRuntimeResponse }) {
   const actions = useChatAnywhereOptions((options) => options.actions?.list);
   const action = actions?.find(
@@ -758,8 +777,12 @@ function DefaultHostResponseCard({
         )
       ) : null}
       {!hideActions ? (
-        canceledWithoutReply ? (
-          <EmptyResponseFork data={data} />
+        canceledWithoutReply ||
+        (data.status === "completed" && !data.output?.length && !data.error) ? (
+          <>
+            {isLast && <StoppedRequestActions messageId={messageId} />}
+            <EmptyResponseFork data={data} />
+          </>
         ) : (
           <ResponseActions data={data} messageId={messageId} isLast={isLast} />
         )
@@ -962,7 +985,15 @@ function SteerResponseCard(
             </React.Fragment>
           )}
           {actionSegment < 0 && index === emptyForkSegment ? (
-            <EmptyResponseFork data={props.data} />
+            <>
+              {props.isLast &&
+                ["canceled", "completed"].includes(props.data.status) &&
+                !props.data.error &&
+                !props.data.output?.length && (
+                  <StoppedRequestActions messageId={props.messageId} />
+                )}
+              <EmptyResponseFork data={props.data} />
+            </>
           ) : null}
         </React.Fragment>
       ))}

@@ -10,8 +10,12 @@ import { renderWithProviders } from "@/test/common_setup";
 import i18n, { i18nReady } from "@/i18n";
 import SettingsCenter from "@/pages/SettingsCenter";
 import DualSidebarNavigation from "@/layouts/DualSidebarNavigation";
-import { expertChatModePreference } from "@/utils/expertChatModePreference";
+import {
+  expertChatModePreference,
+  useExpertChatMode,
+} from "@/utils/expertChatModePreference";
 import { sidebarDensityPreference } from "@/utils/sidebarDensityPreference";
+import { ugsciStylePreference } from "@/utils/ugsciStylePreference";
 import { menuRegistry, routeRegistry } from "./registry/store";
 
 vi.mock("@/plugins/PluginContext", () => ({
@@ -49,6 +53,7 @@ describe.each([
     menuRegistry.__resetForTests();
     routeRegistry.__resetForTests();
     localStorage.clear();
+    ugsciStylePreference.set("default");
     unavailable = false;
     config = {
       enabled: true,
@@ -76,6 +81,7 @@ describe.each([
           React,
           expertChatMode: expertChatModePreference,
           sidebarDensity: sidebarDensityPreference,
+          ugsciStyle: ugsciStylePreference,
           antd: { ...antd, message: feedback },
           antdIcons: {},
           getApiUrl: (value: string) => `/api${value}`,
@@ -123,6 +129,8 @@ describe.each([
     await userEvent.click(screen.getByRole("button", { name: "UGSci 设置" }));
     expect(screen.getByRole("heading", { name: "UGSci 设置" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "GenUI" })).toBeVisible();
+    expect(screen.queryByRole("radio", { name: "专家会话" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "紧凑" })).toBeNull();
     const toggle = await screen.findByRole("switch", { name: "启用 GenUI" });
     expect(toggle).toBeChecked();
     expect(screen.getByTestId("location")).toHaveTextContent("/settings/ugsci");
@@ -153,19 +161,52 @@ describe.each([
     ).not.toBeChecked();
   });
 
-  it("switches expert chat navigation from packaged settings and restores classic mode", async () => {
-    await loadPlugin();
-    renderWithProviders(<SettingsCenter />, { initialEntries: ["/settings/ugsci"] });
+  it("switches expert chat navigation from General settings and restores classic mode", async () => {
+    function PreviewNavigation() {
+      return (
+        <output data-testid="preview-mode">
+          {useExpertChatMode("?previewLayout=experts") ? "experts" : "classic"}
+        </output>
+      );
+    }
+    renderWithProviders(
+      <>
+        <SettingsCenter />
+        <PreviewNavigation />
+      </>,
+      { initialEntries: ["/settings/general"] },
+    );
     await screen.findByRole("radio", { name: "专家会话" });
     expect(screen.getByRole("radio", { name: "经典布局" })).toBeChecked();
+    expect(screen.getByTestId("preview-mode")).toHaveTextContent("experts");
+    await userEvent.click(screen.getByText("经典布局"));
+    expect(screen.getByTestId("preview-mode")).toHaveTextContent("classic");
     await userEvent.click(screen.getByText("专家会话"));
     expect(expertChatModePreference.get()).toBe("experts");
+    expect(screen.getByTestId("preview-mode")).toHaveTextContent("experts");
     await userEvent.click(screen.getByText("经典布局"));
     expect(expertChatModePreference.get()).toBe("classic");
+    expect(screen.getByTestId("preview-mode")).toHaveTextContent("classic");
   });
 
-  it("changes sidebar density from packaged settings without remounting navigation", async () => {
+  it("switches the Minimax interface style from packaged settings and restores the default", async () => {
     await loadPlugin();
+    renderWithProviders(<SettingsCenter />, {
+      initialEntries: ["/settings/ugsci"],
+    });
+    await screen.findByRole("radio", { name: "现有样式" });
+    expect(screen.getByRole("radio", { name: "现有样式" })).toBeChecked();
+    expect(document.documentElement.dataset.ugsciStyle).toBeUndefined();
+    await userEvent.click(screen.getByText("Minimax"));
+    expect(ugsciStylePreference.get()).toBe("minimax");
+    expect(document.documentElement.dataset.ugsciStyle).toBe("minimax");
+    expect(localStorage.getItem("ugsci_interface_style")).toBe("minimax");
+    await userEvent.click(screen.getByText("现有样式"));
+    expect(ugsciStylePreference.get()).toBe("default");
+    expect(document.documentElement.dataset.ugsciStyle).toBeUndefined();
+  });
+
+  it("changes sidebar density from General settings without remounting navigation", async () => {
     const renderSettings = () =>
       renderWithProviders(
         <>
@@ -182,7 +223,7 @@ describe.each([
             {null}
           </DualSidebarNavigation>
         </>,
-        { initialEntries: ["/settings/ugsci"] },
+        { initialEntries: ["/settings/general"] },
       );
     const view = renderSettings();
     const navigation = screen.getByRole("navigation", {

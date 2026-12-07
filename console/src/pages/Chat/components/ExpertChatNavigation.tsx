@@ -1,12 +1,18 @@
-import { Button, Checkbox, Input, Modal, Select, Spin } from "antd";
+import { Button, Checkbox, Input, Modal, Select, Spin, Tooltip } from "antd";
 import {
+  ChevronRight,
+  CircleAlert,
   Clock3,
-  Pin,
   History,
   Menu,
   MessageSquare,
+  Pin,
   Plus,
   Search,
+  SearchX,
+  Users,
+  UsersRound,
+  X,
 } from "lucide-react";
 import {
   Fragment,
@@ -19,7 +25,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { getApiToken, isAuthStorageChange } from "../../../api/config";
 import type { AgentSummary } from "../../../api/types/agents";
-import { AgentStatusIndicator } from "../../../components/AgentStatusIndicator";
+import { resolveAgentStatus } from "../../../components/AgentStatusIndicator/status";
 import {
   createSearchRequestPool,
   searchWorkspace,
@@ -29,6 +35,7 @@ import { MessageSearchIndex } from "../../../features/global-search/messageSearc
 import { SESSION_LIST_REFRESH_EVENT } from "../../../stores/sessionListStore";
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
 import { isAgentAvailableInChat } from "../../../utils/agentVisibility";
+import { useMinimaxStyle } from "../../../utils/ugsciStylePreference";
 import { ExpertAvatar } from "./ExpertIdentity";
 import { AgentAvatar } from "../../../components/AgentAvatar";
 import {
@@ -38,6 +45,97 @@ import {
 import ExpertConclusions from "./ExpertConclusions";
 import styles from "./ExpertChatNavigation.module.less";
 
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Marks every occurrence of the search term inside a result excerpt. */
+function HighlightedText({ text, term }: { text: string; term: string }) {
+  const needle = term.trim();
+  if (!needle) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${escapeRegExp(needle)})`, "gi"));
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.toLocaleLowerCase() === needle.toLocaleLowerCase() ? (
+          <mark key={index}>{part}</mark>
+        ) : (
+          <Fragment key={index}>{part}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+/** A one-line presence label shared by the contacts directory and the picker. */
+function Presence({
+  agent,
+  compact = false,
+}: {
+  agent: AgentSummary;
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const status = resolveAgentStatus(agent.startup_status, agent.enabled);
+  const label = t(`agent.status.${status}`);
+  return (
+    <span
+      className={styles.presence}
+      data-status={status}
+      data-compact={compact || undefined}
+      title={label}
+    >
+      <i aria-hidden="true" />
+      {!compact && <span>{label}</span>}
+    </span>
+  );
+}
+
+function EmptyState({
+  icon,
+  title,
+  hint,
+  action,
+}: {
+  icon: ReactNode;
+  title: string;
+  hint?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={styles.empty} role="status">
+      <span className={styles.emptyIcon} aria-hidden="true">
+        {icon}
+      </span>
+      <strong>{title}</strong>
+      {hint && <small>{hint}</small>}
+      {action}
+    </div>
+  );
+}
+
+function ListHeading({
+  icon,
+  label,
+  count,
+}: {
+  icon: ReactNode;
+  label: string;
+  count: number;
+}) {
+  return (
+    <div className={styles.listHeading}>
+      <span className={styles.listHeadingLabel}>
+        {icon}
+        <span>{label}</span>
+      </span>
+      <span className={styles.count} aria-hidden="true">
+        {count}
+      </span>
+    </div>
+  );
+}
+
 export interface ExpertChatEntry {
   id: string;
   agentId: string;
@@ -46,6 +144,7 @@ export interface ExpertChatEntry {
   conversationId?: string;
   conversationTitle?: string;
   kind?: "group" | "direct";
+  members?: string[];
   historyKind?: "simulation" | "cron" | "subagent" | "channel";
   channel?: string;
   userId?: string;
@@ -101,7 +200,10 @@ function HistoryDisclosure({
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className={styles.historyDisclosure}>
-        {label} · {items.length}
+        <span>{label}</span>
+        <span className={styles.count} aria-hidden="true">
+          {items.length}
+        </span>
       </summary>
       {open && items.map(renderRow)}
     </details>
@@ -135,10 +237,12 @@ export default function ExpertChatNavigation({
   const latestRow = useRef(0);
   const [tab, setTab] = useState<Tab>("chats");
   const [query, setQuery] = useState("");
+  const minimax = useMinimaxStyle();
   const [expanded, setExpanded] = useState(false);
   const [dialog, setDialog] = useState<Dialog>();
   const [name, setName] = useState("");
   const [members, setMembers] = useState<string[]>([]);
+  const [memberQuery, setMemberQuery] = useState("");
   const [coordinator, setCoordinator] = useState(currentAgentId);
   const [saving, setSaving] = useState(false);
   const sending = useRef(false);
@@ -296,6 +400,7 @@ export default function ExpertChatNavigation({
       ++latestRow.current;
       setError("");
       setExpanded(false);
+      setMemberQuery("");
       clear();
     };
     const onStorage = (event: StorageEvent) => {
@@ -359,6 +464,7 @@ export default function ExpertChatNavigation({
     setCoordinator(currentAgentId);
     setName("");
     setMembers([]);
+    setMemberQuery("");
     setError("");
     setDialog(next);
   }
@@ -383,6 +489,7 @@ export default function ExpertChatNavigation({
       setDialog(undefined);
       setExpanded(false);
       setQuery("");
+      setMemberQuery("");
       resetSearch();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -406,9 +513,33 @@ export default function ExpertChatNavigation({
         },
       );
   }
+  function toggleMember(id: string, checked: boolean) {
+    setMembers((selected) =>
+      checked
+        ? selected.includes(id)
+          ? selected
+          : [...selected, id]
+        : selected.filter((member) => member !== id),
+    );
+  }
   const groupLabel = t("expertChat.newGroup", "New group");
   const topicLabel = t("expertChat.newTopic", "New topic");
   const navLabel = t("expertChat.nav", "Expert chats");
+  const selectedNames = members.map(contactName);
+  const suggestedName = selectedNames.length
+    ? t("expertChat.groupNameSuggestion", {
+        names: selectedNames.join(i18n.language.startsWith("zh") ? "、" : ", "),
+      })
+    : "";
+  const memberFilter = memberQuery.trim().toLocaleLowerCase();
+  const candidateContacts = contacts.filter(
+    (agent) =>
+      agent.id !== coordinator &&
+      (!memberFilter ||
+        contactName(agent.id).toLocaleLowerCase().includes(memberFilter) ||
+        agent.id.toLocaleLowerCase().includes(memberFilter) ||
+        agent.description?.toLocaleLowerCase().includes(memberFilter)),
+  );
   function taskRow(item: ExpertChatEntry) {
     return (
       <button
@@ -419,7 +550,9 @@ export default function ExpertChatNavigation({
         aria-current={item === selectedEntry ? "true" : undefined}
         onClick={() => openRow(() => onOpenSession(item))}
       >
-        <AgentAvatar id={item.agentId} size={24} />
+        <span className={styles.avatarSlot}>
+          <AgentAvatar id={item.agentId} size={34} />
+        </span>
         <span className={styles.rowText}>
           <strong>{item.title}</strong>
           <small>
@@ -438,41 +571,57 @@ export default function ExpertChatNavigation({
         type="button"
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
+        aria-label={navLabel}
       >
         <Menu size={17} />
         {navLabel}
       </button>
       <div className={styles.panel}>
         <div className={styles.heading}>
-          <strong>{navLabel}</strong>
-          <Button
-            size="small"
-            onClick={() => showDialog("group")}
-            disabled={!ready || saving}
-            icon={<Plus size={14} />}
-          >
-            {groupLabel}
-          </Button>
+          <div className={styles.titleBlock}>
+            <strong>{navLabel}</strong>
+            {contacts.length > 0 && (
+              <span className={styles.headingMeta}>
+                {t("expertChat.expertsCount", {
+                  count: contacts.length,
+                  defaultValue: "{{count}} experts",
+                })}
+              </span>
+            )}
+          </div>
+          <Tooltip title={groupLabel}>
+            <button
+              type="button"
+              className={styles.compose}
+              aria-label={groupLabel}
+              disabled={!ready || saving}
+              onClick={() => showDialog("group")}
+            >
+              <Plus size={18} />
+            </button>
+          </Tooltip>
         </div>
         <div className={styles.tabs}>
           {(
             [
-              ["chats", t("expertChat.chats", "Chats")],
-              ["history", t("expertChat.history", "History")],
-              ["contacts", t("expertChat.contacts", "Contacts")],
+              ["chats", t("expertChat.chats", "Chats"), MessageSquare],
+              ["history", t("expertChat.history", "History"), History],
+              ["contacts", t("expertChat.contacts", "Contacts"), Users],
             ] as const
-          ).map(([key, title]) => (
+          ).map(([key, title, Icon]) => (
             <button
               type="button"
               key={key}
               aria-pressed={tab === key}
+              aria-label={title}
               onClick={() => {
                 setTab(key);
                 setQuery("");
                 resetSearch();
               }}
             >
-              {title}
+              <Icon size={14} aria-hidden="true" />
+              <span>{title}</span>
             </button>
           ))}
         </div>
@@ -532,10 +681,16 @@ export default function ExpertChatNavigation({
             )}
           </div>
         )}
-        {loading && <Spin size="small" />}
+        {loading && (
+          <div className={styles.loading} role="status">
+            <Spin size="small" />
+            <span>{t("common.loading")}</span>
+          </div>
+        )}
         {loadError && (
-          <div role="alert">
-            {loadError}{" "}
+          <div className={styles.errorCard} role="alert">
+            <CircleAlert size={15} aria-hidden="true" />
+            <span>{loadError}</span>
             {onRetry && (
               <Button size="small" onClick={onRetry}>
                 {t("globalSearch.retry")}
@@ -543,12 +698,44 @@ export default function ExpertChatNavigation({
             )}
           </div>
         )}
-        {!dialog && error && <span role="alert">{error}</span>}
+        {!dialog && error && (
+          <div className={styles.inlineError} role="alert">
+            {error}
+          </div>
+        )}
         <div className={styles.list}>
-          {tab === "contacts" && visibleContacts.length > 0 && (
-            <div className={styles.listHeading}>
-              {t("expertChat.contacts", "Contacts")} · {visibleContacts.length}
-            </div>
+          {tab === "contacts" && (
+            <>
+              {contacts.length > 1 && (
+                <button
+                  type="button"
+                  className={styles.groupAction}
+                  disabled={!ready || saving}
+                  onClick={() => showDialog("group")}
+                >
+                  <span className={styles.groupActionIcon} aria-hidden="true">
+                    <UsersRound size={19} />
+                  </span>
+                  <span className={styles.groupActionText}>
+                    <strong>
+                      {t("expertChat.startGroup", "Start a group chat")}
+                    </strong>
+                    <small>
+                      {t(
+                        "expertChat.startGroupHint",
+                        "Bring several experts into one task",
+                      )}
+                    </small>
+                  </span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              )}
+              <ListHeading
+                icon={<Users size={12} aria-hidden="true" />}
+                label={t("expertChat.contacts", "Contacts")}
+                count={visibleContacts.length}
+              />
+            </>
           )}
           {tab === "contacts"
             ? visibleContacts.map((agent) => (
@@ -559,12 +746,17 @@ export default function ExpertChatNavigation({
                   title={agent.description}
                   onClick={() => openRow(() => onOpenContact(agent.id))}
                 >
-                  <ExpertAvatar id={agent.id} />
-                  <strong>{contactName(agent.id)}</strong>
-                  <AgentStatusIndicator
-                    status={agent.startup_status}
-                    enabled={agent.enabled}
-                  />
+                  <span className={styles.avatarSlot}>
+                    <ExpertAvatar id={agent.id} size={40} />
+                    <Presence agent={agent} compact />
+                  </span>
+                  <span className={styles.contactText}>
+                    <strong>{contactName(agent.id)}</strong>
+                    <small>
+                      {agent.description || t("expertChat.noDescription")}
+                    </small>
+                  </span>
+                  <Presence agent={agent} />
                 </button>
               ))
             : sections.map((section) => {
@@ -591,10 +783,11 @@ export default function ExpertChatNavigation({
                     : Clock3;
                 return (
                   <section key={section}>
-                    <div className={styles.listHeading}>
-                      <SectionIcon size={12} aria-hidden />
-                      {t("expertChat." + section)}
-                    </div>
+                    <ListHeading
+                      icon={<SectionIcon size={12} aria-hidden="true" />}
+                      label={t("expertChat." + section)}
+                      count={items.length}
+                    />
                     {items.map((item) => {
                       const owner =
                         item.conversationTitle || contactName(item.agentId);
@@ -621,10 +814,14 @@ export default function ExpertChatNavigation({
                               )
                             }
                           >
-                            <ExpertAvatar
-                              id={item.agentId}
-                              group={item.kind === "group"}
-                            />
+                            <span className={styles.avatarSlot}>
+                              <ExpertAvatar
+                                id={item.agentId}
+                                group={item.kind === "group"}
+                                members={item.members}
+                                size={42}
+                              />
+                            </span>
                             <span className={styles.rowText}>
                               <span className={styles.rowTop}>
                                 <strong>
@@ -664,6 +861,13 @@ export default function ExpertChatNavigation({
                   </section>
                 );
               })}
+          {tab === "history" && hits.length > 0 && (
+            <ListHeading
+              icon={<MessageSquare size={12} aria-hidden="true" />}
+              label={t("expertChat.messageResults", "Message results")}
+              count={hits.length}
+            />
+          )}
           {tab === "history" &&
             hits.map((hit) => (
               <button
@@ -681,9 +885,17 @@ export default function ExpertChatNavigation({
                   )
                 }
               >
-                <MessageSquare size={16} />
-                <span>
-                  <strong>{hit.title}</strong>
+                <span className={styles.avatarSlot}>
+                  <AgentAvatar id={hit.agentId} size={36} />
+                </span>
+                <span className={styles.rowText}>
+                  <strong>
+                    {minimax ? (
+                      <HighlightedText text={hit.title} term={query} />
+                    ) : (
+                      hit.title
+                    )}
+                  </strong>
                   <small>
                     {contactName(hit.agentId)} · {hit.chatName}
                   </small>
@@ -691,28 +903,83 @@ export default function ExpertChatNavigation({
               </button>
             ))}
           {partial && (
-            <small role="status">
+            <div className={styles.notice} role="status">
               {t(
                 "expertChat.partial",
                 "Showing results from the messages searched",
               )}
-            </small>
+            </div>
           )}
           {searched && !hits.length && (
-            <small role="status">
-              {t("expertChat.noMessages", "No matching messages")}
-            </small>
+            <EmptyState
+              icon={<SearchX size={20} />}
+              title={t("expertChat.noMessages", "No matching messages")}
+            />
           )}
           {!loading &&
             !scanning &&
             !searched &&
             !(tab === "contacts" ? visibleContacts.length : shown.length) && (
-              <small>{t("expertChat.empty", "No matching entries")}</small>
+              <EmptyState
+                icon={
+                  term ? (
+                    <SearchX size={20} />
+                  ) : tab === "contacts" ? (
+                    <Users size={20} />
+                  ) : tab === "history" ? (
+                    <History size={20} />
+                  ) : (
+                    <MessageSquare size={20} />
+                  )
+                }
+                title={
+                  term
+                    ? tab === "contacts"
+                      ? t("expertChat.noSearchContacts", "No matching contacts")
+                      : tab === "history"
+                      ? t("expertChat.noSearchHistory", "No matching history")
+                      : t("expertChat.noSearchChats", "No matching chats")
+                    : tab === "contacts"
+                    ? t("expertChat.emptyContacts", "No experts available")
+                    : tab === "history"
+                    ? t("expertChat.emptyHistory", "No history yet")
+                    : t("expertChat.emptyChats", "No conversations yet")
+                }
+                hint={
+                  term
+                    ? undefined
+                    : tab === "contacts"
+                    ? t(
+                        "expertChat.emptyContactsHint",
+                        "Enable an agent and it will appear in Contacts.",
+                      )
+                    : t(
+                        "expertChat.emptyChatsHint",
+                        "Open a contact or start an expert group chat.",
+                      )
+                }
+                action={
+                  !term && tab !== "contacts" ? (
+                    <button
+                      type="button"
+                      className={styles.emptyAction}
+                      disabled={!ready || saving}
+                      onClick={() => showDialog("group")}
+                    >
+                      <Plus size={14} />
+                      {t("expertChat.startGroup", "Start a group chat")}
+                    </button>
+                  ) : undefined
+                }
+              />
             )}
         </div>
       </div>
       <Modal
         open={!!dialog}
+        centered
+        width={560}
+        className={styles.dialog}
         title={dialog === "group" ? groupLabel : topicLabel}
         confirmLoading={saving}
         okButtonProps={{
@@ -725,29 +992,63 @@ export default function ExpertChatNavigation({
         }}
         onOk={() => void submit()}
       >
-        <label className={styles.formField}>
-          {dialog === "group"
-            ? t("expertChat.groupName", "Group name")
-            : t("expertChat.topicTitle", "Topic title")}
-          <Input
-            maxLength={128}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onPressEnter={(event) => {
-              if (!event.nativeEvent.isComposing) void submit();
-            }}
-          />
-        </label>
-        {dialog === "group" && (
-          <div className={styles.people}>
+        {dialog === "group" ? (
+          <>
+            <div className={styles.groupPreview}>
+              <ExpertAvatar
+                id={coordinator}
+                group={members.length > 0}
+                members={members}
+                size={52}
+              />
+              <div className={styles.groupPreviewText}>
+                <strong>
+                  {name.trim() ||
+                    suggestedName ||
+                    t("expertChat.newGroupFallback", "New expert group")}
+                </strong>
+                <small>
+                  {members.length
+                    ? t("expertChat.selectedMembers", {
+                        count: members.length,
+                        defaultValue: "{{count}} selected",
+                      })
+                    : t(
+                        "expertChat.newGroupHint",
+                        "Pick collaborators; the coordinator summarizes their results.",
+                      )}
+                </small>
+              </div>
+            </div>
             <label className={styles.formField}>
-              {t("expertChat.coordinator", "Coordinator")}
+              <span>{t("expertChat.groupName", "Group name")}</span>
+              <Input
+                maxLength={128}
+                aria-label={t("expertChat.groupName", "Group name")}
+                placeholder={
+                  suggestedName ||
+                  t("expertChat.groupNamePlaceholder", "Name this group")
+                }
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onPressEnter={(event) => {
+                  if (!event.nativeEvent.isComposing) void submit();
+                }}
+              />
+            </label>
+            <label className={styles.formField}>
+              <span>{t("expertChat.coordinator", "Coordinator")}</span>
               <Select
                 aria-label={t("expertChat.coordinator", "Coordinator")}
                 value={coordinator}
                 options={contacts.map((agent) => ({
                   value: agent.id,
-                  label: <span className={styles.memberChoice}><AgentAvatar id={agent.id} agent={agent} size={22} />{getAgentDisplayName(agent, t)}</span>,
+                  label: (
+                    <span className={styles.memberChoice}>
+                      <AgentAvatar id={agent.id} agent={agent} size={22} />
+                      {getAgentDisplayName(agent, t)}
+                    </span>
+                  ),
                 }))}
                 onChange={(id: string) => {
                   setCoordinator(id);
@@ -756,40 +1057,128 @@ export default function ExpertChatNavigation({
                   );
                 }}
               />
-            </label>
-            {contacts
-              .filter((a) => a.id !== coordinator)
-              .map((a) => (
-                <Checkbox
-                  key={a.id}
-                  checked={members.includes(a.id)}
-                  onChange={({ target }) =>
-                    setMembers((selected) =>
-                      target.checked
-                        ? [...selected, a.id]
-                        : selected.filter((id) => id !== a.id),
-                    )
-                  }
-                >
-                  <span className={styles.memberChoice}><AgentAvatar id={a.id} agent={a} size={22} />{getAgentDisplayName(a, t)}</span>
-                </Checkbox>
-              ))}
-            {!contacts.some((a) => a.id !== coordinator) && (
-              <small>
+              <small className={styles.fieldHint}>
                 {t(
-                  "expertChat.noMembers",
-                  "Enable another agent to create a group",
+                  "expertChat.coordinatorHint",
+                  "The coordinator summarizes each expert's result.",
                 )}
               </small>
-            )}
-          </div>
+            </label>
+            <div className={styles.memberPicker}>
+              <div className={styles.pickerHeader}>
+                <span>
+                  {t("expertChat.selectMembers", "Select collaborators")}
+                </span>
+                <span>
+                  {t("expertChat.selectedCount", {
+                    count: members.length,
+                    defaultValue: "{{count}} selected",
+                  })}
+                </span>
+              </div>
+              {members.length > 0 && (
+                <div className={styles.selectedStrip}>
+                  {members.map((id) => (
+                    <span className={styles.selectedChip} key={id}>
+                      <AgentAvatar id={id} size={18} />
+                      <span>{contactName(id)}</span>
+                      <button
+                        type="button"
+                        aria-label={t("expertChat.removeMember", {
+                          name: contactName(id),
+                          defaultValue: "Remove {{name}}",
+                        })}
+                        onClick={() => toggleMember(id, false)}
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <Input
+                allowClear
+                size="small"
+                className={styles.memberSearch}
+                prefix={<Search size={14} />}
+                aria-label={t("expertChat.searchMembers", "Search experts")}
+                placeholder={t("expertChat.searchMembers", "Search experts")}
+                value={memberQuery}
+                onChange={(e) => setMemberQuery(e.target.value)}
+              />
+              <div className={styles.memberGrid}>
+                {candidateContacts.map((agent) => (
+                  <Checkbox
+                    key={agent.id}
+                    className={[
+                      styles.memberTile,
+                      members.includes(agent.id)
+                        ? styles.memberTileSelected
+                        : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    checked={members.includes(agent.id)}
+                    onChange={({ target }) =>
+                      toggleMember(agent.id, target.checked)
+                    }
+                  >
+                    <span className={styles.memberTileBody}>
+                      <AgentAvatar id={agent.id} agent={agent} size={38} />
+                      <span className={styles.memberTileText}>
+                        <strong>{getAgentDisplayName(agent, t)}</strong>
+                        <small>
+                          {agent.description || t("expertChat.noDescription")}
+                        </small>
+                      </span>
+                    </span>
+                  </Checkbox>
+                ))}
+              </div>
+              {!contacts.some((a) => a.id !== coordinator) && (
+                <small className={styles.fieldHint}>
+                  {t(
+                    "expertChat.noMembers",
+                    "Enable another agent to create a group",
+                  )}
+                </small>
+              )}
+              {contacts.some((a) => a.id !== coordinator) &&
+                !candidateContacts.length && (
+                  <small className={styles.fieldHint}>
+                    {t("expertChat.noMemberMatch", "No matching experts")}
+                  </small>
+                )}
+            </div>
+          </>
+        ) : dialog === "topic" ? (
+          <>
+            <p className={styles.topicScope}>
+              <span>{t("expertChat.topicIn", "New topic in")}</span>
+              <strong>
+                {selectedEntry?.conversationTitle ||
+                  contactName(currentAgentId)}
+              </strong>
+            </p>
+            <label className={styles.formField}>
+              <span>{t("expertChat.topicTitle", "Topic title")}</span>
+              <Input
+                maxLength={128}
+                aria-label={t("expertChat.topicTitle", "Topic title")}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onPressEnter={(event) => {
+                  if (!event.nativeEvent.isComposing) void submit();
+                }}
+              />
+            </label>
+          </>
+        ) : null}
+        {error && (
+          <p className={styles.dialogError} role="alert">
+            {error}
+          </p>
         )}
-        {dialog === "topic" && (
-          <small>
-            {selectedEntry?.conversationTitle || contactName(currentAgentId)}
-          </small>
-        )}
-        {error && <p role="alert">{error}</p>}
       </Modal>
     </nav>
   );

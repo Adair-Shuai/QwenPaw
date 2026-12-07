@@ -21,12 +21,13 @@ router = APIRouter(prefix="/components", tags=["components"])
 async def check_component_updates():
     service = configured_service()
     if service is None:
-        return {"enabled": False, "updates": []}
+        return {"enabled": False, "updates": [], "deferred": False}
     try:
         updates = await asyncio.to_thread(service.check)
         return {
             "enabled": True,
             "updates": updates,
+            "deferred": service.last_check_deferred,
             "compatible_desktop_version": getattr(
                 service,
                 "compatible_desktop_version",

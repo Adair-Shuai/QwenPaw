@@ -266,15 +266,6 @@ export const BUILTIN_MENU: MenuItem[] = [
     order: 50,
   },
   {
-    id: "core.network",
-    location: "primary.settings",
-    parentId: "core.settings-group",
-    label: navLabel("nav.network"),
-    icon: SparkInternetLine,
-    route: "core.network",
-    order: 52,
-  },
-  {
     id: "core.offload-policy",
     location: "primary.settings",
     parentId: "core.settings-group",

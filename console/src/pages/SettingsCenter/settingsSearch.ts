@@ -465,6 +465,20 @@ export function settingsSearchTarget(
   }
   if (key === "models.manageModels") target.targetId = key;
   if (key === "models.apiKey") target.label = "API Key";
+  if (
+    [
+      "settingsCenter.chatNavigation",
+      "expertChat.nav",
+      "settingsCenter.classicLayout",
+    ].includes(key)
+  )
+    target.targetId = "settingsCenter.chatNavigation";
+  if (
+    ["settingsCenter.sidebarDensity", "settingsCenter.spacingCompact"].includes(
+      key,
+    )
+  )
+    target.targetId = "settingsCenter.sidebarDensity";
   if (group?.surface === "theme") target.targetId = key;
   if (
     [

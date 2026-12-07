@@ -45,3 +45,63 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+
+/* Minimax 样式：卡片化与新增信息仅在该样式下出现，默认布局不变。 */
+.statusDot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--app-status-idle);
+}
+.statusDot[data-status="reply"] {
+  background: var(--app-success);
+}
+.statusDot[data-status="failed"],
+.statusDot[data-status="provider"] {
+  background: var(--app-error);
+}
+.statusDot[data-status="interrupted"] {
+  background: var(--app-warning);
+}
+.badge {
+  padding: 1px 7px;
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  font-size: var(--app-font-caption);
+}
+.source {
+  font-size: var(--app-font-caption);
+  color: var(--app-text-tertiary);
+}
+.task {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  summary {
+    cursor: pointer;
+    font-size: var(--app-font-caption);
+    color: var(--app-text-secondary);
+  }
+  p {
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+    font-size: var(--app-font-secondary);
+    color: var(--app-text-secondary);
+  }
+}
+:global(html[data-ugsci-style="minimax"]) {
+  .reply {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius-card, 12px);
+    background: var(--app-surface);
+  }
+  .body,
+  .status {
+    margin: 6px 0 0;
+  }
+  .reply > button {
+    margin-left: 0;
+  }
+}

@@ -26,6 +26,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/common_setup";
 import { useLocation, useNavigate } from "react-router-dom";
 import { pickSelectedKey } from "./MainLayout/routeSelection";
+import { pawappApi, type PawAppInfo } from "../api/modules/pawapp";
 import en from "../locales/en.json";
 import zh from "../locales/zh.json";
 import type { PageStyle } from "../utils/pageStyle";
@@ -73,15 +74,22 @@ const mocks = vi.hoisted(() => ({
   interfaceStyle: "classic" as InterfaceStyle,
   pageStyle: "classic" as PageStyle,
 }));
-vi.mock("./useSidebarAppEntries", () => ({
-  useSidebarAppEntries: () => ({
-    entries: [
-      { key: "pawapp:notes", label: "Notes", path: "/apps/notes", icon: null },
-    ],
-  }),
+vi.mock("../api/modules/pawapp", () => ({
+  pawappApi: { list: vi.fn() },
 }));
 
-vi.mock("react-i18next", () => ({
+function installedApp(id: string, name: string, loaded = true): PawAppInfo {
+  return {
+    id,
+    name,
+    enabled: true,
+    loaded,
+    status: loaded ? "active" : "pending",
+  } as PawAppInfo;
+}
+
+vi.mock("react-i18next", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({
     t: (key: string, fallback?: string) =>
       key === "sidebar.dualSidebar.workflows"
@@ -596,6 +604,12 @@ describe("Sidebar", () => {
   });
 
   beforeEach(() => {
+    vi.mocked(pawappApi.list)
+      .mockReset()
+      .mockResolvedValue({
+        apps: [installedApp("notes", "Notes")],
+        total: 1,
+      });
     localStorage.removeItem("ugsci_navigation_dock_v1");
     mockMobileViewport(false);
     mocks.interfaceStyle = "classic";
@@ -1289,7 +1303,7 @@ describe("Sidebar", () => {
     ).toHaveAttribute("aria-current", "page");
   });
 
-  it("renders ordered custom apps and modules below More and follows their real routes", () => {
+  it("renders ordered custom apps and modules below More and follows their real routes", async () => {
     mocks.pageStyle = "dual-sidebar";
     mocks.sidebar.railItemIds = [
       "pawapp:notes",
@@ -1302,13 +1316,14 @@ describe("Sidebar", () => {
     const custom = within(rail).getByRole("group", {
       name: "Custom shortcuts",
     });
+    const notes = await within(custom).findByRole("button", { name: "Notes" });
     expect(
       within(custom)
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(["Notes", "Models"]);
     expect(custom.previousElementSibling?.tagName).toBe("HR");
-    fireEvent.click(within(custom).getByRole("button", { name: "Notes" }));
+    fireEvent.click(notes);
     expect(screen.getByTestId("probe-path")).toHaveTextContent("/apps/notes");
     expect(
       within(custom).getByRole("button", { name: "Notes" }),
@@ -1316,6 +1331,67 @@ describe("Sidebar", () => {
     fireEvent.click(within(custom).getByRole("button", { name: "Models" }));
     expect(screen.getByTestId("probe-path")).toHaveTextContent("/models");
     mocks.sidebar.railItemIds = [];
+  });
+
+  it("refreshes apps when More opens after startup and launches a newly available app", async () => {
+    mocks.pageStyle = "dual-sidebar";
+    const kanban = installedApp("agent-kanban", "Agent Kanban");
+    const project = installedApp("uproject", "UProject");
+    const storage = installedApp("storage-capacity", "Storage Capacity");
+    const pending = installedApp("pending", "Pending app", false);
+    const list = vi.mocked(pawappApi.list);
+    list.mockResolvedValueOnce({
+      apps: [kanban, { ...project, status: "pending", loaded: false }, pending],
+      total: 3,
+    });
+    list.mockResolvedValue({
+      apps: [kanban, project, storage, pending],
+      total: 4,
+    });
+    renderWithProviders(<RoutedSidebar />);
+    await act(async () => {});
+    expect(list).toHaveBeenCalledTimes(1);
+
+    const rail = screen.getByRole("navigation", { name: "Feature navigation" });
+    fireEvent.click(within(rail).getByRole("button", { name: "More" }));
+    const dialog = await screen.findByRole("dialog", { name: "More" });
+    const apps = within(dialog).getByRole("region", { name: "Apps" });
+    const openProject = await within(apps).findByRole("button", {
+      name: "UProject",
+    });
+    expect(
+      within(apps).getByRole("button", { name: "Agent Kanban" }),
+    ).toBeInTheDocument();
+    expect(
+      within(apps).getByRole("button", { name: "Storage Capacity" }),
+    ).toBeInTheDocument();
+    expect(
+      within(apps).queryByRole("button", { name: "Pending app" }),
+    ).toBeNull();
+    fireEvent.click(openProject);
+    expect(screen.getByTestId("probe-path")).toHaveTextContent(
+      "/apps/uproject",
+    );
+  });
+
+  it("retries a failed app list inside More without closing the menu", async () => {
+    mocks.pageStyle = "dual-sidebar";
+    vi.mocked(pawappApi.list)
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockRejectedValueOnce(new Error("unavailable"));
+    renderWithProviders(<RoutedSidebar />);
+    const rail = screen.getByRole("navigation", { name: "Feature navigation" });
+    const more = within(rail).getByRole("button", { name: "More" });
+    fireEvent.click(more);
+    const dialog = await screen.findByRole("dialog", { name: "More" });
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Unable to load apps.");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(
+      await within(dialog).findByRole("button", { name: "Notes" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(more).toHaveAttribute("aria-expanded", "true");
   });
 
   it("pins More entries and installed apps through the existing sidebar preference", async () => {
@@ -1329,7 +1405,7 @@ describe("Sidebar", () => {
     fireEvent.click(within(rail).getByRole("button", { name: "More" }));
     let dialog = await screen.findByRole("dialog", { name: "More" });
     expect(
-      within(dialog).getByRole("button", { name: "Notes" }),
+      await within(dialog).findByRole("button", { name: "Notes" }),
     ).toBeInTheDocument();
     const models = within(dialog).getByRole("button", { name: "Models" });
     const pin =

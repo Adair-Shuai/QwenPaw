@@ -33,6 +33,7 @@ export const SETTINGS_ROUTE_IDS = new Set<string>([
   "core.models",
   "core.skill-pool",
   "core.environments",
+  "core.network",
   "core.security",
   "core.offload-policy",
   "core.token-usage",

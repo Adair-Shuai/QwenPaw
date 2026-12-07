@@ -1,5 +1,6 @@
 import { Button, Popover } from "antd";
 import { AgentAvatar } from "../../../components/AgentAvatar";
+import { resolveAgentStatus } from "../../../components/AgentStatusIndicator/status";
 import { AtSign, ChevronDown, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { AgentSummary } from "../../../api/types";
@@ -12,25 +13,53 @@ import type { ExpertChatEntry } from "./ExpertChatNavigation";
 export function ExpertAvatar({
   id,
   group = false,
+  members = [],
+  size = 35,
 }: {
   id: string;
   group?: boolean;
+  members?: readonly string[];
+  size?: number;
 }) {
   if (!group)
     return (
-      <span className={styles.avatar}>
-        <AgentAvatar id={id} size={35} />
+      <span className={styles.avatar} style={{ width: size, height: size }}>
+        <AgentAvatar id={id} size={size} />
       </span>
     );
-  const maskImage = `url("${
-    import.meta.env.BASE_URL
-  }ugsci-mono/assistant/roles/team.svg")`;
-  return (
-    <span aria-hidden="true" className={styles.avatar} data-tone="group">
+  const people = [...new Set([id, ...members].filter(Boolean))];
+  if (people.length < 2) {
+    const maskImage = `url("${
+      import.meta.env.BASE_URL
+    }ugsci-mono/assistant/roles/team.svg")`;
+    return (
       <span
-        className={styles.roleMark}
-        style={{ maskImage, WebkitMaskImage: maskImage }}
-      />
+        aria-hidden="true"
+        className={styles.avatar}
+        data-tone="group"
+        style={{ width: size, height: size }}
+      >
+        <span
+          className={styles.roleMark}
+          style={{ maskImage, WebkitMaskImage: maskImage }}
+        />
+      </span>
+    );
+  }
+  const shown = people.slice(0, 4);
+  const inner = Math.max(10, Math.floor((size - 10) / 2));
+  return (
+    <span
+      aria-hidden="true"
+      className={styles.groupAvatar}
+      data-count={shown.length}
+      style={{ width: size, height: size }}
+    >
+      {shown.map((person) => (
+        <span className={styles.groupAvatarCell} key={person}>
+          <AgentAvatar id={person} size={inner} />
+        </span>
+      ))}
     </span>
   );
 }
@@ -54,7 +83,12 @@ export function ExpertHeading({
       className={styles.conversationHeading}
       data-expert-conversation-heading
     >
-      <ExpertAvatar id={owner} group={members.length > 0} />
+      <ExpertAvatar
+        id={owner}
+        group={members.length > 0}
+        members={members}
+        size={40}
+      />
       <div className={styles.headingText}>
         <strong title={title}>{title}</strong>
         <small>
@@ -92,13 +126,19 @@ export function ExpertMembers({
         <ul className={styles.memberList}>
           {[owner, ...members].map((id) => {
             const agent = agents.find((item) => item.id === id);
+            const status = resolveAgentStatus(
+              agent?.startup_status,
+              agent?.enabled,
+            );
             return (
               <li key={id}>
-                <ExpertAvatar id={id} />
+                <ExpertAvatar id={id} size={26} />
                 <span>{agent ? getAgentDisplayName(agent, t) : id}</span>
-                {id === owner && members.length > 0 && (
-                  <small>{t("expertChat.coordinator", "Coordinator")}</small>
-                )}
+                <small>
+                  {id === owner && members.length > 0
+                    ? t("expertChat.coordinator", "Coordinator")
+                    : t(`agent.status.${status}`)}
+                </small>
               </li>
             );
           })}
@@ -112,6 +152,11 @@ export function ExpertMembers({
         icon={<Users size={15} />}
       >
         <span className={styles.headerButtonLabel}>{label}</span>
+        {members.length > 0 && (
+          <span className={styles.memberCount} aria-hidden="true">
+            {members.length + 1}
+          </span>
+        )}
       </Button>
     </Popover>
   );

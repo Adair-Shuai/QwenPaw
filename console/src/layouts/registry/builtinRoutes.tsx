@@ -47,6 +47,7 @@ const OffloadPolicyPage = lazyImportWithRetry(
   "../../pages/Settings/OffloadPolicy",
 );
 const CommunityPage = lazyImportWithRetry("../../pages/Settings/Community");
+const NetworkPage = lazyImportWithRetry("../../pages/Settings/Network");
 const SecurityPage = lazyImportWithRetry("../../pages/Settings/Security");
 const TokenUsagePage = lazyImportWithRetry("../../pages/Settings/TokenUsage");
 const AgentStatsPage = lazyImportWithRetry("../../pages/Settings/AgentStats");
@@ -293,6 +294,19 @@ export const BUILTIN_ROUTES: Route[] = [
     path: "/agent-config",
     component: AgentConfigPage,
     meta: routeMeta("nav.agentConfig", "Configuration", "workspace", "agent"),
+  },
+  {
+    id: "core.network",
+    path: "/network",
+    component: NetworkPage,
+    meta: routeMeta(
+      "network.title",
+      "Network proxy",
+      "settings",
+      "global",
+      "standard",
+      "settings",
+    ),
   },
   {
     id: "core.security",

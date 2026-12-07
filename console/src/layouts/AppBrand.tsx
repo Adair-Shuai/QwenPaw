@@ -30,6 +30,7 @@ import {
   decideResumeComponentUpdates,
   hasResumeComponentUpdatesAfterCore,
   markResumeComponentUpdatesAfterCore,
+  RESUME_COMPONENT_UPDATES_MAX_RETRIES,
   RESUME_COMPONENT_UPDATES_RETRY_MS,
 } from "./updateResume";
 
@@ -132,10 +133,12 @@ export default function AppBrand({
     if (!onDesktop || !hasResumeComponentUpdatesAfterCore()) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
 
     const scheduleRetry = () => {
-      if (!cancelled)
-        timer = setTimeout(run, RESUME_COMPONENT_UPDATES_RETRY_MS);
+      if (cancelled || retries >= RESUME_COMPONENT_UPDATES_MAX_RETRIES) return;
+      timer = setTimeout(run, RESUME_COMPONENT_UPDATES_RETRY_MS * 2 ** retries);
+      retries += 1;
     };
     const run = () => {
       void refreshUpdates("components")
@@ -144,6 +147,7 @@ export default function AppBrand({
           const decision = decideResumeComponentUpdates({
             ok: true,
             componentsChecked: result.componentsChecked,
+            componentsDeferred: result.componentsDeferred,
             componentCount: result.componentCount,
           });
           if (decision === "retry") {
@@ -274,7 +278,9 @@ export default function AppBrand({
       else {
         setModalUpdate(null);
         setUpdateMarkdown("");
-        if (result.componentsDisabled) {
+        if (result.componentsDeferred) {
+          message.info(t("pluginManager.coreUpdateRequired"));
+        } else if (result.componentsDisabled) {
           message.info(t("sidebar.updateModal.componentsDisabled"));
         } else {
           message.success(t("sidebar.updateModal.upToDate"));

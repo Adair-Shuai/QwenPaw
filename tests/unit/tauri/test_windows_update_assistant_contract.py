@@ -2,7 +2,11 @@
 """Contracts for the visible Windows desktop update hand-off."""
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SOURCE = REPO_ROOT / "scripts" / "pack-tauri" / "windows_update_assistant.cs"
@@ -208,3 +212,68 @@ def test_assistant_checks_expanded_package_space_before_extraction() -> None:
     create = extract_body.index("Directory.CreateDirectory(destination)")
     extract = extract_body.index("entry.Open()")
     assert size < check < create < extract
+
+
+def test_compiled_assistant_accepts_deferred_setup_layout(tmp_path):
+    shell = shutil.which("powershell.exe")
+    if not shell:
+        pytest.skip("requires Windows .NET Framework")
+    exe = tmp_path / "assistant.exe"
+    subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(BUILD),
+            "-OutputPath",
+            str(exe),
+        ],
+        check=True,
+    )
+    script = tmp_path / "check.ps1"
+    script.write_text(
+        r"""
+param($exe, $workspace)
+$ErrorActionPreference = "Stop"
+$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+$type = $assembly.GetType("UGSciUpdateAssistant+UpdateForm", $true)
+$flags = [Reflection.BindingFlags]"NonPublic,Static"
+$read = $type.GetMethod("ReadTransaction", $flags)
+$guid = [guid]::NewGuid().ToString("N")
+$programs = [Environment]::GetFolderPath("ProgramFiles")
+$volume = [IO.Path]::GetPathRoot($programs)
+foreach ($parent in @($programs, $workspace, $volume)) {
+  $install = Join-Path $parent "UGSci"
+  $receipt = @{
+    schema_version = 2; stage = "prepared"; install_dir = $install
+    backup_dir = (Join-Path $parent ".ug-b-$guid")
+    staging_dir = (Join-Path $parent ".ug-i-$guid")
+    previous_uninstall_values = @(
+      @{ name="InstallLocation"; kind="String"; value=$install }
+    )
+  }
+  $path = Join-Path $workspace "install-transaction.json"
+  $receipt | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $path
+  $result = $read.Invoke($null, [object[]]@([string]$path))
+  if ($result.install_dir -ne $install) {
+    throw "Unexpected transaction target"
+  }
+}
+""",
+        encoding="utf-8-sig",
+    )
+    subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script),
+            str(exe),
+            str(tmp_path),
+        ],
+        check=True,
+    )

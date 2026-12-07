@@ -1,4 +1,47 @@
 {
+  "workspaceFix": {
+    "recreate": "Создать файл заново",
+    "changedAgain": "Файл снова изменён. Проверьте новую версию.",
+    "fileMissing": "Файл удалён с диска. Его можно создать заново из черновика.",
+    "conflict": "Файл {{path}} изменён на диске",
+    "compare": "Сравнить рядом",
+    "reload": "Сбросить черновик и перечитать",
+    "overwrite": "Перезаписать версию на диске",
+    "draftKept": "Черновик сохранён в редакторе. Сравните версии перед выбором.",
+    "draft": "Ваш черновик",
+    "disk": "Версия на диске",
+    "encoding": "Только чтение · кодировка не поддерживается",
+    "currentChat": "Только этот чат",
+    "queueHint": "Enter — новая строка, Ctrl/⌘+Enter — сохранить",
+    "sandboxHelp": "Проверьте поддержку изоляции на хосте и повторите проверку.",
+    "resend": "Отправить исходное сообщение снова",
+    "groupResend": "Все участники группы будут вызваны повторно.",
+    "appFailed": "Не удалось запустить приложение · {{reason}}",
+    "retryLoad": "Повторить активацию",
+    "tooLarge": "Размер превышает ограничение.",
+    "denied": "Нет разрешения на загрузку.",
+    "uploadFailed": "Ошибка загрузки (HTTP {{status}}).",
+    "networkError": "Соединение прервано. Проверьте сервер и повторите.",
+    "destination": "Загрузить в {{path}}",
+    "root": "Перейти в корень",
+    "testNetwork": "Проверить связь с PyPI",
+    "connected": "Сервер подключился к PyPI."
+  },
+  "network": {
+    "title": "Сетевой прокси",
+    "parent": "Настройки",
+    "proxyModeTitle": "Режим прокси",
+    "proxyModeDesc": "Выберите способ доступа сервера к внешним службам.",
+    "browserProxyAlertTitle": "Подключения сервера",
+    "browserProxyAlertDesc": "Браузер использует собственные настройки.",
+    "modeAuto": "Системный",
+    "modeDisabled": "Напрямую",
+    "modeCustom": "Вручную",
+    "noProxyHint": "Без прокси для {{hosts}}",
+    "saveSuccess": "Настройки прокси применены.",
+    "saveFailed": "Не удалось применить настройки прокси.",
+    "proxyUrlPlaceholder": "http://127.0.0.1:7890"
+  },
   "common": {
     "save": "Сохранить",
     "reset": "Сбросить",
@@ -3267,6 +3310,7 @@
   "sidebar": {
     "newVersion": "Доступна новая версия: v{{version}}, нажмите для обновления",
     "updateModal": {
+      "componentsDisabled": "Обновления компонентов отключены.",
       "title": "Доступна новая версия: v{{version}}",
       "viewReleases": "Открыть релизы",
       "installDesktopUpdate": "Обновить сейчас",
@@ -3321,6 +3365,13 @@
     }
   },
   "settingsCenter": {
+    "chatAndSidebar": "Чат и боковая панель",
+    "chatNavigation": "Навигация по чатам",
+    "classicLayout": "Классический вид",
+    "sidebarDensity": "Интервал боковой панели",
+    "spacingComfortable": "Свободный",
+    "spacingMedium": "Средний",
+    "spacingCompact": "Компактный",
     "backToApp": "Вернуться в приложение",
     "searchPlaceholder": "Поиск настроек",
     "noResults": "Подходящие настройки не найдены",
@@ -3642,6 +3693,7 @@
     "openingConversationShort": "Открываем…"
   },
   "security": {
+    "sandboxDegradedWarning": "Запрошенная песочница недоступна",
     "parent": "Настройки",
     "security": "Безопасность",
     "title": "Безопасность",

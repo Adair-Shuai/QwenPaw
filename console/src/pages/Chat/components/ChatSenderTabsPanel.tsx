@@ -10,6 +10,7 @@ import {
   Pause as SparkPauseLine,
   Play as SparkPlayFill,
   CircleStop as SparkStopCircleLine,
+  X,
 } from "lucide-react";
 import styles from "./ChatSenderTabsPanel.module.less";
 import {
@@ -39,6 +40,8 @@ interface ChatSenderTabsPanelProps {
   onEdit: (id: string, text: string) => void;
   onReorder: (items: QueueItem[]) => void;
   onInterruptAndSend: (item: QueueItem) => void;
+  onQuote?: (item: QueueItem) => void;
+  onSideSend?: (item: QueueItem) => void;
   onSteer?: (item: QueueItem) => void;
   steeringRunId?: string | null;
   steeringAgentId?: string;
@@ -55,6 +58,8 @@ export default function ChatSenderTabsPanel({
   onEdit,
   onReorder,
   onInterruptAndSend,
+  onQuote,
+  onSideSend,
   onSteer,
   steeringRunId,
   steeringAgentId,
@@ -74,7 +79,7 @@ export default function ChatSenderTabsPanel({
   );
   const [batchBusy, setBatchBusy] = useState(false);
   const [showFinished, setShowFinished] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsedOverride, setCollapsed] = useState<boolean>();
   const bodyId = useId();
 
   const sessionTasks = useMemo(
@@ -97,10 +102,11 @@ export default function ChatSenderTabsPanel({
   );
 
   const hasBg = sessionTasks.length > 0;
-  // Hide the queue temporarily; retain its panel and stored items for reuse.
   const hasQueue = MESSAGE_QUEUE_ENABLED && queueItems.length > 0;
   const hasRunningBg = runningTasks.length > 0;
   const isPausedOrError = runState === "paused" || runState === "error";
+  const collapsed = collapsedOverride ?? false;
+  const showQueuePreview = hasQueue && !hasBg && collapsed;
 
   const [activeTab, setActiveTab] = useState<TabKey>(() =>
     hasRunningBg ? "bg" : hasQueue ? "queue" : hasBg ? "bg" : "queue",
@@ -402,6 +408,8 @@ export default function ChatSenderTabsPanel({
   return (
     <div
       className={styles.panel}
+      data-expanded-queue={(activeTab === "queue" && !collapsed) || undefined}
+      data-composer-queue-preview={showQueuePreview || undefined}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -449,8 +457,33 @@ export default function ChatSenderTabsPanel({
               bgBadgeBg,
               bgBadgeColor,
             )}
+          {showQueuePreview && (
+            <ul className={styles.queuePreview}>
+              {queueItems.slice(0, 2).map((item) => {
+                const label =
+                  item.text.trim() ||
+                  item.attachments?.[0]?.name ||
+                  t("chat.composer.attach");
+                return (
+                  <li key={item.id} className={styles.queueChip}>
+                    <span title={label}>{label}</span>
+                    <button
+                      type="button"
+                      aria-label={t("chat.queue.delete")}
+                      disabled={
+                        item.status === "sending" || item.status === "steering"
+                      }
+                      onClick={() => onRemove(item.id)}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
-        {!collapsed && tabActions && (
+        {(!collapsed || showQueuePreview) && tabActions && (
           <div
             style={{
               display: "flex",
@@ -471,7 +504,7 @@ export default function ChatSenderTabsPanel({
           }
           aria-expanded={!collapsed}
           aria-controls={bodyId}
-          onClick={() => setCollapsed((value) => !value)}
+          onClick={() => setCollapsed(!collapsed)}
           style={{
             ...chipBtnStyle,
             marginLeft: "auto",
@@ -500,6 +533,8 @@ export default function ChatSenderTabsPanel({
               onEdit={onEdit}
               onReorder={onReorder}
               onInterruptAndSend={onInterruptAndSend}
+              onQuote={onQuote}
+              onSideSend={onSideSend}
               onSteer={onSteer}
               steeringRunId={steeringRunId}
               steeringAgentId={steeringAgentId}

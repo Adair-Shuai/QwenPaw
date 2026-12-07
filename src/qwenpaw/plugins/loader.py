@@ -4208,11 +4208,25 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         async with source_writers(plugin_id, paths):
             yield
 
+    def _check_confirmed_version(self, manifest, install_dir):
+        from packaging.version import Version
+
+        _, target = self._install_paths(manifest.id, install_dir)
+        if target.exists():
+            _, current = self._read_source_manifest(target)
+            if Version(current.version) > Version(manifest.version):
+                raise RuntimeError(
+                    f"DEPENDENCY_PLAN_STALE: {manifest.id} is already at "
+                    f"{current.version}, newer than approved "
+                    f"{manifest.version}.",
+                )
+
     async def install_plugin_files(
         self,
         source_path: Path,
         *,
         force: bool = False,
+        confirmed_update: bool = False,
         allow_install: bool = True,
         install_origin: Optional[Dict] = None,
         user_requested: bool = True,
@@ -4248,6 +4262,12 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     "Use --force to reinstall.",
                 )
             await self._recover_or_refuse_prepared_update(manifest.id)
+            if confirmed_update:
+                await asyncio.to_thread(
+                    self._check_confirmed_version,
+                    manifest,
+                    None,
+                )
             binding = await run_sync_io(
                 self.backend_resolver.resolve,
                 source_path,
@@ -4357,6 +4377,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         install_dir: Optional[Path] = None,
         *,
         force: bool = False,
+        confirmed_update: bool = False,
         wheels=(),
         interrupt_tasks: bool = False,
         before_force_unload: Optional[Any] = None,
@@ -4415,6 +4436,12 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 self.plugin_lifecycle(plugin_id, dependency_force=force),
             ):
                 await self._retry_plugin_recovery_unlocked(plugin_id)
+                if confirmed_update:
+                    await asyncio.to_thread(
+                        self._check_confirmed_version,
+                        manifest,
+                        install_dir,
+                    )
                 if force and plugin_id in self._loaded_plugins:
                     was_blocked = plugin_id in self.startup_blocked_plugins
                     report = None

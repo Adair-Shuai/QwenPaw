@@ -1,10 +1,11 @@
 .bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: 6px;
-  padding: 9px 12px 4px;
+  padding: 3px 8px;
   background: var(--app-surface);
-  border-inline: 1px solid var(--app-border);
+  border-inline-start: 2px solid var(--app-border);
 }
 .chip {
   display: inline-flex;
@@ -93,6 +94,36 @@
   justify-content: flex-end;
   gap: 6px;
   margin-bottom: 6px;
+}
+.assignmentList {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: assignment;
+  li {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 2px 8px;
+    counter-increment: assignment;
+    &::before {
+      content: counter(assignment);
+      grid-row: span 2;
+      color: var(--app-text-tertiary);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+.assignmentName {
+  color: var(--app-text);
+  font-weight: 500;
+}
+.assignmentDuty {
+  grid-column: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--app-text-secondary);
 }
 @media (pointer: coarse) {
   .chip button,

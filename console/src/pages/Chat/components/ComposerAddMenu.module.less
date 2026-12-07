@@ -1,3 +1,20 @@
+.controls {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 9px;
+  color: var(--app-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
 .trigger,
 .icon {
   display: inline-flex;
@@ -105,5 +122,14 @@
   .item {
     min-height: 44px;
     gap: 7px;
+  }
+}
+
+@media (max-width: 480px) {
+  .attachment {
+    justify-content: center;
+    > span {
+      display: none;
+    }
   }
 }

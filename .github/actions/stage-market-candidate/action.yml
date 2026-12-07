@@ -1,0 +1,34 @@
+name: Preserve verified market candidate
+description: Bind the prepared source, index and immutable archive artifact for publication.
+inputs:
+  root:
+    description: Directory containing the index and ZIPs
+    required: true
+outputs:
+  source:
+    description: Prepared source commit
+    value: ${{ steps.identity.outputs.source }}
+  index-sha:
+    description: SHA-256 of the verified index
+    value: ${{ steps.identity.outputs.index-sha }}
+  artifact-id:
+    description: Immutable workflow artifact ID
+    value: ${{ steps.archive.outputs.artifact-id }}
+runs:
+  using: composite
+  steps:
+    - id: identity
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: |
+        set -euo pipefail
+        echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        echo "index-sha=$(sha256sum "$ROOT/index.json" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+    - id: archive
+      uses: actions/upload-artifact@v4
+      with:
+        name: market-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ inputs.root }}
+        if-no-files-found: error
+        retention-days: 7

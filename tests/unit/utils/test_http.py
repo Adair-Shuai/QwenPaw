@@ -91,3 +91,39 @@ def test_is_loopback_url_keeps_non_loopback_targets(url: str) -> None:
 )
 def test_probe_host_for_bind_host(bind_host: str, expected: str) -> None:
     assert probe_host_for_bind_host(bind_host) == expected
+
+
+def test_proxy_mode_round_trip_preserves_original_bypass(monkeypatch):
+    from types import SimpleNamespace
+    from qwenpaw.utils import http
+
+    from qwenpaw.utils.http import _PROXY_ENV_KEYS
+
+    for key in (*_PROXY_ENV_KEYS, "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("ALL_PROXY", "http://original:80")
+    monkeypatch.setenv("NO_PROXY", "internal.test")
+    monkeypatch.setattr(http, "_original_proxy_env", None)
+    monkeypatch.setattr(http, "_network_config", None)
+    cfg = SimpleNamespace(
+        proxy_mode="custom",
+        custom_proxy_url="http://proxy:80",
+        no_proxy_hosts=["example.test"],
+    )
+    http.apply_network_config(cfg)
+    assert (
+        http.resolve_proxy_for_url("https://host.external")
+        == cfg.custom_proxy_url
+    )
+    for url in (
+        "https://internal.test",
+        "https://a.example.test",
+        "http://localhost",
+    ):
+        assert http.build_httpx_proxy_kwargs(url) == {"trust_env": False}
+    cfg.proxy_mode = "disabled"
+    http.apply_network_config(cfg)
+    assert "ALL_PROXY" not in http.os.environ
+    cfg.proxy_mode = "auto"
+    http.apply_network_config(cfg)
+    assert http.os.environ["ALL_PROXY"] == "http://original:80"

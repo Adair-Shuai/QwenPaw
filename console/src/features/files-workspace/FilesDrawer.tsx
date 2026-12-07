@@ -1,4 +1,11 @@
-import { ArrowLeft, PanelRight, MessageSquarePlus, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Maximize2,
+  Minimize2,
+  PanelRight,
+  MessageSquarePlus,
+  X,
+} from "lucide-react";
 import { Tooltip } from "antd";
 import {
   useCallback,
@@ -13,6 +20,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
 import { useAppMessage } from "../../hooks/useAppMessage";
+import { useMinimaxStyle } from "../../utils/ugsciStylePreference";
 import type { FilesDrawerEvent, FilesDrawerState, FileTarget } from "./types";
 import type { FilesWorkspaceScope } from "./filesWorkspaceScope";
 import { filesWorkspaceScopeKey } from "./filesWorkspaceScope";
@@ -178,6 +186,7 @@ function SessionFilesDrawer({
   };
 
   const drawerStyle = width > 0 ? { width: `${width}px` } : undefined;
+  const minimax = useMinimaxStyle();
   const panelActions = (
     <>
       {isFloating && (
@@ -236,7 +245,15 @@ function SessionFilesDrawer({
           aria-pressed={maximized}
           onClick={() => setMaximized((current) => !current)}
         >
-          <PanelRight size={16} />
+          {minimax ? (
+            maximized ? (
+              <Minimize2 size={16} />
+            ) : (
+              <Maximize2 size={16} />
+            )
+          ) : (
+            <PanelRight size={16} />
+          )}
         </button>
       </Tooltip>
       <Tooltip title={t("common.close")}>
@@ -285,6 +302,9 @@ function SessionFilesDrawer({
   return (
     <motion.aside
       ref={drawerRef}
+      data-file-preview={
+        state.kind === "preview" && !isFloating ? true : undefined
+      }
       data-presentation={isFloating ? "floating" : "docked"}
       className={`${styles.drawer} ${isFloating ? styles.drawerFloating : ""} ${
         isWorkspace ? styles.drawerWorkspace : styles.drawerPreview

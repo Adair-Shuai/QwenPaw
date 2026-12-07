@@ -361,7 +361,7 @@ export function usePluginManager() {
               : result.loaded;
           if (!active)
             throw new Error(
-              ("diagnostics" in result && result.diagnostics.join("\n")) ||
+              ("diagnostics" in result && result.diagnostics?.join("\n")) ||
                 t(failureKey),
             );
         } else {

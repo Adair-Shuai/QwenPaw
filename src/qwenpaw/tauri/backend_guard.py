@@ -55,7 +55,23 @@ class BackendInstance:
         """Publish only while holding the lifetime lock."""
         # Match the PEP 440 to SemVer mapping used by desktop packaging.
         # Packaging rejects epochs, local segments and non-triplet releases.
+        # Managed backend patches have their own version; the native supervisor
+        # compares this handshake to the selected directory component. The
+        # Python distribution version still describes the host API.
+        layer = Path(__file__).resolve().parents[2]
+        descriptor = layer / "component.json"
         release = Version(__version__)
+        if (
+            descriptor.is_file()
+            and (layer / ".ugsci-component.json").is_file()
+        ):
+            component = json.loads(descriptor.read_bytes())
+            if (
+                component.get("id") != "backend"
+                or component.get("install_scope") != "desktop-runtime"
+            ):
+                raise ValueError("Invalid managed backend descriptor")
+            release = Version(component["version"])
         version = f"{release.major}.{release.minor}.{release.micro}"
         labels = []
         if release.pre:

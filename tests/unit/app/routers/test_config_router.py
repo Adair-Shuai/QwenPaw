@@ -225,7 +225,7 @@ def test_channel_catalog_isolates_invalid_plugin_versions(
         manifest = json.loads(manifest_path.read_text())
         manifest.update(
             id=f"catalog-{name}",
-            qwenpaw_version={"min": "0.0.0"},
+            qwenpaw_version={"min": "0.0.0", "max": "999.0.0"},
         )
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         descriptor_path = source / "channel.json"
@@ -983,7 +983,7 @@ def test_get_sandbox_returns_enabled_effective_reason(client):
         ),
         patch(
             "qwenpaw.app.routers.config._sandbox_effective_status",
-            return_value=(True, None),
+            return_value=(True, None, None),
         ),
     ):
         response = client.get("/api/config/security/sandbox")
@@ -1007,7 +1007,7 @@ def test_get_sandbox_preview_with_enabled_param(client):
         ),
         patch(
             "qwenpaw.app.routers.config._sandbox_effective_status",
-            return_value=(False, None),
+            return_value=(False, None, None),
         ) as mock_status,
     ):
         response = client.get("/api/config/security/sandbox?enabled=false")
@@ -1037,7 +1037,7 @@ def test_put_sandbox_idempotent_same_value_no_save(client):
         ),
         patch(
             "qwenpaw.app.routers.config._sandbox_effective_status",
-            return_value=(True, "unelevated"),
+            return_value=(True, "unelevated", None),
         ),
         patch("qwenpaw.app.routers.config.mutate_config", mutate),
     ):
@@ -1068,7 +1068,7 @@ def test_put_sandbox_non_admin_enabling_saves_with_unelevated(client):
         ),
         patch(
             "qwenpaw.app.routers.config._sandbox_effective_status",
-            return_value=(True, "unelevated"),
+            return_value=(True, "unelevated", None),
         ),
         patch(
             "qwenpaw.app.routers.config.mutate_config",
@@ -1101,7 +1101,7 @@ def test_put_sandbox_admin_enabling_saves(client):
         ),
         patch(
             "qwenpaw.app.routers.config._sandbox_effective_status",
-            return_value=(True, None),
+            return_value=(True, None, None),
         ),
         patch(
             "qwenpaw.app.routers.config.mutate_config",
@@ -1118,3 +1118,82 @@ def test_put_sandbox_admin_enabling_saves(client):
     assert body["enabled"] is True
     assert body["effective"] is True
     assert calls == [fake_cfg]
+
+
+def test_sandbox_reports_probe_detail(client):
+    capability = SimpleNamespace(
+        supported=False,
+        reason="Landlock unavailable",
+    )
+    with patch(
+        "qwenpaw.sandbox.probe_sandbox_support",
+        return_value=capability,
+    ):
+        response = client.get("/api/config/security/sandbox?enabled=true")
+    assert response.status_code == 200
+    assert {k: v for k, v in response.json().items() if k != "platform"} == {
+        "enabled": True,
+        "effective": False,
+        "reason": "unsupported",
+        "detail": "Landlock unavailable",
+    }
+
+
+def test_network_save_applies_valid_policy_and_preserves_other_settings(
+    client,
+):
+    config = Config()
+    with (
+        patch(
+            "qwenpaw.app.routers.config.mutate_config",
+            side_effect=lambda update: update(config),
+        ),
+        patch("qwenpaw.utils.http.apply_network_config") as apply,
+        patch("qwenpaw.app.routers.config.load_config", return_value=config),
+    ):
+        url = "/api/config/network"
+        before = config.model_dump(exclude={"network"})
+        assert (
+            client.put(
+                url,
+                json={"proxy_mode": "custom", "custom_proxy_url": "broken"},
+            ).status_code
+            == 422
+        )
+        apply.assert_not_called()
+        saved = client.put(
+            url,
+            json={
+                "proxy_mode": "custom",
+                "custom_proxy_url": "http://localhost:8080",
+            },
+        )
+        assert saved.status_code == 200
+        assert client.get(url).json() == saved.json()
+        apply.assert_called_once_with(config.network)
+        assert config.model_dump(exclude={"network"}) == before
+
+
+def test_network_check_uses_saved_backend_transport(client):
+    import httpx
+
+    target = "https://pypi.org/simple/"
+    with (
+        patch(
+            "qwenpaw.utils.http.build_httpx_proxy_kwargs",
+            return_value={"trust_env": False},
+        ) as policy,
+        patch("httpx.AsyncClient") as factory,
+    ):
+        head = factory.return_value.__aenter__.return_value.head
+        head.return_value = httpx.Response(
+            200,
+            request=httpx.Request("HEAD", target),
+        )
+        assert client.post("/api/config/network/test").json() == {"ok": True}
+        policy.assert_called_once_with(target)
+        factory.assert_called_once_with(timeout=8, trust_env=False)
+        head.side_effect = httpx.ConnectTimeout("test")
+        response = client.post("/api/config/network/test")
+        assert response.status_code == 502
+        assert response.json()["detail"] == "ConnectTimeout"

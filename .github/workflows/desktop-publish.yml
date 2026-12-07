@@ -14,6 +14,13 @@ name: Desktop Publish (reusable)
 
 on:
   workflow_call:
+    secrets:
+      OSS_ENDPOINT:
+        required: false
+      OSS_ACCESS_KEY_ID:
+        required: false
+      OSS_ACCESS_KEY_SECRET:
+        required: false
     inputs:
       tag:
         description: "Target (draft) release tag to attach assets to"
@@ -233,6 +240,9 @@ jobs:
           python scripts/pack-tauri/build_windows_single_file.py --verify \
             --portable UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip \
             --exe UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-setup.exe
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target windows-x86_64 UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target macos-aarch64 "${mac_zips[0]}"
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target macos-aarch64 "${mac_updaters[0]}"
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_zips[0]}"
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_updaters[0]}"
 
@@ -291,6 +301,10 @@ jobs:
 
   # ── Publish files + updater metadata to OSS (skipped on dry_run) ───────────
   upload-oss:
+    concurrency:
+      group: desktop-immutable-artifacts
+      cancel-in-progress: false
+      queue: max
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     env:
@@ -417,6 +431,9 @@ jobs:
           python scripts/pack-tauri/build_windows_single_file.py --verify \
             --portable UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip \
             --exe UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-setup.exe
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target windows-x86_64 UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target macos-aarch64 "${mac_zips[0]}"
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target macos-aarch64 "${mac_updaters[0]}"
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_zips[0]}"
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_updaters[0]}"
 
@@ -493,14 +510,17 @@ jobs:
               local remote_dir
               remote_dir="$(mktemp -d)"
               local remote="${remote_dir}/$(basename "$file")"
-              if ossutil cp "$uri" "$remote" >/dev/null 2>&1; then
+              if stat_output=$(ossutil stat "$uri" 2>&1); then
+                ossutil cp "$uri" "$remote"
                 cmp --silent "$file" "$remote" || { echo "Immutable ${label} differs: $uri" >&2; exit 1; }
                 rm -rf "$remote_dir"
                 echo "Verified existing immutable ${label}"
                 return
+              elif ! grep -Eq '(^|[[:space:]])(ErrorCode|Code)[[:space:]]*[:=][[:space:]]*NoSuchKey\b' <<<"$stat_output"; then
+                echo "$stat_output" >&2; exit 1
               fi
               ossutil cp "$file" "$uri" --acl public-read \
-                --meta "Cache-Control:public, max-age=31536000, immutable"
+                --meta "x-oss-forbid-overwrite:true#Cache-Control:public, max-age=31536000, immutable"
               ossutil cp "$uri" "$remote"
               cmp --silent "$file" "$remote" || { echo "Remote ${label} verification failed: $uri" >&2; exit 1; }
               rm -rf "$remote_dir"
@@ -510,7 +530,8 @@ jobs:
               local remote_dir
               remote_dir="$(mktemp -d)"
               local remote="${remote_dir}/$(basename "$file")"
-              if ossutil cp "$uri" "$remote" >/dev/null 2>&1; then
+              if stat_output=$(ossutil stat "$uri" 2>&1); then
+                ossutil cp "$uri" "$remote"
                 if python -c 'import json,sys; from pathlib import Path; a=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")); b=json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")); a.pop("updated_at",None); b.pop("updated_at",None); raise SystemExit(0 if a == b else 1)' "$file" "$remote"; then
                   :
                 else
@@ -521,9 +542,11 @@ jobs:
                 rm -rf "$remote_dir"
                 echo "Verified existing immutable ${label} (timestamp-only difference allowed)"
                 return
+              elif ! grep -Eq '(^|[[:space:]])(ErrorCode|Code)[[:space:]]*[:=][[:space:]]*NoSuchKey\b' <<<"$stat_output"; then
+                echo "$stat_output" >&2; exit 1
               fi
               ossutil cp "$file" "$uri" --acl public-read \
-                --meta "Cache-Control:public, max-age=31536000, immutable"
+                --meta "x-oss-forbid-overwrite:true#Cache-Control:public, max-age=31536000, immutable"
               ossutil cp "$uri" "$remote"
               if python -c 'import json,sys; from pathlib import Path; a=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")); b=json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")); a.pop("updated_at",None); b.pop("updated_at",None); raise SystemExit(0 if a == b else 1)' "$file" "$remote"; then
                 :
@@ -602,18 +625,21 @@ jobs:
           updater_uri="oss://${OSS_BUCKET}/files/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.app.tar.gz"
           metadata_uri="oss://${OSS_BUCKET}/metadata/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.app.tar.gz.json"
           remote="${RUNNER_TEMP}/macos-updater-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.app.tar.gz"
-          if ossutil cp "$updater_uri" "$remote" >/dev/null 2>&1; then
+          if stat_output=$(ossutil stat "$updater_uri" 2>&1); then
+            ossutil cp "$updater_uri" "$remote"
             cmp --silent "$APP_TAR_GZ" "$remote" || {
               echo "Immutable macOS updater artifact differs: $updater_uri" >&2
               exit 1
             }
             rm -f "$remote"
             echo "Verified existing immutable macOS updater artifact"
+          elif ! grep -Eq '(^|[[:space:]])(ErrorCode|Code)[[:space:]]*[:=][[:space:]]*NoSuchKey\b' <<<"$stat_output"; then
+            echo "$stat_output" >&2; exit 1
           else
             ossutil cp "$APP_TAR_GZ" \
               "$updater_uri" \
               --acl public-read \
-              --meta "Cache-Control:public, max-age=31536000, immutable"
+              --meta "x-oss-forbid-overwrite:true#Cache-Control:public, max-age=31536000, immutable"
             ossutil cp "$updater_uri" "$remote"
             cmp --silent "$APP_TAR_GZ" "$remote" || {
               echo "Remote macOS updater verification failed: $updater_uri" >&2
@@ -623,13 +649,16 @@ jobs:
           fi
 
           metadata_tmp="${RUNNER_TEMP}/macos-updater-metadata-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
-          if ossutil cp "$metadata_uri" "$metadata_tmp" >/dev/null 2>&1; then
+          if stat_output=$(ossutil stat "$metadata_uri" 2>&1); then
+            ossutil cp "$metadata_uri" "$metadata_tmp"
             python -c 'import json,sys; from pathlib import Path; a=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")); b=json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")); a.pop("updated_at",None); b.pop("updated_at",None); raise SystemExit(0 if a == b else 1)' mac-tauri-updater-metadata.json "$metadata_tmp"
             echo "Verified existing immutable macOS updater metadata"
             rm -f "$metadata_tmp"
+          elif ! grep -Eq '(^|[[:space:]])(ErrorCode|Code)[[:space:]]*[:=][[:space:]]*NoSuchKey\b' <<<"$stat_output"; then
+            echo "$stat_output" >&2; exit 1
           else
             ossutil cp mac-tauri-updater-metadata.json "$metadata_uri" --acl public-read \
-              --meta "Cache-Control:public, max-age=31536000, immutable"
+              --meta "x-oss-forbid-overwrite:true#Cache-Control:public, max-age=31536000, immutable"
             ossutil cp "$metadata_uri" "$metadata_tmp"
             python -c 'import json,sys; from pathlib import Path; a=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")); b=json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")); a.pop("updated_at",None); b.pop("updated_at",None); raise SystemExit(0 if a == b else 1)' mac-tauri-updater-metadata.json "$metadata_tmp"
             rm -f "$metadata_tmp"

@@ -110,7 +110,9 @@ describe.each([
 
   it("searches available skill providers and only paginates providers with more results", async () => {
     let started!: () => void;
-    const firstSearch = new Promise<void>((resolve) => { started = resolve; });
+    const firstSearch = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     const fallback = fetchHost.getMockImplementation()!;
     const searches: {
       query: string;
@@ -176,8 +178,13 @@ describe.each([
     expect(searches).toEqual([
       expect.objectContaining({ query: "", provider_pages: { qwenpaw: 1 } }),
     ]);
-    const typedSearch = new Promise<void>((resolve) => { started = resolve; });
-    await userEvent.type(screen.getByPlaceholderText("搜索技能市场..."), "Python");
+    const typedSearch = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await userEvent.type(
+      screen.getByPlaceholderText("搜索技能市场..."),
+      "Python",
+    );
     await typedSearch;
     expect(await screen.findByText("Python 搜索技能")).toBeVisible();
     expect(screen.queryByText("默认来源技能")).not.toBeInTheDocument();
@@ -280,6 +287,8 @@ describe.each([
     const fallback = fetchHost.getMockImplementation()!;
     let status = "planned";
     let attempts = 0;
+    let finishInitialPoll: ((value: Response) => void) | undefined;
+    let firstPoll = true;
     const job = () => ({
       id: "a".repeat(64),
       name: "方法专家",
@@ -295,8 +304,15 @@ describe.each([
           skills: 2,
           download_bytes: 1024,
         });
-      if (url === "/expert-packages/installations")
+      if (url === "/expert-packages/installations") {
+        if (firstPoll) {
+          firstPoll = false;
+          return new Promise<Response>((resolve) => {
+            finishInitialPoll = resolve;
+          });
+        }
         return Response.json(status === "planned" ? [] : [job()]);
+      }
       if (
         url.startsWith("/expert-packages/installations/") &&
         init?.method === "POST"
@@ -334,6 +350,9 @@ describe.each([
     );
     await userEvent.click(screen.getByRole("button", { name: "安装专家包" }));
     expect(await screen.findByText("方法专家 · 安装失败")).toBeVisible();
+    expect(finishInitialPoll).toBeDefined();
+    await act(async () => finishInitialPoll!(Response.json([])));
+    expect(screen.getByText("方法专家 · 安装失败")).toBeVisible();
     expect(
       screen.queryByText("方法专家 · 基础能力已就绪"),
     ).not.toBeInTheDocument();
@@ -549,9 +568,33 @@ describe.each([
 
   it("blocks expert package creation when the signed installation plan is rejected", async () => {
     const fallback = fetchHost.getMockImplementation()!;
+    const manifest = "expert-packages/manifests/bad.json";
+    const jobId = "b".repeat(64);
+    let validSignature = false;
+    let submissions = 0;
     fetchHost.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url === "/expert-packages/plan")
-        return Response.json({ detail: "专家包签名校验失败" }, { status: 400 });
+      if (url === "/expert-packages/plan") {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          manifest_path: manifest,
+        });
+        return validSignature
+          ? Response.json({
+              id: jobId,
+              name: "待验证专家",
+              version: "1.0.0",
+              skills: 1,
+            })
+          : Response.json({ detail: "专家包签名校验失败" }, { status: 400 });
+      }
+      if (
+        url === `/expert-packages/installations/${jobId}` &&
+        init?.method === "POST"
+      ) {
+        submissions++;
+        return submissions === 1
+          ? new Response("安装服务暂时不可用", { status: 503 })
+          : Response.json({ id: jobId, name: "待验证专家", status: "queued" });
+      }
       return fallback(url, init);
     });
     await openMarket();
@@ -575,6 +618,18 @@ describe.each([
       expect(screen.getByText(/专家包签名校验失败/)).toBeVisible(),
     );
     expect(screen.getByRole("button", { name: "安装专家包" })).toBeDisabled();
+    expect(submissions).toBe(0);
+    validSignature = true;
+    await userEvent.click(
+      screen.getByRole("button", { name: "重新校验安装计划" }),
+    );
+    const installButton = screen.getByRole("button", { name: "安装专家包" });
+    await waitFor(() => expect(installButton).toBeEnabled());
+    await userEvent.click(installButton);
+    expect(await screen.findByText(/安装服务暂时不可用/)).toBeVisible();
+    await userEvent.click(installButton);
+    expect(await screen.findByText("待验证专家 · 等待安装")).toBeVisible();
+    expect(submissions).toBe(2);
     expect(
       fetchHost.mock.calls.some(
         ([url, init]) => url === "/agents" && init?.method === "POST",

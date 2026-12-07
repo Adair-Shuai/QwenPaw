@@ -301,12 +301,14 @@ describe("AppCenter update lifecycle", () => {
     renderWithProviders(<AppCenterPage />, {
       initialEntries: ["/apps?view=official"],
     });
-    const update = await screen.findByRole(
-      "button",
-      { name: "appCenter.update" },
+    const update = await waitFor(
+      () => {
+        const button = screen.getByRole("button", { name: "appCenter.update" });
+        expect(button).toBeEnabled();
+        return button;
+      },
       { timeout: 10000 },
     );
-    await waitFor(() => expect(update).toBeEnabled());
     fireEvent.click(update);
     await waitFor(() => expect(version).toBe("2.0.0"));
     fireEvent.click(screen.getByRole("tab", { name: /appCenter.myApps/ }));

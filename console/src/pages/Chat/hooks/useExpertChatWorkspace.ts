@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { chatApi } from "../../../api/modules/chat";
-import { getApiToken, getApiUrl, isAuthStorageChange } from "../../../api/config";
+import {
+  getApiToken,
+  getApiUrl,
+  isAuthStorageChange,
+} from "../../../api/config";
 import {
   listExpertChats,
   takeExpertDirectory,
@@ -210,7 +214,9 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
         consoleChat &&
         !!chat.user_id &&
         chat.session_id?.startsWith(handoffPrefix) &&
-        /^\d{13}:[a-f0-9]{8}$/.test(chat.session_id.slice(handoffPrefix.length));
+        /^\d{13}:[a-f0-9]{8}$/.test(
+          chat.session_id.slice(handoffPrefix.length),
+        );
       const ordinary = consoleChat && !legacyHandoff;
       const group = ordinary ? getGroup(chat.meta) : undefined;
       const historyKind = ordinary
@@ -225,6 +231,7 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
       return {
         agentId,
         group,
+        members: group?.members,
         historyKind,
         channel: chat.channel,
         userId: chat.user_id,
@@ -334,12 +341,21 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
           agent.id === id && agent.enabled && isAgentAvailableInChat(agent),
       ),
   );
-  const [continued, setContinued] = useState<{ visit: typeof visit; missing: string }>();
+  const [continued, setContinued] = useState<{
+    visit: typeof visit;
+    missing: string;
+  }>();
   const missing = JSON.stringify(unavailable);
-  const canContinue = unavailable.length > 0 && storedAgents?.some(
-    (agent) => agent.id === selectedAgent && agent.enabled && isAgentAvailableInChat(agent),
-  );
-  const continuing = canContinue && continued?.visit === visit && continued.missing === missing;
+  const canContinue =
+    unavailable.length > 0 &&
+    storedAgents?.some(
+      (agent) =>
+        agent.id === selectedAgent &&
+        agent.enabled &&
+        isAgentAvailableInChat(agent),
+    );
+  const continuing =
+    canContinue && continued?.visit === visit && continued.missing === missing;
   const ready =
     (!unavailable.length || !!continuing) &&
     (!enabled || !chatId || chatId === "new" || !!(registered || active));
@@ -379,7 +395,8 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
       entry.agentId === selectedAgent &&
       !entry.messageId &&
       !new URLSearchParams(search).has("searchMessage")
-    ) return;
+    )
+      return;
     const params = new URLSearchParams({ agent: entry.agentId });
     if (
       import.meta.env.DEV &&
@@ -538,9 +555,10 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
     activeGroupMemberIds: continuing
       ? activeGroupMemberIds.filter((id) => !unavailable.includes(id))
       : activeGroupMemberIds,
-    continueWithAvailable: canContinue && !continuing
-      ? () => setContinued({ visit, missing })
-      : undefined,
+    continueWithAvailable:
+      canContinue && !continuing
+        ? () => setContinued({ visit, missing })
+        : undefined,
     coordinatorOnly: unavailable.length === activeGroupMemberIds.length,
     navigationProps: {
       agents,

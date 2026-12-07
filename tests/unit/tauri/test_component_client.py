@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -121,7 +122,10 @@ def test_signed_manifest_pointer_prevents_json_signature_mismatch(tmp_path):
         separators=(",", ":"),
     ).encode()
 
+    calls = []
+
     def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
         if request.url.path.endswith("current.json"):
             return httpx.Response(200, content=pointer)
         if request.url.path.endswith("manifest-run-1.json"):
@@ -139,10 +143,53 @@ def test_signed_manifest_pointer_prevents_json_signature_mismatch(tmp_path):
     )
     cache = tmp_path / ("relocated-user-" * 6) / ("managed-cache-" * 6)
     downloader = ComponentClient(updater, cache, client=client)
-    assert (
-        downloader.fetch_manifest("https://oss.example/current.json")["target"]
-        == "windows-x86_64"
+    url = "https://oss.example/current.json"
+    peer = ComponentClient(updater, cache, client=client)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(lambda c: c.fetch_manifest(url), (downloader, peer)),
+        )
+    assert all(result["target"] == "windows-x86_64" for result in results)
+    assert calls.count("/current.json") == 2
+    assert calls.count("/manifest-run-1.json") == 1
+    assert calls.count("/manifest-run-1.json.sig") == 1
+    calls.clear()
+    assert downloader.fetch_manifest(url)["target"] == "windows-x86_64"
+    assert calls == ["/current.json"]
+    saved = (
+        downloader.cache_root
+        / "manifests"
+        / pointer_payload["manifest_sha256"]
     )
+    for damaged in ("manifest.json", "manifest.json.sig"):
+        (saved / damaged).write_bytes(b"damaged")
+        calls.clear()
+        assert downloader.fetch_manifest(url)["target"] == "windows-x86_64"
+        assert calls == [
+            "/current.json",
+            "/manifest-run-1.json",
+            "/manifest-run-1.json.sig",
+        ]
+    bad_pointer = json.loads(pointer)
+    bad_pointer["release_id"] = "unverified"
+    pointer = json.dumps(bad_pointer).encode()
+    with pytest.raises(ComponentUpdateError):
+        downloader.fetch_manifest(url)
+    bad_pointer["release_id"] = "run-1"
+    pointer = json.dumps(bad_pointer).encode()
+    updater.core_version = "0.9.0"
+    calls.clear()
+    deferred = ComponentClient(updater, tmp_path / "deferred", client=client)
+    for _ in range(2):
+        with pytest.raises(ComponentUpdateError) as error:
+            deferred.fetch_manifest(url)
+        assert error.value.reason == "core_below_minimum"
+    assert calls == [
+        "/current.json",
+        "/manifest-run-1.json",
+        "/manifest-run-1.json.sig",
+        "/current.json",
+    ]
     downloader.close()
 
 
@@ -238,6 +285,7 @@ def test_completed_artifact_cache_hit_uses_no_network(tmp_path):
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
     digest = hashlib.sha256(artifact).hexdigest()
@@ -269,6 +317,7 @@ def test_cache_prunes_orphan_part_and_old_manifests(
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda _request: httpx.Response(500),
@@ -302,6 +351,7 @@ def _p1_client(tmp_path, handler):
     return ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
 
@@ -351,6 +401,7 @@ def test_fresh_download_lease_still_blocks(tmp_path):
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda _r: httpx.Response(200, content=artifact),
@@ -382,6 +433,7 @@ def test_long_download_lease_with_fresh_part_is_not_reclaimed(tmp_path):
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda _r: httpx.Response(200, content=artifact),
@@ -420,6 +472,7 @@ def test_old_owner_cannot_delete_reclaimed_lease(tmp_path):
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda _r: httpx.Response(200, content=b"data"),
@@ -445,3 +498,23 @@ def test_old_owner_cannot_delete_reclaimed_lease(tmp_path):
     downloader._release_download_lease(lease, token_b)
     assert not lease.exists()
     downloader.close()
+
+
+def test_direct_download_requires_an_artifact_origin(tmp_path, monkeypatch):
+    monkeypatch.delenv("QWENPAW_COMPONENT_ALLOWED_HOSTS", raising=False)
+    updater = ComponentUpdater(
+        public_key_b64="",
+        managed_components=set(),
+        core_version="1.0.0",
+    )
+    downloader = ComponentClient(updater, tmp_path / "cache")
+    try:
+        with pytest.raises(ComponentUpdateError, match="not allowlisted"):
+            downloader.download_artifact(
+                "https://unconfigured.invalid/artifact.zip",
+                sha256="0" * 64,
+                size=0,
+                name="artifact.zip",
+            )
+    finally:
+        downloader.close()

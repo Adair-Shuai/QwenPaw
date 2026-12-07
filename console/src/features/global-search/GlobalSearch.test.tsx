@@ -37,9 +37,9 @@ function Location() {
     </output>
   );
 }
-function mount() {
+function mount(path = "/chat/draft") {
   return render(
-    <MemoryRouter initialEntries={["/chat/draft"]}>
+    <MemoryRouter initialEntries={[path]}>
       <textarea aria-label="draft" defaultValue="Keep my draft" />
       <SearchTrigger />
       <GlobalSearch />
@@ -237,16 +237,27 @@ it("reports a stalled exact-message lookup once", async () => {
   const info = vi.spyOn(message, "info");
   try {
     render(
-      <MemoryRouter initialEntries={["/chat/chat-a?agent=expert-a&searchMessage=stalled"]}>
-        <div data-global-search-chat="chat-a" data-global-search-agent="expert-a"
-          data-global-search-loading-message="stalled" />
+      <MemoryRouter
+        initialEntries={["/chat/chat-a?agent=expert-a&searchMessage=stalled"]}
+      >
+        <div
+          data-global-search-chat="chat-a"
+          data-global-search-agent="expert-a"
+          data-global-search-loading-message="stalled"
+        />
         <GlobalSearch />
       </MemoryRouter>,
     );
-    act(() => { vi.advanceTimersByTime(12_000); });
+    act(() => {
+      vi.advanceTimersByTime(12_000);
+    });
     expect(info).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(60_000); });
-    expect(info).toHaveBeenCalledExactlyOnceWith("globalSearch.locateUnavailable");
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      "globalSearch.locateUnavailable",
+    );
   } finally {
     info.mockRestore();
     vi.useRealTimers();
@@ -336,5 +347,57 @@ it("filters delivery results and exposes a recoverable list error in the mounted
   expect(mocked).toHaveBeenLastCalledWith(
     "/chats?include_app_owned=false",
     expect.anything(),
+  );
+});
+
+it("scopes message search to the active chat before reading histories", async () => {
+  mocked.mockImplementation(async (path, options) => {
+    if (path.startsWith("/chats?")) {
+      options?.onResponseHeaders?.(
+        new Headers({ "X-QwenPaw-Message-Search": "1" }),
+      );
+      return [chat, { ...chat, id: "other-chat" }];
+    }
+    if (path === "/chats/search/messages")
+      return {
+        hits: [],
+        fallback_ids: [],
+        scanned: 1,
+        failed: 0,
+        limited: false,
+      };
+    return { messages: [], turns: [] };
+  });
+  mount("/chat/chat-a");
+  fireEvent.click(screen.getByRole("button", { name: "globalSearch.title" }));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "workspaceFix.currentChat" }),
+  );
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "globalSearch.placeholder" }),
+    { target: { value: "evidence" } },
+  );
+  await waitFor(() =>
+    expect(
+      mocked.mock.calls.some(
+        ([path, opts]) =>
+          path === "/chats/search/messages" &&
+          JSON.stringify(JSON.parse(String(opts?.body)).chat_ids) ===
+            '["chat-a"]',
+      ),
+    ).toBe(true),
+  );
+  const indexedCalls = () =>
+    mocked.mock.calls.filter(([path]) => path === "/chats/search/messages");
+  const allTabCount = indexedCalls().length;
+  fireEvent.click(screen.getByRole("tab", { name: "globalSearch.message" }));
+  await waitFor(() =>
+    expect(indexedCalls().length).toBeGreaterThan(allTabCount),
+  );
+  for (const [, options] of indexedCalls()) {
+    expect(JSON.parse(String(options?.body)).chat_ids).toEqual(["chat-a"]);
+  }
+  expect(mocked.mock.calls.some(([path]) => path.includes("/other-chat"))).toBe(
+    false,
   );
 });

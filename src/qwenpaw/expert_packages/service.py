@@ -263,9 +263,10 @@ class ExpertInstallService:
             return await self.repair(job_id)
         if state["status"] == "repair_required":
             raise ValueError(state["error"])
-        if job_id in self.tasks or (
-            state["status"] == "ready"
-            and (state.get("runtime_verified") or self.on_ready is None)
+        if job_id in self.tasks or state["status"] in ACTIVE:
+            return state
+        if state["status"] == "ready" and (
+            state.get("runtime_verified") or self.on_ready is None
         ):
             return state
         (self.path(job_id) / "cancel.json").unlink(missing_ok=True)
@@ -281,7 +282,7 @@ class ExpertInstallService:
         if self.closing:
             raise ValueError("服务正在停止，请稍后重试")
         state = self.status(job_id)
-        if job_id in self.tasks:
+        if job_id in self.tasks or state["status"] in ACTIVE:
             return state
         if self.on_repair is None:
             raise ValueError("当前宿主无法安全维护专家，请更新宿主")
@@ -289,11 +290,16 @@ class ExpertInstallService:
             raise ValueError("请先完成专家安装")
         # Fail before preparing anything when the expert is still active.
         async with self.on_repair(state["agent_id"]):
-            pass
-        (self.path(job_id) / "cancel.json").unlink(missing_ok=True)
-        task = asyncio.create_task(repair_environment(self, job_id))
-        self.tasks[job_id] = task
-        task.add_done_callback(lambda _: self.tasks.pop(job_id, None))
+            # Another request or shutdown can win while the guard is pending.
+            if self.closing:
+                raise ValueError("服务正在停止，请稍后重试")
+            state = self.status(job_id)
+            if job_id in self.tasks or state["status"] in ACTIVE:
+                return state
+            (self.path(job_id) / "cancel.json").unlink(missing_ok=True)
+            task = asyncio.create_task(repair_environment(self, job_id))
+            self.tasks[job_id] = task
+            task.add_done_callback(lambda _: self.tasks.pop(job_id, None))
         await asyncio.sleep(0)
         return self.status(job_id)
 

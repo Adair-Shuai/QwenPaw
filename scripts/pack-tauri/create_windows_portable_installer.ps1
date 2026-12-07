@@ -450,7 +450,7 @@ $verifiedPackage = Test-PackageIntegrity
 Complete-InstallerPhase "Verifying package"
 
 $transactionParent = if (
-  (Test-CurrentProcessElevated) -and $installRoot -match '^[A-Za-z]:\\$'
+  -not $DeferredCommit -and (Test-CurrentProcessElevated) -and $installRoot -match '^[A-Za-z]:\\$'
 ) {
   $installRoot
 } else {

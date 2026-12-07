@@ -62,6 +62,12 @@ export interface QueueItem {
   quote?: QueueQuote;
   /** Agent ID captured at enqueue time to prevent cross-agent delivery */
   agentId?: string;
+  sideDestination?: {
+    id: string;
+    session_id: string;
+    channel: string;
+    user_id: string;
+  };
   /** Backend session_id captured at enqueue time so background sender uses
    *  the correct session even after agent switch clears the session list. */
   backendSessionId?: string;
@@ -597,6 +603,7 @@ interface MessageQueueStore {
     id: string,
     status: QueueItemStatus,
     errorMessage?: string,
+    sideDestination?: QueueItem["sideDestination"],
   ) => void;
   /** Claim a pending item under the caller's per-session send lock. */
   beginSteering: (sessionId: string, id: string, runId: string) => boolean;
@@ -894,6 +901,7 @@ export const useMessageQueueStore = create<MessageQueueStore>((set, get) => ({
     id: string,
     status: QueueItemStatus,
     errorMessage?: string,
+    sideDestination?: QueueItem["sideDestination"],
   ) => {
     set((state) => {
       const current = preserveStoredSteering(
@@ -909,6 +917,7 @@ export const useMessageQueueStore = create<MessageQueueStore>((set, get) => ({
               ...it,
               status,
               errorMessage,
+              ...(sideDestination ? { sideDestination } : {}),
               retryCount: it.retryCount + (status === "failed" ? 1 : 0),
             }
           : it,

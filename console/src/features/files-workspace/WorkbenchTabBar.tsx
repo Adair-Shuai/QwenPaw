@@ -1,12 +1,25 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dropdown, Tooltip } from "antd";
-import { ChevronDown, GitCompareArrows, Plus, Search, X } from "lucide-react";
+import {
+  ChevronDown,
+  Columns2,
+  GitCompareArrows,
+  Network,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { WorkbenchTab } from "./workbenchTabsStore";
+import type { WorkbenchMode } from "./types";
+import { useMinimaxStyle } from "../../utils/ugsciStylePreference";
 import { WorkbenchIcon } from "./WorkbenchExtensions";
 import styles from "./WorkbenchTabs.module.less";
 
 export function ContentIcon({ tab }: { tab: WorkbenchTab }) {
+  const minimax = useMinimaxStyle();
+  if (tab.kind === "graph" && minimax)
+    return <Network size={17} aria-hidden="true" />;
   return <WorkbenchIcon mode={tab.kind === "graph" ? "files" : tab.kind} />;
 }
 
@@ -35,6 +48,9 @@ export default function WorkbenchTabBar({
   onSplit,
   onMerge,
   onDragging,
+  indicators,
+  recent,
+  onReopen,
 }: {
   tabs: WorkbenchTab[];
   idPrefix: string;
@@ -51,8 +67,12 @@ export default function WorkbenchTabBar({
   onSplit?: (tab: WorkbenchTab, axis: "horizontal" | "vertical") => void;
   onMerge?: () => void;
   onDragging?: (dragging: boolean) => void;
+  indicators?: Partial<Record<WorkbenchMode, number>>;
+  recent?: WorkbenchTab[];
+  onReopen?: (tab: WorkbenchTab) => void;
 }) {
   const { t } = useTranslation();
+  const minimax = useMinimaxStyle();
   const [listOpen, setListOpen] = useState(false);
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
@@ -198,6 +218,14 @@ export default function WorkbenchTabBar({
               >
                 <ContentIcon tab={tab} />
                 <span className={styles.tabTitle}>{tab.title}</span>
+                {minimax && !!indicators?.[tab.kind as WorkbenchMode] && (
+                  <i
+                    className={styles.tabBadge}
+                    aria-label={String(indicators[tab.kind as WorkbenchMode])}
+                  >
+                    {indicators[tab.kind as WorkbenchMode]}
+                  </i>
+                )}
                 {tab.target?.artifact?.meta?.turnFileArchive === true &&
                   tab.target.artifact.meta.version === "before" && (
                     <small className={styles.archiveVersion}>
@@ -240,6 +268,19 @@ export default function WorkbenchTabBar({
         </span>
       )}
       <div className={styles.actions}>
+        {minimax && (
+          <Tooltip title={t("workbench.split.right")}>
+            <button
+              type="button"
+              className={styles.iconButton}
+              disabled={tabs.length < 2 || !active || Boolean(secondaryId)}
+              aria-label={t("workbench.split.right")}
+              onClick={() => active && onSplit?.(active, "horizontal")}
+            >
+              <Columns2 size={16} />
+            </button>
+          </Tooltip>
+        )}
         {secondaryId && (
           <button
             type="button"
@@ -337,6 +378,30 @@ export default function WorkbenchTabBar({
               </p>
             )}
           </div>
+          {minimax && !!recent?.length && (
+            <div className={styles.recentSection}>
+              <p className={styles.recentTitle}>
+                {t("workbench.empty.recent", "最近关闭")}
+              </p>
+              {recent.map((tab) => (
+                <div key={`recent-${tab.id}`} className={styles.listRow}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onReopen?.(tab);
+                      setListOpen(false);
+                    }}
+                  >
+                    <ContentIcon tab={tab} />
+                    <span>
+                      <strong>{tab.title}</strong>
+                      <ContentDescription tab={tab} />
+                    </span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <footer className={styles.listFooter}>
             <button
               type="button"

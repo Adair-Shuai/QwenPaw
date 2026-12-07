@@ -129,6 +129,7 @@ def test_real_core_and_ugsci_behaviors_without_inference_imports(tmp_path):
     )
     environment = {
         **os.environ,
+        "PYTEST_ADDOPTS": "",
         "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONUTF8": "1",

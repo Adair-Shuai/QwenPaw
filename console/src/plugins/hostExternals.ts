@@ -19,6 +19,7 @@ import type { harnessNamespace } from "./harnesses";
 import i18n from "../i18n";
 import { expertChatModePreference } from "../utils/expertChatModePreference";
 import { sidebarDensityPreference } from "../utils/sidebarDensityPreference";
+import { ugsciStylePreference } from "../utils/ugsciStylePreference";
 import ReactDOM from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
@@ -71,6 +72,7 @@ import {
 export interface HostExternals {
   expertChatMode?: typeof expertChatModePreference;
   sidebarDensity?: typeof sidebarDensityPreference;
+  ugsciStyle?: typeof ugsciStylePreference;
   React: typeof React;
   ReactDOM: typeof ReactDOM;
   antd: typeof antd;
@@ -402,6 +404,7 @@ export function installHostExternals(): void {
   }
   window.QwenPaw.host.expertChatMode = expertChatModePreference;
   window.QwenPaw.host.sidebarDensity = sidebarDensityPreference;
+  window.QwenPaw.host.ugsciStyle = ugsciStylePreference;
   window.QwenPaw.host.useNavigate = useNavigate;
   window.QwenPaw.host.useLocation = useLocation;
 

@@ -2199,6 +2199,21 @@ async def set_plugin_enabled(
     request: Request,
 ):
     """Toggle whether a plugin is loaded on this host."""
+    return await _set_plugin_enabled(plugin_id, body, request)
+
+
+@router.post("/{plugin_id}/retry-load")
+async def retry_plugin_load(plugin_id: str, request: Request):
+    """Retry a load without changing the user's enable or uninstall intent."""
+    return await _set_plugin_enabled(
+        plugin_id,
+        SetPluginEnabledRequest(enabled=True),
+        request,
+        retry_only=True,
+    )
+
+
+async def _set_plugin_enabled(plugin_id, body, request, *, retry_only=False):
     loader = getattr(request.app.state, "plugin_loader", None)
     if loader is None:
         raise HTTPException(
@@ -2253,7 +2268,24 @@ async def set_plugin_enabled(
                 **payload,
                 "message": f"Plugin '{plugin_id}' disabled.",
             }
-        record = await loader.lifecycle.set_enabled(plugin_id, True)
+        if retry_only:
+            record = await loader.lifecycle.set_enabled(
+                plugin_id,
+                True,
+                retry_only=True,
+            )
+            if record is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "PLUGIN_LOAD_DISABLED",
+                        "message": (
+                            f"Plugin '{plugin_id}' is disabled or uninstalled."
+                        ),
+                    },
+                )
+        else:
+            record = await loader.lifecycle.set_enabled(plugin_id, True)
         from ..mcp.feature_gate import reconcile_mcp_features
 
         await reconcile_mcp_features(loader, plugin_id, record=record)
@@ -2436,7 +2468,7 @@ async def search_market_plugins(
                 str(plugin.get("id") or ""): str(
                     plugin.get("version") or "0.0.0",
                 )
-                for plugin in _list_plugins_from_disk()
+                for plugin in await asyncio.to_thread(_list_plugins_from_disk)
                 if plugin.get("id")
             }
             data = payload.get("data") if isinstance(payload, dict) else None
