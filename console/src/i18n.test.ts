@@ -186,6 +186,14 @@ const APPROVAL_NOTIFICATION_KEYS = [
 ] as const;
 
 const APPROVAL_CARD_KEYS = [
+  "compactCommandTitle",
+  "compactFileTitle",
+  "compactToolTitle",
+  "compactCommand",
+  "compactTimeRemaining",
+  "compactDeny",
+  "compactAllowOnce",
+  "compactAllowFile",
   "applicationId",
   "risk",
   "warning",

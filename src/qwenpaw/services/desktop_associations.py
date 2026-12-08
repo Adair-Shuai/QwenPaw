@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import base64
-import io
 import ctypes as ct
+import hashlib
+import io
 import os
 import subprocess
 import sys
+import tempfile
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,6 +29,11 @@ WINDOWS_SCRIPT_EDITORS = (
     ("editor:vscode", "Visual Studio Code", "Microsoft VS Code", "Code.exe"),
     ("editor:cursor", "Cursor", "cursor", "Cursor.exe"),
     ("editor:notepad", "Notepad", None, "notepad.exe"),
+)
+MACOS_SCRIPT_EDITORS = (
+    ("editor:vscode", "Visual Studio Code", "com.microsoft.VSCode"),
+    ("editor:cursor", "Cursor", "com.todesktop.230313mzl4w4u92"),
+    ("editor:textedit", "TextEdit", "com.apple.TextEdit"),
 )
 
 
@@ -108,7 +115,7 @@ def _string(pointer, index: int) -> str:
 
 
 @contextmanager
-def _handlers(extension: str):
+def _handlers(extension: str, has_default: bool):
     shell = ct.WinDLL("shell32")
     enumerator = ct.c_void_p()
     shell.SHAssocEnumHandlers.argtypes = [
@@ -116,7 +123,16 @@ def _handlers(extension: str):
         ct.c_uint,
         ct.POINTER(ct.c_void_p),
     ]
-    _check(shell.SHAssocEnumHandlers(extension, 0, ct.byref(enumerator)))
+    # ASSOC_FILTER_RECOMMENDED excludes generic handlers for unknown types.
+    result = shell.SHAssocEnumHandlers(
+        extension,
+        0 if has_default else 1,
+        ct.byref(enumerator),
+    )
+    if result & 0xFFFFFFFF in {0x80070483, 0x80070002}:
+        yield []
+        return
+    _check(result)
     handlers = []
     try:
         while len(handlers) < 100:
@@ -258,7 +274,7 @@ def _windows_applications(extension: str) -> dict:
         default_path = _association(extension, 2)
         default_name = _association(extension, 4)
         applications = []
-        with _handlers(extension) as handlers:
+        with _handlers(extension, bool(default_path)) as handlers:
             for handler in handlers:
                 try:
                     identifier = _string(handler, 3)
@@ -294,12 +310,233 @@ def _windows_applications(extension: str) -> dict:
         return {
             "applications": applications,
             "canOpenDefault": bool(default_path),
-            "canChooseApplication": True,
+            "canChooseApplication": bool(applications),
         }
+
+
+def _macos_applications(
+    extension: str,
+    *,
+    editors: bool = False,
+    include_icons: bool = True,
+) -> list[tuple[Path, dict]]:
+    """Use NSWorkspace without requiring PyObjC in the standalone backend."""
+    appkit = ct.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+    objc = ct.CDLL("/usr/lib/libobjc.A.dylib")
+    ptr = ct.c_void_p
+    objc.objc_getClass.argtypes = [ct.c_char_p]
+    objc.objc_getClass.restype = ptr
+    objc.sel_registerName.argtypes = [ct.c_char_p]
+    objc.sel_registerName.restype = ptr
+    dispatch = ct.cast(objc.objc_msgSend, ptr).value
+
+    def send(receiver, selector, *args, returns=ptr):
+        types, values = zip(*args) if args else ((), ())
+        method = ct.CFUNCTYPE(returns, ptr, ptr, *types)(dispatch)
+        return method(receiver, objc.sel_registerName(selector), *values)
+
+    def ns_string(value: str):
+        return send(
+            objc.objc_getClass(b"NSString"),
+            b"stringWithUTF8String:",
+            (ct.c_char_p, value.encode("utf-8")),
+        )
+
+    def py_string(value) -> str:
+        encoded = send(value, b"UTF8String", returns=ct.c_char_p)
+        return encoded.decode("utf-8") if encoded else ""
+
+    def bundle_path(url) -> Path | None:
+        path = Path(py_string(send(url, b"path")))
+        if (
+            path.is_absolute()
+            and path.suffix.lower() == ".app"
+            and path.is_dir()
+        ):
+            return path
+        return None
+
+    def application_icon(workspace, path_text) -> str | None:
+        icon = send(workspace, b"iconForFile:", (ptr, path_text))
+        tiff = send(icon, b"TIFFRepresentation")
+        if (
+            not 0
+            < send(tiff, b"length", returns=ct.c_size_t)
+            <= 2 * 1024 * 1024
+        ):
+            return None
+        bitmap = send(
+            objc.objc_getClass(b"NSBitmapImageRep"),
+            b"imageRepWithData:",
+            (ptr, tiff),
+        )
+        png = send(
+            bitmap,
+            b"representationUsingType:properties:",
+            (ct.c_size_t, 4),
+            (ptr, send(objc.objc_getClass(b"NSDictionary"), b"dictionary")),
+        )
+        size = send(png, b"length", returns=ct.c_size_t)
+        if not 0 < size <= 64 * 1024:
+            return None
+        raw = ct.string_at(send(png, b"bytes"), size)
+        return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+    pool = send(objc.objc_getClass(b"NSAutoreleasePool"), b"new")
+    try:
+        workspace = send(
+            objc.objc_getClass(b"NSWorkspace"),
+            b"sharedWorkspace",
+        )
+        manager = send(objc.objc_getClass(b"NSFileManager"), b"defaultManager")
+        candidates = []
+        default = None
+        if editors:
+            candidates.extend(
+                (
+                    bundle_path(
+                        send(
+                            workspace,
+                            b"URLForApplicationWithBundleIdentifier:",
+                            (ptr, ns_string(bundle_id)),
+                        ),
+                    ),
+                    editor_id,
+                    label,
+                )
+                for editor_id, label, bundle_id in MACOS_SCRIPT_EDITORS
+            )
+        else:
+            # Launch Services needs an existing file URL. Probe an empty file.
+            with tempfile.TemporaryDirectory(
+                prefix="qwenpaw-association-",
+            ) as directory:
+                probe = Path(directory) / ("file" + extension)
+                probe.touch()
+                url = send(
+                    objc.objc_getClass(b"NSURL"),
+                    b"fileURLWithPath:",
+                    (ptr, ns_string(str(probe))),
+                )
+                default = bundle_path(
+                    send(
+                        workspace,
+                        b"URLForApplicationToOpenURL:",
+                        (ptr, url),
+                    ),
+                )
+                handlers = send(
+                    workspace,
+                    b"URLsForApplicationsToOpenURL:",
+                    (ptr, url),
+                )
+                candidates.append((default, None, None))
+                candidates.extend(
+                    (
+                        bundle_path(
+                            send(
+                                handlers,
+                                b"objectAtIndex:",
+                                (ct.c_size_t, index),
+                            ),
+                        ),
+                        None,
+                        None,
+                    )
+                    for index in range(
+                        min(
+                            send(handlers, b"count", returns=ct.c_size_t),
+                            100,
+                        ),
+                    )
+                )
+
+        applications = {}
+        for path, app_id, label in candidates:
+            if path is None or path in applications:
+                continue
+            path_text = ns_string(str(path))
+            name = label or py_string(
+                send(manager, b"displayNameAtPath:", (ptr, path_text)),
+            )
+            applications[path] = {
+                "id": app_id
+                or "mac-app:" + hashlib.sha256(os.fsencode(path)).hexdigest(),
+                "name": name.removesuffix(".app") or path.stem,
+                "isDefault": path == default,
+                "iconDataUrl": (
+                    application_icon(workspace, path_text)
+                    if include_icons
+                    else None
+                ),
+            }
+        return list(applications.items())
+    finally:
+        send(pool, b"drain", returns=None)
+        # Keep the framework loaded while it owns the Objective-C classes.
+        del appkit
+
+
+def _macos_open(
+    path: Path,
+    application_id: str | None,
+    *,
+    editors: bool,
+) -> None:
+    choices = _macos_applications(
+        path.suffix.lower(),
+        editors=editors,
+        include_icons=False,
+    )
+    args = ["/usr/bin/open"]
+    if application_id:
+        application = next(
+            (bundle for bundle, app in choices if app["id"] == application_id),
+            None,
+        )
+        if application is None:
+            raise ValueError(
+                "The selected application is no longer available for "
+                "this file type",
+            )
+        args.extend(("-a", str(application)))
+    elif editors or not any(app["isDefault"] for _, app in choices):
+        raise ValueError("Choose an available application to open this file")
+    try:
+        subprocess.run(
+            [*args, str(path)],
+            check=True,
+            timeout=10,
+        )  # noqa: S603
+    except subprocess.SubprocessError as exc:
+        raise ValueError(
+            "The selected application could not open this file",
+        ) from exc
 
 
 def list_applications(name: str) -> dict:
     suffix = Path(name).suffix.lower()
+    if sys.platform == "darwin":
+        editors = suffix in SCRIPT_EDITOR_EXTENSIONS
+        if not editors:
+            try:
+                file_extension(name)
+            except ValueError:
+                return {
+                    "applications": [],
+                    "canOpenDefault": False,
+                    "canChooseApplication": False,
+                }
+        applications = [
+            app for _, app in _macos_applications(suffix, editors=editors)
+        ]
+        return {
+            "applications": applications,
+            "canOpenDefault": not editors
+            and any(app["isDefault"] for app in applications),
+            "canChooseApplication": bool(applications),
+            "editorOnly": editors,
+        }
     if suffix in SCRIPT_EDITOR_EXTENSIONS:
         editors = list(_script_editors())
         default_path = None
@@ -342,7 +579,14 @@ def list_applications(name: str) -> dict:
 
 
 def _windows_open(path: Path, application_id: str) -> None:
-    with _apartment(), _handlers(file_extension(path.name)) as handlers:
+    extension = file_extension(path.name)
+    with (
+        _apartment(),
+        _handlers(
+            extension,
+            bool(_association(extension, 2)),
+        ) as handlers,
+    ):
         handler = next(
             (item for item in handlers if _string(item, 3) == application_id),
             None,
@@ -419,7 +663,13 @@ def _windows_default_open(path: Path) -> None:
 
 
 def open_file(path: Path, application_id: str | None = None) -> None:
-    if path.suffix.lower() in SCRIPT_EDITOR_EXTENSIONS:
+    editors = path.suffix.lower() in SCRIPT_EDITOR_EXTENSIONS
+    if sys.platform == "darwin":
+        if not editors:
+            file_extension(path.name)
+        _macos_open(path, application_id, editors=editors)
+        return
+    if editors:
         for editor_id, _, executable in _script_editors():
             if editor_id == application_id:
                 # pylint: disable-next=consider-using-with
@@ -432,11 +682,6 @@ def open_file(path: Path, application_id: str | None = None) -> None:
             _windows_open(path, application_id)
         else:
             _windows_default_open(path)
-    elif sys.platform == "darwin":
-        if application_id:
-            raise ValueError("Application selection is unavailable")
-        # pylint: disable-next=consider-using-with
-        subprocess.Popen(["open", str(path)], close_fds=True)
     else:
         if application_id:
             raise ValueError("Application selection is unavailable")

@@ -48,7 +48,10 @@ const OfficeScreenshotContent: React.FC<ScreenshotContext> = ({
   const [pageCount, setPageCount] = useState(0); // 0 = unknown
   const [zoom, setZoom] = useState(100);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [printFailure, setPrintFailure] = useState<{
+    code?: string;
+    target_extension?: string;
+  } | null>(null);
   const [useFallback, setUseFallback] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("screenshot");
   const fileUrl = artifact.binaryUrl ?? "";
@@ -60,13 +63,13 @@ const OfficeScreenshotContent: React.FC<ScreenshotContext> = ({
     async (page: number) => {
       const requestId = ++requestRef.current;
       if (!fileUrl) {
-        setError(t("workspace.noFileUrl"));
+        setUseFallback(true);
         setLoading(false);
         return;
       }
 
       setLoading(true);
-      setError(null);
+      setPrintFailure(null);
 
       try {
         const res = await fetch(`${API_BASE}/office-screenshot`, {
@@ -85,16 +88,13 @@ const OfficeScreenshotContent: React.FC<ScreenshotContext> = ({
         // Bail out if the component unmounted during the fetch.
         if (!mountedRef.current || requestId !== requestRef.current) return;
 
-        if (res.status === 404) {
-          // officecli not installed — fall back to OfficeDocRenderer
-          setUseFallback(true);
-          setLoading(false);
-          return;
-        }
-
         if (!res.ok) {
           const body = await res.json().catch(() => null);
-          throw new Error(body?.detail ?? `HTTP ${res.status}`);
+          if (!mountedRef.current || requestId !== requestRef.current) return;
+          if (body?.detail && typeof body.detail === "object")
+            setPrintFailure(body.detail);
+          setUseFallback(true);
+          return;
         }
 
         const blob = await res.blob();
@@ -127,13 +127,7 @@ const OfficeScreenshotContent: React.FC<ScreenshotContext> = ({
         }
       }
     },
-    [
-      fileUrl,
-      artifact.agentId,
-      artifact.chatId,
-      artifact.projectDirOverride,
-      t,
-    ],
+    [fileUrl, artifact.agentId, artifact.chatId, artifact.projectDirOverride],
   );
 
   useEffect(() => {
@@ -174,6 +168,30 @@ const OfficeScreenshotContent: React.FC<ScreenshotContext> = ({
               "workspace.officePrintFallback",
               "打印版式暂不可用，已显示文档阅读预览。",
             )}
+            description={
+              printFailure?.code === "OFFICE_LEGACY_CONVERTER_MISSING"
+                ? t("workspace.officePrintNeedsConverter", {
+                    extension: printFailure.target_extension,
+                  })
+                : printFailure?.code === "OFFICE_PRINT_ENGINE_MISSING"
+                ? t("workspace.officePrintNeedsEngine")
+                : undefined
+            }
+            action={
+              fileUrl && (
+                <Button
+                  size="small"
+                  aria-label={t("workspace.retry")}
+                  icon={<ReloadOutlined aria-hidden />}
+                  onClick={() => {
+                    setUseFallback(false);
+                    setLoading(true);
+                  }}
+                >
+                  {t("workspace.retry")}
+                </Button>
+              )
+            }
           />
         )}
         <div style={{ flex: 1, minHeight: 0 }}>
@@ -212,54 +230,6 @@ const OfficeScreenshotContent: React.FC<ScreenshotContext> = ({
   }
 
   // ── Error ──
-  if (error && !screenshotUrl) {
-    return (
-      <div
-        style={{
-          padding: 24,
-          height: "100%",
-          overflow: "auto",
-          background: theme === "dark" ? "#1e1e1e" : "#fff",
-        }}
-      >
-        <Alert
-          type="warning"
-          message={t("workspace.screenshotFailed")}
-          description={error}
-          showIcon
-        />
-        <Space style={{ marginTop: 16 }}>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={() => fetchScreenshot(currentPage)}
-          >
-            {t("workspace.retry")}
-          </Button>
-          <Button
-            icon={<CodeOutlined />}
-            onClick={() => (onReadView ? onReadView() : setViewMode("html"))}
-          >
-            {t("workspace.switchToHtml")}
-          </Button>
-          <Button
-            icon={<DownloadOutlined />}
-            onClick={() => workspace.download?.(artifact)}
-          >
-            {t("workspace.download")}
-          </Button>
-          {artifact.workspacePath && (
-            <Button
-              icon={<FolderOpenOutlined />}
-              onClick={() => workspace.revealInFileManager?.(artifact)}
-            >
-              {t("workspace.revealInFileManager", "在文件夹中打开")}
-            </Button>
-          )}
-        </Space>
-      </div>
-    );
-  }
-
   // ── Screenshot view ──
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>

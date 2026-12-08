@@ -12,6 +12,7 @@ const PdfRenderer: React.FC<RendererContext> = ({
   artifact,
   workspace,
   hostControls,
+  citation,
 }) => {
   const { t } = useTranslation();
   const usesUnifiedWorkspaceScope = Boolean(
@@ -112,6 +113,7 @@ const PdfRenderer: React.FC<RendererContext> = ({
           headers={requestHeaders}
           fileSize={artifact.size}
           theme="light"
+          citation={citation?.kind === "pdf" ? citation : undefined}
         />
       ) : (
         <div

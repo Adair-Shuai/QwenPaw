@@ -70,12 +70,14 @@ export function ExpertHeading({
   ownerName,
   members,
   historyKind,
+  contextLabel,
 }: {
   title: string;
   owner: string;
   ownerName: string;
   members: readonly string[];
   historyKind?: ExpertChatEntry["historyKind"];
+  contextLabel?: string;
 }) {
   const { t } = useTranslation();
   return (
@@ -92,14 +94,15 @@ export function ExpertHeading({
       <div className={styles.headingText}>
         <strong title={title}>{title}</strong>
         <small>
-          {historyKind
-            ? t("expertChat." + historyKind)
-            : members.length
-            ? t("expertChat.groupSummary", {
-                count: members.length + 1,
-                name: ownerName,
-              })
-            : t("expertChat.directConversation", "Direct conversation")}
+          {contextLabel ??
+            (historyKind
+              ? t("expertChat." + historyKind)
+              : members.length
+              ? t("expertChat.groupSummary", {
+                  count: members.length + 1,
+                  name: ownerName,
+                })
+              : t("expertChat.directConversation", "Direct conversation"))}
         </small>
       </div>
     </div>

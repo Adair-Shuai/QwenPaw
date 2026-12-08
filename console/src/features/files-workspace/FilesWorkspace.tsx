@@ -321,6 +321,12 @@ export default function FilesWorkspace({
     column?: number;
     sequence: number;
   } | null>(null);
+  const [citationNavigation, setCitationNavigation] = useState<{
+    path: string;
+    location: NonNullable<FileTarget["citation"]>;
+    sequence: number;
+    scopeKey: string;
+  } | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -706,6 +712,16 @@ export default function FilesWorkspace({
           memory,
         );
         const tabPath = existing?.path ?? fileTabPath(resolvedTarget);
+        setCitationNavigation(
+          resolvedTarget.citation
+            ? {
+                path: tabPath,
+                location: resolvedTarget.citation,
+                sequence: requestSequence,
+                scopeKey,
+              }
+            : null,
+        );
         if (resolvedTarget.line) {
           navigationSequence.current += 1;
           setEditorNavigation({
@@ -1194,6 +1210,9 @@ export default function FilesWorkspace({
       chatId={chatId}
       projectDirOverride={projectDirOverride}
       navigation={editorNavigation}
+      citationNavigation={
+        citationNavigation?.scopeKey === scopeKey ? citationNavigation : null
+      }
       onRevealFile={async (path) => {
         const tab = tabsRef.current.find((item) => item.path === path);
         const target = revealTargetFromEditorTab(tab, path);

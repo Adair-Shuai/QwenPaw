@@ -215,12 +215,17 @@ export const workspaceApi = {
     chatId?: string,
     root: WorkspaceRoot = "project",
     projectDirOverride?: string,
+    agentId?: string,
   ) =>
     request<{ ok: boolean }>(
       workspaceQuery("/workspace/reveal", { path, root }),
       {
         method: "POST",
-        headers: projectHeaders(chatId, projectDirOverride),
+        headers: buildWorkspaceScopeHeaders({
+          agentId,
+          chatId,
+          projectDirOverride,
+        }),
         body: "{}",
       },
     ),

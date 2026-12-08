@@ -58,6 +58,7 @@ import { INTERFACE_STYLES } from "@/utils/interfaceStyle";
 import { expertChatModePreference } from "@/utils/expertChatModePreference";
 import { formatAgentOrchestrationPrompt } from "./components/agentMentionUtils";
 import { chatApi } from "@/api/modules/chat";
+import { commandsApi } from "@/api/modules/commands";
 import type { ChatSpec } from "@/api/types";
 import { ApiError } from "@/api/request";
 import {
@@ -477,11 +478,16 @@ vi.mock("@/stores/agentStore", () => {
     removeLastChatId: vi.fn(),
   };
   const makeState = () => state;
-  const store = Object.assign(vi.fn(makeState), {
-    subscribe: vi.fn(() => vi.fn()),
-    getState: vi.fn(makeState),
-    setState: vi.fn(),
-  });
+  const store = Object.assign(
+    vi.fn((selector?: (value: typeof state) => unknown) =>
+      selector ? selector(state) : state,
+    ),
+    {
+      subscribe: vi.fn(() => vi.fn()),
+      getState: vi.fn(makeState),
+      setState: vi.fn(),
+    },
+  );
   return { useAgentStore: store };
 });
 
@@ -704,12 +710,6 @@ vi.mock("./components/ContextUsageIndicator", async () => {
 
 vi.mock("../../api/modules/chatContext", () => ({
   chatContextApi: { get: mockGetContext },
-}));
-
-vi.mock("../../components/ApprovalCard/ApprovalCard", () => ({
-  ApprovalCard: ({ requestId }: { requestId: string }) => (
-    <div data-testid="scoped-approval">{requestId}</div>
-  ),
 }));
 
 vi.mock("../../hooks/useIsMobile", () => ({
@@ -8064,6 +8064,14 @@ describe("ChatPage coverage", () => {
         root_session_id: "test-session",
         session_id: "child-session",
         tool_name: "read_file",
+        severity: "medium",
+        findings_count: 0,
+        findings_summary: "",
+        tool_params: {},
+        created_at: Date.now() / 1000,
+        timeout_seconds: 60,
+        approval_behavior: "session_rule",
+        exact_target: "D:/shared/井史.csv",
       },
       {
         request_id: "other-session",
@@ -8091,15 +8099,70 @@ describe("ChatPage coverage", () => {
       </>,
       { initialEntries: ["/chat/test-session"] },
     );
-    const card = await screen.findByTestId("scoped-approval");
-    expect(card).toHaveTextContent("visible-request");
+    const button = await screen.findByRole("button", {
+      name: i18n.t("approval.compactAllowFile"),
+    });
+    const card = button.closest<HTMLElement>(
+      '[data-approval-id="visible-request"]',
+    );
     expect(
       container.querySelector("[data-execution-approvals]"),
     ).toContainElement(card);
-    expect(screen.getAllByTestId("scoped-approval")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-approval-id]")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Go home" }));
     await waitFor(() =>
-      expect(screen.queryByTestId("scoped-approval")).toBeNull(),
+      expect(container.querySelector("[data-approval-id]")).toBeNull(),
+    );
+  });
+
+  it("shows the full command and submits the scoped single-use approval from the composer", async () => {
+    mockRenderSender.mockReturnValue(true);
+    const command =
+      'Get-Content -LiteralPath "D:/shared/井史.csv" -TotalCount 20';
+    mockPendingApprovals.mockReturnValue([
+      {
+        request_id: "single-use-command",
+        agent_id: "child",
+        owner_agent_id: "default",
+        root_session_id: "test-session",
+        session_id: "child-session",
+        tool_name: "execute_shell_command",
+        tool_params: { command },
+        exact_target: "Get-Content",
+        severity: "medium",
+        findings_count: 1,
+        findings_summary: "Read outside the workspace.",
+        created_at: Date.now() / 1000,
+        timeout_seconds: 60,
+        approval_behavior: "once",
+      },
+    ]);
+    const { container } = renderWithProviders(<ChatPage />, {
+      initialEntries: ["/chat/test-session"],
+    });
+    const allow = await screen.findByRole("button", {
+      name: i18n.t("approval.compactAllowOnce"),
+    });
+    const card = allow.closest<HTMLElement>("[data-approval-blocks-composer]");
+    expect(
+      container.querySelector("[data-execution-approvals]"),
+    ).toContainElement(card);
+    expect(
+      within(card as HTMLElement).getByText(command, { exact: true }),
+    ).toBeVisible();
+    expect(
+      within(card as HTMLElement).queryByRole("button", {
+        name: i18n.t("approval.allowPattern"),
+      }),
+    ).toBeNull();
+    fireEvent.click(allow);
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+    expect(commandsApi.sendApprovalCommand).toHaveBeenCalledWith(
+      "approve",
+      "single-use-command",
+      "test-session",
+      undefined,
+      undefined,
     );
   });
 

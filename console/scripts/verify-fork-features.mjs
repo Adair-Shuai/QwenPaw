@@ -96,13 +96,17 @@ requireCases("src/features/files-workspace/deliveryFileNative.test.ts", [
 ]);
 requireCases("src/features/files-workspace/DeliveryFileActions.test.tsx", [
   "keeps the split dropdown restricted to system apps and location while the full card previews in the sidebar",
+  "lists named macOS applications for an archived Markdown file and opens the chosen app ID",
   "keeps Preview and Open With available for scripts with installed editors=%s",
+  "previews without a default and opens an associated app only after explicit selection",
+  "explains the native limit %s and still offers Save as",
 ]);
 requireCases("src/features/files-workspace/TurnFileSummary.test.tsx", [
   "previews changed cards and card padding while the split button opens the default application",
 ]);
 requireCases("src/features/files-workspace/FilesDrawer.test.tsx", [
   "adds a clickable draft reference for a spaced path and keeps Preview open",
+  "retains file tabs across preview expansion and reveals the active file",
   "opens the selected archived version from the real workbench header and follows tab changes",
   "copies the active path and toggles floating from the workbench file menu without reopening the draft",
   "opens the current unsaved buffer from the header without saving or clearing the editor",
@@ -473,6 +477,7 @@ for (const [file, titles] of [
   [
     "src/components/Workspace/renderers/__tests__/LightweightPdfViewer.test.tsx",
     [
+      "finds and highlights the cited text on the matching PDF page",
       "uses authenticated strict Range loading for large workspace PDFs",
       "loads bundled Chinese CMaps on demand and reuses independent font buffers",
     ],
@@ -863,7 +868,10 @@ for (const [file, titles] of [
     "src/components/Workspace/renderers/__tests__/OfficePreviewRenderer.test.tsx",
     [
       "keeps real reading and print renderers reachable with scoped requests",
+      "opens the cited workbook excerpt and can return to the same complete file",
       "retains the mode selector after print failure so print can be retried",
+      "explains the missing converter and retries the same archived file from the warning",
+      "provides localized file controls and recovery messages in %s",
       "resets print state and rejects a late response when changing chat scope",
       "pages the real print renderer, bounds zoom, and resets page on chat change",
       "does not display late HTML from the previous chat",
@@ -883,7 +891,10 @@ for (const [file, titles] of [
   ],
   [
     "src/components/Workspace/renderers/__tests__/OfficeDocRenderer.test.tsx",
-    ["retries OfficeCLI after reopening a simplified detached preview"],
+    [
+      "retries OfficeCLI after reopening a simplified detached preview",
+      "explains a missing legacy converter and retries the original scoped file",
+    ],
   ],
 ]) {
   const source = readFileSync(path.join(root, file), "utf8");
@@ -1019,6 +1030,8 @@ requireCases("src/pages/Chat/AssistantMarkdown.test.tsx", [
   "opens inline and plain filenames from historical answers with plugins=%s",
   "keeps file mention routing when a streamed filename finishes and is restored from history",
   "opens file references through the real Markdown renderer with plugins=%s",
+  "opens an inline original-document citation in its owning chat and leaves web links separate",
+  "keeps the original file preview action inside a responsive file table",
   "keeps streamed file references and history on the same original destination",
   "keeps answer text selectable for quoting across a file reference",
   "adopts a newly allocated session and keeps references bound to it across later navigation",
@@ -1084,6 +1097,9 @@ requireCases("src/features/files-workspace/FilesDrawer.test.tsx", [
   "does not let a slow HTML load replace a deliberately selected GenUI panel",
   "keeps archived HTML resources in their original turn when opened in the browser",
   "restores per-style file widths without replacing the active editor or its unsaved draft",
+  "switches a narrow workbench to an overlay and restores its split width",
+  "discards an unfinished workspace resize after %s",
+  "offers split directions that match the rendered panes at %i px",
   "clears closed file actions instead of falling back to the opening request",
   "retains browser history, address drafts and the iframe across tool switches",
   "keeps native files usable after a compute plugin is removed",
@@ -1217,6 +1233,7 @@ requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
   "reconciles expert history in place on focus and ignores clicks on the open chat",
   "UGSci fork feature: home common tasks fill the mounted composer without starting execution",
   "UGSci fork feature: composer approvals follow the active session and disappear on the home route",
+  "shows the full command and submits the scoped single-use approval from the composer",
   "UGSci fork feature: prototype Agent action opens real mention choices without submitting the draft",
 ]);
 requireCases("src/pages/Chat/tests/sessionCacheStaleness.test.ts", [
@@ -2196,6 +2213,7 @@ requireCases("src/features/files-workspace/WorkbenchTabBar.test.tsx", [
   "keeps the default tab bar free of Minimax controls",
   "shows a pending badge on the matching tab",
   "splits the active tab from the toolbar",
+  "offers a downward toolbar split when only vertical panes fit",
   "reopens a recently closed tab from the content list",
 ]);
 

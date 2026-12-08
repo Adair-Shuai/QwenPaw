@@ -10,7 +10,10 @@ import ArtifactPreview from "../../components/Workspace/ArtifactPreview";
 import { registerBuiltinRenderers } from "../../components/Workspace/store/builtinRenderers";
 import { rendererRegistry } from "../../components/Workspace/store/rendererRegistry";
 import type { WorkspaceArtifact } from "../../components/Workspace/types";
-import type { WorkspaceRoot } from "../../features/files-workspace/types";
+import type {
+  FileCitationLocation,
+  WorkspaceRoot,
+} from "../../features/files-workspace/types";
 import { useAgentStore } from "../../stores/agentStore";
 import { mimeFromExtension } from "../../utils/mimeForPreview";
 import { documentPreviewKind } from "../../components/Workspace/renderers/documentPreviewLoaders";
@@ -120,6 +123,7 @@ export interface FilePreviewProps {
   mimeType?: string;
   size?: number;
   artifact?: WorkspaceArtifact;
+  citation?: FileCitationLocation;
   /** Workspace hosts may own artifact patches and protect unsaved buffers. */
   listenForArtifactUpdates?: boolean;
   onOpenWorkspaceFile?: (path: string) => void;
@@ -140,6 +144,7 @@ export default function FilePreview({
   mimeType,
   size,
   artifact: artifactProp,
+  citation,
   listenForArtifactUpdates = true,
   onOpenWorkspaceFile,
   onOpenFile,
@@ -245,6 +250,7 @@ export default function FilePreview({
         listenForUpdates={listenForArtifactUpdates}
         onMemoryTagClick={onMemoryTagClick}
         hostControls
+        citation={citation}
         onOpenArtifact={
           openWorkspaceFile
             ? (target) => {

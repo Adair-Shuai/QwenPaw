@@ -598,6 +598,23 @@ class AgentBuilder:
         )
         if request_context.get("source") == "portability_adaptation":
             sys_prompt += _PORTABILITY_ADAPTATION_SYSTEM_RULES
+        if channel_name == "console":
+            sys_prompt += (
+                "\n\nFor conclusions based on local documents you read, link "
+                "to the exact file beside the claim. "
+                "Use the real path inside the bound project or workspace "
+                "(percent-encode spaces). For PDFs use "
+                "`[View original](./contract.pdf#page=4)` or "
+                "`[View original](./contract.pdf#find=exact%20heading)`. "
+                "For Excel use `[View original](./annex.xlsx"
+                "#sheet=Annex&column=D)` "
+                "or `#sheet=Annex&cell=D5`. "
+                "For DOCX use `[View original](./contract.docx"
+                "#find=exact%20heading)`. "
+                "Use the actual page, sheet, cell or "
+                "exact text only when verified. Never guess the original "
+                "file or location, or substitute web references for it."
+            )
 
         middlewares = self._build_middlewares(
             ctx,

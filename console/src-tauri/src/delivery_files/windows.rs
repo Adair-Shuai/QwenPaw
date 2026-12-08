@@ -22,8 +22,8 @@ use windows::Win32::{
             SHCreateItemFromParsingName, SHDefExtractIconW, SHOpenFolderAndSelectItems,
             SHParseDisplayName, ShellExecuteExW, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_NOFIXUPS,
             ASSOCSTR, ASSOCSTR_DEFAULTICON, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME,
-            ASSOCSTR_PROGID, ASSOC_FILTER_NONE, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
-            SHELLEXECUTEINFOW,
+            ASSOCSTR_PROGID, ASSOC_FILTER_NONE, ASSOC_FILTER_RECOMMENDED, SEE_MASK_FLAG_NO_UI,
+            SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
         },
         WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_SHOWNORMAL},
     },
@@ -183,15 +183,24 @@ fn association(extension: &str, kind: ASSOCSTR) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-fn handlers(extension: &str) -> Result<Vec<IAssocHandler>, String> {
-    let enumerator =
-        match unsafe { SHAssocEnumHandlers(&HSTRING::from(extension), ASSOC_FILTER_NONE) } {
-            Ok(value) => value,
-            Err(err) if [0x80070483u32, 0x80070002u32].contains(&(err.code().0 as u32)) => {
-                return Ok(vec![])
-            }
-            Err(err) => return Err(format!("Could not list applications for this file: {err}")),
-        };
+fn has_default_association(extension: &str, executable: Option<&String>) -> bool {
+    executable.is_some() || association(extension, ASSOCSTR_PROGID).is_some()
+}
+
+fn handlers(extension: &str, has_default: bool) -> Result<Vec<IAssocHandler>, String> {
+    // With no default, the unfiltered Shell list includes unrelated apps.
+    let filter = if has_default {
+        ASSOC_FILTER_NONE
+    } else {
+        ASSOC_FILTER_RECOMMENDED
+    };
+    let enumerator = match unsafe { SHAssocEnumHandlers(&HSTRING::from(extension), filter) } {
+        Ok(value) => value,
+        Err(err) if [0x80070483u32, 0x80070002u32].contains(&(err.code().0 as u32)) => {
+            return Ok(vec![])
+        }
+        Err(err) => return Err(format!("Could not list applications for this file: {err}")),
+    };
     let mut result = Vec::new();
     loop {
         let mut next = [None];
@@ -219,10 +228,9 @@ pub(super) fn applications(extension: &str) -> Result<DeliveryApplications, Stri
 fn applications_in_apartment(extension: &str) -> Result<DeliveryApplications, String> {
     let default_executable = association(extension, ASSOCSTR_EXECUTABLE);
     let default_name = association(extension, ASSOCSTR_FRIENDLYAPPNAME);
-    let can_open_default =
-        default_executable.is_some() || association(extension, ASSOCSTR_PROGID).is_some();
+    let can_open_default = has_default_association(extension, default_executable.as_ref());
     let mut applications: Vec<DeliveryApplication> = vec![];
-    for handler in handlers(extension)? {
+    for handler in handlers(extension, can_open_default)? {
         let Some(id) = handler_id(&handler) else {
             continue;
         };
@@ -289,9 +297,9 @@ fn applications_in_apartment(extension: &str) -> Result<DeliveryApplications, St
             .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
     });
     Ok(DeliveryApplications {
+        can_choose_application: !applications.is_empty(),
         applications,
         can_open_default,
-        can_choose_application: true,
         editor_only: false,
     })
 }
@@ -319,10 +327,12 @@ fn open_in_apartment(
     extension: &str,
     application_id: Option<&str>,
 ) -> Result<(), String> {
+    let default_executable = association(extension, ASSOCSTR_EXECUTABLE);
+    let has_default = has_default_association(extension, default_executable.as_ref());
     if let Some(application_id) = application_id.filter(|id| *id != SYSTEM_DEFAULT) {
         // Re-enumerate before invocation: arbitrary paths/commands supplied by
         // a webview cannot be used as application ids, and uninstall races fail.
-        for handler in handlers(extension)? {
+        for handler in handlers(extension, has_default)? {
             if handler_id(&handler).as_deref() == Some(application_id) {
                 let item: IShellItem =
                     unsafe { SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None) }
@@ -342,9 +352,7 @@ fn open_in_apartment(
         }
         return Err("The selected application is no longer available for this file type".into());
     }
-    if association(extension, ASSOCSTR_EXECUTABLE).is_none()
-        && association(extension, ASSOCSTR_PROGID).is_none()
-    {
+    if !has_default {
         return Err("No default application is configured for this file type".into());
     }
     let file = HSTRING::from(path.as_os_str());
@@ -543,6 +551,8 @@ mod tests {
         assert!(error.contains("no longer available"), "{error}");
         let unknown = applications(".ugsci-no-association-test-6eec15").unwrap();
         assert!(!unknown.can_open_default);
+        assert!(!unknown.can_choose_application);
+        assert!(unknown.applications.is_empty());
         assert!(open(
             Path::new("C:\\not-used.ugsci-no-association-test-6eec15"),
             ".ugsci-no-association-test-6eec15",

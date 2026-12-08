@@ -1,4 +1,4 @@
-import type { FileTarget } from "./types";
+import type { FileCitationLocation, FileTarget } from "./types";
 
 export function isAbsoluteLocalFilePath(rawPath: string): boolean {
   const path = rawPath.trim();
@@ -13,6 +13,52 @@ function hasUnsafeSegment(path: string): boolean {
   return path
     .split("/")
     .some((segment) => !segment || segment === "." || segment === "..");
+}
+
+function parseCitation(
+  path: string,
+  fragment: string,
+): FileCitationLocation | null {
+  if (!/^[a-z]+=/i.test(fragment) || fragment.length > 2048) return null;
+  const fields = new URLSearchParams(fragment);
+  const keys = [...fields.keys()];
+  if (keys.length !== new Set(keys).size) return null;
+  const text = fields.get("find")?.trim();
+  if (
+    fields.has("find") &&
+    (!text || text.length > 160 || /[\x00-\x1f]/.test(text))
+  )
+    return null;
+  if (/\.pdf$/i.test(path)) {
+    if (keys.some((key) => key !== "page" && key !== "find")) return null;
+    const pageValue = fields.get("page");
+    const page = pageValue === null ? undefined : Number(pageValue);
+    if (pageValue !== null && (!/^[1-9]\d{0,5}$/.test(pageValue) || !page))
+      return null;
+    return page || text ? { kind: "pdf", page, text } : null;
+  }
+  if (/\.docx$/i.test(path) && text && keys.length === 1)
+    return { kind: "document", text };
+  if (
+    !/\.xls[xm]?$/i.test(path) ||
+    keys.some((key) => !["sheet", "column", "cell", "find"].includes(key))
+  )
+    return null;
+  const sheet = fields.get("sheet")?.trim();
+  const cell = /^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(
+    fields.get("cell")?.toUpperCase() ?? "",
+  );
+  const column = fields.get("column")?.toUpperCase() ?? cell?.[1];
+  const row = cell ? Number(cell[2]) : undefined;
+  if (
+    (fields.has("sheet") && (!sheet || sheet.length > 31)) ||
+    (fields.has("cell") && (!cell || fields.has("column"))) ||
+    (column && !/^[A-Z]{1,3}$/.test(column)) ||
+    (fields.has("column") && !column) ||
+    (!sheet && !column && !text)
+  )
+    return null;
+  return { kind: "spreadsheet", sheet, column, row, text };
 }
 
 export function parseInternalFileLink(
@@ -56,7 +102,9 @@ export function parseInternalFileLink(
     : segments;
   if (
     !path ||
-    Array.from(path).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) ||
+    Array.from(path).some(
+      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+    ) ||
     path.startsWith("//") ||
     (absolute && !allowAbsolutePaths) ||
     (!absolute && /^[a-z]:/i.test(path)) ||
@@ -66,7 +114,11 @@ export function parseInternalFileLink(
   }
 
   const lineMatch = /^L(\d+)(?:-L?(\d+))?(?:C(\d+))?$/.exec(fragment);
-  if (fragment && !lineMatch) return null;
+  const citation =
+    !lineMatch && fragment && !allowDirectoryPaths
+      ? parseCitation(path, fragment)
+      : undefined;
+  if (fragment && !lineMatch && !citation) return null;
   const line = lineMatch ? Number(lineMatch[1]) : undefined;
   const endLine = lineMatch?.[2] ? Number(lineMatch[2]) : undefined;
   const column = lineMatch?.[3] ? Number(lineMatch[3]) : undefined;
@@ -83,6 +135,7 @@ export function parseInternalFileLink(
     path,
     line,
     ...(endLine !== undefined && { endLine }),
+    ...(citation && { citation }),
     column,
   };
 }

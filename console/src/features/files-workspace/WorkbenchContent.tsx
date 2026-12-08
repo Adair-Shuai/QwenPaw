@@ -62,14 +62,19 @@ const basename = (path: string) =>
   path.replace(/\\/g, "/").split("/").pop() || path;
 const EMPTY_BROWSER: BrowserSession = { pages: [], index: -1, input: "" };
 
-function dropEdgeAt(element: HTMLElement, clientX: number, clientY: number) {
+function dropEdgeAt(
+  element: HTMLElement,
+  clientX: number,
+  clientY: number,
+  verticalSplitOnly: boolean,
+) {
   const rect = element.getBoundingClientRect();
   const x = (clientX - rect.left) / rect.width;
   const y = (clientY - rect.top) / rect.height;
   if (y < 0.2) return "top";
   if (y > 0.8) return "bottom";
-  if (x < 0.25) return "left";
-  if (x > 0.75) return "right";
+  if (!verticalSplitOnly && x < 0.25) return "left";
+  if (!verticalSplitOnly && x > 0.75) return "right";
   return "center";
 }
 
@@ -196,15 +201,20 @@ export default function WorkbenchContent({
     null,
   );
   const [dragging, setDragging] = useState(false);
-  const [dropEdge, setDropEdge] = useState("right");
+  const [dropEdge, setDropEdge] = useState("center");
   const panesRef = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(false);
-  useEffect(() => {
+  const [verticalSplitOnly, setVerticalSplitOnly] = useState(false);
+  const visibleDropEdge =
+    verticalSplitOnly && (dropEdge === "left" || dropEdge === "right")
+      ? "center"
+      : dropEdge;
+  useLayoutEffect(() => {
     const host = panesRef.current;
     if (!host) return;
-    const observer = new ResizeObserver(() =>
-      setCompact(host.clientWidth > 0 && host.clientWidth < 900),
-    );
+    const measure = () =>
+      setVerticalSplitOnly(host.clientWidth > 0 && host.clientWidth < 900);
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(host);
     return () => observer.disconnect();
   }, []);
@@ -836,7 +846,11 @@ export default function WorkbenchContent({
         }
         onCloseAll={() => requestClose(model.tabs)}
         secondaryId={secondaryTab?.id}
-        onDragging={setDragging}
+        onDragging={(active) => {
+          setDropEdge("center");
+          setDragging(active);
+        }}
+        verticalSplitOnly={verticalSplitOnly}
         onSplit={(tab, axis) =>
           useWorkbenchTabsStore.getState().split(scopeKey, tab.id, axis)
         }
@@ -856,7 +870,9 @@ export default function WorkbenchContent({
                 onTogglePresentation={onToggleFilePresentation}
               />
             )}
-            {panelActions}
+            {panelActions && (
+              <div className={styles.panelActions}>{panelActions}</div>
+            )}
           </>
         }
       />
@@ -876,11 +892,16 @@ export default function WorkbenchContent({
           {dragging && (
             <div
               className={styles.dropTarget}
-              data-edge={dropEdge}
+              data-edge={visibleDropEdge}
               onDragOver={(event) => {
                 event.preventDefault();
                 setDropEdge(
-                  dropEdgeAt(event.currentTarget, event.clientX, event.clientY),
+                  dropEdgeAt(
+                    event.currentTarget,
+                    event.clientX,
+                    event.clientY,
+                    verticalSplitOnly,
+                  ),
                 );
               }}
               onDrop={(event) => {
@@ -898,6 +919,7 @@ export default function WorkbenchContent({
                     event.currentTarget,
                     event.clientX,
                     event.clientY,
+                    verticalSplitOnly,
                   );
                   if (edge === "center") {
                     useWorkbenchTabsStore.getState().merge(scopeKey);
@@ -918,11 +940,13 @@ export default function WorkbenchContent({
                 }
               }}
             >
-              {t(`workbench.split.drop.${dropEdge}`)}
+              {t(`workbench.split.drop.${visibleDropEdge}`)}
             </div>
           )}
           <Group
-            orientation={compact ? "vertical" : model.splitAxis ?? "horizontal"}
+            orientation={
+              verticalSplitOnly ? "vertical" : model.splitAxis ?? "horizontal"
+            }
             className={styles.paneGroup}
           >
             {model.splitBefore && secondaryPane}

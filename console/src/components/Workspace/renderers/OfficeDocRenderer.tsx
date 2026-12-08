@@ -23,12 +23,44 @@ import {
   FolderOpenOutlined,
 } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import type { RendererContext } from "../types";
 import { buildWorkspaceScopeHeaders } from "@/api/authHeaders";
 import OfficeOoxmlPreview from "./OfficeOoxmlPreview";
 import { isOfficeOoxmlMime } from "../../../utils/mimeForPreview";
 
 const API_BASE = "/api/workspace";
+
+function describeConversionError(
+  detail: unknown,
+  status: number,
+  t: TFunction,
+) {
+  if (typeof detail === "string" && detail) return detail;
+  if (detail && typeof detail === "object") {
+    const error = detail as Record<string, unknown>;
+    const values = {
+      extension: typeof error.extension === "string" ? error.extension : "",
+      target:
+        typeof error.target_extension === "string"
+          ? error.target_extension
+          : "",
+    };
+    switch (error.code) {
+      case "OFFICE_LEGACY_CONVERTER_MISSING":
+        return t("workspace.officeLegacyConverterMissing", values);
+      case "OFFICE_LEGACY_UNREADABLE":
+        return t("workspace.officeLegacyUnreadable", values);
+      case "OFFICE_LEGACY_CONVERSION_FAILED":
+        return t("workspace.officeLegacyConversionFailed", values);
+      case "OFFICE_LEGACY_TIMEOUT":
+        return t("workspace.officeLegacyTimeout");
+    }
+    if (typeof error.message === "string" && error.message)
+      return error.message;
+  }
+  return `HTTP ${status}`;
+}
 
 /**
  * In-memory cache for detached Office conversion results.
@@ -76,11 +108,18 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
   theme,
   workspace,
   hostControls,
+  citation,
 }) => {
   const { t } = useTranslation();
   const [htmlContent, setHtmlContent] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showComplete, setShowComplete] = useState(false);
+  const [citationFound, setCitationFound] = useState<boolean>();
+  const spreadsheetCitation =
+    citation?.kind === "spreadsheet" && !showComplete ? citation : undefined;
+  const documentCitation =
+    citation?.kind === "document" ? citation.text : undefined;
   const conversionRef = useRef(0);
   const [fallbackStage, setFallbackStage] = useState<FallbackStage>("none");
   const [rendererEngine, setRendererEngine] = useState<"officecli" | "legacy">(
@@ -118,6 +157,8 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
       const cached = _convertCache.get(cacheKey);
       if (
         !force &&
+        !spreadsheetCitation &&
+        !documentCitation &&
         !artifact.workspaceRoot &&
         cached &&
         Date.now() - cached.ts < CACHE_TTL
@@ -129,6 +170,7 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
       }
 
       setLoading(true);
+      setCitationFound(undefined);
       setError(null);
       setFallbackStage("none");
 
@@ -151,6 +193,8 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
           body: JSON.stringify({
             url: fileUrl,
             mime_type: artifact.mimeType,
+            citation: spreadsheetCitation,
+            ...(documentCitation && { text_search: true }),
           }),
         });
         if (requestId !== conversionRef.current) return;
@@ -167,11 +211,12 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
             return;
           }
           const body = await res.json().catch(() => null);
-          throw new Error(body?.detail ?? `HTTP ${res.status}`);
+          throw new Error(describeConversionError(body?.detail, res.status, t));
         }
         const data = await res.json();
         if (requestId !== conversionRef.current) return;
         const rawHtml = data.html ?? "";
+        if (spreadsheetCitation) setCitationFound(data.citationFound === true);
         const isOfficecli = data.engine === "officecli";
         setRendererEngine(isOfficecli ? "officecli" : "legacy");
 
@@ -181,7 +226,11 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
           // Do NOT wrap it in our template — use it as-is so scripts
           // and styles work correctly.
           setHtmlContent(rawHtml);
-          if (!artifact.workspaceRoot) {
+          if (
+            !artifact.workspaceRoot &&
+            !spreadsheetCitation &&
+            !documentCitation
+          ) {
             _convertCache.set(cacheKey, {
               html: rawHtml,
               engine: "officecli",
@@ -204,6 +253,12 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
           table { border-collapse: collapse; width: 100%; margin: 12px 0; }
           th, td { border: 1px solid ${cellBorder}; padding: 8px 12px; text-align: left; }
           th { background: ${thBg}; font-weight: 600; }
+          mark { background: ${
+            isDark ? "#554114" : "#ffebb0"
+          }; color: inherit; }
+          .qwenpaw-cited-passage { background: ${
+            isDark ? "#554114" : "#ffebb0"
+          }; scroll-margin-block: 20px; }
           img { max-width: 100%; height: auto; }
           a { color: ${isDark ? "#4d9eff" : "#1677ff"}; }
           ul, ol { padding-left: 1.5em; }
@@ -253,7 +308,9 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
       artifact.workspaceRoot,
       cacheKey,
       canClientSideParse,
+      documentCitation,
       fileUrl,
+      spreadsheetCitation,
       t,
       theme,
     ],
@@ -356,22 +413,22 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
           description={error}
           showIcon
         />
-        <Space style={{ marginTop: 16 }}>
+        <Space wrap style={{ marginTop: 16 }}>
           <Button
-            icon={<ReloadOutlined />}
+            icon={<ReloadOutlined aria-hidden />}
             onClick={() => convertDocument(true)}
           >
             {t("workspace.retry")}
           </Button>
           <Button
-            icon={<DownloadOutlined />}
+            icon={<DownloadOutlined aria-hidden />}
             onClick={() => workspace.download?.(artifact)}
           >
             {t("workspace.download")}
           </Button>
           {artifact.workspacePath && (
             <Button
-              icon={<FolderOpenOutlined />}
+              icon={<FolderOpenOutlined aria-hidden />}
               onClick={() => workspace.revealInFileManager?.(artifact)}
             >
               {t("workspace.revealInFileManager", "在文件夹中打开")}
@@ -396,6 +453,39 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      {spreadsheetCitation && (
+        <Alert
+          type={citationFound === false ? "warning" : "info"}
+          showIcon
+          message={t(
+            citationFound === false
+              ? "workspace.citationNotLocated"
+              : citationFound
+              ? "workspace.citationSpreadsheetExcerpt"
+              : "workspace.citationSearching",
+          )}
+          action={
+            citationFound && (
+              <Button size="small" onClick={() => setShowComplete(true)}>
+                {t("workspace.citationOpenComplete")}
+              </Button>
+            )
+          }
+        />
+      )}
+      {documentCitation && (
+        <Alert
+          type={citationFound === false ? "warning" : "info"}
+          showIcon
+          message={t(
+            citationFound === false
+              ? "workspace.citationNotLocated"
+              : citationFound
+              ? "workspace.citationLocatedPassage"
+              : "workspace.citationSearching",
+          )}
+        />
+      )}
       {!hostControls && (
         <div
           style={{
@@ -460,6 +550,39 @@ const OfficeDocRenderer: React.FC<RendererContext> = ({
       <iframe
         srcDoc={previewHtml}
         title={artifact.title}
+        onLoad={
+          documentCitation
+            ? (event) => {
+                const doc = event.currentTarget.contentDocument;
+                const normalize = (value: string) =>
+                  value.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+                const query = normalize(documentCitation);
+                const matches = Array.from(
+                  doc?.querySelectorAll(
+                    "td, th, p, li, h1, h2, h3, h4, h5, h6",
+                  ) ?? [],
+                ).filter((node) =>
+                  normalize(node.textContent ?? "").includes(query),
+                );
+                // A nested paragraph and its table cell represent the same match.
+                const candidates = matches.filter(
+                  (node) =>
+                    !matches.some(
+                      (other) => other !== node && node.contains(other),
+                    ),
+                );
+                const match =
+                  candidates.length === 1 ? candidates[0] : undefined;
+                setCitationFound(Boolean(match));
+                if (match) {
+                  (match.closest("td, th") ?? match).classList.add(
+                    "qwenpaw-cited-passage",
+                  );
+                  match.scrollIntoView?.({ block: "center" });
+                }
+              }
+            : undefined
+        }
         sandbox={
           rendererEngine === "officecli" ? "allow-scripts" : "allow-same-origin"
         }

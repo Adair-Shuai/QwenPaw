@@ -678,7 +678,11 @@
       "test_screenshot_defaults_to_html_and_supports_native"
     ],
     "tests/unit/routers/test_workspace_office.py": [
-      "test_managed_office_preview_passes_update_guard_to_real_child"
+      "test_managed_office_preview_passes_update_guard_to_real_child",
+      "test_binary_xls_preview_reads_real_workbook_without_libreoffice",
+      "test_binary_ppt_preview_retries_after_libreoffice_becomes_available",
+      "test_spreadsheet_print_uses_active_sheet_and_retries_legacy_conversion",
+      "test_spreadsheet_citation_highlights_the_exact_sheet_and_column"
     ],
     "tests/unit/tauri/test_stage_officecli.py": [
       "test_binary_verification_disables_engine_self_updates",
@@ -1720,7 +1724,9 @@
       "test_local_console_lists_real_associations_and_opens_scoped_delivered_bytes",
       "test_desktop_actions_reject_remote_clients_and_foreign_origins",
       "test_staged_files_reject_modified_content_and_cross_scope_actions",
-      "test_scripts_open_only_in_an_explicit_installed_editor"
+      "test_scripts_open_only_in_an_explicit_installed_editor",
+      "test_macos_local_console_rechecks_application_and_editor_associations",
+      "test_desktop_stage_returns_structured_limits"
     ],
     "tests/unit/verify/test_unit_sharding.py": [
       "test_unit_shards_execute_every_case_once_and_propagate_failures",

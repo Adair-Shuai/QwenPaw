@@ -96,6 +96,18 @@ describe("WorkbenchTabBar", () => {
       expect(onSplit).toHaveBeenCalledWith(files, "horizontal");
     });
 
+    it("offers a downward toolbar split when only vertical panes fit", () => {
+      const onSplit = vi.fn();
+      renderBar({ onSplit, verticalSplitOnly: true });
+      expect(
+        screen.queryByRole("button", { name: "workbench.split.right" }),
+      ).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", { name: "workbench.split.down" }),
+      );
+      expect(onSplit).toHaveBeenCalledWith(files, "vertical");
+    });
+
     it("reopens a recently closed tab from the content list", () => {
       const onReopen = vi.fn();
       const closed: WorkbenchTab = {

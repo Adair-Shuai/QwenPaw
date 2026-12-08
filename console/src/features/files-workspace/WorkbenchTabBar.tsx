@@ -6,6 +6,7 @@ import {
   GitCompareArrows,
   Network,
   Plus,
+  Rows2,
   Search,
   X,
 } from "lucide-react";
@@ -45,6 +46,7 @@ export default function WorkbenchTabBar({
   onNew,
   actions,
   secondaryId,
+  verticalSplitOnly = false,
   onSplit,
   onMerge,
   onDragging,
@@ -64,6 +66,7 @@ export default function WorkbenchTabBar({
   onNew: () => void;
   actions: ReactNode;
   secondaryId?: string;
+  verticalSplitOnly?: boolean;
   onSplit?: (tab: WorkbenchTab, axis: "horizontal" | "vertical") => void;
   onMerge?: () => void;
   onDragging?: (dragging: boolean) => void;
@@ -102,6 +105,10 @@ export default function WorkbenchTabBar({
   const closeLabel = t("workbench.tabs.close", "关闭内容");
   const closeOthersLabel = t("workbench.tabs.closeOthers", "关闭其他内容");
   const closeAllLabel = t("workbench.tabs.closeAll", "关闭全部内容");
+  const splitLabel = t(
+    verticalSplitOnly ? "workbench.split.down" : "workbench.split.right",
+  );
+  const SplitIcon = verticalSplitOnly ? Rows2 : Columns2;
   const active = tabs.find((tab) => tab.id === activeId);
   const filtered = tabs.filter((tab) =>
     `${tab.title} ${tab.target?.path ?? ""} ${tab.browser?.input ?? ""} ${
@@ -138,11 +145,15 @@ export default function WorkbenchTabBar({
                   },
                   { key: "all", label: closeAllLabel },
                   { type: "divider" },
-                  {
-                    key: "split-right",
-                    label: t("workbench.split.right"),
-                    disabled: tabs.length < 2,
-                  },
+                  ...(verticalSplitOnly
+                    ? []
+                    : [
+                        {
+                          key: "split-right",
+                          label: t("workbench.split.right"),
+                          disabled: tabs.length < 2,
+                        },
+                      ]),
                   {
                     key: "split-down",
                     label: t("workbench.split.down"),
@@ -269,15 +280,18 @@ export default function WorkbenchTabBar({
       )}
       <div className={styles.actions}>
         {minimax && (
-          <Tooltip title={t("workbench.split.right")}>
+          <Tooltip title={splitLabel}>
             <button
               type="button"
               className={styles.iconButton}
               disabled={tabs.length < 2 || !active || Boolean(secondaryId)}
-              aria-label={t("workbench.split.right")}
-              onClick={() => active && onSplit?.(active, "horizontal")}
+              aria-label={splitLabel}
+              onClick={() =>
+                active &&
+                onSplit?.(active, verticalSplitOnly ? "vertical" : "horizontal")
+              }
             >
-              <Columns2 size={16} />
+              <SplitIcon size={16} />
             </button>
           </Tooltip>
         )}

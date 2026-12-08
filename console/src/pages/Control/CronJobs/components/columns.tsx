@@ -174,10 +174,16 @@ export const createColumns = (
       width: 170,
     },
     {
-      title: "TaskType",
+      title: handlers.t("cronJobs.taskType"),
       dataIndex: "task_type",
       key: "task_type",
       width: 140,
+      render: (value: string) =>
+        value === "agent"
+          ? handlers.t("cronJobs.agentTask", "Agent task")
+          : value === "text"
+          ? handlers.t("cronJobs.text", "Message")
+          : value || "–",
     },
     {
       title: handlers.t("cronJobs.text"),

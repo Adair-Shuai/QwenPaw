@@ -1549,6 +1549,16 @@ export default function ChatPage() {
     selectedAgentInfo ?? { id: selectedAgent, name: "" },
     t,
   );
+  const expertHeaderTitle =
+    routeChatId === "new" ||
+    (!routeChatId && location.state?.draftView === "new-task")
+      ? t("chat.newTask")
+      : !routeChatId
+      ? t("sidebar.dualSidebar.home", "Home")
+      : isSessionTransition || expertInputPending
+      ? t("chat.openingConversationShort")
+      : expertHeading || selectedAgentDisplayName;
+  const expertHeaderContext = !chatId ? selectedAgentDisplayName : undefined;
   const selectedAgentBackend = selectedAgentInfo?.backend ?? "qwenpaw";
   const backendCapabilities = useBackendCapabilities(selectedAgentInfo);
   const usesQwenPawBackend = requiresQwenPawModel(selectedAgentBackend);
@@ -6111,11 +6121,12 @@ export default function ChatPage() {
             <ComposerAccessibilityLabels />
             {expertMode ? (
               <ExpertHeading
-                title={expertHeading || selectedAgentDisplayName}
+                title={expertHeaderTitle}
                 owner={selectedAgent}
                 ownerName={selectedAgentDisplayName}
-                members={expertMembers}
+                members={chatId ? expertMembers : []}
                 historyKind={expertHistoryKind}
+                contextLabel={expertHeaderContext}
               />
             ) : (
               <>
@@ -6871,7 +6882,8 @@ export default function ChatPage() {
     selectedAgent,
     selectedAgentBackend,
     selectedAgentDisplayName,
-    expertHeading,
+    expertHeaderTitle,
+    expertHeaderContext,
     expertMembers,
     expertHistoryKind,
     expertMode,
@@ -7159,8 +7171,10 @@ export default function ChatPage() {
               const CustomApprovalCard = renderer?.item.render;
               const defaultApprovalCard = (
                 <ApprovalCard
+                  compact
                   requestId={request.requestId}
                   agentId={request.agentId}
+                  ownerAgentId={request.ownerAgentId}
                   toolName={request.toolName}
                   toolSource={request.toolSource}
                   severity={request.severity}

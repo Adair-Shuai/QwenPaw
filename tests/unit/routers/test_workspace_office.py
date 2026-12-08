@@ -19,6 +19,8 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock, AsyncMock
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 # ---------------------------------------------------------------------------
 # _is_officecli_available
@@ -360,6 +362,256 @@ class TestResolveWorkspaceFileDownloadUrl:
 
 class TestConvertOfficeEndpoint:
     """The endpoint must pass /files URLs through OfficeCLI."""
+
+    @pytest.fixture
+    def legacy_client(self, monkeypatch, tmp_path):
+        from qwenpaw.app.routers import workspace as ws
+
+        monkeypatch.setattr(
+            ws,
+            "get_agent_for_request",
+            AsyncMock(return_value=MagicMock(workspace_dir=tmp_path)),
+        )
+        monkeypatch.setattr(
+            ws,
+            "get_project_dir_for_request",
+            AsyncMock(return_value=tmp_path),
+        )
+        monkeypatch.setattr(ws, "_is_officecli_available", lambda: True)
+        monkeypatch.setattr(ws, "_convert_with_officecli", lambda _: None)
+        monkeypatch.setattr(ws, "_find_soffice", lambda: None)
+        app = FastAPI()
+        app.include_router(ws.router, prefix="/api")
+        with TestClient(app) as client:
+            yield client, ws
+
+    def test_binary_xls_preview_reads_real_workbook_without_libreoffice(
+        self,
+        legacy_client,
+        tmp_path,
+    ):
+        client, _ = legacy_client
+        fixture = (
+            Path(__file__).parents[2]
+            / "fixtures"
+            / "workspace"
+            / "legacy-preview.xls"
+        )
+        original = fixture.read_bytes()
+        source = tmp_path / "workbook.xls"
+        source.write_bytes(original)
+        response = client.post(
+            "/api/workspace/convert-office",
+            json={
+                "url": "/api/workspace/file-download"
+                "?path=workbook.xls&root=workspace",
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["engine"] == "legacy"
+        html = response.json()["html"]
+        assert "进度 &amp; 汇总" in html
+        assert "工作量 &lt;计划&gt;" in html
+        assert "<td>17.5</td><td>2026-12-08</td><td>TRUE</td>" in html
+        assert "第二张工作表" in html
+        assert "超出预览行数" not in html
+        assert source.read_bytes() == original
+
+    def test_binary_ppt_preview_retries_after_libreoffice_becomes_available(
+        self,
+        legacy_client,
+        tmp_path,
+        monkeypatch,
+    ):
+        client, ws = legacy_client
+        source = tmp_path / "slides.ppt"
+        source.write_bytes(b"binary presentation fixture")
+        body = {
+            "url": "/api/workspace/file-download"
+            "?path=slides.ppt&root=workspace",
+        }
+        unavailable = client.post("/api/workspace/convert-office", json=body)
+        assert unavailable.status_code == 415
+        detail = unavailable.json()["detail"]
+        assert detail["code"] == "OFFICE_LEGACY_CONVERTER_MISSING"
+        assert (detail["extension"], detail["target_extension"]) == (
+            ".ppt",
+            ".pptx",
+        )
+
+        def convert(command, **kwargs):
+            output = Path(command[command.index("--outdir") + 1])
+            assert command[-1] == str(source)
+            assert command[command.index("--convert-to") + 1] == "pptx"
+            assert (
+                command[1]
+                == f"-env:UserInstallation={(output / 'profile').as_uri()}"
+            )
+            (output / "slides.pptx").write_bytes(b"translated presentation")
+            return subprocess.CompletedProcess(
+                command,
+                0,
+                stdout=b"",
+                stderr=b"",
+            )
+
+        def render(path):
+            assert Path(path).read_bytes() == b"translated presentation"
+            return "<h3>Recovered slide</h3>"
+
+        monkeypatch.setattr(ws, "_find_soffice", lambda: "/usr/bin/soffice")
+        monkeypatch.setattr(ws.subprocess, "run", convert)
+        monkeypatch.setattr(ws, "_convert_docx_to_html", render)
+        recovered = client.post("/api/workspace/convert-office", json=body)
+        assert recovered.status_code == 200
+        assert recovered.json() == {
+            "html": "<h3>Recovered slide</h3>",
+            "engine": "legacy",
+        }
+        assert source.read_bytes() == b"binary presentation fixture"
+
+    def test_spreadsheet_print_uses_active_sheet_and_retries_legacy_conversion(
+        self,
+        legacy_client,
+        tmp_path,
+        monkeypatch,
+    ):
+        client, ws = legacy_client
+        source = tmp_path / "workbook.xls"
+        fixture = (
+            Path(__file__).parents[2] / "fixtures/workspace/legacy-preview.xls"
+        )
+        source.write_bytes(fixture.read_bytes())
+        modern = tmp_path / "workbook.xlsx"
+        modern.write_bytes(b"modern workbook")
+        rendered = []
+        converted = []
+
+        def run(command, **_kwargs):
+            if "--convert-to" in command:
+                assert command[-1] == str(source)
+                assert command[command.index("--convert-to") + 1] == "xlsx"
+                copy = (
+                    Path(command[command.index("--outdir") + 1]) / modern.name
+                )
+                copy.write_bytes(modern.read_bytes())
+                converted.append(copy)
+                return subprocess.CompletedProcess(command, 0)
+            _, action, file_name, *args = command
+            assert action == "view"
+            assert args[0] == "screenshot"
+            assert "--page" not in args
+            rendered.append(Path(file_name))
+            if Path(file_name).suffix == ".xls":
+                return subprocess.CompletedProcess(
+                    command,
+                    1,
+                    stderr=b"unsupported",
+                )
+            Path(args[args.index("-o") + 1]).write_bytes(b"png preview")
+            return subprocess.CompletedProcess(command, 0)
+
+        monkeypatch.setattr(ws, "_officecli_bin", lambda: "officecli")
+        monkeypatch.setattr(ws.subprocess, "run", run)
+
+        def print_preview(file_name):
+            return client.post(
+                "/api/workspace/office-screenshot",
+                json={
+                    "url": "/api/workspace/file-download"
+                    f"?path={file_name}&root=workspace",
+                },
+            )
+
+        first = print_preview(modern.name)
+        assert first.status_code == 200
+        assert first.headers["X-Total-Pages"] == "1"
+        assert first.content == b"png preview"
+        unavailable = print_preview(source.name)
+        assert unavailable.status_code == 415
+        assert (
+            unavailable.json()["detail"]["code"]
+            == "OFFICE_LEGACY_CONVERTER_MISSING"
+        )
+        monkeypatch.setattr(ws, "_find_soffice", lambda: "soffice")
+        recovered = print_preview(source.name)
+        assert recovered.status_code == 200
+        assert recovered.headers["X-Total-Pages"] == "1"
+        assert recovered.content == b"png preview"
+        assert rendered == [modern, source, source, *converted]
+        assert all(not path.exists() for path in converted)
+        assert source.read_bytes() == fixture.read_bytes()
+
+    def test_spreadsheet_citation_highlights_the_exact_sheet_and_column(
+        self,
+        legacy_client,
+        tmp_path,
+    ):
+        from openpyxl import Workbook
+
+        client, _ = legacy_client
+        workbook = Workbook()
+        workbook.active.title = "封面"
+        workbook.active["D2"] = "业务类型调整因子"
+        workbook.active["D3"] = 1.0
+        annex = workbook.create_sheet("附件四")
+        annex["C2"] = "模型"
+        annex["D2"] = "业务类型调整因子"
+        annex["C3"] = "模型 A <原件>"
+        annex["D3"] = 0.89
+        source = tmp_path / "合同附件.xlsx"
+        workbook.save(source)
+        original = source.read_bytes()
+        body = {
+            "url": "/api/workspace/file-download"
+            "?path=合同附件.xlsx&root=workspace",
+        }
+
+        by_column = client.post(
+            "/api/workspace/convert-office",
+            json={
+                **body,
+                "citation": {"sheet": "附件四", "column": "D"},
+            },
+        )
+        assert by_column.status_code == 200
+        assert by_column.json()["citationFound"] is True
+        html = by_column.json()["html"]
+        assert "<h3>附件四</h3>" in html
+        assert "<mark>业务类型调整因子</mark>" in html
+        assert "<mark>0.89</mark>" in html
+        assert "模型 A &lt;原件&gt;" in html
+        assert "<h3>封面</h3>" not in html
+
+        by_cell = client.post(
+            "/api/workspace/convert-office",
+            json={
+                **body,
+                "citation": {"sheet": "附件四", "column": "D", "row": 3},
+            },
+        )
+        assert by_cell.status_code == 200
+        assert by_cell.json()["citationFound"] is True
+        assert by_cell.json()["html"].count("<mark>") == 1
+        assert "<mark>0.89</mark>" in by_cell.json()["html"]
+
+        for locator in [
+            {"text": "业务类型调整因子"},
+            {"sheet": "错的工作表", "column": "D"},
+            {"sheet": "附件四", "column": "D", "row": 999},
+        ]:
+            fallback = client.post(
+                "/api/workspace/convert-office",
+                json={
+                    **body,
+                    "citation": locator,
+                },
+            )
+            assert fallback.status_code == 200
+            assert fallback.json()["citationFound"] is False
+            assert "<h3>Sheet: 封面</h3>" in fallback.json()["html"]
+        assert source.read_bytes() == original
 
     @pytest.mark.asyncio
     async def test_converts_workspace_download_url_with_officecli(

@@ -616,6 +616,235 @@
   vertical-align: middle;
 }
 
+.compactCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  max-block-size: min(450px, 56dvh);
+  min-width: 0;
+  padding: var(--app-space-3);
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-card);
+  color: var(--app-text);
+  background: var(--app-composer-bg, var(--app-surface));
+  box-shadow: var(--app-shadow-sm);
+
+  .actions {
+    padding: 0;
+    border: 0;
+    flex-direction: row;
+    margin-inline-start: auto;
+
+    &:empty {
+      display: none;
+    }
+
+    button {
+      width: auto;
+      min-width: 0;
+      min-height: var(--app-control-md);
+      padding: 4px 12px;
+      font-size: var(--app-font-secondary);
+      border-radius: var(--app-radius);
+    }
+
+    .compactPrimary {
+      background: var(--app-action-bg, var(--app-accent));
+      border-color: var(--app-action-bg, var(--app-accent));
+      color: var(--app-action-fg, var(--app-text-inverse));
+      box-shadow: none;
+
+      &:hover:not(:disabled) {
+        background: var(--app-action-hover, var(--app-accent-hover));
+        border-color: var(--app-action-hover, var(--app-accent-hover));
+        color: var(--app-action-fg, var(--app-text-inverse));
+      }
+    }
+  }
+}
+
+.compactHeader,
+.compactFooter,
+.compactPayloadHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+
+.compactHeader,
+.compactFooter {
+  flex: none;
+}
+
+.compactIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--app-radius);
+  background: var(--app-accent-soft);
+  color: var(--app-action-link, var(--app-accent-text));
+}
+
+.compactTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--app-font-subtitle);
+  font-weight: 650;
+}
+
+.compactTimer {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  margin-inline-start: auto;
+  color: var(--app-text-secondary);
+  font-size: var(--app-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.compactBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+
+  > * {
+    flex-shrink: 0;
+  }
+
+  pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.compactReason,
+.compactStatus {
+  margin: 0;
+  color: var(--app-text-secondary);
+  font-size: var(--app-font-secondary);
+  overflow-wrap: anywhere;
+}
+
+.compactPayload {
+  background: var(--app-surface-sunken);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius);
+
+  pre {
+    padding: 8px 10px;
+    color: var(--app-text);
+    font-size: var(--app-font-secondary);
+  }
+}
+
+.compactPayloadHeader {
+  justify-content: space-between;
+  min-height: 26px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--app-border);
+  color: var(--app-text-secondary);
+  font-size: var(--app-font-caption);
+}
+
+.compactCopy {
+  padding: 2px 5px;
+  border: 0;
+  border-radius: var(--app-space-1);
+  background: transparent;
+  color: var(--app-text-secondary);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--app-state-hover-bg);
+    color: var(--app-text);
+  }
+}
+
+.compactDetails {
+  font-size: var(--app-font-caption);
+  color: var(--app-text-secondary);
+
+  summary {
+    width: fit-content;
+    max-width: 100%;
+    cursor: pointer;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: minmax(5em, max-content) minmax(0, 1fr);
+    gap: 5px 10px;
+    margin: 6px 0 0;
+    padding: 8px 10px;
+    border-radius: var(--app-radius);
+    background: var(--app-surface-subtle);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--app-text);
+  }
+}
+
+.compactCopy:focus-visible,
+.compactDetails summary:focus-visible {
+  outline: 2px solid var(--app-focus-ring);
+  outline-offset: -2px;
+}
+
+.compactSeverity {
+  margin-inline-start: var(--app-space-2);
+
+  &[data-severity="warning"] {
+    color: var(--app-warning-text);
+  }
+
+  &[data-severity="error"] {
+    color: var(--app-error-text);
+  }
+}
+
+.compactFooter {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.compactStatus[data-pending="true"] {
+  color: var(--app-warning-text);
+
+  &::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 6px;
+    vertical-align: 2px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+}
+
+@media (pointer: coarse) {
+  .compactCard .actions button,
+  .compactCopy,
+  .compactDetails summary {
+    min-height: var(--app-hit-touch);
+  }
+
+  .compactDetails summary {
+    line-height: var(--app-hit-touch);
+  }
+}
+
 @media (max-width: 768px) {
   .approvalCard {
     border-radius: 10px;

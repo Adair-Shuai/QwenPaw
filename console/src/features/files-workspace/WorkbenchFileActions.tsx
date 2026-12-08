@@ -4,11 +4,13 @@ import {
   Copy,
   Download,
   Ellipsis,
+  FolderOpen,
   PanelRight,
   PanelsTopLeft,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { SessionFilesScope } from "../../api/modules/turnFiles";
+import { workspaceApi } from "../../api/modules/workspace";
 import { useAppMessage } from "../../hooks/useAppMessage";
 import type { EditorTab } from "../../stores/codingTabsStore";
 import { copyText } from "../../utils/clipboard";
@@ -16,6 +18,7 @@ import { DownloadCancelledError } from "../../utils/downloadFileFromUrl";
 import { mimeFromExtension } from "../../utils/mimeForPreview";
 import DeliveryFileActions from "./DeliveryFileActions";
 import { downloadDeliveryContent } from "./deliveryFileContent";
+import { isDeliveryNativeAvailable } from "./deliveryFileNative";
 import { fileTabTarget } from "./fileIdentity";
 import { openFilePreview } from "./openFilePreview";
 import type { FileTarget } from "./types";
@@ -24,12 +27,14 @@ import styles from "./WorkbenchTabs.module.less";
 
 function WorkbenchFileMore({
   target,
+  workspaceTarget,
   scope,
   disabled,
   floating,
   onTogglePresentation,
 }: {
   target: FileTarget;
+  workspaceTarget?: FileTarget;
   scope: SessionFilesScope;
   disabled: boolean;
   floating: boolean;
@@ -85,6 +90,24 @@ function WorkbenchFileMore({
             onClick: onTogglePresentation,
           },
           { type: "divider" },
+          workspaceTarget
+            ? {
+                key: "workspace-location",
+                icon: <FolderOpen size={14} />,
+                label: t("workspace.revealInFileManager"),
+                onClick: () => {
+                  void workspaceApi
+                    .revealInFileManager(
+                      workspaceTarget.path,
+                      scope.chatId,
+                      workspaceTarget.root,
+                      scope.projectDirOverride,
+                      scope.agentId,
+                    )
+                    .catch(() => message.error(t("delivery.revealFailed")));
+                },
+              }
+            : null,
           {
             key: "copy",
             icon: <Copy size={14} />,
@@ -197,6 +220,13 @@ export default function WorkbenchFileActions({
       <WorkbenchFileMore
         key={file.path}
         target={nativeTarget}
+        workspaceTarget={
+          target.source === "workspace" &&
+          !target.artifact?.meta?.turnFileArchive &&
+          isDeliveryNativeAvailable()
+            ? target
+            : undefined
+        }
         scope={nativeScope}
         disabled={awaitingContent}
         floating={floating}

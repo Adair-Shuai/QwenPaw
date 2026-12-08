@@ -8,6 +8,7 @@ import React, {
 import { message } from "antd";
 import { useTranslation } from "react-i18next";
 import { buildWorkspaceScopeHeaders } from "../../api/authHeaders";
+import type { FileCitationLocation } from "../../features/files-workspace/types";
 import { useTheme } from "../../contexts/ThemeContext";
 import {
   openArtifactPreview,
@@ -36,6 +37,7 @@ export interface ArtifactPreviewProps {
   onOpenArtifact?: (artifact: WorkspaceArtifact) => void;
   onFullscreen?: (artifact: WorkspaceArtifact) => void;
   hostControls?: boolean;
+  citation?: FileCitationLocation;
   listenForUpdates?: boolean;
   onMemoryTagClick?: (tag: string) => void;
 }
@@ -65,6 +67,7 @@ const ArtifactPreview: React.FC<ArtifactPreviewProps> = ({
   onOpenArtifact,
   onFullscreen,
   hostControls = false,
+  citation,
   listenForUpdates = true,
   onMemoryTagClick,
 }) => {
@@ -178,11 +181,13 @@ const ArtifactPreview: React.FC<ArtifactPreviewProps> = ({
       locale: i18n.language,
       workspace,
       hostControls,
+      citation,
       onMemoryTagClick,
     }),
     [
       artifact,
       hostControls,
+      citation,
       i18n.language,
       isDark,
       readOnly,

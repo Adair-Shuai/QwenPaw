@@ -47,6 +47,7 @@ dependencies = [
     "pillow>=10.0.0",
     "mammoth>=1.6.0",
     "python-docx>=1.0.0",
+    "xlrd>=2.0.2,<3",
     "markdown-it-py>=3.0.0,<5",
     "agent-client-protocol>=0.9.0,<0.11.0",
     # Streaming-markdown terminal UI for the bundled `qwenpaw` TUI

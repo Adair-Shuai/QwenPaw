@@ -32,6 +32,7 @@ import {
 } from "./deliveryFileContent";
 import type { FileTarget } from "./types";
 import {
+  deliveryLimitMessage,
   isDeliveryNativeAvailable,
   listDeliveryApplications,
   openDeliveryFile,
@@ -134,30 +135,29 @@ export default function DeliveryFileActions({
   const applications = listed?.value;
   const editorOnly = applications?.editorOnly === true;
   const loading = native && !disabled && !listed;
-  const defaultApp = applications?.applications.find(
-    (application) => application.isDefault,
-  );
-  const preferred = editorOnly
-    ? undefined
-    : defaultApp ??
-      (applications?.canChooseApplication
-        ? applications.applications[0]
-        : undefined);
   const openExternally =
-    native && !editorOnly && Boolean(applications?.canOpenDefault || preferred);
-  const revealDefault = native && !disabled && !loading && !openExternally;
-  const applicationName = preferred?.name || t("delivery.systemDefault");
+    native && !editorOnly && applications?.canOpenDefault === true;
+  const defaultApp = openExternally
+    ? applications?.applications.find((application) => application.isDefault)
+    : undefined;
+  const applicationName = defaultApp?.name || t("delivery.systemDefault");
+  const revealDefault =
+    native &&
+    !disabled &&
+    !loading &&
+    !openExternally &&
+    (editorOnly || !applications?.canChooseApplication);
   const hasApplicationMenu =
     native &&
-    (loading || disabled || listed?.failed || openExternally || editorOnly);
+    (loading ||
+      disabled ||
+      listed?.failed ||
+      openExternally ||
+      editorOnly ||
+      applications?.canChooseApplication);
   const trigger = () =>
     (contextOpen ? contextTrigger.current : menuTrigger.current) ||
     primary.current!;
-  const preferredId =
-    preferred && (!preferred.isDefault || !applications?.canOpenDefault)
-      ? preferred.id
-      : undefined;
-
   const loadApplications = useCallback(
     (refresh = false) => {
       if (!native || disabled) return;
@@ -254,7 +254,7 @@ export default function DeliveryFileActions({
         !(error instanceof DownloadCancelledError) &&
         !(error instanceof Error && error.name === "AbortError")
       )
-        message.error(t(failure));
+        message.error(t(deliveryLimitMessage(error) ?? failure));
     } finally {
       if (isCurrent()) {
         busyRef.current = false;
@@ -312,9 +312,7 @@ export default function DeliveryFileActions({
       label: (
         <span>
           {application.name}
-          {(editorOnly
-            ? application.isDefault
-            : application.id === preferred?.id) && (
+          {application.isDefault && (editorOnly || openExternally) && (
             <span className={styles.defaultLabel}>{t("delivery.default")}</span>
           )}
         </span>
@@ -327,7 +325,7 @@ export default function DeliveryFileActions({
             : application.id,
         ),
     }));
-  if (openExternally && !preferred)
+  if (openExternally && !defaultApp)
     appRows.push({
       key: "default",
       icon: <AppWindow size={14} />,
@@ -378,19 +376,19 @@ export default function DeliveryFileActions({
     ...(native
       ? [
           location,
-          ...(editorOnly
-            ? appRows
-            : [
+          ...(openExternally
+            ? [
                 {
                   key: "default",
-                  icon: <ApplicationIcon application={preferred} />,
-                  label: openExternally
-                    ? t("delivery.openUsing", { application: applicationName })
-                    : t("delivery.systemDefault"),
-                  disabled: disabled || busy || !openExternally,
-                  onClick: () => runNative(preferredId),
+                  icon: <ApplicationIcon application={defaultApp} />,
+                  label: t("delivery.openUsing", {
+                    application: applicationName,
+                  }),
+                  disabled: disabled || busy,
+                  onClick: () => runNative(),
                 },
-              ]),
+              ]
+            : appRows),
         ]
       : []),
     {
@@ -480,16 +478,12 @@ export default function DeliveryFileActions({
         aria-busy={loading || busy}
         aria-label={`${primaryLabel} ${name}`}
         title={
-          revealDefault
-            ? t("delivery.showLocation")
-            : openExternally
-            ? primaryLabel
-            : t("delivery.preview")
+          openExternally || revealDefault ? primaryLabel : t("delivery.preview")
         }
         onClick={(event) => {
           event.stopPropagation();
           if (revealDefault) runNative(undefined, true);
-          else if (openExternally) runNative(preferredId);
+          else if (openExternally) runNative();
           else onPreview(event.currentTarget);
         }}
       >
@@ -498,7 +492,7 @@ export default function DeliveryFileActions({
         ) : revealDefault ? (
           <FolderOpen size={14} />
         ) : openExternally ? (
-          <ApplicationIcon application={preferred} />
+          <ApplicationIcon application={defaultApp} />
         ) : (
           <PanelRight size={14} />
         )}

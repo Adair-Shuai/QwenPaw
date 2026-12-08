@@ -142,6 +142,15 @@
   }
 }
 
+.chatPageRoot:has(> [data-workbench-resizing]) > .chatMainArea {
+  transition: none;
+}
+
+.chatPageRoot.filesDockedOverlay > .chatMainArea {
+  min-width: 0;
+  visibility: hidden;
+}
+
 .filesWorkspaceOpen {
   .chatMainArea {
     :global {
@@ -241,16 +250,6 @@
   }
 }
 
-@media (max-width: 1024px) {
-  .filesPreviewOpen,
-  .filesWorkspaceOpen {
-    .chatMainArea {
-      min-width: 0;
-      visibility: hidden;
-    }
-  }
-}
-
 /* Main chat area (left of history panel) */
 .chatMainArea {
   flex: 1;
@@ -309,6 +308,16 @@
   --chat-message-edge: 16px;
   --chat-message-header-space: 70px;
 
+  // Reserve the same control gutter in the live and history transcripts.
+  :global(.qwenpaw-bubble-list-scroll.qwenpaw-bubble-list) {
+    padding-inline-end: max(54px, var(--chat-wide-gutter, 0px)) !important;
+  }
+
+  :global(.qwenpaw-bubble-list-scroll-to-bottom) {
+    left: auto;
+    right: 10px;
+  }
+
   :global(.qwenpaw-chat-anywhere-message-list .qwenpaw-bubble-list-order-desc) {
     gap: var(--chat-message-gap);
     padding-top: var(--chat-message-edge);
@@ -354,7 +363,6 @@
   &.wideMode {
     --chat-wide-gutter: clamp(20px, 2%, 32px);
     --chat-history-max-width: none;
-    --chat-history-navigation-right: 12px;
 
     :global {
       .qwenpaw-bubble-list,
@@ -1383,6 +1391,95 @@
   }
 }
 
+:global(.x-markdown) [data-chat-file-table-viewport]:not([data-expert-table]) {
+  margin: var(--table-margin);
+
+  &:first-child {
+    margin-block-start: 0;
+  }
+
+  &:last-child {
+    margin-block-end: 0;
+  }
+
+  > table {
+    margin: 0;
+  }
+}
+
+// Use the rendered local file link so ordinary tables and web links keep their
+// current layout. Measure the message, which can shrink independently of the window.
+:global(.x-markdown)
+  [data-chat-file-table-viewport]:has(
+    > table
+      > tbody
+      > tr:first-child
+      > td:first-child
+      [data-file-reference]:not([data-directory-reference])
+  ) {
+  container: chat-file-table / inline-size;
+
+  > table[data-chat-scroll-table] {
+    // The expert view and Markdown SDK use different table display defaults.
+    display: table !important;
+    width: 100%;
+    table-layout: fixed;
+  }
+
+  > table > :is(thead, tbody) > tr > :is(th, td) {
+    padding: 8px 12px;
+    text-align: start;
+    vertical-align: top;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+
+    &:first-child {
+      width: 38%;
+    }
+
+    code:not(pre code) {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  @container chat-file-table (max-width: 420px) {
+    > table[data-chat-scroll-table] {
+      display: block !important;
+    }
+
+    > table > thead {
+      // Keep the column labels available to assistive technology.
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    > table > tbody,
+    > table > tbody > tr,
+    > table > tbody > tr > td {
+      display: block;
+    }
+
+    > table > tbody > tr + tr {
+      border-block-start: 1px solid var(--app-border-subtle);
+    }
+
+    > table > tbody > tr > td {
+      border: 0;
+      padding: 3px 12px 9px;
+
+      &:first-child {
+        width: auto;
+        padding: 9px 12px 0;
+      }
+    }
+  }
+}
+
 .queueSideChat {
   position: fixed;
   inset: 0 0 0 auto;
@@ -1471,4 +1568,16 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+// Keep the SDK sender mounted so its draft and attachments survive approval.
+.chatPageRoot :global {
+  .qwenpaw-chat-anywhere-input-wrapper:has(
+      > [data-execution-approvals]
+        [data-approval-id]:not([hidden])
+        [data-approval-blocks-composer]
+    )
+    > :is(.qwenpaw-sender, :has(> .qwenpaw-sender)) {
+    display: none !important;
+  }
 }

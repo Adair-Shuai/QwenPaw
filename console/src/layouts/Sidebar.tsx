@@ -624,7 +624,7 @@ export default function Sidebar({
    * ChatSessionInitializer opens a blank composer. From another page,
    * navigate to /chat without a session id. The first send creates the session.
    */
-  const handleNewChat = useCallback(() => {
+  const openBlankComposer = useCallback((view: "home" | "new-task") => {
     cancelSidebarSwitch();
     if (sessionApi.isSessionSwitching) {
       sessionApi.finishSessionSwitch();
@@ -632,12 +632,15 @@ export default function Sidebar({
     }
     const onChatPage = location.pathname.startsWith("/chat");
     if (onChatPage) {
-      window.dispatchEvent(new CustomEvent("qwenpaw:sidebar-new-chat"));
+      window.dispatchEvent(new CustomEvent("qwenpaw:sidebar-new-chat", {
+        detail: { view },
+      }));
     } else {
-      sessionStorage.setItem("qwenpaw_pending_new_chat", "1");
+      sessionStorage.setItem("qwenpaw_pending_new_chat", view);
       navigate("/chat");
     }
   }, [location.pathname, navigate, cancelSidebarSwitch]);
+  const handleNewChat = useCallback(() => openBlankComposer("new-task"), [openBlankComposer]);
 
   const handleOpenSettings = useCallback(() => {
     const state = location.state as SettingsNavigationState | null;
@@ -1083,7 +1086,7 @@ export default function Sidebar({
                 return entry ? [entry] : [];
               })}
               onHome={() => {
-                handleNewChat();
+                openBlankComposer("home");
                 if (isMobile) handleSetCollapsed(true);
               }}
               onNavigate={navigateEntry}

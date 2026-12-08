@@ -698,6 +698,79 @@ describe("assistant code block plugins", () => {
     },
   );
 
+  it("opens an inline original-document citation in its owning chat and leaves web links separate", () => {
+    const open = vi.fn();
+    window.addEventListener("qwenpaw:open-file-preview", open);
+    try {
+      render(
+        <AssistantMarkdown
+          messageId="contract-citation"
+          cursor={false}
+          content={
+            "调整因子为 **0.89** [查看合同附件四](<./资料/合同附件四.xlsx#sheet=原表&column=D>)。[网页背景](https://example.com)."
+          }
+        />,
+      );
+      const original = screen.getByRole("link", { name: /查看合同附件四/ });
+      expect(original).toHaveAttribute("data-source-citation", "spreadsheet");
+      fireEvent.click(original);
+      expect(open.mock.calls[0][0].detail).toMatchObject({
+        agentId: "agent-a",
+        sessionId: "session-a",
+        target: {
+          source: "workspace",
+          path: "资料/合同附件四.xlsx",
+          citation: { kind: "spreadsheet", sheet: "原表", column: "D" },
+        },
+      });
+      expect(screen.getByRole("link", { name: "网页背景" })).toHaveAttribute(
+        "href",
+        "https://example.com",
+      );
+    } finally {
+      window.removeEventListener("qwenpaw:open-file-preview", open);
+    }
+  });
+
+  it("keeps the original file preview action inside a responsive file table", () => {
+    const open = vi.fn();
+    window.addEventListener("qwenpaw:open-file-preview", open);
+    try {
+      render(
+        <AssistantMarkdown
+          messageId="file-table"
+          content={
+            "| 文件 | 说明 |\n| --- | --- |\n| [2026 年底完成工作量-结算版.xlsx](reports/settlement.xlsx) | 补齐工程量和含税结算金额。 |"
+          }
+          cursor={false}
+        />,
+      );
+      const table = screen.getByRole("table");
+      expect(table.parentElement).toHaveAttribute(
+        "data-chat-file-table-viewport",
+      );
+      expect(within(table).getAllByRole("columnheader")).toHaveLength(2);
+      expect(
+        within(table).getByRole("cell", { name: "补齐工程量和含税结算金额。" }),
+      ).toBeInTheDocument();
+      const link = within(table).getByRole("link", {
+        name: "2026 年底完成工作量-结算版.xlsx",
+      });
+      expect(link).toHaveAttribute(
+        "data-file-reference",
+        "reports/settlement.xlsx",
+      );
+      fireEvent.click(link);
+      expect(open.mock.calls[0][0].detail).toMatchObject({
+        agentId: "agent-a",
+        sessionId: "session-a",
+        target: { path: "reports/settlement.xlsx" },
+      });
+    } finally {
+      window.removeEventListener("qwenpaw:open-file-preview", open);
+    }
+  });
+
   it("keeps streamed file references and history on the same original destination", () => {
     const view = render(
       <AssistantMarkdown

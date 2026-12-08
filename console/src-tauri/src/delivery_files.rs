@@ -14,6 +14,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -158,13 +160,17 @@ impl DeliveryStore {
     fn stage(&mut self, request: StageDeliveryFileRequest) -> Result<StagedDeliveryFile, String> {
         validate_file_name(&request.file_name)?;
         if request.content_base64.len() > MAX_FILE_BYTES.div_ceil(3) * 4 {
-            return Err("Delivery file exceeds the 32 MiB opening limit".into());
+            return Err(
+                "DELIVERY_FILE_TOO_LARGE: Delivery file exceeds the 32 MiB opening limit".into(),
+            );
         }
         let bytes = STANDARD
             .decode(&request.content_base64)
             .map_err(|_| "Delivery content is not valid base64".to_string())?;
         if bytes.len() > MAX_FILE_BYTES {
-            return Err("Delivery file exceeds the 32 MiB opening limit".into());
+            return Err(
+                "DELIVERY_FILE_TOO_LARGE: Delivery file exceeds the 32 MiB opening limit".into(),
+            );
         }
         let digest: [u8; 32] = Sha256::digest(&bytes).into();
         // Repeated opens do not consume the session allowance. A changed or
@@ -182,7 +188,9 @@ impl DeliveryStore {
             }
         }
         if self.files.len() >= MAX_SESSION_FILES || self.bytes + bytes.len() > MAX_SESSION_BYTES {
-            return Err("Delivery opening cache is full (128 files / 512 MiB); save the file instead or restart the desktop app".into());
+            return Err(
+                "DELIVERY_CACHE_FULL: Delivery opening cache is full (128 files / 512 MiB)".into(),
+            );
         }
         let directory = tempfile::Builder::new()
             .prefix("ugsci-delivery-")
@@ -359,7 +367,12 @@ pub(crate) async fn open_delivery_file(
 fn script_applications(extension: &str) -> DeliveryApplications {
     #[cfg(windows)]
     let applications = windows::script_editor_applications(extension);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let applications = {
+        let _ = extension;
+        macos::script_editor_applications()
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
     let applications = {
         let _ = extension;
         Vec::<DeliveryApplication>::new()
@@ -377,7 +390,11 @@ fn open_script_in_editor(path: &Path, application_id: Option<&str>) -> Result<()
     if let Some(id) = application_id {
         return windows::open_script_in_editor(path, id);
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    if let Some(id) = application_id {
+        return macos::open_script_in_editor(path, id);
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = (path, application_id);
     Err("Choose an available editor to open this script".into())
 }
@@ -412,17 +429,27 @@ fn platform_reveal(path: &Path) -> Result<(), String> {
     windows::reveal(path)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn platform_applications(extension: &str) -> Result<DeliveryApplications, String> {
+    macos::applications(extension)
+}
+
+#[cfg(target_os = "macos")]
+fn platform_open(path: &Path, extension: &str, application_id: Option<&str>) -> Result<(), String> {
+    macos::open(path, extension, application_id)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_applications(_extension: &str) -> Result<DeliveryApplications, String> {
     Ok(DeliveryApplications {
         applications: vec![],
-        can_open_default: cfg!(any(target_os = "macos", target_os = "linux")),
+        can_open_default: cfg!(target_os = "linux"),
         can_choose_application: false,
         editor_only: false,
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_open(
     path: &Path,
     _extension: &str,
@@ -431,11 +458,9 @@ fn platform_open(
     if application_id.is_some() {
         return Err("Choosing a delivery application is not supported on this platform".into());
     }
-    #[cfg(target_os = "macos")]
-    return run_desktop_command("open", &[path.as_os_str()]);
     #[cfg(target_os = "linux")]
     return run_desktop_command("xdg-open", &[path.as_os_str()]);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(target_os = "linux"))]
     {
         let _ = path;
         Err("Opening delivery files is not supported on this platform".into())
