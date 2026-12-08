@@ -1,6 +1,14 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Button, Card, Tag, Typography, Space } from "antd";
-import { Check, X, Clock, Copy, Info } from "lucide-react";
+import {
+  Check,
+  X,
+  Clock,
+  Copy,
+  Info,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react";
 import { UgsciAssistantVisual } from "../UgsciAssistantVisual";
 import { useTranslation } from "react-i18next";
 import { useAgentStore } from "../../stores/agentStore";
@@ -26,6 +34,7 @@ export interface ApprovalCardProps {
   agentId: string;
   ownerAgentId?: string;
   showInboxAgentContext?: boolean;
+  compact?: boolean;
   // One-line rationale the agent emitted before requesting this tool call.
   reasoning?: string;
   sessionId?: string;
@@ -55,6 +64,7 @@ export function ApprovalCard({
   agentId,
   ownerAgentId,
   showInboxAgentContext = false,
+  compact = false,
   reasoning,
   sessionId,
   rootSessionId,
@@ -283,6 +293,283 @@ export function ApprovalCard({
     return "default";
   };
 
+  const actions = (
+    <div className={styles.actions} aria-busy={loading !== null}>
+      {canRecheck ? (
+        <Button
+          key="check-status"
+          onClick={recheck}
+          loading={loading === "check"}
+          aria-label={t("approval.checkStatus")}
+        >
+          {t("approval.checkStatus")}
+        </Button>
+      ) : outcome || isTimedOut ? (
+        onAcknowledge && (isTimedOut || outcome === "unavailable") ? (
+          <Button
+            onClick={handleAcknowledge}
+            loading={loading === "acknowledge"}
+            disabled={loading !== null}
+          >
+            {t("approval.dismiss", "Dismiss notice")}
+          </Button>
+        ) : null
+      ) : (
+        <>
+          <Button
+            icon={compact ? undefined : <X size={14} />}
+            onClick={() => submitDecision("deny")}
+            loading={loading === "deny"}
+            disabled={loading !== null}
+            className={compact ? undefined : styles.denyButton}
+          >
+            {compact && approvalBehavior === "once"
+              ? t("approval.compactDeny")
+              : denyLabel}
+          </Button>
+          {offersPattern && (
+            <Button
+              onClick={() => submitDecision("approve", "similar")}
+              loading={loading === "approve-pattern"}
+              disabled={loading !== null}
+              className={compact ? undefined : styles.approveAlwaysButton}
+            >
+              {t("approval.allowPattern", "Allow pattern for this session")}
+            </Button>
+          )}
+          <Button
+            type="primary"
+            icon={compact ? undefined : <Check size={14} />}
+            onClick={() =>
+              submitDecision("approve", isGeneralized ? "exact" : undefined)
+            }
+            loading={loading === "approve-exact"}
+            disabled={loading !== null}
+            className={
+              compact ? styles.compactPrimary : styles.approveOnceButton
+            }
+          >
+            {compact && approvalBehavior === "once"
+              ? t("approval.compactAllowOnce")
+              : compact &&
+                isSessionRule &&
+                toolName === "read_file" &&
+                exactTarget
+              ? t("approval.compactAllowFile")
+              : approveLabel}
+          </Button>
+        </>
+      )}
+    </div>
+  );
+
+  if (compact) {
+    const rawCommand = toolParams?.command;
+    const command =
+      typeof rawCommand === "string" && rawCommand.trim()
+        ? rawCommand
+        : undefined;
+    const payload = command || exactTarget;
+    const distinctTarget =
+      command && exactTarget && command !== exactTarget
+        ? exactTarget
+        : undefined;
+    const params =
+      toolParams && Object.keys(toolParams).length > 0
+        ? JSON.stringify(toolParams, null, 2)
+        : undefined;
+    const severityColor = getSeverityColor(severity);
+    const finding =
+      findingsCount > 0
+        ? findingsSummary
+            ?.trim()
+            .split(/\r?\n/, 1)[0]
+            .replace(/^-\s+\[[^\]]+\]\s+/, "")
+        : undefined;
+    const needsDecision = canRecheck || (!outcome && !isTimedOut);
+    const title = command
+      ? t("approval.compactCommandTitle")
+      : isSessionRule && toolName === "read_file" && exactTarget
+      ? t("approval.compactFileTitle")
+      : t("approval.compactToolTitle", { tool: toolName });
+    const scopeHint = isSessionRule
+      ? t("approval.sessionRuleHint")
+      : isSessionApp
+      ? t("approval.sessionAppHint")
+      : approvalBehavior === "once"
+      ? t("approval.onceHint")
+      : approvalBehavior === "strict"
+      ? t("approval.strictHint")
+      : t("approval.unknownHint");
+
+    return (
+      <div
+        className={styles.compactCard}
+        data-compact-approval
+        data-approval-blocks-composer={
+          needsDecision || loading !== null ? "" : undefined
+        }
+      >
+        <div className={styles.compactHeader}>
+          <span className={styles.compactIcon}>
+            {command ? (
+              <Terminal size={15} aria-hidden />
+            ) : (
+              <ShieldCheck size={15} aria-hidden />
+            )}
+          </span>
+          <div className={styles.compactTitle} role="heading" aria-level={3}>
+            {title}
+          </div>
+          {needsDecision && (
+            <span
+              className={styles.compactTimer}
+              role="timer"
+              aria-label={t("approval.compactTimeRemaining")}
+            >
+              <Clock size={13} aria-hidden />
+              {Math.floor(remaining / 60)}:
+              {String(remaining % 60).padStart(2, "0")}
+            </span>
+          )}
+        </div>
+
+        <div className={styles.compactBody}>
+          {reasoning && <p className={styles.compactReason}>{reasoning}</p>}
+          {finding && finding !== reasoning && (
+            <p className={styles.compactReason}>{finding}</p>
+          )}
+          {(payload || params) && (
+            <div className={styles.compactPayload}>
+              <div className={styles.compactPayloadHeader}>
+                <span>
+                  {command
+                    ? t("approval.compactCommand")
+                    : payload
+                    ? t("approval.target")
+                    : t("approval.parameters")}
+                </span>
+                <button
+                  className={styles.compactCopy}
+                  type="button"
+                  onClick={() => handleCopy(payload ?? params ?? "", "payload")}
+                >
+                  {copiedField === "payload"
+                    ? t("common.copied")
+                    : t("common.copy")}
+                </button>
+              </div>
+              <pre>
+                <code>{payload ?? params}</code>
+              </pre>
+            </div>
+          )}
+          {(approvalBehavior !== "once" || (!reasoning && !finding)) && (
+            <p className={styles.compactReason}>{scopeHint}</p>
+          )}
+          {applicationDetails.map(([key, label, value]) =>
+            typeof value === "string" && value.trim() ? (
+              <p className={styles.compactReason} key={key}>
+                {t(`approval.${key}`, label)}: {value}
+              </p>
+            ) : null,
+          )}
+          {isSessionRule && distinctTarget && (
+            <p className={styles.compactReason}>
+              {t("approval.target")}: <code>{distinctTarget}</code>
+            </p>
+          )}
+          {offersPattern && (
+            <p className={styles.compactReason}>
+              {t("approval.pattern")}: <code>{similarTarget}</code>
+            </p>
+          )}
+          <details
+            className={styles.compactDetails}
+            open={severityColor === "error" && Boolean(findingsSummary)}
+          >
+            <summary>
+              {t("approval.details")}
+              {severity && (
+                <span
+                  className={styles.compactSeverity}
+                  data-severity={severityColor}
+                >
+                  {t("approval.severity")}: {severity.toUpperCase()}
+                </span>
+              )}
+            </summary>
+            <dl>
+              <dt>{t("approval.tool")}</dt>
+              <dd>
+                <code>{toolName}</code>
+              </dd>
+              <dt>{t("approval.source")}</dt>
+              <dd>{displayToolSource}</dd>
+              <dt>{t("approval.executingAgent")}</dt>
+              <dd>{executionAgentDisplayName}</dd>
+              {sessionId && (
+                <>
+                  <dt>{t("approval.session")}</dt>
+                  <dd>{sessionId}</dd>
+                </>
+              )}
+              {isCrossSession && (
+                <>
+                  <dt>{t("approval.ownerAgent")}</dt>
+                  <dd>{ownerAgentDisplayName}</dd>
+                </>
+              )}
+              <dt>{t("approval.findings")}</dt>
+              <dd>{findingsCount}</dd>
+              {approvalBehavior === "once" && (reasoning || finding) && (
+                <>
+                  <dt>{t("approval.approvalScope")}</dt>
+                  <dd>{scopeHint}</dd>
+                </>
+              )}
+              {!isSessionRule && distinctTarget && (
+                <>
+                  <dt>{t("approval.target")}</dt>
+                  <dd>
+                    <code>{distinctTarget}</code>
+                  </dd>
+                </>
+              )}
+              {payload && params && (
+                <>
+                  <dt>{t("approval.parameters")}</dt>
+                  <dd>
+                    <pre>{params}</pre>
+                  </dd>
+                </>
+              )}
+              {findingsSummary && (
+                <>
+                  <dt>{t("approval.details")}</dt>
+                  <dd>
+                    <pre>{findingsSummary}</pre>
+                  </dd>
+                </>
+              )}
+            </dl>
+          </details>
+        </div>
+
+        <div className={styles.compactFooter}>
+          <p
+            role="status"
+            className={styles.compactStatus}
+            data-pending={needsDecision}
+          >
+            {statusText}
+          </p>
+          {actions}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Card className={styles.approvalCard} bordered={false}>
       <div className={styles.header}>
@@ -507,62 +794,7 @@ export function ApprovalCard({
       <p role="status" aria-live="polite" className={styles.scopeHint}>
         {statusText}
       </p>
-      <div className={styles.actions} aria-busy={loading !== null}>
-        {canRecheck ? (
-          <Button
-            key="check-status"
-            onClick={recheck}
-            loading={loading === "check"}
-            aria-label={t("approval.checkStatus")}
-          >
-            {t("approval.checkStatus")}
-          </Button>
-        ) : outcome || isTimedOut ? (
-          onAcknowledge && (isTimedOut || outcome === "unavailable") ? (
-            <Button
-              onClick={handleAcknowledge}
-              loading={loading === "acknowledge"}
-              disabled={loading !== null}
-            >
-              {t("approval.dismiss", "Dismiss notice")}
-            </Button>
-          ) : null
-        ) : (
-          <>
-            <Button
-              icon={<X size={14} />}
-              onClick={() => submitDecision("deny")}
-              loading={loading === "deny"}
-              disabled={loading !== null}
-              className={styles.denyButton}
-            >
-              {denyLabel}
-            </Button>
-            {offersPattern && (
-              <Button
-                onClick={() => submitDecision("approve", "similar")}
-                loading={loading === "approve-pattern"}
-                disabled={loading !== null}
-                className={styles.approveAlwaysButton}
-              >
-                {t("approval.allowPattern", "Allow pattern for this session")}
-              </Button>
-            )}
-            <Button
-              type="primary"
-              icon={<Check size={14} />}
-              onClick={() =>
-                submitDecision("approve", isGeneralized ? "exact" : undefined)
-              }
-              loading={loading === "approve-exact"}
-              disabled={loading !== null}
-              className={styles.approveOnceButton}
-            >
-              {approveLabel}
-            </Button>
-          </>
-        )}
-      </div>
+      {actions}
     </Card>
   );
 }

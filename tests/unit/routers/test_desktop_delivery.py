@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import base64
+import sys
 from types import SimpleNamespace
 
 import httpx
@@ -221,7 +222,12 @@ def test_selected_executable_is_resolved_from_shell_handlers(
     monkeypatch.setattr(
         associations,
         "_handlers",
-        lambda extension: nullcontext(["handler"]),
+        lambda extension, has_default: nullcontext(["handler"]),
+    )
+    monkeypatch.setattr(
+        associations,
+        "_association",
+        lambda *_args: str(executable),
     )
     monkeypatch.setattr(
         associations,
@@ -241,6 +247,144 @@ def test_selected_executable_is_resolved_from_shell_handlers(
         # pylint: disable-next=protected-access
         associations._windows_open(path, str(tmp_path / "untrusted.exe"))
     assert len(calls) == 1
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="Uses real Windows Shell associations",
+)
+def test_unknown_windows_suffix_has_no_generic_apps():
+    result = associations.list_applications(
+        "report.qwenpaw-no-association-ad53ee",
+    )
+    assert result == {
+        "applications": [],
+        "canOpenDefault": False,
+        "canChooseApplication": False,
+    }
+
+
+def test_macos_local_console_rechecks_application_and_editor_associations(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.setattr(associations.sys, "platform", "darwin")
+    textedit = tmp_path / "TextEdit.app"
+    vscode = tmp_path / "Visual Studio Code.app"
+    markdown = tmp_path / "report.md"
+    script = tmp_path / "build.command"
+    available = [
+        (
+            textedit,
+            {"id": "mac-app:text", "name": "TextEdit", "isDefault": True},
+        ),
+        (
+            vscode,
+            {
+                "id": "mac-app:code",
+                "name": "Visual Studio Code",
+                "isDefault": False,
+            },
+        ),
+    ]
+    editor = (
+        vscode,
+        {
+            "id": "editor:vscode",
+            "name": "Visual Studio Code",
+            "isDefault": False,
+        },
+    )
+
+    lookups = []
+
+    def lookup(extension, *, editors, include_icons=True):
+        lookups.append((extension, include_icons))
+        assert extension == (".command" if editors else ".md")
+        return [editor] if editors else available
+
+    calls = []
+    monkeypatch.setattr(associations, "_macos_applications", lookup)
+    monkeypatch.setattr(
+        associations.subprocess,
+        "run",
+        lambda argv, **_kwargs: calls.append(argv),
+    )
+    listing = associations.list_applications(markdown.name)
+    assert listing["canOpenDefault"] and listing["canChooseApplication"]
+    assert [app["name"] for app in listing["applications"]] == [
+        "TextEdit",
+        "Visual Studio Code",
+    ]
+    assert associations.list_applications(script.name)["editorOnly"]
+    assert not associations.list_applications(script.name)["canOpenDefault"]
+    associations.open_file(markdown)
+    associations.open_file(markdown, "mac-app:code")
+    associations.open_file(script, "editor:vscode")
+    assert calls == [
+        ["/usr/bin/open", str(markdown)],
+        ["/usr/bin/open", "-a", str(vscode), str(markdown)],
+        ["/usr/bin/open", "-a", str(vscode), str(script)],
+    ]
+    assert (".md", True) in lookups and (".md", False) in lookups
+    assert (".command", True) in lookups and (".command", False) in lookups
+    available.pop()
+    for path, app in [
+        (markdown, "mac-app:code"),
+        (script, str(vscode)),
+        (script, None),
+    ]:
+        with pytest.raises(ValueError):
+            associations.open_file(path, app)
+    assert len(calls) == 3
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="Uses real macOS Launch Services",
+)
+def test_macos_native_file_and_script_associations():
+    markdown = associations.list_applications("report.txt")
+    assert markdown["canOpenDefault"]
+    assert markdown["canChooseApplication"]
+    assert any(app["isDefault"] for app in markdown["applications"])
+    scripts = associations.list_applications("build.command")
+    assert scripts["editorOnly"] and not scripts["canOpenDefault"]
+    assert any(
+        app["id"] == "editor:textedit" for app in scripts["applications"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_desktop_stage_returns_structured_limits(app, monkeypatch):
+    monkeypatch.setattr(desktop, "MAX_FILE_BYTES", 2)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://localhost",
+        headers=HEADERS,
+    ) as client:
+        response = await client.post(
+            f"{BASE}/stage?session_id=s",
+            json={
+                "fileName": "report.csv",
+                "contentBase64": "YWJj",
+            },
+        )
+        assert response.status_code == 413
+        assert response.json()["detail"]["reason"] == "DELIVERY_FILE_TOO_LARGE"
+        # pylint: disable-next=protected-access
+        desktop._files.update(
+            dict.fromkeys(map(str, range(128)), ((), None, None, None)),
+        )
+        response = await client.post(
+            f"{BASE}/stage?session_id=s",
+            json={
+                "fileName": "report.csv",
+                "contentBase64": "YQ==",
+            },
+        )
+        assert response.status_code == 507
+        assert response.json()["detail"]["reason"] == "DELIVERY_CACHE_FULL"
 
 
 def test_scripts_open_only_in_an_explicit_installed_editor(

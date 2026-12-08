@@ -86,16 +86,23 @@ void initializeConsoleHost().then(async () => {
       await useAgentStore.getState().refreshAgents();
     })
     .catch(() => {});
-  const [{ default: App }, { ThemeProvider }, { i18nReady }] =
-    await Promise.all([
-      import("./ConsoleApp"),
-      import("./contexts/ThemeContext"),
-      import("./i18n"),
-    ]);
+  const [
+    { default: App },
+    { ThemeProvider },
+    { default: i18n, i18nReady },
+    { registerConsoleTranslations },
+  ] = await Promise.all([
+    import("./ConsoleApp"),
+    import("./contexts/ThemeContext"),
+    import("./i18n"),
+    import("./consoleTranslations"),
+  ]);
   await Promise.race([
-    i18nReady.catch((error: unknown) =>
-      console.error("Failed to initialize translations:", error),
-    ),
+    i18nReady
+      .then(() => registerConsoleTranslations(i18n))
+      .catch((error: unknown) =>
+        console.error("Failed to initialize translations:", error),
+      ),
     new Promise<void>((resolve) =>
       window.setTimeout(resolve, INITIAL_RENDER_TIMEOUT_MS),
     ),

@@ -18,6 +18,17 @@ export type FileSource =
 export type WorkspaceRoot = "project" | "workspace" | `project:${string}`;
 export type MemoryGraphRoot = "wiki" | "procedure" | "personal";
 
+export type FileCitationLocation =
+  | { kind: "pdf"; page?: number; text?: string }
+  | { kind: "document"; text: string }
+  | {
+      kind: "spreadsheet";
+      sheet?: string;
+      column?: string;
+      row?: number;
+      text?: string;
+    };
+
 export interface FileTarget {
   source: FileSource;
   path: string;
@@ -33,6 +44,7 @@ export interface FileTarget {
   line?: number;
   endLine?: number;
   column?: number;
+  citation?: FileCitationLocation;
 }
 
 export type WorkbenchMode =

@@ -7,6 +7,34 @@ import {
 } from "./internalFileLinks";
 
 describe("parseInternalFileLink", () => {
+  it("validates file citations without widening the allowed path syntax", () => {
+    expect(
+      parseInternalFileLink("./合同附件四.xlsx#sheet=附件四&cell=d5"),
+    ).toBeNull();
+    expect(
+      parseInternalFileLink("合同附件四.xlsx#sheet=附件四&cell=d5"),
+    ).toMatchObject({
+      path: "合同附件四.xlsx",
+      citation: { kind: "spreadsheet", sheet: "附件四", column: "D", row: 5 },
+    });
+    expect(parseInternalFileLink("附件.pdf#page=4")).toMatchObject({
+      citation: { kind: "pdf", page: 4 },
+    });
+    expect(
+      parseInternalFileLink("附件.docx#find=业务类型调整因子"),
+    ).toMatchObject({
+      citation: { kind: "document", text: "业务类型调整因子" },
+    });
+    for (const link of [
+      "../合同.xlsx#column=D",
+      "https://example.com/附件.pdf#page=4",
+      "附件.pdf#page=0",
+      "附件.pdf#page=4&page=5",
+      "合同.xlsx#column=D&cell=E4",
+      "合同.xlsx?token=abc#column=D",
+    ])
+      expect(parseInternalFileLink(link, true)).toBeNull();
+  });
   it("opts into directory roots and trailing separators without weakening file parsing", () => {
     for (const [href, path] of [
       ["C:/", "C:/"],

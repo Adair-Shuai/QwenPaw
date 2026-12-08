@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { buildWorkspaceScopeHeaders } from "../../api/authHeaders";
 import { getApiToken, getApiUrl } from "../../api/config";
-import { request as apiRequest } from "../../api/request";
+import { ApiError, request as apiRequest } from "../../api/request";
 import { chatApi } from "../../api/modules/chat";
 import {
   turnFilesSessionId,
@@ -33,6 +33,27 @@ export interface DeliveryApplications {
 export interface DeliveryNativeOptions {
   /** Check the originating scope/request after every asynchronous boundary. */
   isCurrent?: () => boolean;
+}
+
+export function deliveryLimitMessage(error: unknown) {
+  const text =
+    typeof error === "string"
+      ? error
+      : error instanceof Error
+      ? error.message
+      : "";
+  const reason = error instanceof ApiError ? error.reason : text.split(":")[0];
+  if (
+    reason === "DELIVERY_FILE_TOO_LARGE" ||
+    /^Delivery file exceeds (the )?32 MiB/.test(text)
+  )
+    return "delivery.fileTooLarge";
+  if (
+    reason === "DELIVERY_CACHE_FULL" ||
+    text.startsWith("Delivery opening cache is full")
+  )
+    return "delivery.cacheFull";
+  return undefined;
 }
 
 interface StagedDeliveryFile {
@@ -307,11 +328,11 @@ async function stageFile(
     throw new Error(`Delivery file read failed: ${response.status}`);
   const contentLength = Number(response.headers.get("Content-Length"));
   if (contentLength > MAX_FILE_BYTES)
-    throw new Error("Delivery file exceeds 32 MiB");
+    throw new Error("DELIVERY_FILE_TOO_LARGE: Delivery file exceeds 32 MiB");
   const bytes = new Uint8Array(await response.arrayBuffer());
   assertCurrent(isCurrent);
   if (bytes.length > MAX_FILE_BYTES)
-    throw new Error("Delivery file exceeds 32 MiB");
+    throw new Error("DELIVERY_FILE_TOO_LARGE: Delivery file exceeds 32 MiB");
   const contentBase64 = base64Bytes(bytes);
   assertCurrent(isCurrent);
   const body = { fileName: request.fileName, contentBase64 };

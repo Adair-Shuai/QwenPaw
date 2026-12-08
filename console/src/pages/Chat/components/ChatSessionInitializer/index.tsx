@@ -100,12 +100,15 @@ const ChatSessionInitializer: React.FC = () => {
       }
     };
 
-    const handleNewChat = () => {
+    const openBlankComposer = (view?: string) => {
       switchControllerRef.current?.abort();
       if (sessionApi.isSessionSwitching) {
         sessionApi.finishSessionSwitch();
       }
-      void createNewSessionRef.current();
+      void createNewSessionRef.current(view === "home" ? "home" : "new-task");
+    };
+    const handleNewChat = (event: Event) => {
+      openBlankComposer((event as CustomEvent<{ view?: string }>).detail?.view);
     };
 
     window.addEventListener(
@@ -119,7 +122,7 @@ const ChatSessionInitializer: React.FC = () => {
     const pendingNewChat = sessionStorage.getItem("qwenpaw_pending_new_chat");
     if (pendingNewChat) {
       sessionStorage.removeItem("qwenpaw_pending_new_chat");
-      requestAnimationFrame(() => handleNewChat());
+      requestAnimationFrame(() => openBlankComposer(pendingNewChat));
     }
 
     return () => {

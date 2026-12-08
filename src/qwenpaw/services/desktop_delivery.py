@@ -18,6 +18,13 @@ _files: dict[str, tuple[tuple, tempfile.TemporaryDirectory, Path, bytes]] = {}
 _lock = threading.RLock()
 
 
+class DeliveryLimitError(ValueError):
+    def __init__(self, reason: str, message: str, status: int):
+        super().__init__(message)
+        self.reason = reason
+        self.status = status
+
+
 def stage_file(owner: tuple, name: str, content: bytes) -> dict:
     if (
         not name
@@ -32,7 +39,11 @@ def stage_file(owner: tuple, name: str, content: bytes) -> dict:
     ):
         raise ValueError("Reserved delivery filename")
     if len(content) > MAX_FILE_BYTES:
-        raise ValueError("Delivery file exceeds 32 MiB")
+        raise DeliveryLimitError(
+            "DELIVERY_FILE_TOO_LARGE",
+            "Delivery file exceeds 32 MiB",
+            413,
+        )
     digest = hashlib.sha256(content).digest()
     with _lock:
         for token, (
@@ -59,7 +70,11 @@ def stage_file(owner: tuple, name: str, content: bytes) -> dict:
             + len(content)
             > 512 * 1024 * 1024
         ):
-            raise ValueError("Delivery opening cache is full")
+            raise DeliveryLimitError(
+                "DELIVERY_CACHE_FULL",
+                "Delivery opening cache is full",
+                507,
+            )
         # The delivery token owns this directory until eviction.
         # pylint: disable-next=consider-using-with
         directory = tempfile.TemporaryDirectory(

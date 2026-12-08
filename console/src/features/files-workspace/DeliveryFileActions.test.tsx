@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import type { SessionFilesScope } from "../../api/modules/turnFiles";
 import zh from "../../locales/zh.json";
+import { consoleLocales, registerConsoleTranslations } from "../../consoleTranslations";
 import type { FileTarget } from "./types";
 import type {
   DeliveryApplications,
@@ -31,7 +32,8 @@ const mocks = vi.hoisted(() => ({
   copyImage: vi.fn(),
   download: vi.fn(),
 }));
-vi.mock("./deliveryFileNative", () => ({
+vi.mock("./deliveryFileNative", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./deliveryFileNative")>()),
   isDeliveryNativeAvailable: mocks.available,
   listDeliveryApplications: mocks.list,
   openDeliveryFile: mocks.open,
@@ -104,6 +106,8 @@ await i18n.init({
   resources: { zh: { translation: zh } },
   interpolation: { escapeValue: false },
 });
+
+registerConsoleTranslations(i18n);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -245,6 +249,46 @@ describe("DeliveryFileActions with real Ant Design menu", () => {
     expect(mocks.open).toHaveBeenCalledTimes(1);
     expect(mocks.list).toHaveBeenCalledTimes(2);
     expect(mocks.list).toHaveBeenLastCalledWith("report.docx", true, scope);
+  });
+
+  it("lists named macOS applications for an archived Markdown file and opens the chosen app ID", async () => {
+    const markdown: FileTarget = {
+      ...file,
+      path: "MEMORY.md",
+      artifact: {
+        ...file.artifact!,
+        title: "MEMORY.md",
+        mimeType: "text/markdown",
+      },
+    };
+    mocks.list.mockResolvedValue({
+      canOpenDefault: true,
+      canChooseApplication: true,
+      applications: [
+        { id: "mac-app:default-editor-id", name: "CotEditor", isDefault: true },
+        { id: "mac-app:alternate-editor-id", name: "Typora", isDefault: false },
+      ],
+    });
+    mount({ name: "MEMORY.md", target: markdown });
+    const defaultOpen = await screen.findByRole("button", {
+      name: "使用 CotEditor 打开 MEMORY.md",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "打开方式 MEMORY.md" }));
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu).toBeVisible());
+    expect(
+      within(menu).getByRole("menuitem", { name: "CotEditor（默认）" }),
+    ).toBeVisible();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Typora" }));
+    await waitFor(() =>
+      expect(mocks.open).toHaveBeenCalledWith(
+        markdown,
+        scope,
+        "mac-app:alternate-editor-id",
+        { isCurrent: expect.any(Function) },
+      ),
+    );
+    await waitFor(() => expect(defaultOpen).toBeEnabled());
   });
 
   it("reveals the same archive version and scope while filtering the legacy workspace location action", async () => {
@@ -451,16 +495,25 @@ describe("DeliveryFileActions with real Ant Design menu", () => {
   });
 });
 
-it("uses the first associated application when none is marked default and hides the arrow when only reveal remains", async () => {
+it("previews without a default and opens an associated app only after explicit selection", async () => {
   mocks.list.mockResolvedValue({
     ...listing,
+    canOpenDefault: false,
     applications: listing.applications.map((app) => ({
       ...app,
       isDefault: false,
     })),
   });
-  const { rerenderProps } = mount();
-  fireEvent.click(await defaultButton());
+  const { onPreview, rerenderProps } = mount();
+  const primary = await screen.findByRole("button", {
+    name: "打开 report.docx",
+  });
+  fireEvent.click(primary);
+  expect(onPreview).toHaveBeenCalledWith(primary);
+  expect(mocks.open).not.toHaveBeenCalled();
+  const { menu } = await openMenu();
+  expect(within(menu).queryByText("（默认）")).not.toBeInTheDocument();
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "WPS Writer" }));
   await waitFor(() =>
     expect(mocks.open).toHaveBeenCalledWith(
       file,
@@ -482,6 +535,24 @@ it("uses the first associated application when none is marked default and hides 
     screen.queryByRole("button", { name: "打开方式 report.docx" }),
   ).not.toBeInTheDocument();
 });
+
+it.each([
+  ["DELIVERY_FILE_TOO_LARGE", consoleLocales.zh.delivery.fileTooLarge],
+  ["DELIVERY_CACHE_FULL: cache at capacity", consoleLocales.zh.delivery.cacheFull],
+])(
+  "explains the native limit %s and still offers Save as",
+  async (error, message) => {
+    mocks.open.mockRejectedValueOnce(error);
+    mount();
+    fireEvent.click(await defaultButton());
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledWith(message));
+    const { menu } = await openContext();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "另存为…" }));
+    await waitFor(() =>
+      expect(mocks.download).toHaveBeenCalledWith(file, scope),
+    );
+  },
+);
 
 it.each([true, false])(
   "keeps Preview and Open With available for scripts with installed editors=%s",

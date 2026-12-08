@@ -186,6 +186,14 @@ const APPROVAL_NOTIFICATION_KEYS = [
 ] as const;
 
 const APPROVAL_CARD_KEYS = [
+  "compactCommandTitle",
+  "compactFileTitle",
+  "compactToolTitle",
+  "compactCommand",
+  "compactTimeRemaining",
+  "compactDeny",
+  "compactAllowOnce",
+  "compactAllowFile",
   "applicationId",
   "risk",
   "warning",
@@ -234,8 +242,14 @@ describe("approval card translations", () => {
   it.each(["en", "zh", "ja", "ru", "pt-BR", "id", "vi"])(
     "provides every visible approval string in %s without fallback",
     async (language) => {
-      const { loadLocale } = await freshI18nModule();
-      const resource = await loadLocale(language);
+      const { default: i18n, i18nReady } = await freshI18nModule();
+      const { registerConsoleTranslations } = await import("./consoleTranslations");
+      await i18nReady;
+      registerConsoleTranslations(i18n);
+      await i18n.changeLanguage(language);
+      const resource = i18n.getResourceBundle(language, "translation");
+      expect(readLocaleValue(resource, "workspace.citationOpenComplete")).toBeTruthy();
+      expect(readLocaleValue(resource, "cronJobs.agentTask")).toBeTruthy();
       for (const key of APPROVAL_CARD_KEYS) {
         const value = readLocaleValue(resource, `approval.${key}`);
         expect(typeof value, `${language}: ${key}`).toBe("string");

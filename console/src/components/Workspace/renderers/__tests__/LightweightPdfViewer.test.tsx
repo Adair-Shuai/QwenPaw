@@ -103,11 +103,29 @@ const {
     getViewport: ({ scale }: { scale: number }) => ({
       width: 600 * scale,
       height: 800 * scale,
+      transform: [scale, 0, 0, -scale, 0, 800 * scale],
     }),
     render: renderPage,
     cleanup: pageCleanup,
   };
-  const getPage = vi.fn(() => Promise.resolve(page));
+  const getPage = vi.fn((number: number) =>
+    Promise.resolve({
+      ...page,
+      getTextContent: async () => ({
+        items:
+          number === 2
+            ? [
+                {
+                  str: "业务类型调整因子",
+                  width: 114,
+                  height: 14,
+                  transform: [14, 0, 0, 14, 50, 680],
+                },
+              ]
+            : [],
+      }),
+    }),
+  );
   const document = { numPages: 4, getPage };
   const loadingDestroy = vi.fn(() => Promise.resolve());
   const getDocument = vi.fn(() => ({
@@ -172,6 +190,27 @@ describe("LightweightPdfViewer", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("finds and highlights the cited text on the matching PDF page", async () => {
+    const { container } = render(
+      <LightweightPdfViewer
+        url="/api/source.pdf"
+        theme="light"
+        citation={{
+          kind: "pdf",
+          text: "业务类型调整因子",
+        }}
+      />,
+    );
+    await waitFor(() => expect(scrollToItem).toHaveBeenCalledWith(1, "start"));
+    await waitFor(() =>
+      expect(
+        container.querySelector(
+          '[data-pdf-page="2"] [data-pdf-citation-highlight]',
+        ),
+      ).not.toBeNull(),
+    );
   });
 
   it("uses authenticated strict Range loading for large workspace PDFs", async () => {
@@ -257,9 +296,11 @@ describe("LightweightPdfViewer", () => {
         getViewport: ({ scale }: { scale: number }) => ({
           width: 600 * scale,
           height: 800 * scale,
+          transform: [scale, 0, 0, -scale, 0, 800 * scale],
         }),
         render: renderPage,
         cleanup: lateCleanup,
+        getTextContent: async () => ({ items: [] }),
       });
       await Promise.resolve();
     });

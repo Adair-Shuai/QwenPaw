@@ -8,6 +8,7 @@
   --files-accent-soft: var(--app-accent-soft);
   --files-control-size: var(--app-icon-button);
   --files-control-radius: var(--app-radius);
+  box-sizing: border-box;
   position: relative;
   flex: 0 0 auto;
   min-width: 420px;
@@ -150,10 +151,11 @@
 .resizeHandle {
   position: absolute;
   top: 0;
-  left: -4px;
+  left: 0;
   bottom: 0;
   width: 8px;
   cursor: col-resize;
+  touch-action: none;
   z-index: 40;
 
   &::after {
@@ -168,6 +170,7 @@
     transition: background 160ms;
   }
 
+  [data-workbench-resizing] > &::after,
   &:hover::after,
   &:focus-visible::after {
     background: var(--files-accent);
@@ -233,6 +236,14 @@
   .resizeHandle {
     display: none;
   }
+}
+
+.drawerOverlay.drawer {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  max-width: none;
+  min-width: 0;
 }
 
 .drawerContent {
@@ -2413,23 +2424,6 @@
 }
 
 @media (max-width: 1024px) {
-  .drawer:not(.drawerDirect) {
-    position: absolute;
-    inset: 0;
-    width: 100% !important;
-
-    .resizeHandle {
-      display: none;
-    }
-  }
-
-  .drawer,
-  .drawerPreview,
-  .drawerWorkspace {
-    width: calc(100% - 20px);
-    min-width: 0;
-  }
-
   .sourcePanel {
     width: 250px;
     min-width: 210px;

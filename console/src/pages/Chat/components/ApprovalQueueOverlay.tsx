@@ -111,6 +111,7 @@ export default function ApprovalQueueOverlay<T extends ApprovalQueueItem>({
       }
     >
       <div
+        data-single-approval={items.length === 1 ? "" : undefined}
         style={{
           display: "flex",
           alignItems: "center",

@@ -35,8 +35,16 @@ const DEFAULT_PAGE_HEIGHT = 800;
 const PAGE_GAP = 16;
 
 type ZoomMode = "fit-width" | number;
+type CitationHighlights = {
+  page: number;
+  boxes: { left: number; top: number; width: number; height: number }[];
+};
 
 interface LightweightPdfViewerProps {
+  citation?: Extract<
+    import("../../../features/files-workspace/types").FileCitationLocation,
+    { kind: "pdf" }
+  >;
   url: string;
   headers?: Record<string, string>;
   fileSize?: number;
@@ -50,6 +58,7 @@ interface PageDimensions {
 }
 
 interface PageRowData {
+  citationHighlights?: CitationHighlights;
   documentVersion: number;
   getDocument: () => PDFDocumentProxy | null;
   getPageWidth: (index: number) => number;
@@ -189,6 +198,25 @@ const PdfPageRow: React.FC<ListChildComponentProps<PageRowData>> = ({
             boxShadow: "0 2px 12px rgba(0,0,0,0.18)",
           }}
         />
+        {status === "ready" &&
+          data.citationHighlights?.page === pageNumber &&
+          data.citationHighlights.boxes.map((box, i) => (
+            <span
+              key={i}
+              aria-hidden
+              data-pdf-citation-highlight
+              style={{
+                position: "absolute",
+                pointerEvents: "none",
+                left: `${box.left}%`,
+                top: `${box.top}%`,
+                width: `${box.width}%`,
+                height: `${box.height}%`,
+                background: "rgb(255 217 61 / 38%)",
+                boxShadow: "0 0 0 1px rgb(194 132 0 / 68%)",
+              }}
+            />
+          ))}
         {status === "loading" ? (
           <div
             style={{
@@ -260,6 +288,7 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
   headers,
   fileSize,
   onLoadError,
+  citation,
 }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -279,6 +308,11 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
   );
   const [error, setError] = useState<Error | null>(null);
   const [retryVersion, setRetryVersion] = useState(0);
+  const [citationStatus, setCitationStatus] = useState<
+    "searching" | "missing" | number
+  >();
+  const [citationHighlights, setCitationHighlights] =
+    useState<CitationHighlights>();
 
   useEffect(() => {
     const container = containerRef.current;
@@ -426,6 +460,89 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
     [pageCount],
   );
 
+  const hasViewport = containerSize.height > 0;
+  useEffect(() => {
+    const document = documentRef.current;
+    setCitationHighlights(undefined);
+    if (!citation || !document || status !== "ready" || !hasViewport) {
+      setCitationStatus(undefined);
+      return;
+    }
+    const { page, text } = citation;
+    if (page && page > pageCount) {
+      setCitationStatus("missing");
+      return;
+    }
+    if (page) goToPage(page);
+    if (!text) {
+      setCitationStatus(page);
+      return;
+    }
+    const normalize = (value: string) =>
+      value.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+    let cancelled = false;
+    setCitationStatus("searching");
+    const search = async () => {
+      const query = normalize(text);
+      for (
+        let number = page ?? 1;
+        number <= (page ?? Math.min(pageCount, 120));
+        number += 1
+      ) {
+        const current = await document.getPage(number);
+        if (cancelled) return;
+        const content = await current.getTextContent();
+        if (cancelled) return;
+        const items = content.items.flatMap((item) =>
+          "str" in item ? [{ item, text: normalize(item.str) }] : [],
+        );
+        const match = items
+          .map((item) => item.text)
+          .join("")
+          .indexOf(query);
+        if (match >= 0) {
+          const viewport = current.getViewport({ scale: 1 });
+          const [a, b, c, d, e, f] = viewport.transform;
+          let offset = 0;
+          const boxes = items.flatMap(({ item, text: itemText }) => {
+            const start = offset;
+            offset += itemText.length;
+            if (!itemText || offset <= match || start >= match + query.length)
+              return [];
+            const x = item.transform[4];
+            const y = item.transform[5];
+            const corners = [
+              [x, y],
+              [x + item.width, y],
+              [x, y + item.height],
+              [x + item.width, y + item.height],
+            ];
+            const xs = corners.map(([x, y]) => a * x + c * y + e);
+            const ys = corners.map(([x, y]) => b * x + d * y + f);
+            const left = (100 * Math.min(...xs)) / viewport.width;
+            const top = (100 * Math.min(...ys)) / viewport.height;
+            const width = (100 * Math.max(...xs)) / viewport.width - left;
+            const height = (100 * Math.max(...ys)) / viewport.height - top;
+            return width > 0 && height > 0
+              ? [{ left, top, width, height }]
+              : [];
+          });
+          setCitationHighlights({ page: number, boxes });
+          goToPage(number);
+          setCitationStatus(number);
+          return;
+        }
+      }
+      if (!cancelled) setCitationStatus("missing");
+    };
+    void search().catch(() => {
+      if (!cancelled) setCitationStatus("missing");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [citation, goToPage, hasViewport, pageCount, status]);
+
   const handleItemsRendered = useCallback(
     ({ visibleStartIndex }: ListOnItemsRenderedProps) => {
       setPageNumber(visibleStartIndex + 1);
@@ -436,12 +553,19 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
   const itemData = useMemo<PageRowData>(
     () => ({
       documentVersion,
+      citationHighlights,
       getDocument: () => documentRef.current,
       getPageWidth,
       reportPageDimensions,
       enqueueRender,
     }),
-    [documentVersion, enqueueRender, getPageWidth, reportPageDimensions],
+    [
+      citationHighlights,
+      documentVersion,
+      enqueueRender,
+      getPageWidth,
+      reportPageDimensions,
+    ],
   );
 
   const zoomPercent = zoom === "fit-width" ? null : Math.round(zoom * 100);
@@ -475,6 +599,15 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
         }
       }}
     >
+      {citationStatus !== undefined && (
+        <div role="status" style={{ padding: "4px 10px", fontSize: 12 }}>
+          {citationStatus === "searching"
+            ? t("workspace.citationSearching")
+            : citationStatus === "missing"
+            ? t("workspace.citationNotLocated")
+            : t("workspace.citationLocatedPage", { page: citationStatus })}
+        </div>
+      )}
       <div
         style={{
           display: "flex",

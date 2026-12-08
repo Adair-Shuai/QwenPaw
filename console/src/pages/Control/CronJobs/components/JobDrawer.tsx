@@ -736,8 +736,12 @@ export function JobDrawer({
                     tooltip={t("cronJobs.taskTypeTooltip")}
                   >
                     <Select>
-                      <Select.Option value="text">text</Select.Option>
-                      <Select.Option value="agent">agent</Select.Option>
+                      <Select.Option value="text">
+                        {t("cronJobs.text", "Message")}
+                      </Select.Option>
+                      <Select.Option value="agent">
+                        {t("cronJobs.agentTask", "Agent task")}
+                      </Select.Option>
                     </Select>
                   </Form.Item>
 

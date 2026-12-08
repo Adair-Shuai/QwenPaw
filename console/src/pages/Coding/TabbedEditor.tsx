@@ -120,6 +120,11 @@ interface TabbedEditorProps {
     column?: number;
     sequence: number;
   } | null;
+  citationNavigation?: {
+    path: string;
+    location: NonNullable<FileTarget["citation"]>;
+    sequence: number;
+  } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,6 +243,7 @@ export default function TabbedEditor({
   preserveModel = false,
   previewManagedUpdates = false,
   navigation,
+  citationNavigation,
 }: TabbedEditorProps) {
   const { t } = useTranslation();
   const workspaceQuotes = useWorkspaceQuotes();
@@ -1119,7 +1125,8 @@ export default function TabbedEditor({
   };
 
   const activeInPreview = activeTabPath
-    ? previewPaths.has(activeTabPath)
+    ? citationNavigation?.path === activeTabPath ||
+      previewPaths.has(activeTabPath)
     : false;
   const activeCanEdit =
     Boolean(activeTab) &&
@@ -1543,7 +1550,11 @@ export default function TabbedEditor({
           activeTab.previewKind === "binary" ? (
             previewActive && (
               <FilePreview
-                key={`${activeTab.path}:${previewRevision}`}
+                key={`${activeTab.path}:${previewRevision}:${
+                  citationNavigation?.path === activeTab.path
+                    ? citationNavigation.sequence
+                    : ""
+                }`}
                 filePath={activeDisplayPath}
                 content={activeRenderedContent}
                 chatId={chatId}
@@ -1573,6 +1584,11 @@ export default function TabbedEditor({
                     : undefined
                 }
                 artifact={activeTab.artifact}
+                citation={
+                  citationNavigation?.path === activeTab.path
+                    ? citationNavigation.location
+                    : undefined
+                }
                 listenForArtifactUpdates={!previewManagedUpdates}
                 onMemoryTagClick={
                   !activeTab.artifactUrl &&

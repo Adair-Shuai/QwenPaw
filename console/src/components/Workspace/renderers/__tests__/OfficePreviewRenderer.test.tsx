@@ -17,8 +17,16 @@ import { rendererRegistry } from "../../store/rendererRegistry";
 import { _clearConvertCache } from "../OfficeDocRenderer";
 import type { RendererContext } from "../../types";
 
+import { consoleLocales } from "../../../../consoleTranslations";
+
+const locales = import.meta.glob<Record<string, Record<string, string>>>(
+  "/src/locales/*.json",
+  { import: "default" },
+);
+
 const { t } = vi.hoisted(() => ({
-  t: (key: string, fallback?: string) => fallback ?? key,
+  t: (key: string, fallback?: unknown) =>
+    typeof fallback === "string" ? fallback : key,
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t }) }));
 vi.mock("@/api/authHeaders", () => ({
@@ -89,6 +97,39 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+it.each(["en", "zh", "ja", "ru", "pt-BR", "id", "vi"])(
+  "provides localized file controls and recovery messages in %s",
+  async (language) => {
+    const shared = await locales[
+      `/src/locales/${language}.json`
+    ]();
+    const locale = consoleLocales[language as keyof typeof consoleLocales];
+    const workspace: Record<string, string> = { ...shared.workspace, ...locale.workspace };
+    const delivery: Record<string, string> = { ...shared.delivery, ...locale.delivery };
+    for (const key of [
+      "zoomIn",
+      "zoomOut",
+      "rotateLeft",
+      "rotateRight",
+      "emptyContent",
+      "closeTab",
+      "officePrint",
+      "officeZoomIn",
+      "officePrintNeedsEngine",
+    ]) {
+      expect(workspace[key], `${language}: ${key}`).toEqual(
+        expect.stringMatching(/\S/),
+      );
+    }
+    for (const key of ["openWith", "fileTooLarge", "cacheFull"]) {
+      expect(delivery[key], `${language}: ${key}`).toEqual(
+        expect.stringMatching(/\S/),
+      );
+    }
+    expect(workspace.officePrintNeedsConverter).toContain("{{extension}}");
+  },
+);
 
 describe("Office preview integration", () => {
   it("pages the real print renderer, bounds zoom, and resets page on chat change", async () => {
@@ -210,6 +251,52 @@ describe("Office preview integration", () => {
     await waitFor(() => expect(container.querySelector("img")).toBeTruthy());
   });
 
+  it("opens the cited workbook excerpt and can return to the same complete file", async () => {
+    const props = context("citation-chat");
+    props.artifact.extension = "xlsx";
+    props.citation = { kind: "spreadsheet", sheet: "附件四", column: "D" };
+    const url = "/api/workspace/file-download?path=annex.xlsx&root=workspace";
+    props.artifact.binaryUrl = url;
+    vi.mocked(fetch).mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      return new Response(
+        JSON.stringify(
+          body.citation
+            ? {
+                html: "<h3>附件四</h3><p><mark>0.89</mark></p>",
+                engine: "legacy",
+                citationFound: true,
+              }
+            : { html: "<h3>完整文件</h3>", engine: "officecli" },
+        ),
+      );
+    });
+    const { container } = render(<OfficePreviewRenderer {...props} />);
+    await screen.findByText("workspace.citationSpreadsheetExcerpt");
+    expect(container.querySelector("iframe")).toHaveAttribute(
+      "srcdoc",
+      expect.stringContaining("<mark>0.89</mark>"),
+    );
+    const request = vi.mocked(fetch).mock.calls[0][1]!;
+    expect(request.headers).toMatchObject({ "X-Chat-Id": "citation-chat" });
+    expect(JSON.parse(String(request.body))).toMatchObject({
+      url,
+      citation: props.citation,
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "workspace.citationOpenComplete" }),
+    );
+    await waitFor(() =>
+      expect(container.querySelector("iframe")).toHaveAttribute(
+        "srcdoc",
+        expect.stringContaining("完整文件"),
+      ),
+    );
+    expect(
+      JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]!.body)),
+    ).not.toHaveProperty("citation");
+  });
+
   it("retains the mode selector after print failure so print can be retried", async () => {
     vi.mocked(fetch).mockImplementation(async (url) =>
       String(url).endsWith("office-screenshot")
@@ -238,6 +325,48 @@ describe("Office preview integration", () => {
           ),
       ).toHaveLength(2),
     );
+  });
+
+  it("explains the missing converter and retries the same archived file from the warning", async () => {
+    const props = context();
+    const url = "/api/workspace/turn-files/version?version=before";
+    props.artifact.binaryUrl = url;
+    props.artifact.extension = "xls";
+    const screenshot = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            detail: {
+              code: "OFFICE_LEGACY_CONVERTER_MISSING",
+              target_extension: ".xlsx",
+            },
+          }),
+          { status: 415 },
+        ),
+      )
+      .mockResolvedValue(
+        new Response(new Uint8Array([1, 2, 3]), {
+          headers: { "X-Total-Pages": "1" },
+        }),
+      );
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      String(input).endsWith("office-screenshot")
+        ? screenshot(init)
+        : new Response(JSON.stringify({ html: "<p>Reading preview</p>" })),
+    );
+    render(<OfficePreviewRenderer {...props} initialMode="print" />);
+    await screen.findByText("workspace.officePrintNeedsConverter");
+    fireEvent.click(screen.getByRole("button", { name: "workspace.retry" }));
+    await waitFor(() => expect(screenshot).toHaveBeenCalledTimes(2));
+    for (const [request] of screenshot.mock.calls) {
+      expect(JSON.parse(String(request.body))).toEqual({ url, page: 1 });
+      expect(request.headers["X-Chat-Id"]).toBe("chat-one");
+    }
+    expect(await screen.findByText("1 / 1")).toBeVisible();
+    expect(
+      screen.queryByText("workspace.officePrintNeedsConverter"),
+    ).toBeNull();
   });
 
   it("resets print state and rejects a late response when changing chat scope", async () => {

@@ -15,6 +15,8 @@ import { readAnswerQuotes } from "../../pages/Chat/answerQuotes";
 import { OPEN_FILE_PREVIEW_EVENT } from "./openFilePreview";
 import FilesDrawer from "./FilesDrawer";
 import ChatFilesLayout from "../../pages/Chat/components/ChatFilesLayout";
+import chatStyles from "../../pages/Chat/index.module.less";
+import workbenchStyles from "./WorkbenchTabs.module.less";
 import ChatActionGroup from "../../pages/Chat/components/ChatActionGroup";
 import { documentPreviewLoaders } from "../../components/Workspace/renderers/documentPreviewLoaders";
 import { useFilesSurfaceStore } from "../../stores/filesSurfaceStore";
@@ -222,6 +224,80 @@ describe("FilesDrawer", () => {
     expect(screen.getByRole("textbox", { name: "Message draft" })).toBe(draft);
     expect(draft).toHaveValue("keep my draft");
     expect(Transcript).toHaveBeenCalledTimes(renders);
+  });
+
+  it("switches a narrow workbench to an overlay and restores its split width", () => {
+    const scope = { ...interactionScope, sessionId: "narrow-workbench" };
+    const scopeKey = filesWorkspaceScopeKey(scope);
+    const dispatch = (event: Parameters<typeof filesDrawerReducer>[1]) =>
+      useFilesSurfaceStore.getState().dispatchSession(scopeKey, event);
+    const observed = new Map<Element, () => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly measure: () => void;
+        constructor(measure: () => void) {
+          this.measure = measure;
+        }
+        observe(element: Element) {
+          observed.set(element, this.measure);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const widthKey = "qwenpaw-files-workspace-width:dual-sidebar";
+    localStorage.setItem(widthKey, "600");
+    try {
+      const { unmount } = renderWithProviders(
+        <ChatFilesLayout
+          data-testid="chat-files-layout"
+          scope={scope}
+          scopeKey={scopeKey}
+          transitioning={false}
+          dispatch={dispatch}
+        >
+          <div className={chatStyles.chatMainArea} data-testid="chat-main" />
+        </ChatFilesLayout>,
+      );
+      const root = screen.getByTestId("chat-files-layout");
+      const chat = screen.getByTestId("chat-main");
+      let rootWidth = 1300;
+      vi.spyOn(root, "clientWidth", "get").mockImplementation(() => rootWidth);
+      vi.spyOn(chat, "offsetLeft", "get").mockReturnValue(200);
+      act(() => dispatch({ type: "OPEN_WORKSPACE", trigger: null }));
+      const drawer = screen.getByRole("region", {
+        name: i18n.t("workbench.tabs.workspace"),
+      });
+      const resizeHandle = () =>
+        screen.queryByRole("separator", { name: i18n.t("files.resize") });
+      expect(drawer).toHaveStyle({ width: "600px", maxWidth: "680px" });
+      vi.spyOn(drawer, "offsetWidth", "get").mockReturnValue(600);
+      fireEvent.pointerDown(resizeHandle()!, { clientX: 500 });
+      fireEvent.pointerMove(window, { clientX: 455 });
+      expect(drawer).toHaveStyle({ width: "645px" });
+
+      rootWidth = 1000;
+      act(() => observed.get(root)!());
+      expect(root).toHaveClass(chatStyles.filesDockedOverlay);
+      expect(resizeHandle()).not.toBeInTheDocument();
+      expect(drawer).not.toHaveAttribute("data-workbench-resizing");
+      fireEvent.pointerUp(window);
+      expect(localStorage.getItem(widthKey)).toBe("600");
+
+      rootWidth = 1300;
+      act(() => observed.get(root)!());
+      expect(root).not.toHaveClass(chatStyles.filesDockedOverlay);
+      expect(resizeHandle()).toBeInTheDocument();
+      expect(
+        screen.getByRole("region", { name: i18n.t("workbench.tabs.workspace") }),
+      ).toBe(drawer);
+      expect(drawer).toHaveStyle({ width: "600px", maxWidth: "680px" });
+      unmount();
+    } finally {
+      localStorage.removeItem(widthKey);
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps seven labelled side activities and docked controls available with an empty workspace", async () => {
@@ -1075,8 +1151,11 @@ describe("FilesDrawer", () => {
       "true",
     );
     fireEvent.click(
-      screen.getByRole("button", {
-        name: /在文件夹中打开|Reveal in Folder|revealInFolder/i,
+      screen.getByRole("button", { name: i18n.t("delivery.fileMenu") }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: i18n.t("workspace.revealInFileManager"),
       }),
     );
     await waitFor(() =>
@@ -1085,6 +1164,7 @@ describe("FilesDrawer", () => {
         "tabs-chat",
         "project",
         undefined,
+        "default",
       ),
     );
   });
@@ -1334,6 +1414,60 @@ describe("FilesDrawer", () => {
       localStorage.getItem("qwenpaw-files-workspace-width:dual-sidebar"),
     ).toBe("600");
   });
+
+  it.each(["pointercancel", "lostpointercapture", "Escape", "blur"])(
+    "discards an unfinished workspace resize after %s",
+    (interruption) => {
+      const dispatch = vi.fn();
+      const widthKey = "qwenpaw-files-workspace-width:dual-sidebar";
+      localStorage.setItem(widthKey, "520");
+      renderWithProviders(
+        <FilesDrawer
+          state={{ kind: "workspace", trigger: null }}
+          dispatch={dispatch}
+          scope={interactionScope}
+        />,
+      );
+      const drawer = screen.getByRole("region", {
+        name: i18n.t("workbench.tabs.workspace"),
+      });
+      const handle = screen.getByRole("separator", {
+        name: i18n.t("files.resize"),
+      });
+      vi.spyOn(drawer, "offsetWidth", "get").mockImplementation(() =>
+        parseInt(drawer.style.width, 10),
+      );
+      vi.spyOn(drawer.parentElement!, "getBoundingClientRect").mockReturnValue({
+        width: 1200,
+      } as DOMRect);
+      fireEvent.pointerDown(handle, { clientX: 500, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 440, pointerId: 1 });
+      expect(drawer).toHaveStyle({ width: "580px" });
+
+      switch (interruption) {
+        case "pointercancel":
+          fireEvent.pointerCancel(window, { pointerId: 1 });
+          break;
+        case "lostpointercapture":
+          fireEvent.lostPointerCapture(handle, { pointerId: 1 });
+          break;
+        case "Escape":
+          fireEvent.keyDown(drawer, { key: "Escape" });
+          break;
+        case "blur":
+          fireEvent.blur(window);
+          break;
+      }
+
+      expect(drawer).toHaveStyle({ width: "520px" });
+      expect(drawer).not.toHaveAttribute("data-workbench-resizing");
+      expect(dispatch).not.toHaveBeenCalledWith({ type: "CLOSE" });
+      fireEvent.pointerMove(window, { clientX: 300, pointerId: 1 });
+      fireEvent.pointerUp(window, { pointerId: 1 });
+      expect(drawer).toHaveStyle({ width: "520px" });
+      expect(localStorage.getItem(widthKey)).toBe("520");
+    },
+  );
 
   it("uses left and right arrow keys from the right-side resize edge", async () => {
     renderWithProviders(
@@ -2494,6 +2628,48 @@ describe("FilesDrawer", () => {
     expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
   });
 
+  it.each([550, 930])(
+    "offers split directions that match the rendered panes at %i px",
+    async (width) => {
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+        function (this: HTMLElement) {
+          return this.classList.contains(workbenchStyles.panes) ? width : 0;
+        },
+      );
+      renderWithProviders(
+        <FilesDrawer
+          state={{ kind: "workspace", trigger: null }}
+          dispatch={vi.fn()}
+          scope={interactionScope}
+        />,
+      );
+      const add = screen.getByRole("button", {
+        name: i18n.t("workbench.tabs.addTab"),
+      });
+      fireEvent.click(add);
+      fireEvent.click(add);
+      fireEvent.contextMenu(screen.getAllByRole("tab")[0]);
+      const menu = await screen.findByRole("menu");
+      const right = within(menu).queryByRole("menuitem", {
+        name: i18n.t("workbench.split.right"),
+      });
+      const down = within(menu).getByRole("menuitem", {
+        name: i18n.t("workbench.split.down"),
+      });
+      if (width === 550) expect(right).not.toBeInTheDocument();
+      else expect(right).toHaveAttribute("aria-disabled", "false");
+      fireEvent.click(right ?? down);
+
+      const separator = screen.getByRole("separator", {
+        name: i18n.t("workbench.split.resize"),
+      });
+      expect(separator).toHaveAttribute(
+        "aria-orientation",
+        width === 550 ? "horizontal" : "vertical",
+      );
+    },
+  );
+
   it("launches a tool inside the secondary new tab without replacing the primary pane", async () => {
     renderWithProviders(
       <FilesDrawer
@@ -2949,6 +3125,11 @@ describe("workbench header application choices", () => {
       name: i18n.t("delivery.fileMenu"),
     });
     fireEvent.click(more);
+    expect(
+      within(await screen.findByRole("menu")).queryByRole("menuitem", {
+        name: i18n.t("workspace.revealInFileManager"),
+      }),
+    ).not.toBeInTheDocument();
     fireEvent.click(
       await screen.findByRole("menuitem", {
         name: i18n.t("turnFiles.downloadPrevious"),

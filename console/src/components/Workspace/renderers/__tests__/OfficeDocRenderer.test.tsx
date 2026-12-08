@@ -17,6 +17,7 @@ import {
   fireEvent,
 } from "@testing-library/react";
 import type { RendererContext, WorkspaceArtifact } from "../../types";
+import { consoleLocales } from "@/consoleTranslations";
 
 // Mock buildAuthHeaders
 vi.mock("@/api/authHeaders", () => ({
@@ -56,19 +57,25 @@ vi.mock("@/components/Workspace/renderers/OfficeOoxmlPreview", () => ({
 // OfficeDocRenderer's useCallback depends on `t`; if t changes every render,
 // convertDocument is recreated → useEffect re-fires → infinite loop in tests.
 const { stableT } = vi.hoisted(() => ({
-  stableT: (key: string) => {
+  stableT: (key: string, values?: Record<string, string>) => {
     const map: Record<string, string> = {
       "workspace.converting": "Converting...",
       "workspace.download": "Download",
       "workspace.retry": "Retry",
       "workspace.reload": "Reload",
       "workspace.convertFailed": "Conversion failed",
+      "workspace.revealInFileManager": consoleLocales.en.workspace.revealInFileManager,
+      "workspace.officeLegacyConverterMissing":
+        consoleLocales.en.workspace.officeLegacyConverterMissing,
       "workspace.noFileUrl": "No file URL",
       "workspace.clientSideConverting": "Parsing in browser...",
       "workspace.clientSideConvertFailed": "Client-side parsing failed",
       "workspace.clientSidePreview": "Client-side preview",
     };
-    return map[key] || key;
+    return (map[key] || key).replace(
+      /\{\{(\w+)\}\}/g,
+      (match, name: string) => values?.[name] ?? match,
+    );
   },
 }));
 vi.mock("react-i18next", () => ({
@@ -228,6 +235,67 @@ describe("OfficeDocRenderer", () => {
       "allow-scripts",
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("explains a missing legacy converter and retries the original scoped file", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 415,
+        json: async () => ({
+          detail: {
+            code: "OFFICE_LEGACY_CONVERTER_MISSING",
+            extension: ".ppt",
+            target_extension: ".pptx",
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          html: "<p>Recovered slide</p>",
+          engine: "legacy",
+        }),
+      });
+    global.fetch = fetchMock as unknown as typeof global.fetch;
+    const context = makeContext({
+      artifact: {
+        ...makeContext().artifact,
+        title: "slides.ppt",
+        extension: "ppt",
+        mimeType: "application/vnd.ms-powerpoint",
+        binaryUrl: "/api/workspace/file-download?path=slides.ppt&root=project",
+        workspaceRoot: "project",
+        workspacePath: "slides.ppt",
+        agentId: "slides-agent",
+        chatId: "slides-chat",
+      },
+    });
+    const reveal = vi.fn();
+    context.workspace.revealInFileManager = reveal;
+    const { container } = render(<OfficeDocRenderer {...context} />);
+
+    expect(
+      await screen.findByText(/LibreOffice is unavailable for \.ppt preview/),
+    ).toHaveTextContent(".pptx");
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(context.workspace.download).toHaveBeenCalledWith(context.artifact);
+    fireEvent.click(screen.getByRole("button", { name: "Show in folder" }));
+    expect(reveal).toHaveBeenCalledWith(context.artifact);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(container.querySelector("iframe")).toHaveAttribute(
+        "srcdoc",
+        expect.stringContaining("Recovered slide"),
+      ),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]).toEqual(fetchMock.mock.calls[0]);
+    expect(fetchMock.mock.calls[1][1].headers).toMatchObject({
+      "X-Agent-Id": "slides-agent",
+      "X-Chat-Id": "slides-chat",
+    });
   });
 
   it("reloads a detached file even when a conversion is cached", async () => {

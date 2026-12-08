@@ -17,6 +17,14 @@
   gap: 8px;
   box-sizing: border-box;
 }
+
+// The inline directory can sit under the macOS title-bar toggle. The docked
+// directory already inherits the top inset from the conversation sidebar.
+@media (min-width: 901px) {
+  :global([data-window-platform="macos"]) .nav .panel {
+    padding-block-start: 44px;
+  }
+}
 .heading,
 .actions {
   display: flex;
@@ -377,4 +385,18 @@
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+:global([data-expert-directory-slot]) {
+  .nav {
+    flex: 1;
+    border: 0;
+  }
+  .mobileToggle {
+    display: none;
+  }
+  .nav .panel {
+    display: flex;
+    padding: 0;
+  }
 }

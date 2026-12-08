@@ -90,11 +90,27 @@ export function AssistantFileLink(props: ComponentProps) {
     !directory && (props.children === href || props.children === target.path)
       ? filename
       : props.children || filename;
-  const location = target.line
-    ? `L${target.line}${target.endLine ? `–${target.endLine}` : ""}${
-        target.column ? ` C${target.column}` : ""
-      }`
-    : "";
+  const citation = target.citation;
+  const location =
+    citation?.kind === "pdf"
+      ? citation.page
+        ? `p. ${citation.page}`
+        : citation.text
+      : citation?.kind === "spreadsheet"
+      ? [
+          citation.sheet,
+          citation.column && `${citation.column}${citation.row ?? ""}`,
+          citation.text,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : citation?.kind === "document"
+      ? citation.text
+      : target.line
+      ? `L${target.line}${target.endLine ? `–${target.endLine}` : ""}${
+          target.column ? ` C${target.column}` : ""
+        }`
+      : "";
   const FileIcon =
     /\.(?:[cm]?[jt]sx?|py|rs|go|c|cpp|h|java|css|less|sh)$/i.test(filename)
       ? Code2
@@ -117,6 +133,7 @@ export function AssistantFileLink(props: ComponentProps) {
       }
       aria-labelledby={`${id}-label${location ? ` ${id}-location` : ""}`}
       data-file-reference={target.path}
+      data-source-citation={citation?.kind}
       data-directory-reference={directory ? target.path : undefined}
       onClick={(event) => {
         event.preventDefault();

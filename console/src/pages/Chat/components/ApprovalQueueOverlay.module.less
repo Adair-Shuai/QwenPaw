@@ -36,3 +36,14 @@
     }
   }
 }
+
+.inline:has(> [data-approval-id]:not([hidden]) [data-compact-approval]) {
+  max-height: min(540px, 65dvh);
+  padding: 3px;
+  margin-bottom: 0;
+  background: transparent;
+
+  > [data-single-approval] {
+    display: none !important;
+  }
+}

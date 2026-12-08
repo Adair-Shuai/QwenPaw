@@ -21,7 +21,8 @@ import sys
 import tempfile
 import time
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Literal
@@ -71,6 +72,10 @@ from ...constant import (
     WORKING_DIR,
 )
 from ...services.fs_name_rules import NameRules, probe_name_rules
+from ...services.office_citations import (
+    SpreadsheetCitation,
+    spreadsheet_citation_preview,
+)
 from ...officecli_runtime import officecli_environment
 from ...services.reveal_file import reveal_workspace_path
 from ...services.workspace_files import (
@@ -1336,6 +1341,8 @@ class ConvertOfficeRequest(BaseModel):
 
     url: str = Field(..., description="File URL or path")
     mime_type: str | None = Field(None, description="MIME type of the file")
+    citation: SpreadsheetCitation | None = None
+    text_search: bool = False
 
 
 class OfficeViewRequest(BaseModel):
@@ -2008,67 +2015,178 @@ def _html_escape(text: str) -> str:
     )
 
 
-def _convert_legacy_office_to_html(file_path: str) -> str:
-    """Convert a legacy Office file (.doc, .xls, .ppt) to HTML.
+_LEGACY_OFFICE_TYPES = {".doc": ".docx", ".xls": ".xlsx", ".ppt": ".pptx"}
 
-    Uses LibreOffice (``soffice``) to convert to the modern OOXML
-    format first, then delegates to :func:`_convert_docx_to_html`
-    for HTML rendering.
-    """
-    source = Path(file_path)
-    ext = source.suffix.lower()
 
-    # Map legacy extensions to modern equivalents
-    modern_ext = {
-        ".doc": ".docx",
-        ".xls": ".xlsx",
-        ".ppt": ".pptx",
-    }.get(ext)
-    if modern_ext is None:
-        # Not a legacy format — try direct conversion
-        return _convert_docx_to_html(file_path)
-
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
-    if not soffice:
-        logger.warning(
-            "LibreOffice (soffice) not found; cannot convert legacy "
-            "format %s",
-            file_path,
+def _find_soffice() -> str | None:
+    command = shutil.which("soffice") or shutil.which("libreoffice")
+    if command:
+        return command
+    candidates = []
+    if sys.platform == "win32":
+        candidates.extend(
+            Path(base) / "LibreOffice" / "program" / "soffice.exe"
+            for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)")
+            if (base := os.environ.get(key))
         )
-        return _convert_docx_to_html(file_path)
+    elif sys.platform == "darwin":
+        candidates.append(
+            Path("/Applications/LibreOffice.app/Contents/MacOS/soffice"),
+        )
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
+def _convert_xls_to_html(file_path: str) -> str:
+    import xlrd
+
+    def cell_text(cell, date_mode: int) -> str:
+        if cell.ctype == xlrd.XL_CELL_DATE:
+            value = xlrd.xldate_as_datetime(cell.value, date_mode)
+            if 0 <= cell.value < 1:
+                return value.time().isoformat()
+            if cell.value % 1 == 0:
+                return value.date().isoformat()
+            return value.isoformat(sep=" ")
+        if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+            return "TRUE" if cell.value else "FALSE"
+        if cell.ctype == xlrd.XL_CELL_ERROR:
+            return xlrd.error_text_from_code.get(cell.value, "#ERROR!")
+        return str(cell.value)
+
+    parts = []
+    with xlrd.open_workbook(
+        file_path,
+        on_demand=True,
+        ragged_rows=True,
+    ) as book:
+        for index in range(book.nsheets):
+            sheet = book.sheet_by_index(index)
+            parts.append(f"<h3>{_html_escape(sheet.name)}</h3>")
+            parts.append("<table><tbody>")
+            for row_index in range(min(sheet.nrows, 100)):
+                cells = (
+                    f"<td>{_html_escape(cell_text(cell, book.datemode))}</td>"
+                    for cell in sheet.row(row_index)
+                )
+                parts.append(f"<tr>{''.join(cells)}</tr>")
+            parts.append("</tbody></table>")
+            book.unload_sheet(index)
+    return "\n".join(parts)
+
+
+def _legacy_office_error(
+    source: Path,
+    code: str,
+    status: int,
+    message: str,
+) -> HTTPException:
+    ext = source.suffix.lower()
+    return HTTPException(
+        status_code=status,
+        detail={
+            "code": code,
+            "extension": ext,
+            "target_extension": _LEGACY_OFFICE_TYPES[ext],
+            "message": message,
+        },
+    )
+
+
+@contextmanager
+def _convert_legacy_office(
+    source: Path,
+    soffice: str | None,
+) -> Iterator[Path]:
+    """Keep the converted copy and its private profile alive for rendering."""
+    ext = source.suffix.lower()
+    modern_ext = _LEGACY_OFFICE_TYPES[ext]
+    if not soffice:
+        raise _legacy_office_error(
+            source,
+            "OFFICE_LEGACY_CONVERTER_MISSING",
+            415,
+            f"LibreOffice is unavailable for {ext} preview. "
+            f"Save the file as {modern_ext} or install LibreOffice.",
+        )
 
     with tempfile.TemporaryDirectory() as tmpdir:
+        profile = (Path(tmpdir) / "profile").as_uri()
         try:
-            subprocess.run(  # noqa: S603
+            result = subprocess.run(  # noqa: S603
                 [
                     soffice,
+                    f"-env:UserInstallation={profile}",
                     "--headless",
                     "--convert-to",
                     modern_ext.lstrip("."),
                     "--outdir",
                     tmpdir,
-                    file_path,
+                    str(source),
                 ],
                 capture_output=True,
                 timeout=60,
                 check=False,
             )
-        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-            logger.warning(
-                "LibreOffice conversion failed for %s: %s",
-                file_path,
-                exc,
-            )
-            return _convert_docx_to_html(file_path)
+        except subprocess.TimeoutExpired as exc:
+            raise _legacy_office_error(
+                source,
+                "OFFICE_LEGACY_TIMEOUT",
+                504,
+                "LibreOffice conversion timed out.",
+            ) from exc
+        except OSError as exc:
+            logger.warning("Could not start LibreOffice: %s", exc)
+            raise _legacy_office_error(
+                source,
+                "OFFICE_LEGACY_CONVERSION_FAILED",
+                422,
+                "LibreOffice could not start the conversion.",
+            ) from exc
 
         converted = Path(tmpdir) / (source.stem + modern_ext)
-        if not converted.is_file():
+        if result.returncode != 0 or not converted.is_file():
             logger.warning(
-                "LibreOffice did not produce expected output %s",
-                converted,
+                "LibreOffice did not convert %s (exit %d): %r",
+                source,
+                result.returncode,
+                result.stderr[:300],
             )
-            return _convert_docx_to_html(file_path)
+            raise _legacy_office_error(
+                source,
+                "OFFICE_LEGACY_CONVERSION_FAILED",
+                422,
+                f"LibreOffice did not produce a {modern_ext} preview file.",
+            )
 
+        yield converted
+
+
+def _convert_legacy_office_to_html(file_path: str) -> str:
+    """Render binary Excel directly and use LibreOffice for other formats."""
+    source = Path(file_path)
+    ext = source.suffix.lower()
+    if ext not in _LEGACY_OFFICE_TYPES:
+        return _convert_docx_to_html(file_path)
+
+    xls_unreadable = False
+    if ext == ".xls":
+        try:
+            return _convert_xls_to_html(file_path)
+        except ImportError:
+            logger.warning("XLS preview reader is unavailable")
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            logger.info("XLS reader could not open %s: %s", file_path, exc)
+            xls_unreadable = True
+
+    soffice = _find_soffice()
+    if xls_unreadable and not soffice:
+        raise _legacy_office_error(
+            source,
+            "OFFICE_LEGACY_UNREADABLE",
+            422,
+            "The Excel reader could not open this .xls workbook.",
+        )
+    with _convert_legacy_office(source, soffice) as converted:
         return _convert_docx_to_html(str(converted))
 
 
@@ -2162,7 +2280,7 @@ def _convert_docx_to_html(  # pylint: disable=R0912,R0915
                 "(mammoth or python-docx required)",
             ) from exc
 
-    # For .doc, .xls, .ppt — try LibreOffice if available
+    # Binary Office formats are dispatched by _convert_legacy_office_to_html.
     if ext in ("doc", "xls", "ppt", "odt", "ods", "odp"):
         raise HTTPException(
             status_code=415,
@@ -2177,24 +2295,27 @@ def _convert_docx_to_html(  # pylint: disable=R0912,R0915
         try:
             import openpyxl
 
-            wb = openpyxl.load_workbook(file_path, read_only=True)
             html_parts = []
-            for ws in wb.worksheets:
-                html_parts.append(
-                    f"<h3>Sheet: {_html_escape(ws.title)}</h3>",
-                )
-                html_parts.append(
-                    "<table border='1' style='border-collapse:collapse'>",
-                )
-                for row in ws.iter_rows(max_row=100, values_only=True):
-                    html_parts.append("<tr>")
-                    for cell in row:
-                        cell_str = str(cell) if cell is not None else ""
-                        html_parts.append(
-                            f"<td>{_html_escape(cell_str)}</td>",
-                        )
-                    html_parts.append("</tr>")
-                html_parts.append("</table>")
+            with (
+                open(file_path, "rb") as source,
+                closing(openpyxl.load_workbook(source, read_only=True)) as wb,
+            ):
+                for ws in wb.worksheets:
+                    html_parts.append(
+                        f"<h3>Sheet: {_html_escape(ws.title)}</h3>",
+                    )
+                    html_parts.append(
+                        "<table border='1' style='border-collapse:collapse'>",
+                    )
+                    for row in ws.iter_rows(max_row=100, values_only=True):
+                        html_parts.append("<tr>")
+                        for cell in row:
+                            cell_str = str(cell) if cell is not None else ""
+                            html_parts.append(
+                                f"<td>{_html_escape(cell_str)}</td>",
+                            )
+                        html_parts.append("</tr>")
+                    html_parts.append("</table>")
             return "\n".join(html_parts)
         except ImportError as exc:
             raise HTTPException(
@@ -2251,11 +2372,11 @@ async def convert_office(
     request: Request,
     body: ConvertOfficeRequest,
 ) -> dict:
-    """Convert a .docx/.xlsx/.pptx file to HTML for in-browser preview.
+    """Convert an Office file to HTML for in-browser preview.
 
     Accepts a file URL (from the binary-files endpoint) or a workspace
     file path. Uses officecli (high fidelity) when available, falling
-    back to mammoth for DOCX, openpyxl for XLSX, python-pptx for PPTX.
+    back to format-specific readers or LibreOffice for binary Office files.
     """
     workspace = await get_agent_for_request(request)
     target = await _resolve_office_file_path(
@@ -2265,6 +2386,8 @@ async def convert_office(
     )
 
     def _convert() -> tuple[str, str]:
+        if body.text_search and target.suffix.lower() == ".docx":
+            return _convert_docx_to_html(str(target)), "legacy"
         # Try officecli first for high-fidelity rendering
         if _is_officecli_available():
             html = _convert_with_officecli(str(target))
@@ -2282,9 +2405,29 @@ async def convert_office(
                 target,
             )
         # Fallback to legacy conversion
-        return _convert_docx_to_html(str(target)), "legacy"
+        return _convert_legacy_office_to_html(str(target)), "legacy"
 
     try:
+        if body.citation and target.suffix.lower() in {
+            ".xls",
+            ".xlsx",
+            ".xlsm",
+        }:
+            try:
+                excerpt = await asyncio.to_thread(
+                    spreadsheet_citation_preview,
+                    target,
+                    body.citation,
+                )
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                logger.info("Cannot locate spreadsheet citation: %s", exc)
+            else:
+                if excerpt:
+                    return {
+                        "html": excerpt,
+                        "engine": "legacy",
+                        "citationFound": True,
+                    }
         html, engine = await asyncio.to_thread(_convert)
     except HTTPException:
         raise
@@ -2292,7 +2435,11 @@ async def convert_office(
         logger.exception("convert-office failed for %s", target)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    return {"html": html, "engine": engine}
+    return {
+        "html": html,
+        "engine": engine,
+        **({"citationFound": False} if body.citation else {}),
+    }
 
 
 @router.post(
@@ -2305,16 +2452,16 @@ async def office_screenshot(
 ) -> Response:
     """Render a specific page/slide of an Office document as a PNG image.
 
-    Uses ``officecli view <file> screenshot --page N -o <tmp>``.
-    Returns the PNG file as a ``FileResponse``.
-
-    Raises ``HTTPException(404)`` if officecli is not installed.
+    OfficeCLI renders the active spreadsheet sheet without page arguments.
+    Binary Office files can use the same LibreOffice conversion as reading.
     """
     if not _is_officecli_available():
         raise HTTPException(
             status_code=404,
-            detail="officecli is not installed. "
-            "Install from: https://github.com/iOfficeAI/OfficeCLI/releases",
+            detail={
+                "code": "OFFICE_PRINT_ENGINE_MISSING",
+                "message": "OfficeCLI is unavailable for print preview.",
+            },
         )
 
     workspace = await get_agent_for_request(request)
@@ -2325,15 +2472,16 @@ async def office_screenshot(
     tmp_fd, tmp_path = tempfile.mkstemp(suffix=".png")
     os.close(tmp_fd)  # Release the fd; officecli opens it via -o
 
-    def _run_screenshot() -> subprocess.CompletedProcess:
-        return subprocess.run(  # noqa: S603
+    def _render_screenshot(source: Path) -> int:
+        spreadsheet = source.suffix.lower() in {".xls", ".xlsx", ".xlsm"}
+        page_args = [] if spreadsheet else ["--page", str(body.page)]
+        result = subprocess.run(  # noqa: S603
             [
                 _officecli_bin(),
                 "view",
-                str(target),
+                str(source),
                 "screenshot",
-                "--page",
-                str(body.page),
+                *page_args,
                 "-o",
                 tmp_path,
             ],
@@ -2342,9 +2490,35 @@ async def office_screenshot(
             check=False,
             env=officecli_environment(),
         )
+        output = Path(tmp_path)
+        if (
+            result.returncode
+            or not output.is_file()
+            or not output.stat().st_size
+        ):
+            logger.warning(
+                "OfficeCLI screenshot failed for %s: %r",
+                source.suffix,
+                result.stderr[:300] if result.stderr else b"",
+            )
+            raise HTTPException(
+                500,
+                "OfficeCLI could not render this print preview.",
+            )
+        return 1 if spreadsheet else _get_officecli_page_count(str(source))
+
+    def _run_screenshot() -> int:
+        try:
+            return _render_screenshot(target)
+        except HTTPException:
+            if target.suffix.lower() not in _LEGACY_OFFICE_TYPES:
+                raise
+        Path(tmp_path).write_bytes(b"")
+        with _convert_legacy_office(target, _find_soffice()) as converted:
+            return _render_screenshot(converted)
 
     try:
-        result = await asyncio.to_thread(_run_screenshot)
+        page_count = await asyncio.to_thread(_run_screenshot)
     except subprocess.TimeoutExpired as exc:
         Path(tmp_path).unlink(missing_ok=True)
         raise HTTPException(
@@ -2352,26 +2526,15 @@ async def office_screenshot(
             detail="officecli screenshot timed out",
         ) from exc
 
-    if (
-        result.returncode != 0
-        or not Path(tmp_path).exists()
-        or Path(tmp_path).stat().st_size == 0
-    ):
+    except OSError as exc:
         Path(tmp_path).unlink(missing_ok=True)
-        stderr = (
-            result.stderr.decode(
-                errors="replace",
-            )
-            if result.stderr
-            else ""
-        )
         raise HTTPException(
-            status_code=500,
-            detail=f"officecli screenshot failed: {stderr}",
-        )
-
-    # Get page count for frontend pagination (best-effort)
-    page_count = _get_officecli_page_count(str(target))
+            status_code=503,
+            detail="OfficeCLI could not start the print preview.",
+        ) from exc
+    except HTTPException:
+        Path(tmp_path).unlink(missing_ok=True)
+        raise
 
     from starlette.background import BackgroundTask
 

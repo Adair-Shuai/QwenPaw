@@ -108,6 +108,7 @@ export interface WorkspaceArtifact {
  * 渲染器上下文 — 传递给渲染器的运行时信息
  */
 export interface RendererContext {
+  citation?: import("../../../features/files-workspace/types").FileCitationLocation;
   /** 当前 Artifact */
   artifact: WorkspaceArtifact;
   /** 是否只读模式 */

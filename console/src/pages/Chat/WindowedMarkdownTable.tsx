@@ -45,6 +45,7 @@ export function WindowedMarkdownTable({
         ),
     );
   const large = count > TABLE_ROW_THRESHOLD && !hasSpans;
+  const canAdaptFileTable = !large && columns === 2 && !hasSpans;
   const expertGroup = useContext(ExpertGroupPresentation);
   const table = (
     <table
@@ -75,8 +76,13 @@ export function WindowedMarkdownTable({
         >
           {table}
         </div>
-      ) : expertGroup ? (
-        <div data-expert-table>{table}</div>
+      ) : expertGroup || canAdaptFileTable ? (
+        <div
+          data-expert-table={expertGroup || undefined}
+          data-chat-file-table-viewport={canAdaptFileTable || undefined}
+        >
+          {table}
+        </div>
       ) : (
         table
       )}

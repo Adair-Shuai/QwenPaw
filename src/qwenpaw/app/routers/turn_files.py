@@ -67,6 +67,11 @@ async def _legacy_scope(scope, chat):
 async def _read(operation, *args, **kwargs):
     try:
         return await run_sync_io(operation, *args, **kwargs)
+    except desktop_delivery.DeliveryLimitError as exc:
+        raise HTTPException(
+            exc.status,
+            {"reason": exc.reason, "message": str(exc)},
+        ) from exc
     except FileNotFoundError as exc:
         raise HTTPException(404, "File version or turn not found") from exc
     except (OSError, ValueError) as exc:

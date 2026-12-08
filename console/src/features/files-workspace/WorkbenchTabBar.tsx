@@ -32,6 +32,7 @@ export default function WorkbenchTabBar({
   onNew,
   actions,
   secondaryId,
+  verticalSplitOnly = false,
   onSplit,
   onMerge,
   onDragging,
@@ -48,6 +49,7 @@ export default function WorkbenchTabBar({
   onNew: () => void;
   actions: ReactNode;
   secondaryId?: string;
+  verticalSplitOnly?: boolean;
   onSplit?: (tab: WorkbenchTab, axis: "horizontal" | "vertical") => void;
   onMerge?: () => void;
   onDragging?: (dragging: boolean) => void;
@@ -118,11 +120,15 @@ export default function WorkbenchTabBar({
                   },
                   { key: "all", label: closeAllLabel },
                   { type: "divider" },
-                  {
-                    key: "split-right",
-                    label: t("workbench.split.right"),
-                    disabled: tabs.length < 2,
-                  },
+                  ...(verticalSplitOnly
+                    ? []
+                    : [
+                        {
+                          key: "split-right",
+                          label: t("workbench.split.right"),
+                          disabled: tabs.length < 2,
+                        },
+                      ]),
                   {
                     key: "split-down",
                     label: t("workbench.split.down"),

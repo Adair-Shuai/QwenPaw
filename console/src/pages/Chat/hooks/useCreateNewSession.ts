@@ -13,10 +13,12 @@ import { clearPendingThinking } from "../../../features/thinking/sessionThinking
  * Open the blank composer. The SDK allocates a backend session on first send;
  * opening this page (including after deletion) must not persist an empty chat.
  */
-export function useCreateNewSession(): () => Promise<void> {
+export type ChatDraftView = "home" | "new-task";
+
+export function useCreateNewSession(): (view?: ChatDraftView) => Promise<void> {
   const navigate = useNavigate();
   const { setCurrentSessionId } = useChatAnywhereSessionsState();
-  return useCallback(async () => {
+  return useCallback(async (view: ChatDraftView = "new-task") => {
     rotatePendingComposer(useAgentStore.getState().selectedAgent);
     sessionApi.invalidateSessionCreation();
     sessionApi.finishSessionSwitch();
@@ -27,7 +29,7 @@ export function useCreateNewSession(): () => Promise<void> {
     clearPendingThinking(agents.selectedAgent, "new");
     agents.removeLastChatId(agents.selectedAgent);
     setCurrentSessionId(undefined);
-    navigate(CHAT_BASE_PATH, { replace: true });
+    navigate(CHAT_BASE_PATH, { replace: true, state: { draftView: view } });
     dispatchSessionModelChanged({
       agentId: agents.selectedAgent,
       sessionId: "new",

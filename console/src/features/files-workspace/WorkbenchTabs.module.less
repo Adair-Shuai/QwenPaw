@@ -2,6 +2,7 @@
   position: relative;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   min-height: max(44px, calc(44px * var(--app-font-scale)));
   flex: 0 0 auto;
   gap: 4px;
@@ -13,7 +14,7 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  flex: 1;
+  flex: 1 1 min(112px, 100%);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
@@ -106,7 +107,7 @@
   background: currentColor;
 }
 .emptyTitle {
-  flex: 1;
+  flex: 1 1 min(112px, 100%);
   padding-left: 8px;
   color: var(--app-text-secondary);
   font-size: var(--app-font-caption);
@@ -114,13 +115,22 @@
 .actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   gap: 2px;
   margin-left: auto;
 }
-.fileActions {
+.fileActions,
+.panelActions {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+}
+.panelActions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .contentList {
   position: absolute;
