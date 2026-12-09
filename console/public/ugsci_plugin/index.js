@@ -21728,7 +21728,11 @@ function qu() {
     e.createElement(
       "div",
       { className: "ugsci-pref-group" },
-      s === null ? e.createElement("div", { className: "ugsci-pref-row" }, e.createElement(t)) : e.createElement(
+      s === null ? e.createElement(
+        "div",
+        { className: "ugsci-pref-row" },
+        e.createElement(t)
+      ) : e.createElement(
         e.Fragment,
         null,
         e.createElement(
@@ -21738,7 +21742,11 @@ function qu() {
             "div",
             null,
             e.createElement("strong", null, "启用 GenUI"),
-            e.createElement("p", null, "允许智能体在对话中生成和更新表格、图表、表单与卡片。")
+            e.createElement(
+              "p",
+              null,
+              "允许智能体在对话中生成和更新表格、图表、表单与卡片。"
+            )
           ),
           e.createElement(n, {
             "aria-label": "启用 GenUI",
@@ -21757,10 +21765,14 @@ function qu() {
             e.createElement("strong", null, "实际生效状态"),
             e.createElement("p", null, m)
           ),
-          e.createElement("span", {
-            className: "ugsci-pref-status",
-            "data-state": s.backend_unavailable || s.overridden ? "warning" : s.enabled ? "on" : "off"
-          }, s.backend_unavailable ? "不可用" : s.overridden ? s.enabled ? "配置覆盖 · 开启" : "配置覆盖 · 关闭" : s.enabled ? "已开启" : "已关闭")
+          e.createElement(
+            "span",
+            {
+              className: "ugsci-pref-status",
+              "data-state": s.backend_unavailable || s.overridden ? "warning" : s.enabled ? "on" : "off"
+            },
+            s.backend_unavailable ? "不可用" : s.overridden ? s.enabled ? "配置覆盖 · 开启" : "配置覆盖 · 关闭" : s.enabled ? "已开启" : "已关闭"
+          )
         )
       )
     )
@@ -21776,7 +21788,11 @@ function Vu({
   return t.createElement(
     "section",
     { "aria-labelledby": "ugsci-interface-style-title" },
-    t.createElement("h2", { id: "ugsci-interface-style-title" }, "界面样式"),
+    t.createElement(
+      "h2",
+      { id: "ugsci-interface-style-title" },
+      "界面样式"
+    ),
     t.createElement(
       "div",
       { className: "ugsci-pref-group" },
