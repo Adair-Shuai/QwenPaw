@@ -24,6 +24,7 @@ const { Text } = Typography;
 export interface ApprovalCardProps {
   requestId: string;
   toolName: string;
+  toolDisplayName?: string;
   toolSource?: string;
   severity: string;
   findingsCount: number;
@@ -54,6 +55,7 @@ export interface ApprovalCardProps {
 export function ApprovalCard({
   requestId,
   toolName,
+  toolDisplayName,
   toolSource,
   severity,
   findingsCount,
@@ -391,7 +393,7 @@ export function ApprovalCard({
       ? t("approval.compactCommandTitle")
       : isSessionRule && toolName === "read_file" && exactTarget
       ? t("approval.compactFileTitle")
-      : t("approval.compactToolTitle", { tool: toolName });
+      : t("approval.compactToolTitle", { tool: toolDisplayName || toolName });
     const scopeHint = isSessionRule
       ? t("approval.sessionRuleHint")
       : isSessionApp
@@ -407,7 +409,7 @@ export function ApprovalCard({
         className={styles.compactCard}
         data-compact-approval
         data-approval-blocks-composer={
-          needsDecision || loading !== null ? "" : undefined
+          !showInboxAgentContext && (needsDecision || loading !== null) ? "" : undefined
         }
       >
         <div className={styles.compactHeader}>
@@ -435,6 +437,14 @@ export function ApprovalCard({
         </div>
 
         <div className={styles.compactBody}>
+          {showInboxAgentContext && (
+            <p className={styles.compactReason}>
+              {t("approval.ownerAgent")}: {ownerAgentDisplayName}
+              {shouldShowExecutionAgent && (
+                <> · {t("approval.executingAgent")}: {executionAgentDisplayName}</>
+              )}
+            </p>
+          )}
           {reasoning && <p className={styles.compactReason}>{reasoning}</p>}
           {finding && finding !== reasoning && (
             <p className={styles.compactReason}>{finding}</p>
@@ -502,6 +512,9 @@ export function ApprovalCard({
             <dl>
               <dt>{t("approval.tool")}</dt>
               <dd>
+                {toolDisplayName && toolDisplayName !== toolName && (
+                  <>{toolDisplayName} </>
+                )}
                 <code>{toolName}</code>
               </dd>
               <dt>{t("approval.source")}</dt>
