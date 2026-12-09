@@ -361,6 +361,7 @@ function resolveBackendChatId(chatId?: string | null): string | undefined {
 import WhisperSpeechButton, {
   WhisperSpeechButtonRef,
 } from "./components/WhisperSpeechButton";
+import BrowserSpeechButton from "./components/BrowserSpeechButton";
 
 import {
   toDisplayUrl,
@@ -2899,7 +2900,8 @@ export default function ChatPage() {
     return () => window.removeEventListener("model-switched", handler);
   }, [fetchMultimodalCaps]);
 
-  const whisperSpeechRef = useRef<WhisperSpeechButtonRef>(null);
+  const chatMessagesAreaRef = useRef<HTMLDivElement>(null);
+  const speechButtonRef = useRef<WhisperSpeechButtonRef>(null);
   const [whisperEnabled, setWhisperEnabled] = useState(false);
   const [whisperChecked, setWhisperChecked] = useState(false);
 
@@ -2914,11 +2916,10 @@ export default function ChatPage() {
       .finally(() => setWhisperChecked(true));
   }, []);
 
-  const handleWhisperTranscription = useCallback((text: string) => {
-    const senderContainer = document.querySelector('[class*="sender"]');
-    const textarea = senderContainer?.querySelector(
-      "textarea",
-    ) as HTMLTextAreaElement | null;
+  const handleSpeechTranscription = useCallback((text: string) => {
+    const textarea = chatMessagesAreaRef.current?.querySelector<HTMLTextAreaElement>(
+      ".qwenpaw-sender textarea",
+    );
     if (textarea) {
       const currentValue = textarea.value || "";
       const newValue = currentValue ? `${currentValue} ${text}` : text;
@@ -3767,14 +3768,12 @@ export default function ChatPage() {
         e.key.toLowerCase() === "m"
       ) {
         e.preventDefault();
-        if (whisperEnabled) {
-          whisperSpeechRef.current?.toggleRecording();
-        }
+        if (!e.repeat) speechButtonRef.current?.toggleRecording();
       }
     };
     document.addEventListener("keydown", handleShortcut);
     return () => document.removeEventListener("keydown", handleShortcut);
-  }, [isChatActive, whisperEnabled]);
+  }, [isChatActive]);
   chatIdRef.current = chatId;
   navigateRef.current = navigate;
 
@@ -4824,7 +4823,6 @@ export default function ChatPage() {
 
   const { renderAction: renderEditAction, renderRequest: renderEditRequest } =
     editResend;
-  const chatMessagesAreaRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const requestedSession = pendingLatestScrollRef.current;
     if (historyViewActive || !requestedSession) return;
@@ -6076,7 +6074,7 @@ export default function ChatPage() {
                   message.warning(t("chat.steer.statusUnknown")),
               }
             : false,
-        allowSpeech: whisperChecked && !whisperEnabled,
+        allowSpeech: false,
         beforeUI: (
           <>
             <ComposerTokenHighlights
@@ -6210,11 +6208,19 @@ export default function ChatPage() {
             {whisperEnabled ? (
               <span data-composer-voice>
                 <WhisperSpeechButton
-                  ref={whisperSpeechRef}
-                  onTranscription={handleWhisperTranscription}
+                  ref={speechButtonRef}
+                  onTranscription={handleSpeechTranscription}
                 />
               </span>
-            ) : null}
+            ) : (
+              whisperChecked && (
+                <BrowserSpeechButton
+                  key={queueKey}
+                  ref={speechButtonRef}
+                  onTranscription={handleSpeechTranscription}
+                />
+              )
+            )}
             {usesQwenPawBackend && (
               <span data-composer-mode>
                 <LoopModeSelector
@@ -6758,7 +6764,7 @@ export default function ChatPage() {
     onFileCardClick,
     whisperChecked,
     whisperEnabled,
-    handleWhisperTranscription,
+    handleSpeechTranscription,
     isWideMode,
     hasQueueItems,
     isQueueOnlyTab,

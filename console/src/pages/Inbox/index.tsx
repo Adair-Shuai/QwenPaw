@@ -742,7 +742,9 @@ export default function InboxPage() {
                     agentId={approval.agent_id}
                     ownerAgentId={approval.owner_agent_id}
                     showInboxAgentContext
-                    toolName={approval.tool_display_name || approval.tool_name}
+                    compact
+                    toolName={approval.tool_name}
+                    toolDisplayName={approval.tool_display_name}
                     toolSource={approval.tool_source}
                     severity={approval.severity}
                     findingsCount={approval.findings_count}

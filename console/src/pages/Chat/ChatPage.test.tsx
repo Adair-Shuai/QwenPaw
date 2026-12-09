@@ -24,6 +24,7 @@ import { useUploadLimitStore } from "@/stores/uploadLimitStore";
 // Capture AgentScopeRuntimeWebUI options
 // ---------------------------------------------------------------------------
 let capturedOptions: CapturedChatOptions | null = null;
+let renderVoiceControls = false;
 
 const {
   mockListProviders,
@@ -102,7 +103,12 @@ vi.mock("@agentscope-ai/chat", () => ({
   // render rightHeader so child components appear in the DOM
   AgentScopeRuntimeWebUI: vi.fn((props: CapturedChatProps) => {
     capturedOptions = props.options as unknown as CapturedChatOptions;
-    return <div data-testid="chat-ui">{props.options?.theme?.rightHeader}</div>;
+    return (
+      <div data-testid="chat-ui">
+        {props.options?.theme?.rightHeader}
+        {renderVoiceControls && props.options?.sender?.prefix}
+      </div>
+    );
   }),
   useChatAnywhereSessionsState: vi.fn(() => ({
     sessions: [],
@@ -312,6 +318,7 @@ describe("ChatPage", () => {
   beforeEach(() => {
     chatExtensions.__resetForTests();
     capturedOptions = null;
+    renderVoiceControls = false;
     mockListProviders.mockResolvedValue(mockProviders);
     mockPreviewModelInfo.mockResolvedValue(mockProviders[0].models[0]);
     mockGetActiveModels.mockResolvedValue(mockActiveModel);
@@ -330,6 +337,7 @@ describe("ChatPage", () => {
     chatExtensions.__resetForTests();
     useFilesSurfaceStore.setState({ sessionDrawers: {} });
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   // ── basic rendering ───────────────────────────────────────────────────────
@@ -624,6 +632,8 @@ describe("ChatPage", () => {
   // ── voice input mode ───────────────────────────────────────────────────────
 
   it("does not enable browser speech before transcription provider type loads", async () => {
+    renderVoiceControls = true;
+    vi.stubGlobal("SpeechRecognition", class {});
     let resolveProviderType!: (value: {
       transcription_provider_type: string;
     }) => void;
@@ -639,9 +649,11 @@ describe("ChatPage", () => {
     expect(capturedOptions!.sender.allowSpeech).toBe(false);
     expect(capturedOptions!.sender.prefix).toBeTruthy();
 
-    act(() => {
+    expect(document.querySelector("[data-composer-voice] button")).toBeNull();
+    await act(async () => {
       resolveProviderType({ transcription_provider_type: "disabled" });
     });
+    expect(document.querySelector("[data-composer-voice] button")).toBeTruthy();
   });
 
   it("uses Whisper speech button and disables browser speech when transcription provider is enabled", async () => {
@@ -659,6 +671,9 @@ describe("ChatPage", () => {
   });
 
   it("keeps browser speech enabled when transcription provider is disabled", async () => {
+    renderVoiceControls = true;
+    const start = vi.fn();
+    vi.stubGlobal("webkitSpeechRecognition", class { start = start; abort = vi.fn(); });
     mockGetTranscriptionProviderType.mockResolvedValue({
       transcription_provider_type: "disabled",
     });
@@ -667,9 +682,11 @@ describe("ChatPage", () => {
     await screen.findByTestId("chat-ui");
 
     await waitFor(() => {
-      expect(capturedOptions!.sender.allowSpeech).toBe(true);
-      expect(capturedOptions!.sender.prefix).toBeTruthy();
+      expect(document.querySelector("[data-composer-voice] button")).toBeTruthy();
     });
+    expect(capturedOptions!.sender.allowSpeech).toBe(false);
+    act(() => document.querySelector<HTMLButtonElement>("[data-composer-voice] button")!.click());
+    expect(start).toHaveBeenCalledOnce();
   });
 
   // ── multimodal caps ───────────────────────────────────────────────────────

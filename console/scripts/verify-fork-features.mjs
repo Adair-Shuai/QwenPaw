@@ -211,6 +211,7 @@ const suites = {
     "src/features/terminal/useTerminalEnabled.test.tsx",
     "src/stores/terminalSurfaceStore.test.ts",
   ],
+  voiceDictation: ["src/pages/Chat/components/BrowserSpeechButton.test.tsx"],
   toolControlPolling: ["src/hooks/useToolCallControl.test.ts"],
   answerFileReferences: [
     "src/pages/Chat/fileReferenceMarkdown.test.ts",
@@ -1001,6 +1002,14 @@ requireCases("src/pages/Agent/ACP/components/ACPDrawer.test.tsx", [
 // Native file behavior and fork panels must remain connected through the real host.
 requireCases("src/pages/Coding/TabbedEditor.test.tsx", [
   "applies a pending file reference after the destination tab becomes active",
+]);
+requireCases("src/pages/Chat/components/BrowserSpeechButton.test.tsx", [
+  "keeps dictation active across phrases and browser pauses until the user stops",
+  "cancels the reconnect and discards late speech when leaving the conversation",
+  "shows microphone access errors and waits for an explicit retry",
+]);
+requireCases("src/pages/Inbox/index.test.tsx", [
+  "shows the compact file approval with both experts and submits the exact inbox request",
 ]);
 requireCases("src/hooks/useToolCallControl.test.ts", [
   "bounds slow polling requests and resumes after failure without losing offload detection",
