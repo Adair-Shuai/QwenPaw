@@ -1,7 +1,8 @@
 import InlineHelp from "@/components/InlineHelp";
 import { PolicySelector } from "@/components/interaction/PolicySelector";
 import { MicOff, Cloud, Monitor } from "lucide-react";
-import { Card } from "antd";
+import { Alert, Card } from "antd";
+import { Link } from "react-router-dom";
 import { LocalWhisperCard } from "./LocalWhisperCard";
 import { useTranslation } from "react-i18next";
 import type { LocalWhisperStatus } from "../../../../api/modules/agent";
@@ -13,6 +14,7 @@ interface ProviderTypeCardProps {
   providerType: string;
   onProviderTypeChange: (value: string) => void;
   isLocalWhisper: boolean;
+  deepSeekAvailable: boolean;
   localWhisperStatus: LocalWhisperStatus | null;
 }
 
@@ -22,6 +24,7 @@ export function ProviderTypeCard({
   providerType,
   onProviderTypeChange,
   isLocalWhisper,
+  deepSeekAvailable,
   localWhisperStatus,
 }: ProviderTypeCardProps) {
   const { t } = useTranslation();
@@ -52,6 +55,12 @@ export function ProviderTypeCard({
             icon: <Cloud size={18} />,
           },
           {
+            value: "deepseek_asr",
+            label: "DeepSeek ASR",
+            description: t("voiceTranscription.deepseekDescription"),
+            icon: <Cloud size={18} />,
+          },
+          {
             value: "local_whisper",
             label: t("voiceTranscription.providerTypeLocalWhisper"),
             description: t("voiceTranscription.providerTypeLocalWhisperDesc"),
@@ -60,6 +69,14 @@ export function ProviderTypeCard({
         ]}
       />
 
+      {providerType === "deepseek_asr" && !deepSeekAvailable && (
+        <Alert
+          type="warning"
+          showIcon
+          message={t("voiceTranscription.deepseekKey")}
+          action={<Link to="/settings/models">{t("nav.models")}</Link>}
+        />
+      )}
       {isLocalWhisper && localWhisperStatus && (
         <LocalWhisperCard
           status={localWhisperStatus}

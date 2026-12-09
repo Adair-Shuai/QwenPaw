@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useEffect,
   useRef,
   useState,
   forwardRef,
@@ -8,6 +9,7 @@ import React, {
 import { IconButton } from "@agentscope-ai/design";
 import { Mic as SparkMicLine } from "lucide-react";
 import { Tooltip, message } from "antd";
+import { deepSeekRecording } from "./deepSeekRecording";
 import { LoaderCircle as LoadingOutlined } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { agentApi, TranscriptionError } from "@/api/modules/agent";
@@ -23,6 +25,7 @@ export interface WhisperSpeechButtonRef {
 
 interface WhisperSpeechButtonProps {
   disabled?: boolean;
+  provider?: string;
   onTranscription: (text: string) => void;
 }
 
@@ -90,7 +93,7 @@ const RecordingIcon: React.FC<{ className?: string }> = ({ className }) => (
 const WhisperSpeechButton = forwardRef<
   WhisperSpeechButtonRef,
   WhisperSpeechButtonProps
->(({ disabled, onTranscription }, ref) => {
+>(({ disabled, provider, onTranscription }, ref) => {
   const { t } = useTranslation();
   const [recording, setRecording] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -98,6 +101,69 @@ const WhisperSpeechButton = forwardRef<
   const chunksRef = useRef<Blob[]>([]);
   const internalRecordingRef = useRef(false);
   const recordingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const mounted = useRef(true);
+  const requesting = useRef(false);
+  const [retryFile, setRetryFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (recordingTimerRef.current) clearTimeout(recordingTimerRef.current);
+      const recorder = mediaRecorderRef.current;
+      if (recorder) {
+        recorder.onstop = null;
+        if (recorder.state === "recording") recorder.stop();
+        recorder.stream?.getTracks().forEach((track) => track.stop());
+      }
+    };
+  }, []);
+
+  const submitRecording = useCallback(
+    async (blob: Blob, retry?: File) => {
+      if (!mounted.current) return;
+      setLoading(true);
+      let file = retry;
+      try {
+        if (provider === "deepseek_asr" && !file)
+          file = await deepSeekRecording(blob);
+        if (!mounted.current) return;
+        const result = await agentApi.transcribeAudio(file ?? blob, provider);
+        if (!mounted.current) return;
+        setRetryFile(null);
+        if (result.text) onTranscription(result.text);
+        else if (provider === "deepseek_asr") message.info(t("voiceTranscription.deepseekNoSpeech"));
+      } catch (err) {
+        if (!mounted.current) return;
+        const code = err instanceof TranscriptionError ? err.code : undefined;
+        if (file && code !== "ASR_PROVIDER_CHANGED") setRetryFile(file);
+        if (code === "ASR_CREDENTIALS")
+          message.error(t("voiceTranscription.deepseekKey"));
+        else if (code === "ASR_UNAVAILABLE") message.error(t("voiceTranscription.deepseekUnavailable"));
+        else if (code === "ASR_BALANCE")
+          message.error(t("voiceTranscription.deepseekBalance"));
+        else if (code === "ASR_FORMAT")
+          message.error(t("voiceTranscription.deepseekFormat"));
+        else if (code === "ASR_PROVIDER_CHANGED")
+          message.warning(t("voiceTranscription.providerChanged"));
+        else if (code === "TRANSCRIPTION_DISABLED")
+          message.warning(t("chat.speech.transcriptionDisabled"));
+        else if (code === "FILE_TOO_LARGE") {
+          const limit = useUploadLimitStore.getState().uploadMaxSizeMb;
+          message.error(
+            t("chat.speech.fileTooLarge", {
+              size: ((file ?? blob).size / 1024 / 1024).toFixed(1),
+              limit: limit ?? "?",
+            }),
+          );
+        } else message.error(t("chat.speech.transcriptionFailed"));
+      } finally {
+        if (mounted.current) setLoading(false);
+      }
+    },
+    [provider, onTranscription, t],
+  );
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && internalRecordingRef.current) {
@@ -108,9 +174,17 @@ const WhisperSpeechButton = forwardRef<
   }, []);
 
   const startRecording = useCallback(async () => {
-    if (internalRecordingRef.current || loading) return;
+    if (internalRecordingRef.current || requesting.current || loading) return;
+    requesting.current = true;
+    let stream: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recordingStream = stream;
+      if (!mounted.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      setRetryFile(null);
       const mimeType = MediaRecorder.isTypeSupported("audio/webm")
         ? "audio/webm"
         : "audio/mp4";
@@ -124,7 +198,7 @@ const WhisperSpeechButton = forwardRef<
       };
 
       recorder.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop());
+        recordingStream.getTracks().forEach((track) => track.stop());
         if (recordingTimerRef.current) {
           clearTimeout(recordingTimerRef.current);
           recordingTimerRef.current = null;
@@ -144,36 +218,7 @@ const WhisperSpeechButton = forwardRef<
           return;
         }
 
-        setLoading(true);
-        try {
-          const result = await agentApi.transcribeAudio(blob);
-          if (result.text) {
-            onTranscription(result.text);
-          }
-        } catch (err) {
-          if (err instanceof TranscriptionError) {
-            switch (err.code) {
-              case "TRANSCRIPTION_DISABLED":
-                message.warning(t("chat.speech.transcriptionDisabled"));
-                break;
-              case "FILE_TOO_LARGE":
-                message.error(
-                  t("chat.speech.fileTooLarge", {
-                    size: sizeMb.toFixed(1),
-                    limit: uploadLimit ?? "?",
-                  }),
-                );
-                break;
-              default:
-                message.error(t("chat.speech.transcriptionFailed"));
-            }
-          } else {
-            message.error(t("chat.speech.transcriptionFailed"));
-          }
-          console.error("Transcription error:", err);
-        } finally {
-          setLoading(false);
-        }
+        await submitRecording(blob);
       };
 
       recorder.start();
@@ -193,10 +238,14 @@ const WhisperSpeechButton = forwardRef<
         }
       }, MAX_RECORDING_DURATION_MS);
     } catch (err) {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (!mounted.current) return;
       console.error("Microphone access error:", err);
       message.error(t("chat.speech.microphoneError"));
+    } finally {
+      requesting.current = false;
     }
-  }, [onTranscription, t, loading, stopRecording]);
+  }, [submitRecording, t, loading, stopRecording]);
 
   const toggleRecording = useCallback(() => {
     if (loading) return;
@@ -226,26 +275,37 @@ const WhisperSpeechButton = forwardRef<
     : t("chat.speech.startRecording");
 
   return (
-    <Tooltip title={accessibleLabel} mouseEnterDelay={0.5}>
-      <IconButton
-        aria-label={accessibleLabel}
-        bordered={false}
-        icon={
-          loading ? (
-            <LoadingOutlined size="1em" style={{ fontSize: "1.2em" }} />
-          ) : recording ? (
-            <RecordingIcon />
-          ) : (
-            <SparkMicLine size="1em" />
-          )
-        }
-        onClick={toggleRecording}
-        disabled={isDisabled}
-        style={{
-          color: recording || loading ? "var(--app-accent-text)" : undefined,
-        }}
-      />
-    </Tooltip>
+    <>
+      {retryFile && (
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => void submitRecording(retryFile, retryFile)}
+        >
+          {t("common.retry")}
+        </button>
+      )}
+      <Tooltip title={accessibleLabel} mouseEnterDelay={0.5}>
+        <IconButton
+          aria-label={accessibleLabel}
+          bordered={false}
+          icon={
+            loading ? (
+              <LoadingOutlined size="1em" style={{ fontSize: "1.2em" }} />
+            ) : recording ? (
+              <RecordingIcon />
+            ) : (
+              <SparkMicLine size="1em" />
+            )
+          }
+          onClick={toggleRecording}
+          disabled={isDisabled}
+          style={{
+            color: recording || loading ? "var(--app-accent-text)" : undefined,
+          }}
+        />
+      </Tooltip>
+    </>
   );
 });
 

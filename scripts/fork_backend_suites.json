@@ -379,6 +379,10 @@
       "tests/unit/tauri/test_update_release_contract.py",
       "tests/unit/verify/test_release_workflow_safety.py",
       "tests/unit/verify/test_unit_sharding.py"
+    ],
+    "voice_transcription": [
+      "tests/unit/agents/utils/test_deepseek_asr.py",
+      "tests/unit/agents/utils/test_audio_transcription.py"
     ]
   },
   "required_cases": {
@@ -1741,6 +1745,11 @@
     ],
     "tests/unit/tauri/test_update_release_contract.py": [
       "test_publication_gate_rejects_apps_in_signed_update_payloads"
+    ],
+    "tests/unit/agents/utils/test_deepseek_asr.py": [
+      "test_uploaded_wav_is_split_within_both_limits_and_joined_in_order",
+      "test_provider_change_never_uploads_a_recording",
+      "test_asr_service_failures_provide_safe_diagnoses"
     ]
   }
 }

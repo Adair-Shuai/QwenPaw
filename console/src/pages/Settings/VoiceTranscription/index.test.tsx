@@ -21,7 +21,7 @@ const api = vi.hoisted(() => ({
 }));
 const app = vi.hoisted(() => ({
   selectedAgent: "agent-a",
-  message: { success: vi.fn(), error: vi.fn() },
+  message: { success: vi.fn(), error: vi.fn(), destroy: vi.fn() },
   t: (key: string) => key,
 }));
 
@@ -148,6 +148,36 @@ describe("VoiceTranscriptionPage initial load", () => {
       );
     },
   );
+
+  it("selects DeepSeek ASR without overwriting the saved Whisper model or credentials", async () => {
+    api.getAudioMode.mockResolvedValue({ audio_mode: "auto" });
+    api.getTranscriptionProviderType.mockResolvedValue({
+      transcription_provider_type: "disabled",
+    });
+    api.getTranscriptionProviders.mockResolvedValue({
+      providers: [],
+      configured_provider_id: "another-provider",
+    });
+    api.getLocalWhisperStatus.mockResolvedValue({ available: false });
+    render(
+      <MemoryRouter>
+        <VoiceTranscriptionPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("radio", { name: "DeepSeek ASR" }));
+    expect(
+      await screen.findByRole("link", { name: "nav.models" }),
+    ).toHaveAttribute("href", "/settings/models");
+    await waitFor(
+      () =>
+        expect(api.updateTranscriptionProviderType).toHaveBeenCalledWith(
+          "deepseek_asr",
+        ),
+      { timeout: 4000 },
+    );
+    expect(api.updateTranscriptionModel).not.toHaveBeenCalled();
+    expect(api.updateTranscriptionProvider).not.toHaveBeenCalled();
+  });
 
   it("blocks edits until retry restores the persisted settings", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

@@ -2697,6 +2697,7 @@ class AgentsConfig(BaseModel):
         description=(
             "Transcription backend. "
             '"disabled": no transcription; '
+            '"deepseek_asr": DeepSeek speech recognition; '
             '"whisper_api": remote OpenAI-compatible endpoint; '
             '"local_whisper": locally installed openai-whisper.'
         ),

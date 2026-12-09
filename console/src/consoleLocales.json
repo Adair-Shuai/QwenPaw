@@ -1,0 +1,79 @@
+{
+  "en": {
+    "voiceTranscription": {
+      "deepseekDescription": "Send the recording to DeepSeek after stopping. Uses the DeepSeek API key in Models and is billed by audio duration.",
+      "deepseekKey": "Check the DeepSeek API key in Settings → Models, then retry.",
+      "deepseekBalance": "Check your DeepSeek balance, then retry.",
+      "deepseekFormat": "DeepSeek requires 16-bit PCM WAV or Ogg Opus audio.",
+      "providerChanged": "The transcription provider changed. Start a new recording.",
+      "deepseekUnavailable": "DeepSeek is temporarily unavailable. Retry this recording.",
+      "deepseekNoSpeech": "No speech was recognized. Try a new recording."
+    }
+  },
+  "id": {
+    "voiceTranscription": {
+      "deepseekDescription": "Setelah perekaman dihentikan, audio dikirim ke DeepSeek. Menggunakan kunci API DeepSeek di Model dan ditagih berdasarkan durasi audio.",
+      "deepseekKey": "Periksa kunci API DeepSeek di pengaturan Model, lalu coba lagi.",
+      "deepseekBalance": "Periksa saldo DeepSeek, lalu coba lagi.",
+      "deepseekFormat": "Gunakan audio PCM WAV 16-bit atau Ogg Opus.",
+      "providerChanged": "Layanan transkripsi berubah. Rekam ulang audio.",
+      "deepseekUnavailable": "DeepSeek sementara tidak tersedia. Coba lagi dengan rekaman ini.",
+      "deepseekNoSpeech": "Ucapan tidak terdeteksi. Rekam ulang audio."
+    }
+  },
+  "ja": {
+    "voiceTranscription": {
+      "deepseekDescription": "録音停止後に DeepSeek へ送信します。「モデル」の DeepSeek API キーを使用し、音声の長さに応じて課金されます。",
+      "deepseekKey": "設定の「モデル」で DeepSeek API キーを確認して再試行してください。",
+      "deepseekBalance": "DeepSeek の残高を確認して再試行してください。",
+      "deepseekFormat": "16 ビット PCM WAV または Ogg Opus 音声が必要です。",
+      "providerChanged": "文字起こしサービスが変更されました。録音し直してください。",
+      "deepseekUnavailable": "DeepSeek は一時的に利用できません。この録音で再試行してください。",
+      "deepseekNoSpeech": "音声を認識できませんでした。録音し直してください。"
+    }
+  },
+  "pt-BR": {
+    "voiceTranscription": {
+      "deepseekDescription": "Ao parar, o áudio é enviado ao DeepSeek. Usa a chave de API em Modelos e cobra pela duração do áudio.",
+      "deepseekKey": "Confira a chave de API do DeepSeek em Modelos e tente novamente.",
+      "deepseekBalance": "Confira seu saldo no DeepSeek e tente novamente.",
+      "deepseekFormat": "Use áudio PCM WAV de 16 bits ou Ogg Opus.",
+      "providerChanged": "O serviço de transcrição mudou. Grave novamente.",
+      "deepseekUnavailable": "O DeepSeek está temporariamente indisponível. Tente novamente com esta gravação.",
+      "deepseekNoSpeech": "Nenhuma fala reconhecida. Grave novamente."
+    }
+  },
+  "ru": {
+    "voiceTranscription": {
+      "deepseekDescription": "После остановки запись отправляется в DeepSeek. Используется API-ключ из раздела «Модели». Оплата по длительности аудио.",
+      "deepseekKey": "Проверьте ключ DeepSeek в настройках моделей и повторите попытку.",
+      "deepseekBalance": "Проверьте баланс DeepSeek и повторите попытку.",
+      "deepseekFormat": "Нужен звук PCM WAV 16 бит или Ogg Opus.",
+      "providerChanged": "Сервис распознавания изменился. Запишите звук заново.",
+      "deepseekUnavailable": "DeepSeek временно недоступен. Повторите отправку этой записи.",
+      "deepseekNoSpeech": "Речь не распознана. Запишите звук заново."
+    }
+  },
+  "vi": {
+    "voiceTranscription": {
+      "deepseekDescription": "Khi dừng ghi, âm thanh được gửi đến DeepSeek. Dùng khóa API DeepSeek trong phần Mô hình và tính phí theo thời lượng.",
+      "deepseekKey": "Kiểm tra khóa API DeepSeek trong cài đặt mô hình rồi thử lại.",
+      "deepseekBalance": "Kiểm tra số dư DeepSeek rồi thử lại.",
+      "deepseekFormat": "Cần âm thanh PCM WAV 16 bit hoặc Ogg Opus.",
+      "providerChanged": "Dịch vụ chép lời đã thay đổi. Hãy ghi âm lại.",
+      "deepseekUnavailable": "DeepSeek tạm thời không khả dụng. Hãy thử lại với bản ghi này.",
+      "deepseekNoSpeech": "Không nhận diện được giọng nói. Hãy ghi âm lại."
+    }
+  },
+  "zh": {
+    "voiceTranscription": {
+      "deepseekDescription": "停止录音后发送给 DeepSeek 转写。使用「模型」中配置的 DeepSeek API 密钥，按音频时长计费。",
+      "deepseekKey": "请在「设置 → 模型 → DeepSeek」检查 API 密钥，再重试转写。",
+      "deepseekBalance": "请检查 DeepSeek 账户余额，再重试转写。",
+      "deepseekFormat": "DeepSeek 需要 16 位 PCM WAV 或 Ogg Opus 音频。",
+      "providerChanged": "转写服务已切换，请重新录音。",
+      "deepseekUnavailable": "DeepSeek 暂时不可用，可以重试这段录音。",
+      "deepseekNoSpeech": "没有识别到语音，请重新录音。"
+    }
+  }
+}

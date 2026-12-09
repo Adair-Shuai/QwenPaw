@@ -230,6 +230,8 @@ export function useVoiceTranscription() {
           promises.push(api.updateTranscriptionModel(transcriptionModel));
         }
         await Promise.all(promises);
+        if (isCurrentOwner())
+          window.dispatchEvent(new Event("voice-provider-changed"));
         if (isCurrentOwner() && !automatic) {
           message.success(t("voiceTranscription.saveSuccess"));
         }
