@@ -67,6 +67,87 @@
   font-weight: 500;
 }
 
+.sectionHeading,
+.runtimeRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+}
+.sectionHeading h2,
+.runtimeSection h2 {
+  margin: 0;
+  font-size: var(--app-font-section, 16px);
+  font-weight: 600;
+}
+.sectionHeading {
+  margin-bottom: 12px;
+}
+.sectionHeading + .filterControls {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.clientList[data-acp-list] {
+  --settings-service-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(190px, max-content);
+  display: grid;
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--app-border-subtle);
+  border-radius: 9px;
+  > :not(:first-child) {
+    border-top: 1px solid var(--app-border-subtle);
+  }
+}
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--app-font-secondary);
+  color: var(--app-text-secondary);
+  &::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  &[data-enabled="true"]::before {
+    background: var(--app-success-text);
+  }
+}
+.columnLabels {
+  display: grid;
+  grid-template-columns: var(--settings-service-columns);
+  gap: 16px;
+  padding: 9px 14px;
+  border-radius: 9px 9px 0 0;
+  color: var(--app-text-secondary);
+  background: var(--app-fill-faint);
+  font-size: var(--app-font-secondary);
+  > :last-child { text-align: end; }
+}
+@container (max-width: 640px) {
+  .columnLabels { display: none; }
+}
+.runtimeSection {
+  margin-top: 24px;
+}
+.runtimeRow {
+  margin-top: 10px;
+  padding: 12px 15px;
+  border: 1px solid var(--app-border-subtle);
+  border-radius: 9px;
+  code {
+    min-width: 0;
+    margin-inline-start: auto;
+    overflow-wrap: anywhere;
+    color: var(--app-text-secondary);
+  }
+}
+
 .loadError {
   flex: 1;
   display: flex;

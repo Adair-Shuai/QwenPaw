@@ -1,5 +1,6 @@
 import {
   lazy,
+  startTransition,
   Suspense,
   useCallback,
   useEffect,
@@ -7,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
@@ -87,6 +89,7 @@ function ToolTab({
   onClose,
   onRequestsChange,
   browserStartContent,
+  browserFileAction,
 }: {
   tab: WorkbenchTab;
   active: boolean;
@@ -96,6 +99,7 @@ function ToolTab({
   onClose: () => void;
   onRequestsChange: (requests: InteractionRequest[]) => void;
   browserStartContent: WorkbenchBrowserStartContent;
+  browserFileAction?: ReactNode;
 }) {
   const scopeKey = filesWorkspaceScopeKey(scope);
   const browserChanged = useCallback(
@@ -147,6 +151,7 @@ function ToolTab({
       interactionRequestId={tab.requestId}
       target={tab.target}
       browserStartContent={browserStartContent}
+      browserFileAction={browserFileAction}
       browserSession={tab.browser ?? EMPTY_BROWSER}
       onBrowserSessionChange={browserChanged}
       onRequestsChange={onRequestsChange}
@@ -157,11 +162,29 @@ function ToolTab({
   );
 }
 
+// Commit the tab bar and navigation first. Mounting editors and measuring
+// split panels can then yield to a click that closes or switches the drawer.
+function WorkbenchPaneGroup(props: ComponentProps<typeof Group>) {
+  const { t } = useTranslation();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    startTransition(() => setReady(true));
+  }, []);
+  return ready ? (
+    <Group {...props} />
+  ) : (
+    <div className={workspaceStyles.empty} role="status">
+      {t("common.loading")}
+    </div>
+  );
+}
+
 export default function WorkbenchContent({
   state,
   scope,
   runtimeSessionId,
   onToggleFilePresentation,
+  onBackToPreview,
   panelActions,
   footerActions,
   onActiveTargetChange,
@@ -171,6 +194,7 @@ export default function WorkbenchContent({
   scope: Extract<FilesWorkspaceScope, { kind: "session" }>;
   runtimeSessionId?: string;
   onToggleFilePresentation: () => void;
+  onBackToPreview?: () => void;
   panelActions: ReactNode;
   footerActions: ReactNode;
   onActiveTargetChange: (target: FileTarget | undefined) => void;
@@ -780,6 +804,19 @@ export default function WorkbenchContent({
   const filesVisible =
     browsing || activeTab?.kind === "files" || activeTab?.kind === "graph";
 
+  const fileAction = (action: "open" | "more") =>
+    toolbarFile && (
+      <WorkbenchFileActions
+        action={action}
+        file={toolbarFile}
+        scope={scope}
+        runtimeSessionId={runtimeSessionId}
+        floating={state.presentation === "floating"}
+        onTogglePresentation={onToggleFilePresentation}
+        onBackToPreview={onBackToPreview}
+      />
+    );
+
   const secondaryPane = secondaryTab ? (
     <Panel key="secondary" id="secondary" minSize="20%" defaultSize="50%">
       <div
@@ -861,15 +898,7 @@ export default function WorkbenchContent({
         onReopen={(tab) => reopen(tab)}
         actions={
           <>
-            {toolbarFile && (
-              <WorkbenchFileActions
-                file={toolbarFile}
-                scope={scope}
-                runtimeSessionId={runtimeSessionId}
-                floating={state.presentation === "floating"}
-                onTogglePresentation={onToggleFilePresentation}
-              />
-            )}
+            {fileAction("more")}
             {panelActions && (
               <div className={styles.panelActions}>{panelActions}</div>
             )}
@@ -943,7 +972,7 @@ export default function WorkbenchContent({
               {t(`workbench.split.drop.${visibleDropEdge}`)}
             </div>
           )}
-          <Group
+          <WorkbenchPaneGroup
             orientation={
               verticalSplitOnly ? "vertical" : model.splitAxis ?? "horizontal"
             }
@@ -984,6 +1013,9 @@ export default function WorkbenchContent({
                         secondaryTab.filePath
                           ? { path: secondaryTab.filePath, host: secondaryHost }
                           : undefined
+                      }
+                      fileOpenAction={
+                        activeTab?.kind === "files" && fileAction("open")
                       }
                       unifiedTabs
                       emptyContent={empty}
@@ -1035,6 +1067,11 @@ export default function WorkbenchContent({
                         onOpenFiles={openFiles}
                         onClose={() => requestClose([tab])}
                         browserStartContent={startContent(tab.id)}
+                        browserFileAction={
+                          tab.kind === "browser" &&
+                          tab.id === activeTab?.id &&
+                          fileAction("open")
+                        }
                         onRequestsChange={setRequests}
                       />
                     </div>
@@ -1053,7 +1090,7 @@ export default function WorkbenchContent({
               />
             )}
             {!model.splitBefore && secondaryPane}
-          </Group>
+          </WorkbenchPaneGroup>
         </div>
       </div>
       <Modal

@@ -44,7 +44,7 @@ export default function DebugPage() {
     <div className={styles.debugPage}>
       <PageHeader current={t("debug.title", "Debug")} />
 
-      <div className={styles.content}>
+      <div data-settings-body className={styles.content}>
         <Card
           title={
             <span className={styles.titleWithHelp}>

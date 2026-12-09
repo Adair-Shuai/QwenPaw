@@ -191,6 +191,62 @@
     min-height: 40px;
   }
 }
+@container chat-home (max-height: 500px) {
+  .home {
+    padding-block: 8px;
+  }
+  .home h2 {
+    margin-block: 4px;
+  }
+  .intro, .recent {
+    margin-bottom: 10px;
+  }
+  .capabilities {
+    margin-top: 10px;
+  }
+  .resumeCard {
+    min-height: 0;
+    padding: 8px 12px;
+    gap: 3px;
+  }
+}
+@container chat-home (min-width: 640px) and (max-height: 500px) {
+  .home {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+  }
+  .intro, .recent {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .capabilities {
+    margin: 0;
+  }
+}
+@container chat-home (min-width: 640px) and (max-height: 325px) {
+  .intro {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 10px;
+    p {
+      grid-column: 1 / -1;
+    }
+  }
+  .resumeCard {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    strong {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .resumeAction {
+    width: auto;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .resumeCard {
     transition: none;

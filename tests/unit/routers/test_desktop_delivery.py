@@ -348,6 +348,21 @@ def test_macos_native_file_and_script_associations():
     assert any(
         app["id"] == "editor:textedit" for app in scripts["applications"]
     )
+    # Public app IDs hide bundle paths. Compare native paths for duplicates.
+    # pylint: disable-next=protected-access
+    markdown_apps = associations._macos_applications(
+        ".md",
+        include_icons=False,
+    )
+    # pylint: disable-next=protected-access
+    installed_editors = associations._macos_applications(
+        ".command",
+        editors=True,
+        include_icons=False,
+    )
+    markdown_paths = [path for path, _ in markdown_apps]
+    assert {path for path, _ in installed_editors}.issubset(markdown_paths)
+    assert len(markdown_paths) == len(set(markdown_paths))
 
 
 @pytest.mark.asyncio

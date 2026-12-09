@@ -16,7 +16,12 @@ import ComposedProvider from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/cor
 import SdkInput from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Chat/Input";
 import type { IAgentScopeRuntimeWebUIOptions } from "@agentscope-ai/chat";
 import i18n, { i18nReady } from "../../i18n";
-import { getDraftStorageKey, useChatInputDraft } from "./chatInputDraft";
+import {
+  consumeAcceptedDraft,
+  getDraftStorageKey,
+  handoverDraftToSession,
+  useChatInputDraft,
+} from "./chatInputDraft";
 import { LongTextPasteInput, LongTextPasteProvider } from "./LongTextPaste";
 import defaultConfig from "./OptionsPanel/defaultConfig";
 import { useMessageQueueStore } from "../../stores/messageQueueStore";
@@ -153,6 +158,49 @@ afterEach(() => {
 });
 
 describe("persisted drafts with the installed SDK sender", () => {
+  it.each([false, true])(
+    "consumes only the accepted draft when the first send changes route and replaces the sender (retyped %s)",
+    async (retyped) => {
+      const text = "请梳理这两步的先后顺序";
+      let accepted!: () => void;
+      let finish!: () => void;
+      submitted.mockImplementationOnce((_data, options) => {
+        accepted = () => options?.onAccepted?.();
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      });
+      const view = render(tree({ sessionId: "new" }));
+      const user = userEvent.setup();
+      await user.type(composer(), text);
+      const pending = localStorage.getItem(getDraftStorageKey(agent, "new"));
+      const send = document.querySelector<HTMLButtonElement>(
+        '[class*="sender-actions-list-presets"] button',
+      );
+      if (!send) throw new Error("The SDK send button is missing");
+      await user.click(send);
+      await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+      handoverDraftToSession(agent, chat);
+      view.rerender(tree({ mounted: false, sessionId: chat }));
+      view.rerender(tree({ sessionId: chat }));
+      await waitFor(() => expect(composer()).toHaveValue(text));
+      if (retyped) {
+        await user.clear(composer());
+        await user.type(composer(), text);
+      }
+      await act(async () => {
+        consumeAcceptedDraft(getDraftStorageKey(agent, chat), pending);
+        accepted();
+        finish();
+      });
+      expect(composer()).toHaveValue(retyped ? text : "");
+      expect(
+        Boolean(localStorage.getItem(getDraftStorageKey(agent, chat))),
+      ).toBe(retyped);
+      expect(submitted).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("restores a typed draft and its selection after a complete remount with the real metadata toolbar before the sender", async () => {
     const user = userEvent.setup();
     const view = render(tree());

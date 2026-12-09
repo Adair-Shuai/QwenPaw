@@ -37,8 +37,10 @@ const PENDING_NEW_CHAT_FLAG = "qwenpaw_pending_new_chat";
 const PENDING_COMPOSER_ID_PREFIX = "qwenpaw_chat_input_pending_composer";
 
 const PENDING_COMPOSER_ROTATED_EVENT = "qwenpaw:pending-composer-rotated";
+const DRAFT_ACCEPTED_EVENT = "qwenpaw:composer-draft-accepted";
 
 export interface DraftState {
+  revision?: string;
   value: string;
   selectionStart: number;
   selectionEnd: number;
@@ -61,7 +63,7 @@ function pendingComposerArmedKey(agentId?: string): string {
   return `${pendingComposerStorageKey(agentId)}_armed`;
 }
 
-function createPendingComposerId(): string {
+function createDraftId(): string {
   if (
     typeof crypto !== "undefined" &&
     typeof crypto.randomUUID === "function"
@@ -90,10 +92,7 @@ function claimFreshPendingComposer(agentId?: string): void {
   }
   if (sessionStorage.getItem(armedKey) === "1") return;
   sessionStorage.setItem(armedKey, "1");
-  sessionStorage.setItem(
-    pendingComposerStorageKey(agentId),
-    createPendingComposerId(),
-  );
+  sessionStorage.setItem(pendingComposerStorageKey(agentId), createDraftId());
 }
 
 export function getPendingComposerId(agentId?: string): string {
@@ -101,7 +100,7 @@ export function getPendingComposerId(agentId?: string): string {
   const key = pendingComposerStorageKey(agentId);
   const existing = sessionStorage.getItem(key);
   if (existing) return existing;
-  const id = createPendingComposerId();
+  const id = createDraftId();
   sessionStorage.setItem(key, id);
   return id;
 }
@@ -111,7 +110,7 @@ export function rotatePendingComposer(
   agentId?: string,
   initialText?: string,
 ): string {
-  const id = createPendingComposerId();
+  const id = createDraftId();
   if (initialText) {
     const cursor = initialText.length;
     localStorage.setItem(
@@ -219,6 +218,17 @@ export function parseDraft(raw: string | null): DraftState | null {
   }
 }
 
+/** A first send may be acknowledged before or after its draft changes keys. */
+export function consumeAcceptedDraft(key: string, submitted: string | null) {
+  if (!submitted || localStorage.getItem(key) !== submitted) return;
+  localStorage.removeItem(key);
+  window.dispatchEvent(
+    new CustomEvent(DRAFT_ACCEPTED_EVENT, {
+      detail: { key, submitted },
+    }),
+  );
+}
+
 export function useChatInputDraft(
   active: boolean,
   agentId?: string,
@@ -275,6 +285,7 @@ export function useChatInputDraft(
 
     const saveDraft = (textarea: HTMLTextAreaElement) => {
       const draft: DraftState = {
+        revision: createDraftId(),
         value: textarea.value,
         selectionStart: textarea.selectionStart,
         selectionEnd: textarea.selectionEnd,
@@ -329,11 +340,13 @@ export function useChatInputDraft(
 
       // Sync SDK state through its real input event without re-saving the
       // temporary end-of-text cursor created by setTextareaValue.
-      restoring = true;
-      try {
-        setTextareaValue(textarea, draft?.value ?? "");
-      } finally {
-        restoring = false;
+      if (textarea.value !== (draft?.value ?? "")) {
+        restoring = true;
+        try {
+          setTextareaValue(textarea, draft?.value ?? "");
+        } finally {
+          restoring = false;
+        }
       }
       if (!draft) return;
       const frame = requestAnimationFrame(() => {
@@ -351,6 +364,26 @@ export function useChatInputDraft(
     };
 
     document.addEventListener("input", handleInput, true);
+    const onAccepted = (event: Event) => {
+      const { key, submitted } = (
+        event as CustomEvent<{
+          key: string;
+          submitted: string;
+        }>
+      ).detail;
+      if (key !== storageKey) return;
+      // A replacement SDK input may have restored the submitted draft while
+      // the acceptance callback still belongs to the unmounted input.
+      const textarea = getTextarea();
+      if (
+        textarea &&
+        !editedTextareas.has(textarea) &&
+        textarea.value &&
+        textarea.value === parseDraft(submitted)?.value
+      )
+        setTextareaValue(textarea, "");
+    };
+    window.addEventListener(DRAFT_ACCEPTED_EVENT, onAccepted);
 
     // Session navigation reuses the existing sender; replace the previous
     // session's content before another keystroke can reach it.
@@ -381,6 +414,7 @@ export function useChatInputDraft(
       observer.disconnect();
       for (const frame of selectionFrames) cancelAnimationFrame(frame);
       document.removeEventListener("input", handleInput, true);
+      window.removeEventListener(DRAFT_ACCEPTED_EVENT, onAccepted);
 
       // Input events already saved the draft. Cleanup must not overwrite it
       // with a cleared/remounted composer (including another browser tab).

@@ -15,6 +15,7 @@ export function createSdkSessionAdapter(
   const ready = new Set<string>();
   const failed = new Set<string>();
   const pending = new Map<string, symbol>();
+  let creating = 0;
   const messageCacheIds = new Map<string, string>();
   const listeners = new Set<() => void>();
   let revision = 0;
@@ -80,16 +81,22 @@ export function createSdkSessionAdapter(
       }
     },
     createSession: async (draft) => {
-      const result = await source.createSession(draft);
-      // CoPaw returns the explicit SDK creation result; the SDK seeds this
-      // empty session itself and intentionally skips a redundant history load.
-      if (!Array.isArray(result)) ready.add(result.session.id);
+      creating++;
       publish();
-      return result;
+      try {
+        const result = await source.createSession(draft);
+        // The SDK seeds a newly allocated session without a history request.
+        if (!Array.isArray(result)) ready.add(result.session.id);
+        return result;
+      } finally {
+        creating--;
+        publish();
+      }
     },
   };
   return {
     api,
+    isCreating: () => creating > 0,
     isReady: (id?: string | null) =>
       !id || id === "new" || (ready.has(id) && !pending.has(id)),
     hasFailed: (id?: string | null) => !!id && failed.has(id),

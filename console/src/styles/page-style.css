@@ -13,8 +13,8 @@ html[data-page-style]:not([data-page-style="classic"]) .page-content {
 
 html[data-page-style]:not([data-page-style="classic"])
   .qwenpaw-chat-anywhere-layout-right-header {
-  height: 66px !important;
-  min-height: 66px;
+  height: var(--workspace-header-height, 66px) !important;
+  min-height: var(--workspace-header-height, 66px);
   padding-inline: 20px;
   border-bottom: 0;
   background: var(--app-bg);
@@ -98,8 +98,8 @@ html[data-page-style]:not([data-page-style="classic"])
 @media (max-width: 768px) {
   html[data-page-style]:not([data-page-style="classic"])
     .qwenpaw-chat-anywhere-layout-right-header {
-    height: 58px !important;
-    min-height: 58px;
+    height: var(--workspace-header-height, 58px) !important;
+    min-height: var(--workspace-header-height, 58px);
     padding-inline: 12px;
   }
   html[data-page-style]:not([data-page-style="classic"])

@@ -52,6 +52,7 @@ function SkillPoolPage() {
       <div className={styles.skillsPage}>
         <PageHeader
           current={t("nav.skillPool")}
+          description={t("settingsCenter.descriptions.skillPool")}
           extra={
             <div className={styles.headerRight}>
               <input

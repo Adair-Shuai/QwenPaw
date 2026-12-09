@@ -511,13 +511,29 @@ describe("Sidebar", () => {
     ) as HTMLElement;
     expect(slot).toBeVisible();
     expect(within(slot).getByRole("status")).toBeVisible();
+    expect(screen.queryByTestId("agent-selector")).toBeNull();
     expect(screen.queryByTestId("session-list")).toBeNull();
     expect(
       screen.getByRole("navigation", { name: "Feature navigation" }),
     ).toBeVisible();
     view.rerender(<Sidebar selectedKey="core.chat" />);
+    expect(screen.getByTestId("agent-selector")).toBeVisible();
     expect(screen.getByTestId("session-list")).toBeVisible();
     expect(document.querySelector("[data-expert-directory-slot]")).toBeNull();
+  });
+
+  it("keeps classic shortcuts while hiding both global agent switchers in expert chat", async () => {
+    mocks.pageStyle = "classic";
+    const view = renderWithProviders(
+      <Sidebar selectedKey="core.chat" expertTargetRef={vi.fn()} />,
+    );
+    expect(screen.queryByTestId("agent-selector")).toBeNull();
+    expect(screen.getByTestId("tool-header-toggle")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    await screen.findByRole("button", { name: "Expand sidebar" });
+    expect(screen.queryByRole("button", { name: "agent.selectAgent" })).toBeNull();
+    view.rerender(<Sidebar selectedKey="core.chat" />);
+    expect(screen.getByRole("button", { name: "agent.selectAgent" })).toBeVisible();
   });
 
   it("keeps the mounted feature navigation and account stable across docking and titlebar collapse", async () => {

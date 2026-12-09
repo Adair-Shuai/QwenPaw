@@ -43,6 +43,7 @@
     "proxyUrlPlaceholder": "http://127.0.0.1:7890"
   },
   "common": {
+    "install": "Cài đặt",
     "save": "Lưu",
     "reset": "Đặt lại",
     "cancel": "Hủy",
@@ -437,6 +438,15 @@
     }
   },
   "settingsCenter": {
+    "localPreferences": "Tùy chọn cục bộ",
+    "directoryTitle": "Trung tâm cài đặt",
+    "generalTitle": "Cài đặt chung",
+    "generalDescription": "Quản lý giao diện không gian làm việc, cách đọc hội thoại, thanh bên và hoạt động của ứng dụng.",
+    "appearance": "Giao diện",
+    "languageRegion": "Ngôn ngữ và khu vực",
+    "effectPreview": "Xem trước",
+    "previewPrompt": "Xem trước cách hiển thị hội thoại",
+    "previewResponse": "Xem cỡ chữ, màu chủ đề và chiều rộng hội thoại đã chọn.",
     "chatAndSidebar": "Trò chuyện và thanh bên",
     "chatNavigation": "Điều hướng trò chuyện",
     "classicLayout": "Bố cục cổ điển",
@@ -1579,6 +1589,8 @@
     "required": " (bắt buộc)"
   },
   "acp": {
+    "clientList": "Máy khách ACP",
+    "configuredNodePath": "Đường dẫn Node đã cấu hình",
     "title": "Kết nối ACP",
     "loading": "Đang tải cấu hình ACP...",
     "loadError": "Không thể tải cấu hình ACP.",
@@ -2387,6 +2399,12 @@
     "remote": "Từ xa",
     "invalidJson": "Nhập JSON hợp lệ có chứa ít nhất một máy chủ MCP.",
     "plugin": {
+      "loading": "Đang kiểm tra trạng thái phần bổ trợ MCP",
+      "not_installed": "Cài đặt phần bổ trợ MCP để quản lý máy chủ",
+      "disabled": "Phần bổ trợ MCP đã bị tắt",
+      "active": "Dịch vụ quản lý MCP chưa khả dụng",
+      "inactive": "Phần bổ trợ MCP chưa hoạt động",
+      "failed": "Không tải được phần bổ trợ MCP",
       "version": "Phiên bản plugin MCP: {{version}}",
       "updateAvailable": "Có plugin MCP {{version}}",
       "update": "Cập nhật plugin",
@@ -2780,6 +2798,7 @@
     "loadFailed": "Không thể tải tệp. Hãy kiểm tra tệp vẫn nằm trong thư mục làm việc chính của không gian làm việc tác nhân hiện tại.",
     "previewUnavailable": "Không thể Preview. Siêu dữ liệu và tải xuống vẫn khả dụng.",
     "mentionInChat": "Đề cập trong Chat",
+    "collapseWorkspace": "Thu gọn không gian làm việc",
     "expandWorkspace": "Mở rộng workspace",
     "openWorkspace": "Mở workspace",
     "closeWorkspace": "Đóng workspace"

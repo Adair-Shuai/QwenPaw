@@ -564,6 +564,29 @@ describe("SessionProjectDirectory new-task Agent default", () => {
       }),
     );
 
+  it("shows a failed first directory read and retries the current session", async () => {
+    const user = userEvent.setup();
+    mockGetProjectDirs.mockRejectedValueOnce(new Error("Directory read failed"))
+      .mockResolvedValueOnce({
+        source: "session",
+        agent_project_dir: null,
+        project_dirs: [{ path: "/retry-ok", exists: true }],
+      });
+    renderWithProviders(
+      <SessionProjectDirectory scope={{ ...newSessionScope, chatId: "created-chat" }} />,
+    );
+    await openNewSessionPanel(user);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Directory read failed");
+    await user.click(within(alert).getByRole("button", { name: "common.retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "projectDirectory.sessionTitle" }))
+        .toHaveTextContent("retry-ok"),
+    );
+    expect(mockGetProjectDirs).toHaveBeenCalledTimes(2);
+  });
+
   it("shows the checkbox for a new task", async () => {
     const user = userEvent.setup();
     renderWithProviders(<SessionProjectDirectory scope={newSessionScope} />);

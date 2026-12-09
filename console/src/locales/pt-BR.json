@@ -43,6 +43,7 @@
     "proxyUrlPlaceholder": "http://127.0.0.1:7890"
   },
   "common": {
+    "install": "Instalar",
     "save": "Salvar",
     "reset": "Redefinir",
     "cancel": "Cancelar",
@@ -418,6 +419,8 @@
     }
   },
   "acp": {
+    "clientList": "Clientes ACP",
+    "configuredNodePath": "Caminho configurado do Node",
     "title": "Integrações ACP",
     "loading": "Carregando configuracao ACP...",
     "loadError": "Falha ao carregar a configuração ACP.",
@@ -1518,6 +1521,12 @@
     "remote": "Remoto",
     "invalidJson": "Insira um JSON válido com pelo menos um servidor MCP.",
     "plugin": {
+      "loading": "Verificando o estado do plugin MCP",
+      "not_installed": "Instale o plugin MCP para gerenciar servidores",
+      "disabled": "O plugin MCP está desativado",
+      "active": "O serviço de gerenciamento MCP está indisponível",
+      "inactive": "O plugin MCP está inativo",
+      "failed": "Falha ao carregar o plugin MCP",
       "version": "Versão do plugin MCP: {{version}}",
       "updateAvailable": "O plugin MCP {{version}} está disponível",
       "update": "Atualizar plugin",
@@ -2828,6 +2837,7 @@
     "loadFailed": "Falha ao carregar o arquivo. Verifique se ele ainda está no diretório de trabalho principal do workspace do agente atual.",
     "previewUnavailable": "Preview indisponível. Metadados e download continuam disponíveis.",
     "mentionInChat": "Mencionar no Chat",
+    "collapseWorkspace": "Recolher espaço de trabalho",
     "expandWorkspace": "Expandir workspace",
     "openWorkspace": "Abrir workspace",
     "closeWorkspace": "Fechar workspace"
@@ -3707,6 +3717,15 @@
     }
   },
   "settingsCenter": {
+    "localPreferences": "Preferências locais",
+    "directoryTitle": "Central de configurações",
+    "generalTitle": "Configurações gerais",
+    "generalDescription": "Gerencie a aparência do espaço de trabalho, a leitura das conversas, a barra lateral e o comportamento do aplicativo.",
+    "appearance": "Aparência",
+    "languageRegion": "Idioma e região",
+    "effectPreview": "Prévia",
+    "previewPrompt": "Visualizar o estilo de leitura atual",
+    "previewResponse": "Confira o tamanho da fonte, as cores do tema e a largura da conversa.",
     "chatAndSidebar": "Conversas e barra lateral",
     "chatNavigation": "Navegação das conversas",
     "classicLayout": "Layout clássico",

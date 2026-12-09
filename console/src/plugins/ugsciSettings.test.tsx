@@ -176,6 +176,9 @@ describe.each([
       </>,
       { initialEntries: ["/settings/general"] },
     );
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "聊天与侧边栏" }),
+    );
     await screen.findByRole("radio", { name: "专家会话" });
     expect(screen.getByRole("radio", { name: "经典布局" })).toBeChecked();
     expect(screen.getByTestId("preview-mode")).toHaveTextContent("experts");
@@ -226,6 +229,9 @@ describe.each([
         { initialEntries: ["/settings/general"] },
       );
     const view = renderSettings();
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "聊天与侧边栏" }),
+    );
     const navigation = screen.getByRole("navigation", {
       name: "功能导航",
     });
@@ -256,6 +262,9 @@ describe.each([
     expect(navigation).toHaveAttribute("data-sidebar-density", "comfortable");
     view.unmount();
     renderSettings();
+    await userEvent.click(
+      await screen.findByRole("tab", { name: "聊天与侧边栏" }),
+    );
     expect(screen.getByRole("radio", { name: "宽松" })).toBeChecked();
     expect(
       screen.getByRole("navigation", { name: "功能导航" }),

@@ -165,7 +165,7 @@ export default function PluginManagerPage() {
         }
       />
 
-      <div className={styles.content}>
+      <div data-settings-body className={styles.content}>
         <Tabs
           activeKey={activeTab}
           onChange={(key) => {

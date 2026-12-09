@@ -347,6 +347,7 @@
     "closeView": "Close terminal view"
   },
   "common": {
+    "install": "Install",
     "save": "Save",
     "reset": "Reset",
     "cancel": "Cancel",
@@ -864,6 +865,15 @@
     "usageDetails": "Usage details"
   },
   "settingsCenter": {
+    "localPreferences": "Local preferences",
+    "directoryTitle": "Settings center",
+    "generalTitle": "General settings",
+    "generalDescription": "Manage workspace appearance, chat reading preferences, the sidebar, and desktop behavior.",
+    "appearance": "Appearance",
+    "languageRegion": "Language and region",
+    "effectPreview": "Preview",
+    "previewPrompt": "Preview the current reading style",
+    "previewResponse": "See how the font size, theme colors, and conversation width look together.",
     "chatAndSidebar": "Chat and sidebar",
     "chatNavigation": "Chat navigation",
     "classicLayout": "Classic layout",
@@ -1213,6 +1223,8 @@
     "required": " (required)"
   },
   "acp": {
+    "clientList": "ACP clients",
+    "configuredNodePath": "Configured Node path",
     "description": "Connect external agents and coding assistants, and configure how they start and run.",
     "title": "ACP integrations",
     "loading": "Loading ACP configuration...",
@@ -2308,6 +2320,12 @@
       "plugin_runtime_failed": "The MCP plugin failed to load. Open Plugin Manager and select Repair and retry."
     },
     "plugin": {
+      "loading": "Checking MCP plugin status",
+      "not_installed": "Install the MCP plugin to manage servers",
+      "disabled": "MCP plugin is disabled",
+      "active": "MCP management is unavailable",
+      "inactive": "The MCP plugin is inactive",
+      "failed": "The MCP plugin failed to load",
       "version": "MCP plugin version: {{version}}",
       "updateAvailable": "MCP plugin {{version}} is available",
       "update": "Update plugin",
@@ -3918,6 +3936,7 @@
     "previewUnavailable": "Preview is unavailable. Metadata and download remain available.",
     "mentionInChat": "Mention in Chat",
     "mentionFailed": "Could not add this file reference to the draft.",
+    "collapseWorkspace": "Collapse workspace",
     "expandWorkspace": "Expand workspace",
     "openWorkspace": "Open workspace",
     "closeWorkspace": "Close workspace",

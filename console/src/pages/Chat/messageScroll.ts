@@ -52,8 +52,18 @@ function observeViewport(scroller: HTMLElement) {
   const restore = () => {
     if (!scroller.clientHeight) return;
     const { anchor, scrollTop } = viewport;
+    // A wheel event can move the viewport before its scroll event arrives.
+    // Keep that new reading position if a stream update is delivered first.
+    if (
+      scroller.scrollTop < -BOTTOM_TOLERANCE_PX &&
+      Math.abs(scroller.scrollTop - clampReverseScroll(scroller, scrollTop)) >
+        SCROLL_TOLERANCE_PX
+    ) {
+      viewport = readViewport(scroller);
+      return;
+    }
     const element = anchor && scroller.children.namedItem(anchor.id);
-    let next = anchor ? 0 : scrollTop;
+    let next = scrollTop;
     if (scrollTop >= -BOTTOM_TOLERANCE_PX) {
       next = 0;
     } else if (anchor && element) {

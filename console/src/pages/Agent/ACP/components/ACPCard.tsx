@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ServiceCard } from "@/components/interaction/ServiceCard";
 import type { ACPAgentConfig } from "../../../../api/types";
 import { SquareTerminal } from "lucide-react";
+import styles from "../index.module.less";
 
 interface ACPCardProps {
   surfaceId?: string;
@@ -30,6 +31,11 @@ export const ACPCard = React.memo(function ACPCard({
       enabled={config.enabled}
       onConfigure={onClick}
       onToggle={onToggle}
+      actions={
+        <span className={styles.state} data-enabled={config.enabled}>
+          {t(config.enabled ? "common.enabled" : "common.disabled")}
+        </span>
+      }
       description={`${t("acp.command")}: ${
         config.command || t("acp.notSet")
       }\n${t("acp.args")}: ${config.args?.join(" ") || t("acp.notSet")}`}

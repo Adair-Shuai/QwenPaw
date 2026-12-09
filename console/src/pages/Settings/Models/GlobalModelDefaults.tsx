@@ -1,4 +1,5 @@
 import { useState } from "react";
+import styles from "./index.module.less";
 import { Descriptions } from "antd";
 import { useTranslation } from "react-i18next";
 import { ModelChoice } from "../../Chat/ModelSelector/ModelChoice";
@@ -13,10 +14,12 @@ import type {
 import { useAppMessage } from "@/hooks/useAppMessage";
 
 export function GlobalModelDefaults({
+  settingsView = false,
   activeModels,
   providers,
   onSaved,
 }: {
+  settingsView?: boolean;
   activeModels: ActiveModelsInfo | null;
   providers: ProviderInfo[];
   onSaved: () => Promise<void>;
@@ -44,9 +47,10 @@ export function GlobalModelDefaults({
     <Descriptions
       size="small"
       colon={false}
-      column={{ xs: 1, sm: 1, md: 1, lg: 2, xl: 2, xxl: 2 }}
+      className={settingsView ? styles.defaults : undefined}
+      column={settingsView ? 1 : { xs: 1, sm: 1, md: 1, lg: 2, xl: 2, xxl: 2 }}
       styles={{ label: { alignItems: "center" } }}
-      style={{ padding: "12px 24px" }}
+      style={settingsView ? undefined : { padding: "12px 24px" }}
       aria-label={t("models.defaultModels")}
       title={t("models.defaultModels")}
       items={(["chat", "decision"] as const).map((type) => {

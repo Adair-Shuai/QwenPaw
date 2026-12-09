@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -7,13 +8,15 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { Alert, Button, Input, Select, Spin } from "antd";
+import { Alert, Button, Input, Select, Spin, type InputRef } from "antd";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import {
   Archive,
   Blocks,
   CalendarDays,
   ArrowLeft,
+  ChevronRight,
+  Monitor,
   Bot,
   Bug,
   Cpu,
@@ -63,6 +66,7 @@ import { supportsPortabilityImport } from "@/utils/agentBackend";
 import { openExternalLink } from "@/utils/openExternalLink";
 import GeneralSettings from "./GeneralSettings";
 import SettingsAgentSelector from "./SettingsAgentSelector";
+import { SettingsToolbarContext } from "./SettingsToolbarContext";
 import styles from "./index.module.less";
 import {
   matchesSettingsSearch,
@@ -370,6 +374,7 @@ export default function SettingsCenter({
   pluginContext?: PluginSettingsContext;
 }) {
   const reducedMotion = useReducedMotion();
+  const toolbar = useContext(SettingsToolbarContext);
   const { t, i18n } = useTranslation();
   const { isDark } = useTheme();
   const location = useLocation();
@@ -398,6 +403,33 @@ export default function SettingsCenter({
     ),
   );
   const [query, setQuery] = useState("");
+  const searchInput = useRef<InputRef>(null);
+  const mobileNavigation = useRef<HTMLDivElement>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase() !== "k" ||
+        event.altKey ||
+        event.isComposing ||
+        (event.target instanceof Element &&
+          event.target.closest('[role="dialog"], dialog[open]')) ||
+        !searchInput.current
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (window.matchMedia("(max-width: 768px)").matches) {
+        setMobileMenuOpen(true);
+        mobileNavigation.current?.querySelector("input")?.focus();
+      } else {
+        searchInput.current.focus({ cursor: "all" });
+      }
+    };
+    window.addEventListener("keydown", focusSearch, true);
+    return () => window.removeEventListener("keydown", focusSearch, true);
+  }, []);
   const [runtimeAvailability, setRuntimeAvailability] = useState<{
     agentId: string | null;
     context: SettingsSearchAvailability;
@@ -581,6 +613,10 @@ export default function SettingsCenter({
       ? allPages.find((page) => page.routeId === pluginContext.routeId)
       : undefined);
   const activePage = matchedActivePage ?? allPages[0];
+  const activeGroup = availableGroups.find((group) =>
+    group.pages.some((page) => page.key === activePage?.key),
+  );
+  const agentScoped = activeGroup?.key === "agent-configuration";
   const ActiveComponent = routeId
     ? componentByRouteId.get(routeId)
     : activePage?.Component
@@ -598,12 +634,33 @@ export default function SettingsCenter({
       : page.fallback;
   };
 
+  const directory = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = directory.current;
+    const selected = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !selected || query) return;
+    const view = nav.getBoundingClientRect();
+    const row = selected.getBoundingClientRect();
+    if (row.top < view.top) nav.scrollTop += row.top - view.top;
+    else if (row.bottom > view.bottom) nav.scrollTop += row.bottom - view.bottom;
+  }, [activePage?.key, query]);
+
   const contentRef = useRef<HTMLElement>(null);
-  const [searchTarget, setSearchTarget] = useState<SettingsSearchTarget | null>(
-    null,
-  );
+  const routeTarget = (
+    location.state as {
+      settingsSearchTarget?: SettingsSearchTarget;
+    } | null
+  )?.settingsSearchTarget;
+  const [dismissedTarget, setDismissedTarget] =
+    useState<SettingsSearchTarget>();
+  const clearSearchTarget = () => setDismissedTarget(routeTarget);
   const activeSearchTarget =
-    searchTarget?.agentId === selectedAgent ? searchTarget : null;
+    routeTarget &&
+    routeTarget !== dismissedTarget &&
+    routeTarget.agentId === selectedAgent &&
+    routeTarget.page === activePage?.key
+      ? routeTarget
+      : null;
   useSettingsSearchTarget(contentRef, activeSearchTarget, activePage?.key);
   const matchingItems = new Map<string, SearchResult[]>(
     allPages.map((page) => {
@@ -736,6 +793,7 @@ export default function SettingsCenter({
     return (
       <div
         className={`${styles.root} ${isDark ? styles.rootDark : ""}`}
+        data-settings-center=""
         data-theme={isDark ? "dark" : "light"}
       >
         <div className={styles.loading}>
@@ -805,7 +863,6 @@ export default function SettingsCenter({
   };
   const openResult = (page: SettingsPageDefinition, item: SearchResult) => {
     const target = { ...item.target, agentId: selectedAgent };
-    setSearchTarget(target);
     openPage(page, target);
   };
   const searchHint =
@@ -825,10 +882,11 @@ export default function SettingsCenter({
   return (
     <div
       className={`${styles.root} ${isDark ? styles.rootDark : ""}`}
+      data-settings-center=""
       data-theme={isDark ? "dark" : "light"}
     >
       <div className={styles.body}>
-        <div className={styles.mobileNavigation}>
+        <div className={styles.mobileNavigation} ref={mobileNavigation}>
           <Button
             type="text"
             icon={<ArrowLeft size={18} />}
@@ -839,6 +897,8 @@ export default function SettingsCenter({
             aria-label={t("nav.settings")}
             value={activePage?.key}
             showSearch
+            open={mobileMenuOpen}
+            onOpenChange={setMobileMenuOpen}
             filterOption={false}
             onSearch={setQuery}
             onChange={(value) => {
@@ -854,11 +914,12 @@ export default function SettingsCenter({
                   : undefined;
                 if (item) openResult(page, item);
                 else {
-                  setSearchTarget(null);
+                  clearSearchTarget();
                   openPage(page);
                 }
               }
               setQuery("");
+              setMobileMenuOpen(false);
             }}
             options={visibleGroups.map((group) => ({
               label: t(group.labelKey, group.fallback),
@@ -879,10 +940,6 @@ export default function SettingsCenter({
               ]),
             }))}
           />
-          {activePage?.routeId &&
-            SETTINGS_GROUPS[1].pages.some(
-              (page) => page.key === activePage.key,
-            ) && <SettingsAgentSelector />}
         </div>
         <aside className={styles.sidebar}>
           <Button
@@ -893,7 +950,20 @@ export default function SettingsCenter({
           >
             {t("settingsCenter.backToApp", "Back to app")}
           </Button>
+          <h2 className={styles.directoryTitle}>
+            {t("settingsCenter.directoryTitle", "Settings center")}
+          </h2>
           <Input
+            ref={searchInput}
+            suffix={
+              query ? null : (
+                <kbd aria-hidden="true">
+                  {/Mac|iPhone|iPad/.test(navigator.platform)
+                    ? "⌘ K"
+                    : "Ctrl K"}
+                </kbd>
+              )
+            }
             className={styles.searchInput}
             allowClear
             value={query}
@@ -905,17 +975,27 @@ export default function SettingsCenter({
             )}
             onChange={(event) => {
               setQuery(event.target.value);
-              setSearchTarget(null);
+              clearSearchTarget();
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape") setQuery("");
+              if (event.key !== "Enter" || !normalizedQuery) return;
+              for (const { pages } of visibleGroups) {
+                for (const page of pages) {
+                  const results = matchingItems.get(page.key) ?? [];
+                  const first = results.find((result) => !result.disabled);
+                  if (first) return openResult(page, first);
+                  if (!results.length) return openPage(page);
+                }
+              }
             }}
           />
-          <nav className={styles.navigation} aria-label={t("nav.settings")}>
+          <nav ref={directory} className={styles.navigation} aria-label={t("nav.settings")}>
             <LayoutGroup id="settings-navigation">
               {visibleGroups.map((group) => (
                 <section key={group.key} className={styles.navGroup}>
                   <h2>{t(group.labelKey, group.fallback)}</h2>
-                  {group.key === "agent-configuration" && (
-                    <SettingsAgentSelector />
-                  )}
                   {group.pages.map((page) => {
                     const Icon = page.Icon;
                     return (
@@ -932,7 +1012,7 @@ export default function SettingsCenter({
                               : ""
                           }`}
                           onClick={() => {
-                            setSearchTarget(null);
+                            clearSearchTarget();
                             openPage(page);
                           }}
                         >
@@ -996,45 +1076,71 @@ export default function SettingsCenter({
           </nav>
         </aside>
 
-        <main
-          ref={contentRef}
-          className={styles.content}
-          data-core-settings={
-            !routeId &&
-            activePage?.key !== "models" &&
-            !activePage?.key.startsWith("extension-")
-          }
-        >
-          <SettingsSearchRequest.Provider value={activeSearchTarget}>
-            {searchHint && (
-              <Alert
-                type="info"
-                message={searchHint}
-                closable
-                onClose={() => setSearchTarget(null)}
-              />
-            )}
-            {ActiveComponent ? (
-              <ChunkErrorBoundary
-                resetKey={routeId ?? activePage?.key ?? "settings"}
-              >
-                <ChunkRecoverySuspense
-                  fallback={
-                    <div className={styles.loading}>
-                      <Spin tip={t("common.loading")} />
-                    </div>
-                  }
+        <div className={styles.pageFrame}>
+          <header className={styles.frameHeader}>
+            <div className={styles.breadcrumb}>
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              <span>{t("nav.settings")}</span>
+              <ChevronRight size={13} aria-hidden="true" />
+              <strong>{activePage && pageLabel(activePage)}</strong>
+            </div>
+            <div className={styles.frameActions}>
+              {toolbar}
+              {agentScoped ? (
+                <SettingsAgentSelector />
+              ) : (
+                activeGroup && (
+                  <span className={styles.scopeLabel}>
+                    <Monitor size={13} aria-hidden="true" />
+                    {activePage?.key === "general"
+                      ? t("settingsCenter.localPreferences", "Local preferences")
+                      : t(activeGroup.labelKey, activeGroup.fallback)}
+                  </span>
+                )
+              )}
+            </div>
+          </header>
+          <main
+            ref={contentRef}
+            className={styles.content}
+            data-settings-page={activePage?.key}
+            data-core-settings={
+              !routeId &&
+              activePage?.key !== "models" &&
+              !activePage?.key.startsWith("extension-")
+            }
+          >
+            <SettingsSearchRequest.Provider value={activeSearchTarget}>
+              {searchHint && (
+                <Alert
+                  type="info"
+                  message={searchHint}
+                  closable
+                  onClose={clearSearchTarget}
+                />
+              )}
+              {ActiveComponent ? (
+                <ChunkErrorBoundary
+                  resetKey={routeId ?? activePage?.key ?? "settings"}
                 >
-                  <SettingsRuntimeConfigContext.Provider
-                    value={updateRuntimeAvailability}
+                  <ChunkRecoverySuspense
+                    fallback={
+                      <div className={styles.loading}>
+                        <Spin tip={t("common.loading")} />
+                      </div>
+                    }
                   >
-                    <ActiveComponent />
-                  </SettingsRuntimeConfigContext.Provider>
-                </ChunkRecoverySuspense>
-              </ChunkErrorBoundary>
-            ) : null}
-          </SettingsSearchRequest.Provider>
-        </main>
+                    <SettingsRuntimeConfigContext.Provider
+                      value={updateRuntimeAvailability}
+                    >
+                      <ActiveComponent />
+                    </SettingsRuntimeConfigContext.Provider>
+                  </ChunkRecoverySuspense>
+                </ChunkErrorBoundary>
+              ) : null}
+            </SettingsSearchRequest.Provider>
+          </main>
+        </div>
       </div>
     </div>
   );

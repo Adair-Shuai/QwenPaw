@@ -20,9 +20,30 @@
   background: var(--files-bg);
   border-left: 1px solid var(--files-line);
   box-shadow: none;
-  transform-origin: right center;
-  will-change: transform, opacity;
   z-index: 20;
+}
+
+.workspaceToggle {
+  display: inline-grid;
+  place-items: center;
+  width: var(--workspace-toggle-size, var(--app-icon-button));
+  height: var(--workspace-toggle-size, var(--app-icon-button));
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+
+  &:hover, &[aria-expanded="true"] {
+    background: var(--app-surface-subtle);
+    color: var(--app-text);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 1px;
+  }
 }
 
 .drawerResizing {
@@ -224,18 +245,6 @@
   gap: 4px 12px;
   color: var(--files-muted);
   font-size: var(--app-font-caption);
-}
-
-.drawerMaximized.drawer {
-  position: absolute;
-  inset: 0;
-  width: 100% !important;
-  max-width: none !important;
-  min-width: 0;
-
-  .resizeHandle {
-    display: none;
-  }
 }
 
 .drawerOverlay.drawer {
@@ -526,9 +535,10 @@
 }
 
 .workbenchRail {
-  width: max(60px, calc(60px * var(--app-font-scale)));
+  box-sizing: border-box;
+  width: max(44px, calc(44px * var(--app-font-scale)));
   min-height: 0;
-  padding: 8px 4px;
+  padding: 8px 2px;
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
@@ -539,9 +549,13 @@
   border-right: 1px solid var(--files-line);
   background: var(--files-panel);
 
+  @media (pointer: coarse) {
+    min-width: 50px;
+  }
+
   button {
     position: relative;
-    min-width: 44px;
+    min-width: 0;
     min-height: max(52px, calc(52px * var(--app-font-scale)));
     padding: 7px 2px;
     display: flex;
@@ -587,7 +601,7 @@
       position: absolute;
       top: 14px;
       bottom: 14px;
-      left: -4px;
+      left: -2px;
       width: 2px;
       border-radius: 0 2px 2px 0;
       background: var(--app-accent-text);
@@ -2597,16 +2611,6 @@
     }
   }
 
-  :global(html[data-ugsci-style="minimax"]) .workbenchRail {
-    box-sizing: border-box;
-    width: 57px;
-
-    button {
-      width: 44px;
-      height: 44px;
-    }
-  }
-
   .sourceTabs button,
   .treeRow {
     min-height: var(--app-hit-touch);
@@ -2666,48 +2670,6 @@
     padding: 12px 12px 8px;
   }
 
-  .directoryToolbar {
-    min-height: 0;
-    gap: 4px;
-  }
-
-  .directoryContext[data-root] {
-    min-height: 64px;
-    padding: 0;
-    grid-template-columns: minmax(0, 1fr) var(--files-control-size);
-    gap: 4px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .directoryContextIcon {
-    display: none;
-  }
-
-  .directoryContextLabel {
-    font-weight: 400;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .directoryIdentityText strong {
-    color: var(--files-ink);
-    font-weight: 500;
-  }
-
-  .directoryTools {
-    justify-content: center;
-    gap: 0;
-  }
-
-  .directorySwitch {
-    width: var(--files-control-size);
-    height: var(--files-control-size);
-    border-radius: var(--files-control-radius);
-  }
-
   .treeRow,
   .profileRow {
     border-radius: var(--files-control-radius);
@@ -2729,14 +2691,38 @@
   }
 }
 
-.sourceSelector {
-  padding: 0 12px 8px;
+.compactDirectoryPicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--files-control-size);
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--files-control-radius);
+  background: transparent;
+  color: var(--files-muted);
+  font: inherit;
+  cursor: pointer;
 
-  button {
-    min-width: 100px;
-    justify-content: space-between;
-    color: var(--files-muted);
-    background: transparent;
+  strong, span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  strong {
+    flex: 1;
+    text-align: start;
+    color: var(--files-ink);
+    font-weight: 500;
+  }
+  svg { flex-shrink: 0; }
+  &:hover, &[aria-expanded="true"] {
+    background: var(--files-accent-soft);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--files-accent);
+    outline-offset: 1px;
   }
 }
 
@@ -2805,11 +2791,6 @@
   border-radius: 12px;
   box-shadow: 0 12px 40px rgb(0 0 0 / 16%);
   z-index: 90;
-}
-.drawer.drawerFloating.drawerMaximized {
-  inset: 12px;
-  width: auto !important;
-  max-width: none !important;
 }
 @media (max-width: 600px) {
   .drawer.drawerFloating {

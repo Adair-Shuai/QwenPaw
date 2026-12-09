@@ -2010,3 +2010,22 @@
     margin: 8px 0 12px;
   }
 }
+
+:global([data-settings-page="agent-skills"]) {
+  .panelSection, .panelSectionDashed, .toolbar {
+    margin-inline: 0;
+  }
+  .toolbar, .skillsList, .providerSkillCard {
+    border-radius: 9px;
+    border-color: var(--settings-line);
+    box-shadow: none;
+  }
+  .panelTitle {
+    color: var(--settings-ink);
+    font-weight: 600;
+  }
+  .skillListItem {
+    padding: 10px 14px;
+    border-bottom-color: var(--settings-hairline);
+  }
+}

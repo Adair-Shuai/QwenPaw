@@ -64,6 +64,7 @@ export type WorkbenchBrowserStartContent =
 
 interface WorkbenchBrowserPanelProps {
   browserStartContent?: WorkbenchBrowserStartContent;
+  browserFileAction?: ReactNode;
   active: boolean;
   scope: Extract<FilesWorkspaceScope, { kind: "session" }>;
   browserFile?: WorkbenchBrowserFile;
@@ -103,6 +104,7 @@ function browserArtifact(
 
 export function WorkbenchBrowserPanel({
   browserStartContent,
+  browserFileAction,
   active,
   scope,
   browserFile,
@@ -211,7 +213,7 @@ export function WorkbenchBrowserPanel({
       }`}
       aria-hidden={!active}
     >
-      <form className={styles.browserToolbar} onSubmit={submit}>
+      <form className={styles.browserToolbar} data-file-toolbar onSubmit={submit}>
         <button
           type="button"
           aria-label={t("common.back", "后退")}
@@ -303,6 +305,7 @@ export function WorkbenchBrowserPanel({
         >
           <ExternalLink size={14} />
         </button>
+        {current?.kind === "file" && browserFileAction}
       </form>
       {current?.kind === "file" ? (
         <div className={styles.browserFrameWrap}>

@@ -15,6 +15,7 @@ export const SETTINGS_SEARCH_KEYS: Record<string, string[]> = {
     "sidebar.settings.language",
     "sidebar.settings.theme",
     "sidebar.settings.desktopMode",
+    "systemNotifications.heading",
     "settingsCenter.customTheme",
     "settingsCenter.pages.navigation",
     "settingsCenter.chatDisplay",
@@ -480,6 +481,20 @@ export function settingsSearchTarget(
   )
     target.targetId = "settingsCenter.sidebarDensity";
   if (group?.surface === "theme") target.targetId = key;
+  if (page === "general") {
+    const sidebar =
+      group?.path === "settingsCenter.chatAndSidebar" ||
+      key === "settingsCenter.pages.navigation";
+    const section = sidebar
+      ? "sidebar"
+      : key === "sidebar.settings.desktopMode"
+      ? "desktop"
+      : key === "systemNotifications.heading"
+      ? "notifications"
+      : "appearance";
+    target.query = { section };
+    target.tabId = section;
+  }
   if (
     [
       "skills.importSkills",

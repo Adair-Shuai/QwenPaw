@@ -248,45 +248,62 @@ describe("DeliveryFileActions with real Ant Design menu", () => {
     expect(mocks.list).toHaveBeenLastCalledWith("report.docx", true, scope);
   });
 
-  it("lists named macOS applications for an archived Markdown file and opens the chosen app ID", async () => {
-    const markdown: FileTarget = {
-      ...file,
-      path: "MEMORY.md",
-      artifact: {
-        ...file.artifact!,
-        title: "MEMORY.md",
-        mimeType: "text/markdown",
-      },
-    };
-    mocks.list.mockResolvedValue({
-      canOpenDefault: true,
-      canChooseApplication: true,
-      applications: [
-        { id: "mac-app:default-editor-id", name: "CotEditor", isDefault: true },
-        { id: "mac-app:alternate-editor-id", name: "Typora", isDefault: false },
-      ],
-    });
-    mount({ name: "MEMORY.md", target: markdown });
-    const defaultOpen = await screen.findByRole("button", {
-      name: "使用 CotEditor 打开 MEMORY.md",
-    });
-    fireEvent.click(screen.getByRole("button", { name: "打开方式 MEMORY.md" }));
-    const menu = await screen.findByRole("menu");
-    await waitFor(() => expect(menu).toBeVisible());
-    expect(
-      within(menu).getByRole("menuitem", { name: "CotEditor（默认）" }),
-    ).toBeVisible();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Typora" }));
-    await waitFor(() =>
-      expect(mocks.open).toHaveBeenCalledWith(
-        markdown,
-        scope,
-        "mac-app:alternate-editor-id",
-        { isCurrent: expect.any(Function) },
-      ),
-    );
-    await waitFor(() => expect(defaultOpen).toBeEnabled());
-  });
+  it.each([false, true])(
+    "lists named macOS applications for an archived Markdown file and opens the chosen app ID (local fallback %s)",
+    async (localMacFallback) => {
+      const markdown: FileTarget = {
+        ...file,
+        path: "MEMORY.md",
+        artifact: {
+          ...file.artifact!,
+          title: "MEMORY.md",
+          mimeType: "text/markdown",
+        },
+      };
+      mocks.list.mockResolvedValue({
+        localMacFallback,
+        canOpenDefault: true,
+        canChooseApplication: true,
+        applications: [
+          {
+            id: "mac-app:default-editor-id",
+            name: "CotEditor",
+            isDefault: true,
+          },
+          {
+            id: "mac-app:alternate-editor-id",
+            name: "Typora",
+            isDefault: false,
+          },
+        ],
+      });
+      mount({ name: "MEMORY.md", target: markdown });
+      const defaultOpen = await screen.findByRole("button", {
+        name: "使用 CotEditor 打开 MEMORY.md",
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "打开方式 MEMORY.md" }),
+      );
+      const menu = await screen.findByRole("menu");
+      await waitFor(() => expect(menu).toBeVisible());
+      expect(
+        within(menu).getByRole("menuitem", { name: "CotEditor（默认）" }),
+      ).toBeVisible();
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Typora" }));
+      await waitFor(() =>
+        expect(mocks.open).toHaveBeenCalledWith(
+          markdown,
+          scope,
+          "mac-app:alternate-editor-id",
+          {
+            isCurrent: expect.any(Function),
+            ...(localMacFallback && { localMacFallback }),
+          },
+        ),
+      );
+      await waitFor(() => expect(defaultOpen).toBeEnabled());
+    },
+  );
 
   it("reveals the same archive version and scope while filtering the legacy workspace location action", async () => {
     const legacyLocation = vi.fn();

@@ -8,7 +8,10 @@ export default function OffloadPolicyPage() {
 
   return (
     <div className={styles.page}>
-      <PageHeader current={t("nav.offloadPolicy", "Tool Offload")} />
+      <PageHeader
+        current={t("nav.offloadPolicy", "Tool Offload")}
+        description={t("settingsCenter.descriptions.offloadPolicy")}
+      />
       <OffloadPolicyCard />
     </div>
   );

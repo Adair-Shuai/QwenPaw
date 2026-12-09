@@ -1168,6 +1168,14 @@ export default function FilesNavigator({
     "digest",
     ...(memoryTagsPanel ? ["tags" as const] : []),
   ];
+  const selectRoot = (key: string) => {
+    if (key === MANAGE_DIRS_KEY) {
+      setManagingDirs(true);
+      return;
+    }
+    setActiveTreeItemPath(null);
+    setWorkspaceRoot(key as WorkspaceRoot);
+  };
   const selectSource = (next: NavigatorSource | "tags") => {
     setActiveTreeItemPath(null);
     if (next === "tags") {
@@ -1188,109 +1196,175 @@ export default function FilesNavigator({
     >
       {modalContextHolder}
       <header className={styles.navigatorHeader}>
-        <div className={styles.directoryToolbar}>
-          <div className={styles.directoryContext} data-root={rootFlavour}>
-            <span className={styles.directoryContextIcon}>
-              {isProjectRoot(workspaceRoot) ? (
-                <FolderOpen size={15} />
+        {compact ? (
+          <Dropdown
+            trigger={["click"]}
+            menu={{
+              selectedKeys: [`source:${activeSource}`, workspaceRoot],
+              items: [
+                {
+                  type: "group",
+                  label: t("files.selectSource"),
+                  children: availableSources.map((item) => ({
+                    key: `source:${item}`,
+                    label: t(
+                      item === "tags"
+                        ? "files.memoryTagsLabel"
+                        : `files.${item}`,
+                    ),
+                  })),
+                },
+                { type: "divider" },
+                {
+                  key: "roots",
+                  label: t("files.switchRoot"),
+                  children: rootMenuItems,
+                },
+                {
+                  key: "refresh",
+                  icon: <RefreshCw size={14} />,
+                  label: t("common.refresh"),
+                },
+                source === "workspace" && !memoryTagsActive
+                  ? {
+                      key: "upload",
+                      icon: <Upload size={14} />,
+                      label: t("files.upload"),
+                      disabled: uploading,
+                    }
+                  : null,
+              ],
+              onClick: ({ key }) => {
+                if (key === "refresh") void refreshCurrent();
+                else if (key === "upload") uploadRef.current?.click();
+                else if (key.startsWith("source:"))
+                  selectSource(key.slice(7) as NavigatorSource | "tags");
+                else selectRoot(key);
+              },
+            }}
+          >
+            <button
+              type="button"
+              className={styles.compactDirectoryPicker}
+              aria-label={t("files.selectSource")}
+              title={activeRoot.path}
+            >
+              {uploading ? (
+                <LoaderCircle className={styles.spin} size={15} />
               ) : (
-                <Settings2 size={15} />
+                <FolderOpen size={15} />
               )}
-            </span>
-            <div className={styles.directoryContextBody}>
-              <span className={styles.directoryContextLabel}>
-                {t(`files.${rootFlavour}Directory`)}
-              </span>
-              {/* One plain-text identity for every root. Binding is reached
-                  through the switcher's "manage directories" item, so the
-                  header does not carry a second interactive control. */}
-              <span className={styles.directoryIdentity}>
-                <span className={styles.directoryIdentityText}>
-                  <strong>{activeRoot.name}</strong>
-                  <span title={activeRoot.path}>{activeRoot.path}</span>
-                </span>
-                {activeRoot.missing && (
-                  <em className={styles.rootOptionTagMissing}>
-                    {t("files.rootMissing")}
-                  </em>
+              <strong>{activeRoot.name}</strong>
+              {activeRoot.missing && (
+                <em className={styles.rootOptionTagMissing}>
+                  {t("files.rootMissing")}
+                </em>
+              )}
+              <span>
+                {t(
+                  activeSource === "tags"
+                    ? "files.memoryTagsLabel"
+                    : `files.${activeSource}`,
                 )}
               </span>
-              {scopeKind === "session" && (
-                <SessionProjectDirectory
-                  scope={scope}
-                  showFullPath
-                  hideTrigger
-                  open={managingDirs}
-                  onOpenChange={setManagingDirs}
-                  beforeChange={confirmDirectoryChange}
-                  onChanged={() => {
-                    handleDirectoryChanged();
-                    void loadDirectoryIdentity();
-                  }}
-                />
-              )}
-            </div>
-            {/* Session scope always gets the trigger, even with a single root:
+              <ChevronDown size={14} />
+            </button>
+          </Dropdown>
+        ) : (
+          <div className={styles.directoryToolbar}>
+            <div className={styles.directoryContext} data-root={rootFlavour}>
+              <span className={styles.directoryContextIcon}>
+                {isProjectRoot(workspaceRoot) ? (
+                  <FolderOpen size={15} />
+                ) : (
+                  <Settings2 size={15} />
+                )}
+              </span>
+              <div className={styles.directoryContextBody}>
+                <span className={styles.directoryContextLabel}>
+                  {t(`files.${rootFlavour}Directory`)}
+                </span>
+                {/* One plain-text identity for every root. Binding is reached
+                  through the switcher's "manage directories" item, so the
+                  header does not carry a second interactive control. */}
+                <span className={styles.directoryIdentity}>
+                  <span className={styles.directoryIdentityText}>
+                    <strong>{activeRoot.name}</strong>
+                    <span title={activeRoot.path}>{activeRoot.path}</span>
+                  </span>
+                  {activeRoot.missing && (
+                    <em className={styles.rootOptionTagMissing}>
+                      {t("files.rootMissing")}
+                    </em>
+                  )}
+                </span>
+              </div>
+              {/* Session scope always gets the trigger, even with a single root:
                 it is the only way to reach "manage directories", and a session
                 with nothing bound yet has exactly one root — the case where
                 binding a directory matters most. */}
-            {(roots.length > 1 || scopeKind === "session") && (
-              <Dropdown
-                menu={{
-                  items: rootMenuItems,
-                  selectedKeys: [workspaceRoot],
-                  onClick: ({ key }) => {
-                    if (key === MANAGE_DIRS_KEY) {
-                      setManagingDirs(true);
-                      return;
-                    }
-                    // Only the viewed root changes — open editor tabs keep the
-                    // root they were opened from, so nothing is invalidated and
-                    // no unsaved-changes confirmation is owed here.
-                    setActiveTreeItemPath(null);
-                    setWorkspaceRoot(key as WorkspaceRoot);
-                  },
-                }}
-                trigger={["click"]}
-                placement="bottomRight"
-              >
-                <button
-                  type="button"
-                  className={styles.directorySwitch}
-                  aria-label={t("files.switchRoot")}
-                  title={t("files.switchRoot")}
+              {(roots.length > 1 || scopeKind === "session") && (
+                <Dropdown
+                  menu={{
+                    items: rootMenuItems,
+                    selectedKeys: [workspaceRoot],
+                    onClick: ({ key }) => selectRoot(key),
+                  }}
+                  trigger={["click"]}
+                  placement="bottomRight"
                 >
-                  <ChevronDown size={14} />
-                </button>
-              </Dropdown>
-            )}
-          </div>
-          <div className={styles.directoryTools}>
-            <button
-              type="button"
-              className={styles.iconButton}
-              onClick={() => void refreshCurrent()}
-              aria-label={t("common.refresh")}
-            >
-              <RefreshCw size={15} />
-            </button>
-            {source === "workspace" && !memoryTagsActive && (
+                  <button
+                    type="button"
+                    className={styles.directorySwitch}
+                    aria-label={t("files.switchRoot")}
+                    title={t("files.switchRoot")}
+                  >
+                    <ChevronDown size={14} />
+                  </button>
+                </Dropdown>
+              )}
+            </div>
+            <div className={styles.directoryTools}>
               <button
                 type="button"
                 className={styles.iconButton}
-                onClick={() => uploadRef.current?.click()}
-                aria-label={t("files.upload")}
-                disabled={uploading}
+                onClick={() => void refreshCurrent()}
+                aria-label={t("common.refresh")}
               >
-                {uploading ? (
-                  <LoaderCircle className={styles.spin} size={15} />
-                ) : (
-                  <Upload size={15} />
-                )}
+                <RefreshCw size={15} />
               </button>
-            )}
+              {source === "workspace" && !memoryTagsActive && (
+                <button
+                  type="button"
+                  className={styles.iconButton}
+                  onClick={() => uploadRef.current?.click()}
+                  aria-label={t("files.upload")}
+                  disabled={uploading}
+                >
+                  {uploading ? (
+                    <LoaderCircle className={styles.spin} size={15} />
+                  ) : (
+                    <Upload size={15} />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
+        {scopeKind === "session" && (
+          <SessionProjectDirectory
+            scope={scope}
+            showFullPath
+            hideTrigger
+            open={managingDirs}
+            onOpenChange={setManagingDirs}
+            beforeChange={confirmDirectoryChange}
+            onChanged={() => {
+              handleDirectoryChanged();
+              void loadDirectoryIdentity();
+            }}
+          />
+        )}
         <input
           ref={uploadRef}
           type="file"
@@ -1303,39 +1377,7 @@ export default function FilesNavigator({
           }}
         />
       </header>
-      {compact ? (
-        <div className={styles.sourceSelector}>
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              selectedKeys: [activeSource],
-              items: availableSources.map((item) => ({
-                key: item,
-                label: t(
-                  item === "tags" ? "files.memoryTagsLabel" : `files.${item}`,
-                ),
-              })),
-              onClick: ({ key }) =>
-                selectSource(key as NavigatorSource | "tags"),
-            }}
-          >
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              aria-label={t("files.selectSource")}
-            >
-              <span>
-                {t(
-                  activeSource === "tags"
-                    ? "files.memoryTagsLabel"
-                    : `files.${activeSource}`,
-                )}
-              </span>
-              <ChevronDown size={14} />
-            </button>
-          </Dropdown>
-        </div>
-      ) : (
+      {!compact && (
         <div className={styles.sourceTabs} role="tablist">
           {availableSources.map((item) => (
             <button

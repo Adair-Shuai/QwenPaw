@@ -371,3 +371,14 @@
     outline: 2px solid var(--app-focus-ring);
   }
 }
+
+:global([data-settings-center]) .page {
+  --env-page: var(--settings-paper);
+  --env-surface: var(--settings-paper);
+  --env-surface-muted: var(--settings-subtle);
+  --env-border: var(--settings-line);
+
+  .panel {
+    border-radius: var(--app-radius);
+  }
+}

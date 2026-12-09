@@ -1,10 +1,6 @@
 import {
-  ArrowLeft,
-  Maximize2,
-  Minimize2,
   PanelRight,
   MessageSquarePlus,
-  X,
 } from "lucide-react";
 import { Tooltip } from "antd";
 import {
@@ -18,13 +14,12 @@ import {
   type ForwardedRef,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { motion, useReducedMotion } from "motion/react";
 import { useAppMessage } from "../../hooks/useAppMessage";
-import { useMinimaxStyle } from "../../utils/ugsciStylePreference";
 import type { FilesDrawerEvent, FilesDrawerState, FileTarget } from "./types";
 import type { FilesWorkspaceScope } from "./filesWorkspaceScope";
 import { filesWorkspaceScopeKey } from "./filesWorkspaceScope";
 import { useWorkspaceQuotes } from "./workspaceQuotes";
+import WorkspaceToggle from "./WorkspaceToggle";
 import WorkbenchContent from "./WorkbenchContent";
 import { preloadDocumentPreview } from "../../components/Workspace/renderers/documentPreviewLoaders";
 import { EMPTY_WORKBENCH, useWorkbenchTabsStore } from "./workbenchTabsStore";
@@ -49,6 +44,7 @@ interface FilesDrawerProps {
   dispatch: (event: FilesDrawerEvent) => void;
   scope: Extract<FilesWorkspaceScope, { kind: "session" }>;
   runtimeSessionId?: string;
+  externalWorkspaceToggle?: boolean;
   dockedOverlay?: boolean;
   dockedWidthLimit?: number;
 }
@@ -71,6 +67,7 @@ function SessionFilesDrawer({
   dispatch,
   scope,
   runtimeSessionId,
+  externalWorkspaceToggle = false,
   dockedOverlay = false,
   dockedWidthLimit,
   forwardedRef,
@@ -87,13 +84,11 @@ function SessionFilesDrawer({
   useImperativeHandle(forwardedRef, () => drawerRef.current!, []);
   const resizeCleanupRef = useRef<(() => void) | undefined>(undefined);
   const [isResizing, setIsResizing] = useState(false);
-  const [maximized, setMaximized] = useState(false);
   const content = useWorkbenchTabsStore(
     (store) => store.scopes[filesWorkspaceScopeKey(scope)] ?? EMPTY_WORKBENCH,
   );
   const selected = content.tabs.find((tab) => tab.id === content.activeId);
   const mode = selected?.kind === "graph" ? "files" : selected?.kind ?? "files";
-  const prefersReducedMotion = useReducedMotion();
   const isFloating = state.presentation === "floating";
   const minimumWidth = isFloating ? 280 : MIN_DRAWER_WIDTH;
   const isWorkspace = state.kind === "workspace";
@@ -246,7 +241,6 @@ function SessionFilesDrawer({
     width: width > 0 ? width : undefined,
     maxWidth: isFloating ? undefined : dockedWidthLimit,
   };
-  const minimax = useMinimaxStyle();
   const panelActions = (
     <>
       {isFloating && (
@@ -256,7 +250,6 @@ function SessionFilesDrawer({
             className={styles.iconButton}
             aria-label={t("delivery.dock")}
             onClick={() => {
-              setMaximized(false);
               dispatch(
                 state.kind === "workspace"
                   ? {
@@ -279,53 +272,7 @@ function SessionFilesDrawer({
           </button>
         </Tooltip>
       )}
-      {mode === "files" && isWorkspace && target && (
-        <Tooltip title={t("files.backToPreview")}>
-          <button
-            type="button"
-            className={styles.iconButton}
-            aria-label={t("files.backToPreview")}
-            onClick={() => dispatch({ type: "COLLAPSE_TO_PREVIEW", target })}
-          >
-            <ArrowLeft size={16} />
-          </button>
-        </Tooltip>
-      )}
-      <Tooltip
-        title={t(
-          maximized ? "files.restoreWorkspace" : "files.maximizeWorkspace",
-        )}
-      >
-        <button
-          type="button"
-          className={styles.iconButton}
-          aria-label={t(
-            maximized ? "files.restoreWorkspace" : "files.maximizeWorkspace",
-          )}
-          aria-pressed={maximized}
-          onClick={() => setMaximized((current) => !current)}
-        >
-          {minimax ? (
-            maximized ? (
-              <Minimize2 size={16} />
-            ) : (
-              <Maximize2 size={16} />
-            )
-          ) : (
-            <PanelRight size={16} />
-          )}
-        </button>
-      </Tooltip>
-      <Tooltip title={t("common.close")}>
-        <button
-          type="button"
-          className={styles.iconButton}
-          aria-label={t("common.close")}
-          onClick={close}
-        >
-          <X size={16} />
-        </button>
-      </Tooltip>
+      {!externalWorkspaceToggle && <WorkspaceToggle open onToggle={close} />}
     </>
   );
   const footerActions = (
@@ -360,7 +307,7 @@ function SessionFilesDrawer({
     </>
   );
   return (
-    <motion.aside
+    <aside
       ref={drawerRef}
       data-file-preview={
         state.kind === "preview" && !isFloating ? true : undefined
@@ -369,45 +316,15 @@ function SessionFilesDrawer({
       className={`${styles.drawer} ${isFloating ? styles.drawerFloating : ""} ${
         isWorkspace ? styles.drawerWorkspace : styles.drawerPreview
       } ${isResizing ? styles.drawerResizing : ""} ${
-        maximized ? styles.drawerMaximized : ""
-      } ${dockedOverlay ? styles.drawerOverlay : ""}`}
+        dockedOverlay ? styles.drawerOverlay : ""
+      }`}
       style={drawerStyle}
       data-workbench-resizing={isResizing || undefined}
-      data-workbench-maximized={maximized || undefined}
-      layout={
-        isResizing || dockedOverlay || maximized || prefersReducedMotion
-          ? false
-          : "size"
-      }
-      initial={
-        prefersReducedMotion ? false : { opacity: 0, x: 18, scale: 0.995 }
-      }
-      animate={{ opacity: 1, x: 0, scale: 1 }}
-      exit={
-        prefersReducedMotion
-          ? { opacity: 0 }
-          : { opacity: 0, x: 14, scale: 0.995 }
-      }
-      transition={
-        prefersReducedMotion
-          ? { duration: 0 }
-          : {
-              layout: {
-                type: "spring",
-                stiffness: 360,
-                damping: 38,
-                mass: 0.82,
-              },
-              opacity: { duration: 0.2, ease: "easeOut" },
-              x: { duration: 0.28, ease: [0.22, 0.78, 0.24, 1] },
-              scale: { duration: 0.28, ease: [0.22, 0.78, 0.24, 1] },
-            }
-      }
       role="region"
       aria-label={t("workbench.tabs.workspace", "工作区")}
       tabIndex={-1}
     >
-      {!dockedOverlay && !maximized && (
+      {!dockedOverlay && (
         <div
           className={styles.resizeHandle}
           role="separator"
@@ -437,17 +354,21 @@ function SessionFilesDrawer({
         scope={scope}
         runtimeSessionId={runtimeSessionId}
         onToggleFilePresentation={() => {
-          setMaximized(false);
           dispatch({
             type: "SET_PRESENTATION",
             presentation: isFloating ? undefined : "floating",
           });
         }}
+        onBackToPreview={
+          mode === "files" && isWorkspace && target
+            ? () => dispatch({ type: "COLLAPSE_TO_PREVIEW", target })
+            : undefined
+        }
         panelActions={panelActions}
         footerActions={footerActions}
         onActiveTargetChange={setActiveFileTarget}
         onBrowseMemoryTag={() => dispatch({ type: "EXPAND_WORKSPACE" })}
       />
-    </motion.aside>
+    </aside>
   );
 }

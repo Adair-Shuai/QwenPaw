@@ -511,3 +511,69 @@
   flex-wrap: wrap;
   gap: 24px;
 }
+
+:global([data-settings-page="security"]) .sectionConfigureContainer .form {
+  border: 1px solid var(--settings-line);
+  border-radius: 9px;
+  .toolGuardRow {
+    display: block;
+  }
+  :global(.ant-form-item),
+  :global(.qwenpaw-form-item) {
+    margin: 0;
+    padding: 12px 15px;
+    border: 0;
+    border-bottom: 1px solid var(--settings-hairline);
+  }
+  .toolGuardRow > :last-child {
+    border-bottom: 0;
+  }
+  :global(.qwenpaw-form-item-row),
+  :global(.ant-form-item-row) {
+    display: grid;
+    grid-template-columns: minmax(130px, 1fr) minmax(110px, 1fr);
+    gap: 12px;
+    align-items: center;
+    min-height: 32px;
+  }
+  :global(.qwenpaw-form-item-label),
+  :global(.ant-form-item-label) {
+    width: auto;
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+  }
+  :global(.qwenpaw-form-item-control),
+  :global(.ant-form-item-control) {
+    justify-self: end;
+    width: min(100%, 380px);
+  }
+  :global(.qwenpaw-form-item-control-input-content),
+  :global(.ant-form-item-control-input-content) {
+    text-align: end;
+  }
+  @media (max-width: 540px) {
+    .toolGuardRow :global(.qwenpaw-form-item-row),
+    .toolGuardRow :global(.ant-form-item-row) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+    .toolGuardRow :global(.qwenpaw-form-item-control),
+    .toolGuardRow :global(.ant-form-item-control) {
+      width: 100%;
+      max-width: none;
+    }
+  }
+}
+
+.pageSummary {
+  margin: 5px 0 0;
+  color: var(--settings-secondary, var(--app-text-secondary));
+  font-size: var(--app-font-secondary);
+}
+
+:global([data-settings-center] [data-settings-page="security"]) {
+  .content {
+    padding-inline: 0;
+  }
+}

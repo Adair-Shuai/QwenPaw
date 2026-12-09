@@ -94,7 +94,7 @@ describe("preserveReverseMessageViewport", () => {
     }
   });
 
-  it("preserves a replaced bubble by ID but falls back when it disappears", async () => {
+  it("preserves a replaced bubble by ID and holds the offset when it disappears", async () => {
     const { scroller, anchor, addBubble, disconnect } = fixture();
     try {
       anchor.replaceWith(addBubble("reading", 950, 450));
@@ -102,7 +102,7 @@ describe("preserveReverseMessageViewport", () => {
       expect(scroller.scrollTop).toBe(-400);
       scroller.children.namedItem("reading")?.remove();
       await Promise.resolve();
-      expect(scroller.scrollTop).toBe(0);
+      expect(scroller.scrollTop).toBe(-400);
     } finally {
       disconnect();
     }
@@ -122,6 +122,17 @@ describe("preserveReverseMessageViewport", () => {
       text.data += " next";
       await Promise.resolve();
       expect(anchor.getBoundingClientRect().top).toBe(offset);
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("retains a wheel movement when a resize arrives before its scroll event", () => {
+    const { scroller, resize, disconnect } = fixture();
+    try {
+      scroller.scrollTop = -620;
+      resize();
+      expect(scroller.scrollTop).toBe(-620);
     } finally {
       disconnect();
     }

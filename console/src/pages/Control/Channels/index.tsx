@@ -349,6 +349,7 @@ function ChannelsPage() {
       <PageHeader
         className={styles.pageHeader}
         items={[{ title: t("channels.title") }]}
+        description={t("channels.description")}
         center={
           <div className={styles.filterTabs}>
             {FILTER_TABS.map(({ key, label }) => (

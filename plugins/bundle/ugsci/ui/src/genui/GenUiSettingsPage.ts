@@ -28,8 +28,7 @@ function publishConfig(value: GenUiConfig): void {
 
 export function GenUiSettingsSection() {
   const React = getHost().React;
-  const { Alert, Card, Space, Spin, Switch, Typography, message } =
-    getHost().antd;
+  const { Spin, Switch, message } = getHost().antd;
   const { useEffect, useState } = React;
   const [config, setConfig] = useState(null as GenUiConfig | null);
   const [saving, setSaving] = useState(false);
@@ -84,42 +83,42 @@ export function GenUiSettingsSection() {
     }
   };
 
+  const effectiveDescription = !config
+    ? ""
+    : config.backend_unavailable
+    ? "UGSci 后端当前不可用，正在使用兼容降级模式；设置不会写入。"
+    : config.overridden
+    ? "环境变量或插件配置覆盖了本地偏好。"
+    : config.enabled
+    ? "GenUI 当前有效；各 Agent 仍可显式关闭自己的 GenUI 工具"
+    : "GenUI 已全局关闭；已有界面仍可查看，但 Agent 不会再生成或更新界面。";
   return React.createElement(
     "section",
     { "aria-labelledby": "ugsci-genui-title" },
+    React.createElement("h2", { id: "ugsci-genui-title" }, "GenUI"),
     React.createElement(
-      Typography.Title,
-      { level: 3, id: "ugsci-genui-title" },
-      "GenUI",
-    ),
-    React.createElement(
-      Typography.Paragraph,
-      { type: "secondary" },
-      "控制 UGSci 的生成式界面能力。该设置对所有 Agent 生效，新安装时默认开启。",
-    ),
-    React.createElement(
-      Card,
-      null,
+      "div",
+      { className: "ugsci-pref-group" },
       config === null
-        ? React.createElement(Spin)
+        ? React.createElement(
+            "div",
+            { className: "ugsci-pref-row" },
+            React.createElement(Spin),
+          )
         : React.createElement(
-            Space,
-            { direction: "vertical", size: 16, style: { width: "100%" } },
+            React.Fragment,
+            null,
             React.createElement(
-              Space,
-              { style: { width: "100%", justifyContent: "space-between" } },
+              "div",
+              { className: "ugsci-pref-row" },
               React.createElement(
                 "div",
                 null,
+                React.createElement("strong", null, "启用 GenUI"),
                 React.createElement(
-                  Typography.Text,
-                  { strong: true },
-                  "启用 GenUI",
-                ),
-                React.createElement(
-                  Typography.Paragraph,
-                  { type: "secondary", style: { margin: "4px 0 0" } },
-                  "允许 Agent 生成卡片、表格、图表、表单，并在对话中交互和增量更新。",
+                  "p",
+                  null,
+                  "允许智能体在对话中生成和更新表格、图表、表单与卡片。",
                 ),
               ),
               React.createElement(Switch, {
@@ -130,21 +129,37 @@ export function GenUiSettingsSection() {
                 onChange: update,
               }),
             ),
-            React.createElement(Alert, {
-              type: config.backend_unavailable
-                ? "error"
-                : config.enabled
-                ? "success"
-                : "warning",
-              showIcon: true,
-              message: config.backend_unavailable
-                ? "UGSci 后端当前不可用，正在使用兼容降级模式；设置不会写入。"
-                : config.enabled
-                ? "GenUI 当前有效；各 Agent 仍可显式关闭自己的 GenUI 工具"
-                : config.overridden
-                ? "GenUI 当前被环境变量或插件配置关闭；本地设置已保存但暂不生效。"
-                : "GenUI 已全局关闭；已有界面仍可查看，但 Agent 不会再生成或更新界面。",
-            }),
+            React.createElement(
+              "div",
+              { className: "ugsci-pref-row", role: "status" },
+              React.createElement(
+                "div",
+                null,
+                React.createElement("strong", null, "实际生效状态"),
+                React.createElement("p", null, effectiveDescription),
+              ),
+              React.createElement(
+                "span",
+                {
+                  className: "ugsci-pref-status",
+                  "data-state":
+                    config.backend_unavailable || config.overridden
+                      ? "warning"
+                      : config.enabled
+                      ? "on"
+                      : "off",
+                },
+                config.backend_unavailable
+                  ? "不可用"
+                  : config.overridden
+                  ? config.enabled
+                    ? "配置覆盖 · 开启"
+                    : "配置覆盖 · 关闭"
+                  : config.enabled
+                  ? "已开启"
+                  : "已关闭",
+              ),
+            ),
           ),
     ),
   );

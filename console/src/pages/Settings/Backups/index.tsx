@@ -111,6 +111,7 @@ export default function BackupsPage() {
       <PageHeader
         className={styles.pageHeader}
         current={t("backup.title")}
+        description={t("backup.description")}
         extra={
           <div className={styles.headerRight}>
             <ImportButton onPick={importFlow.handleImport} />
@@ -128,7 +129,7 @@ export default function BackupsPage() {
         }
       />
 
-      <div className={styles.content}>
+      <div data-settings-body className={styles.content}>
         <BackupToolbar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}

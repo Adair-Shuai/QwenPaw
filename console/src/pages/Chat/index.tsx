@@ -11,6 +11,7 @@ import { ChatBottomFollow } from "./ChatBottomFollow";
 import { ChatSessionActivation } from "./components/ChatSessionActivation";
 import {
   ChatSessionTransition,
+  ComposerSubmissionStatus,
   ReadyChatWelcome,
 } from "./components/ChatSessionTransition";
 import ChatHome from "./components/ChatHome";
@@ -115,6 +116,7 @@ import sessionApi, { mergeHistoryMessages } from "./sessionApi";
 import { useWorkbenchRequests } from "../../features/files-workspace/useWorkbenchRequests";
 import { preserveLiveBubbleIds } from "./chatHistoryRefresh";
 import {
+  consumeAcceptedDraft,
   getDraftStorageKey,
   handoverDraftToSession,
   rotatePendingComposer,
@@ -307,7 +309,6 @@ import {
   isOldestLoadedMessageVisible,
   needsHistoryFill,
   preserveReverseMessageViewport,
-  CHAT_WIDTH_HANDLE_SELECTOR,
   scrollReverseMessageList,
 } from "./messageScroll";
 import { LONG_CHAT_USER_MESSAGE_ANCHORS } from "./longChatPerformance";
@@ -935,7 +936,13 @@ const ACTIVE_RUN_SETTLE_MS = 1000;
 // Carried by the SDK's in-memory submission snapshot, never sent on the wire.
 const DIRECT_SUBMISSION = Symbol("directSubmission");
 type DirectSubmission = {
+  onTransportStart?: (sessionId?: string) => (() => void) | undefined;
   switchVersion: number;
+  modelCheck?: {
+    agentId: string;
+    chatId: string;
+    result: Promise<Awaited<ReturnType<typeof loadSessionModel>> | null>;
+  };
   onAccepted?: (sessionId?: string) => void;
 };
 type DirectSubmissionContext = Record<string, unknown> & {
@@ -1662,7 +1669,7 @@ export default function ChatPage() {
   }, [queueKey, selectedAgent]);
   const queueVisitRef = useRef(queueVisit);
   queueVisitRef.current = queueVisit;
-  const { begin: beginAdmission, isPending: isAdmissionPending } =
+  const { begin: beginAdmission, isPending: isAdmissionPending, inputKey } =
     useSubmissionAdmission();
   const queueExecutionScopeRef = useRef(new AbortController());
   useEffect(() => {
@@ -1772,7 +1779,8 @@ export default function ChatPage() {
       );
       return;
     }
-    const latest = sessionApi.showLatestHistory(visibleSessionId);
+    const latest = sessionApi.showLatestHistory(visibleSessionId) ??
+      historyTurnRowsRef.current.flat();
     const liveMessages = (
       chatRef.current?.messages.getSessionMessages(visibleSessionId) ?? []
     ).filter(
@@ -1786,12 +1794,10 @@ export default function ChatPage() {
       : undefined;
     historyMessageWindow.end(visibleSessionId);
     setHistoryViewActive(false);
-    if (latest) {
-      chatRef.current?.messages.setSessionMessages(
-        visibleSessionId,
-        mergeHistoryMessages(latest, liveMessages),
-      );
-    }
+    chatRef.current?.messages.setSessionMessages(
+      visibleSessionId,
+      liveMessages.length ? mergeHistoryMessages(latest, liveMessages) : latest,
+    );
   }, []);
 
   /**
@@ -2985,6 +2991,23 @@ export default function ChatPage() {
   const contextAdmissions = useRef(new Map<object, number>());
   const [contextAdmissionRevision, setContextAdmissionRevision] = useState(0);
   const contextAdmissionBusy = contextAdmissions.current.has(queueVisit);
+  const trackComposerSubmission = useCallback(
+    (visit: object, key: string) => {
+      const release = beginAdmission(visit, key);
+      if (!release) return;
+      const pending = contextAdmissions.current;
+      pending.set(visit, (pending.get(visit) ?? 0) + 1);
+      setContextAdmissionRevision((revision) => revision + 1);
+      return () => {
+        release();
+        const remaining = (pending.get(visit) ?? 1) - 1;
+        if (remaining) pending.set(visit, remaining);
+        else pending.delete(visit);
+        setContextAdmissionRevision((revision) => revision + 1);
+      };
+    },
+    [beginAdmission],
+  );
   const visibleContextDraftSources = useMemo(
     () =>
       contextAdmissionBusy
@@ -4539,7 +4562,7 @@ export default function ChatPage() {
     [message, t],
   );
 
-  const customFetch = useCallback(
+  const sendChatRequest = useCallback(
     async (
       data: {
         input?: Array<Record<string, unknown>>;
@@ -4558,15 +4581,14 @@ export default function ChatPage() {
           | "biz_params"
         >
       >,
+      submission?: DirectSubmission,
     ): Promise<Response> => {
       if (!data.input?.length) {
         throw new Error(
           "Chat submission has no input; wait for session history to load",
         );
       }
-      const { [DIRECT_SUBMISSION]: takeSubmission, ...context } =
-        (data.context ?? {}) as DirectSubmissionContext;
-      const submission = takeSubmission?.();
+      const context = data.context ?? {};
       const switchVersion =
         submission?.switchVersion ?? useSessionSwitchStore.getState().version;
       const assertCurrentSubmission = () => {
@@ -4677,7 +4699,7 @@ export default function ChatPage() {
                 "qwenpaw",
             );
       if (requestUsesQwenPawBackend) {
-        const activeModels = await loadSessionModel(requestAgentId, {
+        const modelScope = {
           sessionId:
             requestAgentId !== entrySnapshot.agentId
               ? "new"
@@ -4686,7 +4708,13 @@ export default function ChatPage() {
             requestAgentId !== entrySnapshot.agentId
               ? undefined
               : resolveBackendChatId(fallbackLocalChatId || undefined),
-        }).catch(() => null);
+        };
+        const check = submission?.modelCheck;
+        const activeModels = await (
+          check && check.agentId === requestAgentId && check.chatId === modelScope.chatId
+            ? check.result
+            : loadSessionModel(requestAgentId, modelScope).catch(() => null)
+        );
         assertCurrentSubmission();
         if (
           !activeModels?.active_llm?.provider_id ||
@@ -4894,6 +4922,21 @@ export default function ChatPage() {
       expertMode,
       expertMembers,
     ],
+  );
+
+  const customFetch = useCallback(
+    async (data: Parameters<typeof sendChatRequest>[0]) => {
+      const { [DIRECT_SUBMISSION]: take, ...context } =
+        (data.context ?? {}) as DirectSubmissionContext;
+      const submission = take?.();
+      const finish = submission?.onTransportStart?.(data.chatSessionId);
+      try {
+        return await sendChatRequest({ ...data, context }, submission);
+      } finally {
+        finish?.();
+      }
+    },
+    [sendChatRequest],
   );
 
   const handleFileUpload = useCallback(
@@ -5491,9 +5534,10 @@ export default function ChatPage() {
 
     const handleMessagesWheel = (event: WheelEvent) => {
       if (
-        event.target instanceof Element &&
-        (event.target.closest('[data-history-message-window="true"]') ||
-          (event.ctrlKey && event.target.closest(CHAT_WIDTH_HANDLE_SELECTOR)))
+        !event.cancelable ||
+        event.ctrlKey ||
+        (event.target instanceof Element &&
+          event.target.closest('[data-history-message-window="true"]'))
       ) {
         return;
       }
@@ -5611,6 +5655,7 @@ export default function ChatPage() {
       }));
     const resolveSubmission = async (
       data: IAgentScopeRuntimeWebUIInputData,
+      onTransportStart: NonNullable<DirectSubmission["onTransportStart"]>,
     ): Promise<boolean | IAgentScopeRuntimeWebUISenderBeforeSubmitResult> => {
       if (
         isComposingRef.current ||
@@ -5660,6 +5705,7 @@ export default function ChatPage() {
         mentionModesAtSubmission,
       );
       let backendRunning = false;
+      let modelCheck: DirectSubmission["modelCheck"];
       const queueBusy = () =>
         MESSAGE_QUEUE_ENABLED &&
         (!isOwnerRef.current ||
@@ -5667,6 +5713,18 @@ export default function ChatPage() {
           useMessageQueueStore.getState().getQueue(queueKey).length > 0 ||
           autoSendTimerRef.current !== null);
       if (!queueBusy() && usesQwenPawBackend && backendChatId) {
+        if (!chatLoadingRef.current && !hasPendingSteer()) {
+          // The model and run status are independent reads. Only the direct
+          // submission for this same agent and canonical chat may use this result.
+          modelCheck = {
+            agentId: selectedAgent,
+            chatId: backendChatId,
+            result: loadSessionModel(selectedAgent, {
+              sessionId: chatIdRef.current || "new",
+              chatId: backendChatId,
+            }).catch(() => null),
+          };
+        }
         try {
           // Completed SSE can precede TaskTracker cleanup. Retain upstream's
           // admission check so a send in that gap joins the durable queue.
@@ -5801,15 +5859,18 @@ export default function ChatPage() {
             ),
             [DIRECT_SUBMISSION]: takeDirectSubmissionOnce({
               switchVersion,
+              modelCheck,
+              onTransportStart,
               // Match the SDK's acceptance-based cleanup and leave an
               // interrupted draft (or newer edits) intact.
               onAccepted: (sessionId?: string) => {
-                const key =
-                  !chatId && sessionId
-                    ? getDraftStorageKey(selectedAgent, sessionId)
-                    : draftStorageKey;
-                if (localStorage.getItem(key) === submittedDraft) {
-                  localStorage.removeItem(key);
+                consumeAcceptedDraft(draftStorageKey, submittedDraft);
+                if (!chatId && sessionId) {
+                  const resolvedId = sessionApi.getRealIdForSession(sessionId);
+                  consumeAcceptedDraft(
+                    getDraftStorageKey(selectedAgent, resolvedId || sessionId),
+                    submittedDraft,
+                  );
                 }
                 pendingFileListRef.current = pendingFileListRef.current.filter(
                   (file) => !submittedFiles.has(file),
@@ -5833,7 +5894,8 @@ export default function ChatPage() {
       )
         return false;
       const submittedAttachments = getSubmissionAttachments(data);
-      const release = beginAdmission(queueVisitRef.current, {
+      const visit = queueVisitRef.current;
+      const key = inputKey({
         text:
           data.query.trim() || getActiveSenderTextarea()?.value.trim() || "",
         attachments:
@@ -5843,23 +5905,23 @@ export default function ChatPage() {
         mentionModes: getAgentMentionModesSnapshot(),
       });
       // Keep the input intact: the first admission owns its exact cleanup.
-      if (!release) return false;
-      const contextVisit = queueVisitRef.current;
-      contextAdmissions.current.set(
-        contextVisit,
-        (contextAdmissions.current.get(contextVisit) ?? 0) + 1,
-      );
-      setContextAdmissionRevision((revision) => revision + 1);
+      const finish = trackComposerSubmission(visit, key);
+      if (!finish) return false;
       try {
-        return await resolveSubmission(data);
+        return await resolveSubmission(data, (sessionId) => {
+          const current = queueVisitRef.current;
+          const firstSend =
+            !chatId &&
+            sessionId &&
+            chatIdRef.current &&
+            selectedAgentRef.current === selectedAgent &&
+            (chatIdRef.current === sessionId ||
+              chatIdRef.current === sessionApi.getRealIdForSession(sessionId));
+          if (current === visit || firstSend)
+            return trackComposerSubmission(current, key);
+        });
       } finally {
-        release();
-        const remaining =
-          (contextAdmissions.current.get(contextVisit) ?? 1) - 1;
-        if (remaining > 0)
-          contextAdmissions.current.set(contextVisit, remaining);
-        else contextAdmissions.current.delete(contextVisit);
-        setContextAdmissionRevision((revision) => revision + 1);
+        finish();
       }
     };
 
@@ -6153,13 +6215,7 @@ export default function ChatPage() {
                 agents={agents}
               />
             )}
-            <ChatActionGroup
-              workspaceLabel={
-                expertMode ? t("expertChat.files", "Files") : undefined
-              }
-              onToggleWorkspace={toggleFilesWorkspace}
-              workspaceScopeKey={currentSessionFilesScopeKey}
-            />
+            <ChatActionGroup />
             {pluginRightHeader}
           </>
         ),
@@ -6199,6 +6255,7 @@ export default function ChatPage() {
         ...i18nConfig?.sender,
         components: { input: LongTextPasteInput },
         beforeSubmit: handleBeforeSubmit,
+        actionAffix: <ComposerSubmissionStatus />,
         queue:
           usesQwenPawBackend && !MESSAGE_QUEUE_ENABLED && Boolean(chatLoading)
             ? {
@@ -6913,7 +6970,8 @@ export default function ChatPage() {
     supportsAttachments,
     runningConfigApprovalLevel,
     captureRequestContext,
-    beginAdmission,
+    inputKey,
+    trackComposerSubmission,
     queueSessionId,
     onFileCardClick,
     voiceProvider,
@@ -6940,10 +6998,8 @@ export default function ChatPage() {
     handleCompactCommand,
     handleNewCommand,
     isMobile,
-    currentSessionFilesScopeKey,
     sessionScope,
     pageStyle,
-    toggleFilesWorkspace,
     isOwner,
     bgTaskCount,
     bgBackendSessionId,
@@ -7088,6 +7144,7 @@ export default function ChatPage() {
               >
                 <ChatSessionTransition
                   adapter={sdkSessionAdapter}
+                  submitting={contextAdmissionBusy}
                   sessionId={chatId}
                   pending={isSessionTransition}
                   error={routeResolution.error}

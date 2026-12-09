@@ -103,6 +103,7 @@ interface TabbedEditorProps {
   onSaveFile?: (path: string, content: string) => Promise<void>;
   onDownloadFile?: (path: string) => Promise<void>;
   onRevealFile?: (path: string) => Promise<void>;
+  fileOpenAction?: ReactNode;
   headerActions?: ReactNode;
   headerLeading?: ReactNode;
   hideTabBar?: boolean;
@@ -234,6 +235,7 @@ export default function TabbedEditor({
   onSaveFile,
   onDownloadFile,
   onRevealFile,
+  fileOpenAction,
   headerActions,
   headerLeading,
   hideTabBar = false,
@@ -1376,13 +1378,14 @@ export default function TabbedEditor({
       )}
 
       {/* ── Toolbar ────────────────────────────────────────────────────── */}
-      <div className={styles.toolbar}>
+      <div className={styles.toolbar} data-file-toolbar>
         {hideTabBar && headerLeading}
         <span className={styles.fileName} title={activeDisplayPath}>
           {activeDisplayPath}
         </span>
 
         <div className={styles.toolbarRight}>
+          {fileOpenAction}
           {activeDiff && (
             <div className={styles.diffActions}>
               <span className={styles.diffLabel}>

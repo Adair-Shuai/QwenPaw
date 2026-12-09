@@ -101,6 +101,28 @@
   mask-repeat: no-repeat;
 }
 
+:global([data-settings-active] [data-navigation-dock="left"]),
+:global([data-settings-active] [data-navigation-dock="right"]) {
+  .rail {
+    width: 100%;
+    color: var(--settings-secondary);
+    background: var(--settings-rail);
+    border-color: var(--settings-line);
+  }
+
+  .rail button[aria-current="page"] {
+    background: var(--settings-key);
+    color: var(--settings-on-key);
+    &::before {
+      display: none;
+    }
+  }
+}
+
+:global([data-window-platform="windows"]:has([data-settings-active])) .rail .brand {
+  display: none;
+}
+
 .primary,
 .secondary {
   display: flex;

@@ -1,5 +1,10 @@
 /* Chat page root layout */
 .chatPageRoot {
+  --workspace-header-height: max(56px, calc(48px * var(--app-font-scale, 1)));
+  --workspace-toggle-size: var(--app-icon-button, 32px);
+  --workspace-toggle-inset: 12px;
+  --workspace-toggle-space: calc(var(--workspace-toggle-inset) + var(--workspace-toggle-size) + 8px);
+
   height: 100%;
   width: 100%;
   min-width: 0;
@@ -132,18 +137,49 @@
   }
 }
 
+.workspaceToggleAnchor {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: var(--workspace-toggle-inset);
+  z-index: 91;
+  height: var(--workspace-header-height);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  > button { pointer-events: auto; }
+}
+
+.chatPageRoot {
+  :global(.qwenpaw-chat-anywhere-layout-right-header) {
+    box-sizing: border-box;
+    height: var(--workspace-header-height);
+  }
+  &:not(.filesPreviewOpen):not(.filesWorkspaceOpen) :global(.qwenpaw-chat-anywhere-layout-right-header) {
+    padding-inline-end: var(--workspace-toggle-space);
+  }
+  > [data-presentation="docked"] [data-workbench-tabbar] {
+    box-sizing: border-box;
+    min-height: var(--workspace-header-height);
+    padding-inline-end: var(--workspace-toggle-space);
+  }
+  > aside[data-presentation="floating"] {
+    position: absolute;
+    inset-block-start: var(--workspace-header-height);
+  }
+}
+
+@media (max-width: 768px) {
+  .chatPageRoot {
+    --workspace-toggle-size: var(--app-hit-touch, 44px);
+    --workspace-toggle-inset: 6px;
+  }
+}
+
 .filesPreviewOpen,
 .filesWorkspaceOpen {
   .chatMainArea {
     min-width: 420px;
-    transition:
-      width 330ms cubic-bezier(0.22, 0.78, 0.24, 1),
-      opacity 220ms ease;
   }
-}
-
-.chatPageRoot:has(> [data-workbench-resizing]) > .chatMainArea {
-  transition: none;
 }
 
 .chatPageRoot.filesDockedOverlay > .chatMainArea {
@@ -270,7 +306,7 @@
       background: var(--chat-home-canvas);
     }
     .qwenpaw-chat-anywhere-message-list-welcome {
-      container: chat-home / inline-size;
+      container: chat-home / size;
       box-sizing: border-box;
       min-height: 0;
       flex: 1 1 0;
@@ -421,7 +457,7 @@
   z-index: 4;
 }
 
-.historyMode :global {
+.historyMode:has([data-history-message-window="true"]) :global {
   .qwenpaw-chat-anywhere-layout-right {
     background: transparent;
   }
@@ -1346,7 +1382,7 @@
 
 .chatPageRoot[data-expert-mode] {
   :global(.qwenpaw-chat-anywhere-layout-right-header) {
-    min-height: 58px;
+    min-height: var(--workspace-header-height);
     border-bottom: 1px solid var(--app-border-subtle);
   }
   :global([data-role="user"] [class$="-bubble-content"]) {

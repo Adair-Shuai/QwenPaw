@@ -244,6 +244,7 @@ function EnvironmentsPage() {
     <div className={styles.page}>
       <PageHeader
         current={t("environments.environments")}
+        description={t("environments.description")}
         className={styles.pageHeader}
         extra={
           <Button
@@ -255,7 +256,7 @@ function EnvironmentsPage() {
           </Button>
         }
       />
-      <main className={styles.content}>
+      <main data-settings-body className={styles.content}>
         <section className={styles.panel}>
           <div className={styles.filters}>
             <div className={styles.searchBox}>

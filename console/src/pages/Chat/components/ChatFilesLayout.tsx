@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState, type HTMLAttributes } from "react";
-import { AnimatePresence } from "motion/react";
 import FilesDrawer, {
   MIN_CHAT_WIDTH,
   MIN_DOCKED_FILES_LAYOUT_WIDTH,
@@ -7,6 +6,7 @@ import FilesDrawer, {
 import type { FilesWorkspaceScope } from "../../../features/files-workspace/filesWorkspaceScope";
 import type { FilesDrawerEvent } from "../../../features/files-workspace/types";
 import { useSessionFilesDrawer } from "../../../stores/filesSurfaceStore";
+import WorkspaceToggle from "../../../features/files-workspace/WorkspaceToggle";
 import styles from "../index.module.less";
 
 interface Props extends HTMLAttributes<HTMLDivElement> {
@@ -35,7 +35,7 @@ export default function ChatFilesLayout({
 
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!docked || transitioning || !root) {
+    if (transitioning || !root) {
       setDockedWidth(undefined);
       return;
     }
@@ -59,7 +59,7 @@ export default function ChatFilesLayout({
       observer.disconnect();
       narrowViewport.removeEventListener("change", measure);
     };
-  }, [docked, transitioning]);
+  }, [transitioning]);
 
   const dockedOverlay =
     docked &&
@@ -79,23 +79,33 @@ export default function ChatFilesLayout({
       }`}
     >
       {children}
-      <AnimatePresence initial={false} mode="popLayout">
-        {!transitioning && drawer.kind !== "closed" && (
-          <FilesDrawer
-            key="session-files-drawer"
-            state={drawer}
-            dispatch={dispatch}
-            scope={scope}
-            runtimeSessionId={runtimeSessionId}
-            dockedOverlay={dockedOverlay}
-            dockedWidthLimit={
-              docked && dockedWidth !== undefined && !dockedOverlay
-                ? dockedWidth - MIN_CHAT_WIDTH
-                : undefined
-            }
-          />
-        )}
-      </AnimatePresence>
+      <div className={styles.workspaceToggleAnchor}>
+        <WorkspaceToggle
+          open={drawer.kind !== "closed"}
+          onToggle={(trigger) =>
+            dispatch(
+              drawer.kind === "closed"
+                ? { type: "OPEN_WORKSPACE", trigger }
+                : { type: "CLOSE" },
+            )
+          }
+        />
+      </div>
+      {!transitioning && drawer.kind !== "closed" && (
+        <FilesDrawer
+          state={drawer}
+          dispatch={dispatch}
+          scope={scope}
+          runtimeSessionId={runtimeSessionId}
+          externalWorkspaceToggle
+          dockedOverlay={dockedOverlay}
+          dockedWidthLimit={
+            docked && dockedWidth !== undefined && !dockedOverlay
+              ? dockedWidth - MIN_CHAT_WIDTH
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 }

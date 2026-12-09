@@ -95,8 +95,9 @@ function VoiceTranscriptionPage() {
           </InlineHelp>
         }
         current={t("voiceTranscription.title")}
+        description={t("voiceTranscription.description")}
       />
-      <div className={styles.content}>
+      <div data-settings-body className={styles.content}>
         <AudioModeCard
           audioMode={audioMode}
           onAudioModeChange={(value) => {

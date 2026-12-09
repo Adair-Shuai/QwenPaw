@@ -4,7 +4,7 @@ import { useAutoSave } from "@/hooks/useAutoSave";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { Button, Form } from "@agentscope-ai/design";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { useMatch, useSearchParams } from "react-router-dom";
 import { useAgentConfig } from "./useAgentConfig.tsx";
 import {
   ReactAgentCard,
@@ -31,6 +31,7 @@ import { handleRerankerFieldsChange } from "./rerankerVisibility";
 
 function AgentConfigPage() {
   const { t } = useTranslation();
+  const settingsView = !!useMatch("/settings/*");
   const [searchParams, setSearchParams] = useSearchParams();
   const setSection = (key: string | null) => {
     setSearchParams((previous) => {
@@ -190,7 +191,10 @@ function AgentConfigPage() {
         ),
         children: (
           <div className={styles.tabContent}>
-            <LlmRetryCard llmRetryEnabled={llmRetryEnabled} />
+            <LlmRetryCard
+              llmRetryEnabled={llmRetryEnabled}
+              collapsePreview={settingsView}
+            />
           </div>
         ),
       },
@@ -306,6 +310,7 @@ function AgentConfigPage() {
     handleLanguageChange,
     handleTimezoneChange,
     llmRetryEnabled,
+    settingsView,
     maxInputLength,
     contextBackend,
     memoryBackend,
@@ -340,7 +345,14 @@ function AgentConfigPage() {
 
   return (
     <div className={styles.configPage}>
-      <PageHeader current={t("agentConfig.title")} />
+      <PageHeader
+        current={t("agentConfig.title")}
+        subRow={
+          settingsView ? (
+            <p className={styles.pageSummary}>{t("agentConfig.description")}</p>
+          ) : undefined
+        }
+      />
 
       <div className={styles.content}>
         <MemoryMaintenanceContext.Provider

@@ -57,11 +57,18 @@ fn associated_app_paths(extension: &str) -> Result<Vec<(String, bool)>, String> 
             .as_deref()
             .and_then(app_path);
         let handlers = workspace.URLsForApplicationsToOpenURL(&url);
+        // Markdown is readable as text even when an installed editor has not
+        // registered the Markdown type with Launch Services.
+        let text_editors = SCRIPT_EDITORS
+            .iter()
+            .filter(|_| matches!(extension, ".md" | ".markdown"))
+            .filter_map(|(_, _, bundle)| editor_path(&workspace, bundle));
         let mut seen = HashSet::new();
         default
             .iter()
             .cloned()
             .chain((0..handlers.len()).filter_map(|index| app_path(&handlers.objectAtIndex(index))))
+            .chain(text_editors)
             .filter(|path| seen.insert(path.clone()))
             .take(MAX_APPLICATIONS)
             .map(|path| {
@@ -207,6 +214,20 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("no longer available"));
+    }
+
+    #[test]
+    fn markdown_offers_installed_textedit_once() {
+        let path =
+            autoreleasepool(|_| editor_path(&NSWorkspace::sharedWorkspace(), "com.apple.TextEdit"))
+                .unwrap();
+        let id = application_id(&path);
+        let apps = applications(".md").unwrap();
+        assert!(apps.can_choose_application);
+        assert_eq!(
+            apps.applications.iter().filter(|app| app.id == id).count(),
+            1
+        );
     }
 
     #[test]

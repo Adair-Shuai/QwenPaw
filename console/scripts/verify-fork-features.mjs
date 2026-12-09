@@ -93,10 +93,12 @@ requireCases("src/pages/Chat/ChatPage.openFilePreview.test.tsx", [
 ]);
 requireCases("src/features/files-workspace/deliveryFileNative.test.ts", [
   "opens local browser deliveries through scoped host associations and staged tokens",
+  "uses local Mac associations for a default-only host and keeps native and local tokens separate",
+  "retains the native default after a failed local lookup and never queries a remote Mac backend",
 ]);
 requireCases("src/features/files-workspace/DeliveryFileActions.test.tsx", [
   "keeps the split dropdown restricted to system apps and location while the full card previews in the sidebar",
-  "lists named macOS applications for an archived Markdown file and opens the chosen app ID",
+  "lists named macOS applications for an archived Markdown file and opens the chosen app ID (local fallback %s)",
   "keeps Preview and Open With available for scripts with installed editors=%s",
   "previews without a default and opens an associated app only after explicit selection",
   "explains the native limit %s and still offers Save as",
@@ -128,6 +130,12 @@ requireCases("src/pages/Agent/Tools/WebSearchConfigModal.test.tsx", [
   "loads the separate DeepSeek search credential when selected",
 ]);
 const suites = {
+  settingsCenter: [
+    "src/pages/SettingsCenter/index.test.tsx",
+    "src/pages/SettingsCenter/GeneralSettings.language.test.tsx",
+    "src/pages/Settings/Models/index.test.tsx",
+    "src/layouts/MainLayout/MainLayout.settings.test.tsx",
+  ],
   networkSettings: ["src/pages/Settings/Network/index.test.tsx"],
   sandboxStatus: [
     "src/pages/Settings/Security/components/ToolGuardTab.status.test.tsx",
@@ -446,6 +454,16 @@ const suites = {
   ],
 };
 const files = [...new Set(Object.values(suites).flat())];
+requireCases("src/pages/SettingsCenter/index.test.tsx", [
+  "focuses settings search from the keyboard and opens the first matching field",
+]);
+requireCases("src/pages/SettingsCenter/GeneralSettings.language.test.tsx", [
+  "opens the legacy notification link and preserves return navigation on tab changes",
+  "reflects stored message width and font size in the mounted reading preview",
+]);
+requireCases("src/pages/Settings/Models/index.test.tsx", [
+  "opens model management from the configured models in Settings Center",
+]);
 const teamOwnershipSuite = path.join(
   root,
   "../tests/unit/plugins/ugsci/test_team_ownership.py",
@@ -1479,6 +1497,8 @@ requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
   "UGSci fork feature: the mounted queue steers the current run without cancelling or starting another turn",
   "UGSci fork feature: steering preserves attachments and Agent assignments in the normal queue",
   "UGSci fork feature: concurrent submission of one composer revision cannot create a second queued turn",
+  "shows submission beside the sender and rejects the unchanged draft until the chat POST settles",
+  "consumes the blank chat draft when the POST is accepted before its temporary session is resolved",
   "UGSci fork feature: %s Enter cannot enqueue the unchanged input while SDK admission is pending",
   "UGSci fork feature: a retyped identical draft remains a distinct submission during admission",
   "UGSci fork feature: repeated attachment-only admission queues one immutable attachment snapshot",
@@ -1567,6 +1587,7 @@ requireCases("src/pages/Chat/components/MessageQueuePanel.keyboard.test.tsx", [
 ]);
 
 requireCases("src/pages/Chat/chatInputDraft.sdk.test.tsx", [
+  "consumes only the accepted draft when the first send changes route and replaces the sender (retyped %s)",
   "avoids document scans during answer mutations and still restores a replaced real sender",
   "restores a typed draft and its selection after a complete remount with the real metadata toolbar before the sender",
   "restores after a sender mounts beyond the old polling window without repeatedly rewriting an already mounted input",

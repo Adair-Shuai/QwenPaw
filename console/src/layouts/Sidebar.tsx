@@ -832,6 +832,7 @@ export default function Sidebar({
   // ── Render ────────────────────────────────────────────────────────────────
 
   const isChatActive = selectedKey === "core.chat";
+  const showAgentSelector = !expertTargetRef;
   const navigateEntry = (entry: FlatMenuEntry) => {
     if (entry.key === "core.inbox") handleInboxHover();
     if (entry.href) openExternalLink(entry.href);
@@ -1204,77 +1205,79 @@ export default function Sidebar({
                     </button>
                   </Tooltip>
                 )}
-                <Popover
-                  open={agentPopoverOpen}
-                  onOpenChange={(open) => {
-                    setAgentPopoverOpen(open);
-                    if (open && agents.length === 0) {
-                      void refreshAgents().catch(() => {});
-                    }
-                  }}
-                  placement="rightTop"
-                  trigger="click"
-                  arrow={false}
-                  classNames={{ root: styles.collapsedAgentPopover }}
-                  content={
-                    <div className={styles.collapsedAgentPanel}>
-                      <div className={styles.collapsedPanelTitle}>
-                        {t("agent.selectAgent")}
+                {showAgentSelector && (
+                  <Popover
+                    open={agentPopoverOpen}
+                    onOpenChange={(open) => {
+                      setAgentPopoverOpen(open);
+                      if (open && agents.length === 0) {
+                        void refreshAgents().catch(() => {});
+                      }
+                    }}
+                    placement="rightTop"
+                    trigger="click"
+                    arrow={false}
+                    classNames={{ root: styles.collapsedAgentPopover }}
+                    content={
+                      <div className={styles.collapsedAgentPanel}>
+                        <div className={styles.collapsedPanelTitle}>
+                          {t("agent.selectAgent")}
+                        </div>
+                        <div className={styles.collapsedAgentList}>
+                          {availableAgents.map((agent) => (
+                            <button
+                              key={agent.id}
+                              type="button"
+                              className={`${styles.collapsedAgentOption} ${
+                                agent.id === selectedAgent
+                                  ? styles.collapsedAgentOptionActive
+                                  : ""
+                              }`}
+                              onClick={() => {
+                                setSelectedAgent(agent.id);
+                                setAgentPopoverOpen(false);
+                                message.success(t("agent.switchSuccess"));
+                              }}
+                            >
+                              <AgentStatusIndicator
+                                status={agent.startup_status}
+                                enabled={agent.enabled}
+                              />
+                              <AgentAvatar
+                                id={agent.id}
+                                agent={agent}
+                                size={24}
+                              />
+                              <span className={styles.collapsedAgentName}>
+                                {getAgentDisplayName(agent, t)}
+                              </span>
+                              {agent.id === selectedAgent && <Check size={16} />}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <div className={styles.collapsedAgentList}>
-                        {availableAgents.map((agent) => (
-                          <button
-                            key={agent.id}
-                            type="button"
-                            className={`${styles.collapsedAgentOption} ${
-                              agent.id === selectedAgent
-                                ? styles.collapsedAgentOptionActive
-                                : ""
-                            }`}
-                            onClick={() => {
-                              setSelectedAgent(agent.id);
-                              setAgentPopoverOpen(false);
-                              message.success(t("agent.switchSuccess"));
-                            }}
-                          >
-                            <AgentStatusIndicator
-                              status={agent.startup_status}
-                              enabled={agent.enabled}
-                            />
-                            <AgentAvatar
-                              id={agent.id}
-                              agent={agent}
-                              size={24}
-                            />
-                            <span className={styles.collapsedAgentName}>
-                              {getAgentDisplayName(agent, t)}
-                            </span>
-                            {agent.id === selectedAgent && <Check size={16} />}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  }
-                >
-                  <Tooltip
-                    title={
-                      currentAgent
-                        ? getAgentDisplayName(currentAgent, t)
-                        : t("agent.selectAgent")
                     }
-                    placement="right"
-                    mouseEnterDelay={0.5}
                   >
-                    <button
-                      type="button"
-                      className={styles.collapsedNavItem}
-                      aria-label={t("agent.selectAgent")}
-                      aria-expanded={agentPopoverOpen}
+                    <Tooltip
+                      title={
+                        currentAgent
+                          ? getAgentDisplayName(currentAgent, t)
+                          : t("agent.selectAgent")
+                      }
+                      placement="right"
+                      mouseEnterDelay={0.5}
                     >
-                      <AgentAvatar id={selectedAgent} size={24} />
-                    </button>
-                  </Tooltip>
-                </Popover>
+                      <button
+                        type="button"
+                        className={styles.collapsedNavItem}
+                        aria-label={t("agent.selectAgent")}
+                        aria-expanded={agentPopoverOpen}
+                      >
+                        <AgentAvatar id={selectedAgent} size={24} />
+                      </button>
+                    </Tooltip>
+                  </Popover>
+                )}
                 <Tooltip
                   title={t("chat.newTask", "New task")}
                   placement="right"
@@ -1342,125 +1345,137 @@ export default function Sidebar({
           >
             {!collapsed && (
               <>
-                <InteractiveCard
-                  data-page-agent-selector={redesigned || undefined}
-                  as="section"
-                  tilt={2}
-                  frameClassName={skin.toolFrame}
-                  className={`${skin.toolPanel} ${
-                    toolsOpen ? skin.toolPanelOpen : ""
-                  }`}
-                  aria-label={t("sidebar.tools", "Agent and shortcuts")}
-                >
-                  <div className={skin.toolHeader}>
-                    <button
-                      type="button"
-                      className={skin.toolHeaderHitArea}
-                      data-testid="tool-header-toggle"
-                      aria-hidden="true"
-                      tabIndex={-1}
-                      title={headerToggleLabel}
-                      onClick={toggleToolsFromHeader}
-                    />
-                    <div className={skin.agent}>
-                      <AgentSelector compact />
-                    </div>
-                    <button
-                      type="button"
-                      className={skin.toolButton}
-                      data-press
-                      aria-expanded={toolsOpen}
-                      title={modeLabel}
-                      aria-label={modeLabel}
-                      data-mode={toolsMode}
-                      onClick={cycleTools}
-                    >
-                      <Grid2X2 size={16} />
-                    </button>
-                  </div>
-                  <RunningGlow active />
-                  <AnimatePresence initial={false}>
-                    {toolsOpen && !redesigned && (
-                      <motion.div
-                        key="tools"
-                        layout="size"
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={
-                          reducedMotion
-                            ? { duration: 0 }
-                            : { type: "spring", stiffness: 420, damping: 40 }
-                        }
-                        style={{ overflow: "hidden" }}
+                {(showAgentSelector || !redesigned) && (
+                  <InteractiveCard
+                    data-page-agent-selector={redesigned || undefined}
+                    as="section"
+                    tilt={2}
+                    frameClassName={skin.toolFrame}
+                    className={`${skin.toolPanel} ${
+                      toolsOpen ? skin.toolPanelOpen : ""
+                    }`}
+                    aria-label={
+                      showAgentSelector
+                        ? t("sidebar.tools", "Agent and shortcuts")
+                        : t("sidebar.dualSidebar.navigation", "Feature navigation")
+                    }
+                  >
+                    <div className={skin.toolHeader}>
+                      <button
+                        type="button"
+                        className={skin.toolHeaderHitArea}
+                        data-testid="tool-header-toggle"
+                        aria-hidden="true"
+                        tabIndex={-1}
+                        title={headerToggleLabel}
+                        onClick={toggleToolsFromHeader}
+                      />
+                      {showAgentSelector ? (
+                        <div className={skin.agent}>
+                          <AgentSelector compact />
+                        </div>
+                      ) : (
+                        <span>
+                          {t("sidebar.dualSidebar.navigation", "Feature navigation")}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className={skin.toolButton}
+                        data-press
+                        aria-expanded={toolsOpen}
+                        title={modeLabel}
+                        aria-label={modeLabel}
+                        data-mode={toolsMode}
+                        onClick={cycleTools}
                       >
+                        <Grid2X2 size={16} />
+                      </button>
+                    </div>
+                    <RunningGlow active />
+                    <AnimatePresence initial={false}>
+                      {toolsOpen && !redesigned && (
                         <motion.div
-                          layout
+                          key="tools"
+                          layout="size"
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: "auto", opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
                           transition={
                             reducedMotion
                               ? { duration: 0 }
-                              : {
+                              : { type: "spring", stiffness: 420, damping: 40 }
+                          }
+                          style={{ overflow: "hidden" }}
+                        >
+                          <motion.div
+                            layout
+                            transition={
+                              reducedMotion
+                                ? { duration: 0 }
+                                : {
+                                    type: "spring",
+                                    stiffness: 420,
+                                    damping: 40,
+                                  }
+                            }
+                            ref={navScrollRef}
+                            className={`${skin.navGrid} ${
+                              toolsMode === 2 ? skin.navDetailed : ""
+                            }`}
+                          >
+                            {selectedFlatNav.map((entry, index) => (
+                              <motion.div
+                                key={entry.key}
+                                layout="position"
+                                initial={
+                                  reducedMotion ? false : { y: 7, opacity: 0 }
+                                }
+                                animate={{ y: 0, opacity: 1 }}
+                                transition={{
                                   type: "spring",
                                   stiffness: 420,
-                                  damping: 40,
-                                }
-                          }
-                          ref={navScrollRef}
-                          className={`${skin.navGrid} ${
-                            toolsMode === 2 ? skin.navDetailed : ""
-                          }`}
-                        >
-                          {selectedFlatNav.map((entry, index) => (
-                            <motion.div
-                              key={entry.key}
-                              layout="position"
-                              initial={
-                                reducedMotion ? false : { y: 7, opacity: 0 }
-                              }
-                              animate={{ y: 0, opacity: 1 }}
-                              transition={{
-                                type: "spring",
-                                stiffness: 420,
-                                damping: 30,
-                                delay: reducedMotion
-                                  ? 0
-                                  : Math.min(index * 0.025, 0.15),
-                              }}
-                            >
-                              {renderNavItem(entry)}
-                            </motion.div>
-                          ))}
+                                  damping: 30,
+                                  delay: reducedMotion
+                                    ? 0
+                                    : Math.min(index * 0.025, 0.15),
+                                }}
+                              >
+                                {renderNavItem(entry)}
+                              </motion.div>
+                            ))}
 
-                          <Tooltip
-                            title={
-                              toolsMode === 2
-                                ? null
-                                : t("nav.moreSettings", "More settings")
-                            }
-                            placement="top"
-                            trigger={["hover", "focus"]}
-                          >
-                            <button
-                              type="button"
-                              className={skin.moreSettings}
-                              data-press
-                              aria-label={t(
-                                "nav.moreSettings",
-                                "More settings",
-                              )}
-                              onClick={handleOpenSettings}
+                            <Tooltip
+                              title={
+                                toolsMode === 2
+                                  ? null
+                                  : t("nav.moreSettings", "More settings")
+                              }
+                              placement="top"
+                              trigger={["hover", "focus"]}
                             >
-                              <Settings size={18} />
-                              <span className={skin.navLabel}>
-                                {t("nav.moreSettings", "More settings")}
-                              </span>
-                            </button>
-                          </Tooltip>
+                              <button
+                                type="button"
+                                className={skin.moreSettings}
+                                data-press
+                                aria-label={t(
+                                  "nav.moreSettings",
+                                  "More settings",
+                                )}
+                                onClick={handleOpenSettings}
+                              >
+                                <Settings size={18} />
+                                <span className={skin.navLabel}>
+                                  {t("nav.moreSettings", "More settings")}
+                                </span>
+                              </button>
+                            </Tooltip>
+                          </motion.div>
                         </motion.div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </InteractiveCard>
+                      )}
+                    </AnimatePresence>
+                  </InteractiveCard>
+                )}
                 <div className={dualStyles.createRow}>
                   <button
                     type="button"

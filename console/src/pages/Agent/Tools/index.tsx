@@ -330,6 +330,7 @@ export default function ToolsPage({ embedded = false }: ToolsPageProps = {}) {
       ) : (
         <PageHeader
           items={[{ title: t("nav.agent") }, { title: t("tools.title") }]}
+          description={t("tools.description")}
           extra={<div className={styles.headerAction}>{batchSwitch}</div>}
         />
       )}

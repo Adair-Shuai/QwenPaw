@@ -117,53 +117,113 @@
 }
 
 .settingsAgentSelector {
-  margin: 0 4px 8px;
+  min-width: 0;
+  max-width: min(100%, 230px);
 }
 
 .settingsAgentSelect {
   width: 100%;
   min-width: 0;
+  height: 32px;
+  font-size: calc(13px * var(--app-font-scale));
+  color: var(--settings-ink);
 
-  :global(.ant-select-selector) {
-    height: var(--app-control-md) !important;
-    padding: 0 10px !important;
-    border: 1px solid var(--app-border) !important;
-    border-radius: 8px !important;
-    background: var(--app-surface) !important;
-    box-shadow: none !important;
+  && :is(:global(.ant-select-selector), :global(.qwenpaw-select-selector)) {
+    padding-inline: 8px 26px;
+    border: 1px solid var(--settings-line);
+    border-radius: 7px;
+    background: var(--settings-paper);
+    box-shadow: none;
   }
-
-  :global(.ant-select-selection-item) {
-    line-height: 34px !important;
+  &&:is(:hover, :has([aria-expanded="true"])) :is(:global(.ant-select-selector), :global(.qwenpaw-select-selector)) {
+    background: var(--settings-subtle);
+  }
+  &:has(input:focus-visible):not(:has([aria-expanded="true"])) {
+    outline: 2px solid var(--settings-key);
+    outline-offset: 2px;
+    border-radius: 7px;
+  }
+  :is(:global(.ant-select-arrow), :global(.qwenpaw-select-arrow)) {
+    inset-inline-end: 8px;
+    color: var(--settings-muted);
+    pointer-events: none;
+  }
+  &:has([aria-expanded="true"]) :is(:global(.ant-select-arrow), :global(.qwenpaw-select-arrow)) svg {
+    transform: rotate(180deg);
+  }
+  && :is(:global(.ant-select-selection-item), :global(.qwenpaw-select-selection-item)) {
+    display: flex;
+    align-items: center;
+    padding-inline-end: 0;
+    color: var(--settings-ink);
   }
 }
 
-.settingsAgentOption {
+.settingsAgentMenu.settingsAgentMenu {
+  width: min(280px, calc(100vw - 24px));
+  padding: 4px;
+  border: 1px solid var(--settings-line);
+  border-radius: 10px;
+  background: var(--settings-paper);
+  box-shadow: var(--app-shadow-panel);
+  :is(:global(.ant-select-item-option), :global(.qwenpaw-select-item-option)) {
+    padding: 6px 9px;
+    border-radius: 6px;
+    color: var(--settings-ink);
+  }
+  :is(:global(.ant-select-item-option-active), :global(.qwenpaw-select-item-option-active)) {
+    background: var(--settings-subtle);
+  }
+  :is(:global(.ant-select-item-option-selected), :global(.qwenpaw-select-item-option-selected)) {
+    background: var(--settings-selected);
+    color: var(--settings-ink);
+  }
+}
+
+.settingsAgentIdentity {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-}
-
-.settingsAgentOptionIdentity {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   max-width: 100%;
-
-  > span:last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  > svg {
+    flex: none;
   }
 }
-
-.settingsAgentOptionBackend {
+.settingsAgentAvatar {
+  position: relative;
+  display: inline-flex;
   flex: none;
-  color: var(--app-text-tertiary);
-  font-size: 10px;
+  [data-status] {
+    position: absolute;
+    inset-inline-end: -1px;
+    bottom: 0;
+    width: 6px;
+    height: 6px;
+    outline: 1px solid var(--settings-paper);
+  }
+}
+.settingsAgentDetails {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  line-height: 1.35;
+  .settingsAgentName {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  small {
+    color: var(--settings-muted);
+    font-size: calc(11px * var(--app-font-scale));
+    font-weight: 400;
+  }
+}
+.settingsAgentName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(13px * var(--app-font-scale));
 }
 
 .navItem {
@@ -745,10 +805,6 @@
       flex: 1;
       min-width: 160px;
     }
-    .settingsAgentSelector {
-      flex-basis: 100%;
-      margin: 4px 0 0 40px;
-    }
   }
   .content {
     padding: 20px 16px 32px;
@@ -860,81 +916,204 @@
   line-height: 1.5;
 }
 
-/* Navigation keeps its controls anchored while only the grouped list scrolls. */
+/* Settings directory and independently scrolling content frame. */
+.root {
+  color: var(--settings-ink);
+  background: var(--settings-canvas);
+}
+.body {
+  grid-template-columns: 230px minmax(0, 1fr);
+}
 .sidebar {
-  padding: 16px 12px 12px;
-  background: var(--app-surface-subtle);
-  gap: 0;
+  padding: 12px 10px 0;
+  background: var(--settings-rail);
+  border: 0;
 }
 .backButton {
-  margin: 0 4px 16px;
-  min-height: 44px;
+  min-height: 30px;
+  height: auto;
+  margin: 0 0 6px;
+  padding-inline: 6px;
+  font-size: calc(12px * var(--app-font-scale));
+}
+.directoryTitle {
+  margin: 2px 6px 10px;
+  font-size: calc(18px * var(--app-font-scale));
+  line-height: 1.35;
+  font-weight: 650;
 }
 .searchInput {
-  width: calc(100% - 8px);
-  margin-inline: 4px;
-  min-height: 40px;
+  width: calc(100% - 12px);
+  margin-inline: 6px;
+  min-height: 30px;
+  border: 1px solid var(--settings-line);
+  background: var(--settings-paper);
+  border-radius: 6px;
+  font-size: calc(12px * var(--app-font-scale));
+
+  kbd {
+    padding-inline: 4px;
+    border: 1px solid var(--settings-line);
+    border-radius: 4px;
+    color: var(--settings-secondary);
+    font-size: 10px;
+    white-space: nowrap;
+  }
 }
 .navigation {
   flex: 1;
   min-height: 0;
-  padding: 4px;
+  margin-top: 16px;
+  padding: 2px 0 10px;
   scrollbar-width: thin;
-  scrollbar-color: var(--app-border) transparent;
+  scrollbar-color: var(--settings-line) transparent;
   overscroll-behavior: contain;
 }
 .navGroup {
-  margin-bottom: 24px;
+  margin-bottom: 14px;
   h2 {
-    margin: 0 12px 8px;
-    font-size: 12px;
+    margin: 4px 8px;
+    color: var(--settings-muted);
+    font-size: calc(11px * var(--app-font-scale));
     letter-spacing: 0;
     text-transform: none;
   }
-}
-.settingsAgentSelector {
-  margin: 0 0 8px;
-}
-.settingsAgentSelect :global(.ant-select-selector) {
-  border-radius: 10px !important;
 }
 .navItem {
   position: relative;
   isolation: isolate;
   height: auto;
-  min-height: 44px;
-  padding: 10px 12px;
-  gap: 12px;
-  color: var(--app-text-secondary);
+  min-height: 29px;
+  margin: 0;
+  padding: 4px 9px;
+  gap: 10px;
+  color: var(--settings-secondary);
+  border-radius: 6px;
   > svg {
-    position: relative;
+    width: 14px;
+    height: 14px;
   }
   .navItemLabel {
-    position: relative;
     white-space: normal;
     overflow-wrap: anywhere;
-    line-height: 1.4;
+    font-size: calc(13px * var(--app-font-scale));
+    line-height: 1.45;
+  }
+  &:hover {
+    background: var(--settings-subtle);
   }
 }
 .navItemActive {
   background: transparent;
   box-shadow: none;
   color: var(--app-nav-selected-text);
-  font-weight: 500;
+  font-weight: 600;
   &:hover {
     background: transparent;
+  }
+  &::after {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin-inline-start: auto;
+    border-radius: 50%;
+    background: currentColor;
   }
 }
 .navSelection {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: 10px;
-  background: var(--app-accent-soft);
-  border: 1px solid var(--app-accent-border);
+  border-radius: inherit;
+  background: var(--settings-selected);
+}
+.scopeLabel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border: 1px solid var(--settings-line);
+  border-radius: 6px;
+  background: var(--settings-paper);
+}
+.pageFrame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--settings-line);
+  border-radius: 12px;
+  background: var(--settings-paper);
+}
+.frameHeader {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 43px;
+  padding: 5px 20px;
+  border-bottom: 1px solid var(--settings-hairline);
+  color: var(--settings-secondary);
+  font-size: calc(12px * var(--app-font-scale));
+}
+.breadcrumb {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  svg {
+    flex: none;
+  }
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--settings-ink);
+  }
+}
+.frameActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: 65%;
+}
+.scopeLabel {
+  flex: none;
+  font-size: calc(11px * var(--app-font-scale));
+}
+.content {
+  flex: 1;
+  padding: 28px clamp(20px, 3vw, 46px) 40px;
+  scrollbar-gutter: stable;
+}
+@media (any-pointer: coarse) {
+  .navItem,
+  .backButton {
+    min-height: var(--app-hit-touch);
+  }
 }
 @media (max-width: 768px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .mobileNavigation {
-    background: var(--app-surface-subtle);
+    background: var(--settings-rail);
+  }
+  .pageFrame {
+    border-width: 0;
+    border-radius: 0;
+  }
+  .frameHeader {
+    min-height: 36px;
+    padding-inline: 16px;
+  }
+  .content {
+    padding: 18px 16px 28px;
   }
 }

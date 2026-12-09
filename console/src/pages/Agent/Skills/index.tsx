@@ -173,6 +173,7 @@ function SkillsPage() {
     <div className={styles.skillsPage}>
       <PageHeader
         items={[{ title: t("skills.title") }]}
+        description={t("skills.description")}
         extra={
           <HeaderActions
             batchModeEnabled={batchModeEnabled}

@@ -2,36 +2,29 @@ import { describe, it, expect, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
 import { renderWithProviders } from "@/test/common_setup";
 
+import WorkspaceToggle from "../../../../features/files-workspace/WorkspaceToggle";
 import ChatActionGroup from "./index";
 import * as filesWorkspace from "../../../../features/files-workspace/loadFilesWorkspace";
 
 describe("ChatActionGroup", () => {
-  it.each([undefined, "Files"])(
-    "warms the files module on hover and focus without opening the drawer (%s)",
-    (workspaceLabel) => {
-      const warm = vi
-        .spyOn(filesWorkspace, "preloadFilesWorkspace")
-        .mockImplementation(() => {});
-      const open = vi.fn();
-      try {
-        renderWithProviders(
-          <ChatActionGroup
-            workspaceLabel={workspaceLabel}
-            onToggleWorkspace={open}
-          />,
-        );
-        const button = screen.getByRole("button", {
-          name: /打开文件工作区|open.*workspace/i,
-        });
-        fireEvent.pointerEnter(button);
-        fireEvent.focus(button);
-        expect(warm).toHaveBeenCalledTimes(2);
-        expect(open).not.toHaveBeenCalled();
-      } finally {
-        warm.mockRestore();
-      }
-    },
-  );
+  it("warms the files module on hover and focus without opening the drawer", () => {
+    const warm = vi
+      .spyOn(filesWorkspace, "preloadFilesWorkspace")
+      .mockImplementation(() => {});
+    const open = vi.fn();
+    try {
+      renderWithProviders(<WorkspaceToggle open={false} onToggle={open} />);
+      const button = screen.getByRole("button", {
+        name: /打开文件工作区|open.*workspace/i,
+      });
+      fireEvent.pointerEnter(button);
+      fireEvent.focus(button);
+      expect(warm).toHaveBeenCalledTimes(2);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      warm.mockRestore();
+    }
+  });
 
   it("renders without crash", () => {
     expect(() => renderWithProviders(<ChatActionGroup />)).not.toThrow();
@@ -45,27 +38,20 @@ describe("ChatActionGroup", () => {
     expect(document.querySelector(".anticon-more")).not.toBeInTheDocument();
   });
 
-  it("replaces the new task action with the terminal before the workspace toggle", () => {
+  it("replaces the new task action with the terminal beside the mobile action", () => {
     const onToggleTerminal = vi.fn();
     renderWithProviders(
-      <ChatActionGroup
-        terminalEnabled
-        onToggleTerminal={onToggleTerminal}
-        onToggleWorkspace={vi.fn()}
-      />,
+      <ChatActionGroup terminalEnabled onToggleTerminal={onToggleTerminal} />,
     );
     expect(
       document.querySelector("svg.lucide-square-pen"),
     ).not.toBeInTheDocument();
 
     const terminal = screen.getByRole("button", { name: "terminal.title" });
-    const workspace = screen.getByRole("button", {
-      name: "files.openWorkspace",
-    });
     const phone = screen.getByRole("button", {
       name: "platformAccess.addToPhone",
     });
-    expect(screen.getAllByRole("button")).toEqual([phone, terminal, workspace]);
+    expect(screen.getAllByRole("button")).toEqual([phone, terminal]);
     expect(terminal).toHaveAttribute("aria-expanded", "false");
     expect(terminal).toHaveStyle({
       width: "32px",
@@ -80,28 +66,21 @@ describe("ChatActionGroup", () => {
     expect(onToggleTerminal).toHaveBeenCalledOnce();
   });
 
-  it("renders the Session workspace toggle next to essential actions", () => {
-    const onToggleWorkspace = vi.fn();
-    renderWithProviders(
-      <ChatActionGroup onToggleWorkspace={onToggleWorkspace} />,
+  it("keeps the same button and sidebar icon when the workspace is open", () => {
+    const toggle = vi.fn();
+    const { rerender } = renderWithProviders(
+      <WorkspaceToggle open={false} onToggle={toggle} />,
     );
-
-    const button = document.querySelector(
-      'button[aria-label="files.openWorkspace"]',
-    ) as HTMLButtonElement | null;
-    expect(button).toBeInTheDocument();
-    expect(button).toHaveStyle({
-      width: "32px",
-      height: "32px",
-      padding: "0px",
-    });
-    expect(button?.querySelector("svg")).toHaveAttribute("width", "17");
-    expect(button?.querySelector("svg")).toHaveAttribute("height", "17");
-    expect(button?.querySelector("svg")).toHaveStyle({
-      width: "17px",
-      height: "17px",
-    });
-    button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(onToggleWorkspace).toHaveBeenCalledOnce();
+    const button = screen.getByRole("button", { name: "files.openWorkspace" });
+    const icon = button.querySelector("svg.lucide-panel-right");
+    expect(icon).toHaveAttribute("width", "17");
+    fireEvent.click(button);
+    expect(toggle).toHaveBeenCalledWith(button);
+    rerender(<WorkspaceToggle open onToggle={toggle} />);
+    expect(
+      screen.getByRole("button", { name: "files.collapseWorkspace" }),
+    ).toBe(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(button.querySelector("svg")).toBe(icon);
   });
 });

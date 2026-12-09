@@ -329,3 +329,37 @@
     min-width: var(--app-hit-touch);
   }
 }
+
+:global([data-settings-page="tools"]) {
+  .toolList {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    border: 1px solid var(--settings-line);
+    border-radius: 9px;
+    container-type: inline-size;
+  }
+  .toolList > :not(:first-child) {
+    border-top: 1px solid var(--settings-hairline);
+  }
+  .toolCard {
+    display: grid;
+    grid-template-columns: minmax(180px, 2fr) minmax(0, 3fr);
+    align-items: center;
+    gap: 6px 16px;
+    border: 0;
+    border-radius: 0;
+    padding: 10px 14px;
+    background: transparent;
+    box-shadow: none;
+  }
+  .cardHeader { min-height: 30px; gap: 8px; }
+  .description, .cardFooter, .extraActions { margin: 0; }
+  .cardFooter, .extraActions { grid-column: 1 / -1; }
+  .description { display: block; overflow: visible; }
+  .toolIcon { width: 26px; height: 26px; }
+  @container (max-width: 540px) {
+    .toolCard { grid-template-columns: minmax(0, 1fr); }
+    .toolName, .cardFooter, .extraActions { min-width: 0; }
+  }
+}

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Dropdown } from "antd";
 import {
+  ArrowLeft,
   Copy,
   Download,
   Ellipsis,
@@ -32,6 +33,7 @@ function WorkbenchFileMore({
   disabled,
   floating,
   onTogglePresentation,
+  onBackToPreview,
 }: {
   target: FileTarget;
   workspaceTarget?: FileTarget;
@@ -39,6 +41,7 @@ function WorkbenchFileMore({
   disabled: boolean;
   floating: boolean;
   onTogglePresentation: () => void;
+  onBackToPreview?: () => void;
 }) {
   const { t } = useTranslation();
   const { message } = useAppMessage();
@@ -79,6 +82,14 @@ function WorkbenchFileMore({
       overlayClassName={menuStyles.menu}
       menu={{
         items: [
+          onBackToPreview
+            ? {
+                key: "back-to-preview",
+                icon: <ArrowLeft size={14} />,
+                label: t("files.backToPreview"),
+                onClick: onBackToPreview,
+              }
+            : null,
           {
             key: "presentation",
             icon: floating ? (
@@ -159,17 +170,21 @@ function WorkbenchFileMore({
 
 /** The active editor tab owns the file, archive version, and unsaved buffer. */
 export default function WorkbenchFileActions({
+  action,
   file,
   scope,
   runtimeSessionId,
   floating,
   onTogglePresentation,
+  onBackToPreview,
 }: {
+  action: "open" | "more";
   file: EditorTab;
   scope: SessionFilesScope;
   runtimeSessionId?: string;
   floating: boolean;
   onTogglePresentation: () => void;
+  onBackToPreview?: () => void;
 }) {
   const target = fileTabTarget(file);
   const name = target.path.replace(/\\/g, "/").split("/").pop() || target.path;
@@ -206,32 +221,36 @@ export default function WorkbenchFileActions({
       };
   const awaitingContent = useBuffer && !file.dirty && file.size === undefined;
   return (
-    <span className={styles.fileActions} data-workbench-file-actions>
-      <DeliveryFileActions
-        compact
-        disabled={awaitingContent}
-        name={name}
-        target={nativeTarget}
-        scope={nativeScope}
-        onPreview={(trigger, presentation) =>
-          openFilePreview(target, trigger, scope, presentation)
-        }
-      />
-      <WorkbenchFileMore
-        key={file.path}
-        target={nativeTarget}
-        workspaceTarget={
-          target.source === "workspace" &&
-          !target.artifact?.meta?.turnFileArchive &&
-          isDeliveryNativeAvailable()
-            ? target
-            : undefined
-        }
-        scope={nativeScope}
-        disabled={awaitingContent}
-        floating={floating}
-        onTogglePresentation={onTogglePresentation}
-      />
+    <span className={styles.fileActions} data-workbench-file-actions={action}>
+      {action === "open" ? (
+        <DeliveryFileActions
+          compact
+          disabled={awaitingContent}
+          name={name}
+          target={nativeTarget}
+          scope={nativeScope}
+          onPreview={(trigger, presentation) =>
+            openFilePreview(target, trigger, scope, presentation)
+          }
+        />
+      ) : (
+        <WorkbenchFileMore
+          key={file.path}
+          target={nativeTarget}
+          workspaceTarget={
+            target.source === "workspace" &&
+            !target.artifact?.meta?.turnFileArchive &&
+            isDeliveryNativeAvailable()
+              ? target
+              : undefined
+          }
+          scope={nativeScope}
+          disabled={awaitingContent}
+          floating={floating}
+          onTogglePresentation={onTogglePresentation}
+          onBackToPreview={onBackToPreview}
+        />
+      )}
     </span>
   );
 }

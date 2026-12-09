@@ -1,5 +1,5 @@
 .section {
-  margin-bottom: 30px;
+  margin-bottom: 24px;
   scroll-margin-top: 24px;
 
   h3 {
@@ -13,17 +13,16 @@
 .card {
   overflow: hidden;
   border: 1px solid var(--app-border-subtle);
-  border-radius: 24px;
+  border-radius: var(--app-radius);
   background: var(--app-surface);
-  box-shadow: 0 4px 24px rgb(0 0 0 / 3%);
 }
 
 .row {
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 80px;
-  padding: 16px 24px;
+  min-height: 64px;
+  padding: 12px 15px;
 
   & + & {
     border-top: 1px solid var(--app-border-subtle);
@@ -177,7 +176,7 @@
 
 @media (max-width: 600px) {
   .card {
-    border-radius: 18px;
+    border-radius: var(--app-radius);
   }
   .row {
     display: grid;

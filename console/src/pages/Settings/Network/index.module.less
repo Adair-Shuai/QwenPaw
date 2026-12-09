@@ -87,3 +87,20 @@
 .browserProxyAlert {
   margin-bottom: 16px;
 }
+
+:global([data-settings-center]) .networkPage {
+  .card {
+    padding: 16px 20px;
+    border-color: var(--settings-line);
+    border-radius: var(--app-radius);
+    background: var(--settings-paper);
+  }
+  .cardDesc,
+  .stateText {
+    color: var(--settings-secondary);
+  }
+  .noProxyHint {
+    color: var(--settings-secondary);
+    background: var(--settings-subtle);
+  }
+}

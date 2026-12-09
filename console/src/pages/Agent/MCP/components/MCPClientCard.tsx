@@ -1,3 +1,4 @@
+import styles from "../index.module.less";
 import { MCPConnectionEditor } from "./MCPConnectionEditor";
 import { readConnection, connectionError } from "./connectionValue";
 import { useAutoSave } from "@/hooks/useAutoSave";
@@ -114,6 +115,10 @@ export const MCPClientCard = React.memo(function MCPClientCard({
           <>
             <span>{clientType}</span>
             <span>{client.transport}</span>
+            <span className={styles.settingsMetadata}>{client.key}</span>
+            <span className={styles.settingsMetadata}>
+              {t(client.enabled ? "common.enabled" : "common.disabled")}
+            </span>
             {usesHeaderAuth && (
               <Tooltip title={t("mcp.headerAuthHint")}>
                 <Tag>{t("mcp.headerAuth")}</Tag>

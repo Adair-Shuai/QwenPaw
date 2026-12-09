@@ -2,13 +2,21 @@
 
 .form {
   padding-top: var(--app-space-3);
+  :global(.ant-form-item-label) > label,
+  :global(.qwenpaw-form-item-label) > label {
+    height: auto;
+    color: var(--app-text);
+    font-weight: 550;
+    line-height: 1.5;
+  }
 }
 .editor {
   .button-icon-alignment();
   :global(.ant-modal-content),
   :global(.qwenpaw-modal-content) {
     padding: var(--app-space-6);
-    border-radius: var(--app-radius-panel);
+    border: 1px solid var(--app-border-subtle);
+    border-radius: var(--app-radius);
   }
   :global(.ant-modal-title),
   :global(.qwenpaw-modal-title) {

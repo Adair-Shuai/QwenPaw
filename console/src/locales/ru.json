@@ -43,6 +43,7 @@
     "proxyUrlPlaceholder": "http://127.0.0.1:7890"
   },
   "common": {
+    "install": "Установить",
     "save": "Сохранить",
     "reset": "Сбросить",
     "cancel": "Отмена",
@@ -1252,6 +1253,12 @@
     "remote": "Удалённый",
     "invalidJson": "Введите корректный JSON хотя бы с одним сервером MCP.",
     "plugin": {
+      "loading": "Проверяется состояние плагина MCP",
+      "not_installed": "Установите плагин MCP для управления серверами",
+      "disabled": "Плагин MCP отключён",
+      "active": "Сервис управления MCP недоступен",
+      "inactive": "Плагин MCP не активирован",
+      "failed": "Не удалось загрузить плагин MCP",
       "version": "Версия плагина MCP: {{version}}",
       "updateAvailable": "Доступен плагин MCP {{version}}",
       "update": "Обновить плагин",
@@ -2570,6 +2577,7 @@
     "loadFailed": "Не удалось загрузить файл. Убедитесь, что он находится в основном рабочем каталоге рабочей области текущего агента.",
     "previewUnavailable": "Предпросмотр недоступен. Метаданные и скачивание остаются доступны.",
     "mentionInChat": "Упомянуть в чате",
+    "collapseWorkspace": "Свернуть рабочую область",
     "expandWorkspace": "Развернуть пространство",
     "openWorkspace": "Открыть рабочее пространство",
     "closeWorkspace": "Закрыть рабочее пространство"
@@ -3438,6 +3446,15 @@
     }
   },
   "settingsCenter": {
+    "localPreferences": "Локальные настройки",
+    "directoryTitle": "Центр настроек",
+    "generalTitle": "Общие настройки",
+    "generalDescription": "Настройте оформление рабочего пространства, чтение чата, боковую панель и поведение приложения.",
+    "appearance": "Оформление",
+    "languageRegion": "Язык и регион",
+    "effectPreview": "Предпросмотр",
+    "previewPrompt": "Проверить настройки чтения",
+    "previewResponse": "Здесь видны выбранные размер шрифта, цвета темы и ширина диалога.",
     "chatAndSidebar": "Чат и боковая панель",
     "chatNavigation": "Навигация по чатам",
     "classicLayout": "Классический вид",
@@ -4692,6 +4709,8 @@
     "localWhisperDependency_missing": "Не найден"
   },
   "acp": {
+    "clientList": "Клиенты ACP",
+    "configuredNodePath": "Настроенный путь Node",
     "title": "Подключения ACP",
     "loading": "Загрузка конфигурации ACP...",
     "loadError": "Не удалось загрузить конфигурацию ACP.",

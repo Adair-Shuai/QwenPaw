@@ -1,7 +1,7 @@
 import { Button, Popover } from "antd";
 import { AgentAvatar } from "../../../components/AgentAvatar";
 import { resolveAgentStatus } from "../../../components/AgentStatusIndicator/status";
-import { AtSign, ChevronDown, Users } from "lucide-react";
+import { AtSign, ChevronDown, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { AgentSummary } from "../../../api/types";
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
@@ -150,11 +150,12 @@ export function ExpertMembers({
     >
       <Button
         size="small"
+        type="text"
+        title={label}
         className={styles.headerButton}
         aria-label={label}
-        icon={<Users size={15} />}
+        icon={<UsersRound size={17} strokeWidth={1.6} />}
       >
-        <span className={styles.headerButtonLabel}>{label}</span>
         {members.length > 0 && (
           <span className={styles.memberCount} aria-hidden="true">
             {members.length + 1}

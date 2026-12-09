@@ -389,24 +389,9 @@ def _macos_applications(
             b"sharedWorkspace",
         )
         manager = send(objc.objc_getClass(b"NSFileManager"), b"defaultManager")
-        candidates = []
+        candidates: list[tuple[Path | None, str | None, str | None]] = []
         default = None
-        if editors:
-            candidates.extend(
-                (
-                    bundle_path(
-                        send(
-                            workspace,
-                            b"URLForApplicationWithBundleIdentifier:",
-                            (ptr, ns_string(bundle_id)),
-                        ),
-                    ),
-                    editor_id,
-                    label,
-                )
-                for editor_id, label, bundle_id in MACOS_SCRIPT_EDITORS
-            )
-        else:
+        if not editors:
             # Launch Services needs an existing file URL. Probe an empty file.
             with tempfile.TemporaryDirectory(
                 prefix="qwenpaw-association-",
@@ -450,6 +435,24 @@ def _macos_applications(
                         ),
                     )
                 )
+
+        # Append installed text editors after registered Markdown handlers.
+        # Only Launch Services can identify the user's actual default.
+        if editors or extension in {".md", ".markdown"}:
+            candidates.extend(
+                (
+                    bundle_path(
+                        send(
+                            workspace,
+                            b"URLForApplicationWithBundleIdentifier:",
+                            (ptr, ns_string(bundle_id)),
+                        ),
+                    ),
+                    editor_id if editors else None,
+                    label if editors else None,
+                )
+                for editor_id, label, bundle_id in MACOS_SCRIPT_EDITORS
+            )
 
         applications = {}
         for path, app_id, label in candidates:

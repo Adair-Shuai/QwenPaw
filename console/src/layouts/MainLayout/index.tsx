@@ -18,6 +18,7 @@ import { ChunkErrorBoundary } from "../../components/ChunkErrorBoundary";
 import { ChunkRecoverySuspense } from "../../components/ChunkRecoverySuspense";
 import { useSyncCodingMode } from "../../stores/useSyncCodingMode";
 import styles from "../index.module.less";
+import "../../styles/settingsPages.less";
 import { useMenuItems, useRoutes } from "../../plugins/registry/hooks";
 import { findMenuItem, flattenMenu } from "../registry/adapter";
 import { Slot } from "../../plugins/registry/Slot";
@@ -34,6 +35,7 @@ import {
 
 import { HubModeContext } from "../../contexts/HubModeContext";
 import { SettingsSearchNavigation } from "../../pages/SettingsCenter/SettingsSearchNavigation";
+import { SettingsToolbarContext } from "../../pages/SettingsCenter/SettingsToolbarContext";
 import { usePluginSettingsNavigation } from "../../pages/SettingsCenter/usePluginSettingsNavigation";
 import { useTheme } from "../../contexts/ThemeContext";
 
@@ -109,6 +111,7 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
     new URLSearchParams(location.search).get("sidePanel") === "1";
   const showSidebar =
     !sidePanel && (!settingsCenterActive || pageStyle === "dual-sidebar");
+  const inlineSettingsToolbar = settingsCenterActive && showSidebar;
 
   // PawApp inline routes (`/apps/<id>`) are rendered *inside* the App Center
   // page (with its "← App Center" bar), never as standalone full-page routes.
@@ -125,6 +128,7 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
       <Layout
         className={styles.mainLayout}
         data-main-layout
+        data-settings-active={settingsCenterActive || undefined}
         data-page-id={selectedKey}
       >
         <NavigationGuard />
@@ -160,7 +164,9 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
           />
         )}
         <Layout className={styles.mainContentLayout}>
-          {!sidePanel && <Header showBrand={!showSidebar} />}
+          {!sidePanel && !inlineSettingsToolbar && (
+            <Header showBrand={!showSidebar} />
+          )}
           <Content
             id="main-content"
             role="main"
@@ -184,32 +190,36 @@ export default function MainLayout({ hubMode = false }: { hubMode?: boolean }) {
                   }
                 >
                   <ExpertChatSidebarTarget.Provider value={expertTarget}>
-                    <Routes>
-                      {renderableRoutes.map((r) => (
-                        <Route
-                          key={r.id}
-                          path={r.path}
-                          caseSensitive={r.caseSensitive}
-                          element={
-                            <PageShell
-                              title={getRouteTitle(r, i18n.language)}
-                              mode="compat"
-                            >
-                              {SettingsCenterPage &&
-                              pluginSettingsContext &&
-                              r.id === selectedKey ? (
-                                <SettingsCenterPage
-                                  routeId={r.id}
-                                  pluginContext={pluginSettingsContext}
-                                />
-                              ) : (
-                                <r.Component />
-                              )}
-                            </PageShell>
-                          }
-                        />
-                      ))}
-                    </Routes>
+                    <SettingsToolbarContext.Provider
+                      value={inlineSettingsToolbar ? <Header inline /> : null}
+                    >
+                      <Routes>
+                        {renderableRoutes.map((r) => (
+                          <Route
+                            key={r.id}
+                            path={r.path}
+                            caseSensitive={r.caseSensitive}
+                            element={
+                              <PageShell
+                                title={getRouteTitle(r, i18n.language)}
+                                mode="compat"
+                              >
+                                {SettingsCenterPage &&
+                                pluginSettingsContext &&
+                                r.id === selectedKey ? (
+                                  <SettingsCenterPage
+                                    routeId={r.id}
+                                    pluginContext={pluginSettingsContext}
+                                  />
+                                ) : (
+                                  <r.Component />
+                                )}
+                              </PageShell>
+                            }
+                          />
+                        ))}
+                      </Routes>
+                    </SettingsToolbarContext.Provider>
                   </ExpertChatSidebarTarget.Provider>
                 </ChunkRecoverySuspense>
               </ChunkErrorBoundary>

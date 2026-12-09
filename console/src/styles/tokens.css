@@ -20,6 +20,19 @@
  */
 
 :root {
+  /* Settings chrome shares paper, rail, and divider colors across registry pages. */
+  --settings-canvas: color-mix(in srgb, #efefec 85%, var(--app-bg));
+  --settings-rail: color-mix(in srgb, #f4f4f1 85%, var(--app-shell-bg));
+  --settings-paper: var(--app-surface);
+  --settings-subtle: color-mix(in srgb, #f7f7f5 85%, var(--app-surface-subtle));
+  --settings-selected: #e4e5e0;
+  --settings-line: #dedfd8;
+  --settings-hairline: #ecece7;
+  --settings-ink: #252622;
+  --settings-secondary: #585b54;
+  --settings-muted: #686c62;
+  --settings-key: #30332c;
+  --settings-on-key: #fff;
   --app-radius: 10px;
   --app-radius-card: 16px;
   --app-radius-panel: 24px;
@@ -194,6 +207,18 @@
 }
 
 html.dark-mode {
+  --settings-canvas: color-mix(in srgb, #1b1c1a 85%, var(--app-bg));
+  --settings-rail: color-mix(in srgb, #20211e 85%, var(--app-shell-bg));
+  --settings-paper: color-mix(in srgb, #282926 75%, var(--app-surface));
+  --settings-subtle: color-mix(in srgb, #2d2f2b 85%, var(--app-surface-subtle));
+  --settings-selected: #383b34;
+  --settings-line: #44473f;
+  --settings-hairline: #373a33;
+  --settings-ink: #f0f1ea;
+  --settings-secondary: #c3c5bc;
+  --settings-muted: #a0a499;
+  --settings-key: #e0e3d8;
+  --settings-on-key: #242621;
   --app-accent: #ff9d4d;
   --app-shadow-panel: 0 2px 6px rgb(0 0 0 / 12%), 0 24px 64px rgb(0 0 0 / 36%);
   /* Surfaces */

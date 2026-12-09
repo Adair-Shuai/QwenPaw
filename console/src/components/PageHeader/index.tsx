@@ -15,6 +15,7 @@ export interface PageHeaderProps {
   /** Same row as the breadcrumb (e.g. workspace path chip). */
   afterBreadcrumb?: ReactNode;
   subRow?: ReactNode;
+  description?: ReactNode;
   className?: string;
 }
 
@@ -36,6 +37,7 @@ export function PageHeader({
   extra,
   afterBreadcrumb,
   subRow,
+  description,
   className,
 }: PageHeaderProps) {
   const items =
@@ -70,6 +72,7 @@ export function PageHeader({
             {afterBreadcrumb}
           </div>
         </div>
+        {description && <p className={styles.description}>{description}</p>}
         {subRow}
       </div>
       {center ? <div className={styles.center}>{center}</div> : null}

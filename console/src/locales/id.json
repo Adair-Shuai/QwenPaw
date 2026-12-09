@@ -43,6 +43,7 @@
     "proxyUrlPlaceholder": "http://127.0.0.1:7890"
   },
   "common": {
+    "install": "Instal",
     "save": "Simpan",
     "reset": "Atur ulang",
     "cancel": "Batal",
@@ -466,6 +467,15 @@
     }
   },
   "settingsCenter": {
+    "localPreferences": "Preferensi lokal",
+    "directoryTitle": "Pusat pengaturan",
+    "generalTitle": "Pengaturan umum",
+    "generalDescription": "Atur tampilan ruang kerja, preferensi membaca obrolan, bilah sisi, dan perilaku desktop.",
+    "appearance": "Tampilan",
+    "languageRegion": "Bahasa dan wilayah",
+    "effectPreview": "Pratinjau",
+    "previewPrompt": "Pratinjau gaya baca saat ini",
+    "previewResponse": "Lihat ukuran huruf, warna tema, dan lebar percakapan yang dipilih.",
     "chatAndSidebar": "Obrolan dan bilah sisi",
     "chatNavigation": "Navigasi obrolan",
     "classicLayout": "Tata letak klasik",
@@ -3139,6 +3149,12 @@
     "remote": "Jarak jauh",
     "invalidJson": "Masukkan JSON yang valid dengan setidaknya satu server MCP.",
     "plugin": {
+      "loading": "Memeriksa status plugin MCP",
+      "not_installed": "Instal plugin MCP untuk mengelola server",
+      "disabled": "Plugin MCP dinonaktifkan",
+      "active": "Layanan pengelolaan MCP tidak tersedia",
+      "inactive": "Plugin MCP belum aktif",
+      "failed": "Plugin MCP gagal dimuat",
       "version": "Versi plugin MCP: {{version}}",
       "updateAvailable": "Plugin MCP {{version}} tersedia",
       "update": "Perbarui plugin",
@@ -3512,6 +3528,8 @@
     "required": " (wajib)"
   },
   "acp": {
+    "clientList": "Klien ACP",
+    "configuredNodePath": "Jalur Node yang dikonfigurasi",
     "title": "Integrasi ACP",
     "loading": "Memuat konfigurasi ACP...",
     "loadError": "Gagal memuat konfigurasi ACP.",
@@ -4561,6 +4579,7 @@
     "loadFailed": "Gagal memuat file. Pastikan file masih berada di direktori kerja utama pada ruang kerja agen saat ini.",
     "previewUnavailable": "Preview tidak tersedia. Metadata dan unduhan tetap tersedia.",
     "mentionInChat": "Sebutkan di Chat",
+    "collapseWorkspace": "Ciutkan ruang kerja",
     "expandWorkspace": "Perluas workspace",
     "openWorkspace": "Buka workspace",
     "closeWorkspace": "Tutup workspace"

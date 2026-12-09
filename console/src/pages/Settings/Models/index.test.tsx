@@ -179,6 +179,36 @@ describe("ModelsPage", () => {
     expect(screen.queryByText("models.scope.agent")).not.toBeInTheDocument();
   });
 
+  it("opens model management from the configured models in Settings Center", async () => {
+    const provider = makeProvider({
+      id: "custom-endpoint",
+      name: "Research endpoint",
+      is_custom: true,
+      base_url: "https://models.example.test",
+      api_key: "test-key",
+      models: [
+        {
+          id: "workspace-model",
+          name: "Workspace Model",
+        } as ProviderInfo["models"][number],
+      ],
+    });
+    setProviders([provider], {
+      default_models: {
+        chat: { provider_id: provider.id, model: "workspace-model" },
+      },
+    });
+    renderWithProviders(<ModelsPage />, {
+      initialEntries: ["/settings/models"],
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "workspace-model" }),
+    );
+    expect(
+      screen.getByTestId("manage-modal:custom-endpoint"),
+    ).toHaveTextContent("Research endpoint");
+  });
+
   it("shows the loading state while fetching", () => {
     providersMock.loading = true;
     renderWithProviders(<ModelsPage />, { initialEntries: ["/models"] });

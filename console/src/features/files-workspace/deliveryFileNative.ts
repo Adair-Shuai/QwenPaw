@@ -28,9 +28,12 @@ export interface DeliveryApplications {
   canOpenDefault: boolean;
   canChooseApplication: boolean;
   editorOnly?: boolean;
+  localMacFallback?: boolean;
+  lookupIncomplete?: boolean;
 }
 
 export interface DeliveryNativeOptions {
+  localMacFallback?: boolean;
   /** Check the originating scope/request after every asynchronous boundary. */
   isCurrent?: () => boolean;
 }
@@ -89,6 +92,16 @@ const applicationLists = new Map<
   }
 >();
 let cacheRuntime: unknown;
+
+function canQueryLocalMac() {
+  if (!isDesktopTauriRuntime() || !/Mac/i.test(navigator.platform))
+    return false;
+  const url = new URL(getApiUrl("/"), window.location.href);
+  return (
+    ["http:", "https:"].includes(url.protocol) &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  );
+}
 
 export function isDeliveryNativeAvailable(): boolean {
   if (isDesktopTauriRuntime()) return true;
@@ -156,10 +169,14 @@ export async function listDeliveryApplications(
   const runtime = requireRuntime();
   const name = fileName.replace(/\\/g, "/").split("/").pop() || "download";
   const suffix = name.match(/\.[^.]+$/)?.[0].toLowerCase();
+  const localMac = canQueryLocalMac() && !!scope;
+  const backend = getApiUrl("/");
+  const credential = getApiToken();
   const key = JSON.stringify([
     suffix ?? `name:${name.toLowerCase()}`,
-    getApiUrl("/"),
-    isDesktopTauriRuntime() ? undefined : scope,
+    backend,
+    isDesktopTauriRuntime() && !localMac ? undefined : scope,
+    localMac ? credential : undefined,
   ]);
   const cached = applicationLists.get(key);
   if (cached?.pending) return cached.pending;
@@ -178,6 +195,40 @@ export async function listDeliveryApplications(
   const listing = isDesktopTauriRuntime()
     ? invoke<DeliveryApplications>("list_delivery_file_applications", {
         fileName: name,
+      }).then(async (native) => {
+        // Older macOS hosts can open the default but cannot enumerate handlers.
+        if (
+          !localMac ||
+          !scope ||
+          native.editorOnly ||
+          native.canChooseApplication ||
+          !native.canOpenDefault ||
+          native.applications.length
+        )
+          return native;
+        if (
+          currentRuntime() !== runtime ||
+          getApiUrl("/") !== backend ||
+          getApiToken() !== credential
+        )
+          throw new DOMException(
+            "Application lookup is no longer current",
+            "AbortError",
+          );
+        try {
+          const local = await desktopRequest<DeliveryApplications>(
+            "applications",
+            scope,
+            undefined,
+            name,
+          );
+          if (local.canChooseApplication && local.applications.length)
+            return { ...local, localMacFallback: true };
+          if (!local.canOpenDefault) return local;
+        } catch {
+          // Keep the native default usable if the local service is unavailable.
+        }
+        return { ...native, lookupIncomplete: true };
       })
     : scope
     ? desktopRequest<DeliveryApplications>(
@@ -314,6 +365,7 @@ async function stageFile(
   request: DeliveryFileRequest,
   isCurrent: () => boolean,
   scope: SessionFilesScope,
+  native: boolean,
 ): Promise<StagedDeliveryFile> {
   assertCurrent(isCurrent);
   const response = await fetch(request.url, {
@@ -336,7 +388,7 @@ async function stageFile(
   const contentBase64 = base64Bytes(bytes);
   assertCurrent(isCurrent);
   const body = { fileName: request.fileName, contentBase64 };
-  const staged = isDesktopTauriRuntime()
+  const staged = native
     ? await invoke<StagedDeliveryFile>("stage_delivery_file", { request: body })
     : await desktopRequest<StagedDeliveryFile>("stage", scope, body);
   assertCurrent(isCurrent);
@@ -347,8 +399,9 @@ async function deliveryToken(
   request: DeliveryFileRequest,
   isCurrent: () => boolean,
   scope: SessionFilesScope,
+  native: boolean,
 ): Promise<StagedDeliveryFile> {
-  if (!request.cacheKey) return stageFile(request, isCurrent, scope);
+  if (!request.cacheKey) return stageFile(request, isCurrent, scope, native);
   const key = request.cacheKey;
   let entry = stagedFiles.get(key);
   if (entry?.value) return entry.value;
@@ -363,6 +416,7 @@ async function deliveryToken(
       request,
       () => [...shared.waiters].some((waiter) => waiter()),
       scope,
+      native,
     )
       .then((value) => {
         shared.value = value;
@@ -390,6 +444,9 @@ async function runFileAction(
   const runtime = requireRuntime();
   const credential = getApiToken();
   const backendUrl = getApiUrl("/");
+  if (options.localMacFallback && !canQueryLocalMac())
+    throw new Error("The local Mac application service is unavailable");
+  const native = isDesktopTauriRuntime() && !options.localMacFallback;
   const isCurrent = () =>
     isDeliveryNativeAvailable() &&
     currentRuntime() === runtime &&
@@ -399,10 +456,13 @@ async function runFileAction(
   assertCurrent(isCurrent);
   // Capture URL, scope, headers and identity synchronously before any await.
   const request = prepareDeliveryFileRequest(target, { ...scope });
-  const staged = await deliveryToken(request, isCurrent, scope);
+  // Tokens can only be consumed by the host that staged them.
+  if (request.cacheKey && !native)
+    request.cacheKey = `local:${request.cacheKey}`;
+  const staged = await deliveryToken(request, isCurrent, scope, native);
   assertCurrent(isCurrent);
   try {
-    if (isDesktopTauriRuntime()) {
+    if (native) {
       await invoke<void>(command, {
         token: staged.token,
         ...(command === "open_delivery_file" && applicationId

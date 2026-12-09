@@ -99,6 +99,7 @@ interface FilesWorkspaceProps {
   onActiveTargetChange?: (target: FileTarget | undefined) => void;
   onBrowseMemoryTag?: () => void;
   onOpenBrowser?: (tabPath: string) => void;
+  fileOpenAction?: ReactNode;
   headerActions?: ReactNode;
   footerActions?: ReactNode;
 }
@@ -150,6 +151,7 @@ export default function FilesWorkspace({
   onActiveTargetChange,
   onBrowseMemoryTag,
   onOpenBrowser,
+  fileOpenAction,
   headerActions,
   footerActions,
 }: FilesWorkspaceProps) {
@@ -1186,6 +1188,12 @@ export default function FilesWorkspace({
     </>
   );
   const activeDiff = diffsByAgent?.[scopeKey]?.[activeTabPath];
+  const revealFile = async (path: string) => {
+    const tab = tabsRef.current.find((item) => item.path === path);
+    const target = revealTargetFromEditorTab(tab, path);
+    if (target)
+      await revealWorkspacePath({ ...target, chatId, projectDirOverride });
+  };
 
   const fileEditor = (
     <TabbedEditor
@@ -1196,6 +1204,7 @@ export default function FilesWorkspace({
       emptyContent={emptyContent}
       hideTabBar={unifiedTabs}
       headerActions={headerActions}
+      fileOpenAction={fileOpenAction}
       headerLeading={(headerActions || unifiedTabs) && navigatorControls}
       activeTabPath={activeTabPath}
       scopeKey={scopeKey}
@@ -1213,16 +1222,7 @@ export default function FilesWorkspace({
       citationNavigation={
         citationNavigation?.scopeKey === scopeKey ? citationNavigation : null
       }
-      onRevealFile={async (path) => {
-        const tab = tabsRef.current.find((item) => item.path === path);
-        const target = revealTargetFromEditorTab(tab, path);
-        if (target)
-          await revealWorkspacePath({
-            ...target,
-            chatId,
-            projectDirOverride,
-          });
-      }}
+      onRevealFile={unifiedTabs ? undefined : revealFile}
       onMemoryTagClick={memoryTagsSupported ? showMemoryTag : undefined}
       onOpenFile={openTarget}
       onOpenHtmlInBrowser={onOpenBrowser ? openTarget : undefined}
@@ -1678,6 +1678,7 @@ export default function FilesWorkspace({
             preserveModel: true,
             activeTabPath: secondaryFile.path,
             hideTabBar: true,
+            fileOpenAction: undefined,
             headerLeading: undefined,
             headerActions: undefined,
             navigation: null,

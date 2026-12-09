@@ -1655,3 +1655,57 @@
     font-size: var(--app-font-secondary);
   }
 }
+
+:global([data-settings-page="agent-config"]) {
+  .llmRetryRow,
+  .numericGrid {
+    display: block;
+    border: 1px solid var(--settings-line);
+    border-radius: 9px;
+    > div {
+      margin: 0 !important;
+      padding: 10px 15px;
+      + div {
+        border-top: 1px solid var(--settings-hairline);
+      }
+    }
+    :global(.qwenpaw-form-item-row),
+    :global(.ant-form-item-row) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(95px, 180px);
+      align-items: center;
+      gap: 12px;
+      min-height: 33px;
+    }
+    :global(.qwenpaw-form-item-label),
+    :global(.ant-form-item-label) {
+      max-width: 100%;
+      padding: 0;
+      text-align: start;
+      white-space: normal;
+    }
+  }
+  .previewFold {
+    margin: 14px 0;
+  }
+  .previewFold summary {
+    cursor: pointer;
+    color: var(--settings-secondary);
+  }
+  @media (max-width: 520px) {
+    .llmRetryRow,
+    .numericGrid {
+      :global(.qwenpaw-form-item-row),
+      :global(.ant-form-item-row) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 5px;
+      }
+    }
+  }
+}
+
+.pageSummary {
+  margin: 5px 0 0;
+  color: var(--settings-secondary, var(--app-text-secondary));
+  font-size: var(--app-font-secondary);
+}

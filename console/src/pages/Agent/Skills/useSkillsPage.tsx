@@ -110,7 +110,7 @@ export function useSkillsPage() {
   const [selectedSkills, setSelectedSkills] = useState<Set<string>>(new Set());
   const [batchModeEnabled, setBatchModeEnabled] = useState(false);
   const selectionOwnerRef = useRef(selectedAgent || "default");
-  const [viewMode, setViewMode] = useState<"card" | "list">("card");
+  const [viewMode, setViewMode] = useState<"card" | "list">("list");
   const [filterOpen, setFilterOpen] = useState(false);
 
   // ── Channel options ─────────────────────────────────────────────────────

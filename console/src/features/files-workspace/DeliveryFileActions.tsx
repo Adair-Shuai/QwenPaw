@@ -268,7 +268,10 @@ export default function DeliveryFileActions({
       (isCurrent) =>
         reveal
           ? revealDeliveryFile(target, scope, { isCurrent })
-          : openDeliveryFile(target, scope, applicationId, { isCurrent }),
+          : openDeliveryFile(target, scope, applicationId, {
+              isCurrent,
+              ...(applications?.localMacFallback && { localMacFallback: true }),
+            }),
       reveal ? "delivery.revealFailed" : "delivery.openFailed",
     );
   };
@@ -339,7 +342,7 @@ export default function DeliveryFileActions({
       disabled: true,
       label: t("delivery.loadingApps"),
     });
-  if (listed?.failed) {
+  if (listed?.failed || applications?.lookupIncomplete) {
     appRows.push({
       key: "failed",
       disabled: true,

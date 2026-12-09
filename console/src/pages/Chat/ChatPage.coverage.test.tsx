@@ -3623,6 +3623,12 @@ describe("ChatPage coverage", () => {
 
       const draftKey = getDraftStorageKey("default", "test-session");
       localStorage.setItem(draftKey, "Still unsent");
+      let resolveModel!: (model: unknown) => void;
+      if (switchState === "pending") {
+        mockGetActiveModels.mockImplementationOnce(
+          () => new Promise((resolve) => { resolveModel = resolve; }),
+        );
+      }
       const admission = await capturedOptions!.sender.beforeSubmit({
         query: "Still unsent",
         session_id: "test-session",
@@ -3631,15 +3637,6 @@ describe("ChatPage coverage", () => {
         throw new Error("Expected submission context");
       expect(admission.proceed).toBe(true);
 
-      let resolveModel!: (model: unknown) => void;
-      if (switchState === "pending") {
-        mockGetActiveModels.mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              resolveModel = resolve;
-            }),
-        );
-      }
       const dispatch = () =>
         capturedOptions!.api.fetch({
           context: admission.context,
@@ -3739,6 +3736,74 @@ describe("ChatPage coverage", () => {
       capturedOptions!.api.fetch(transportData),
     ).resolves.toMatchObject({ ok: true });
     expect(localStorage.getItem(draftKey)).toBe("a different draft");
+  });
+
+  it("consumes the blank chat draft when the POST is accepted before its temporary session is resolved", async () => {
+    queueFeature.MESSAGE_QUEUE_ENABLED = false;
+    renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
+    await screen.findByTestId("chat-ui");
+    await act(async () => {});
+    const key = getDraftStorageKey("default");
+    const text = "first question";
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        value: text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      }),
+    );
+    await act(async () => {
+      const result = await capturedOptions!.sender.beforeSubmit({
+        query: text,
+      });
+      if (typeof result !== "object") throw new Error("Expected direct send");
+      await capturedOptions!.api.fetch({
+        context: result.context,
+        chatSessionId: "1730000000000",
+        input: [{ role: "user", content: text }],
+      });
+    });
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it("shows submission beside the sender and rejects the unchanged draft until the chat POST settles", async () => {
+    queueFeature.MESSAGE_QUEUE_ENABLED = false;
+    renderWithProviders(<ChatPage />, {
+      initialEntries: ["/chat/test-session"],
+    });
+    const ui = await screen.findByTestId("chat-ui");
+    await act(async () => {});
+    const input = { query: "请梳理一下先后顺序", session_id: "test-session" };
+    const result = await capturedOptions!.sender.beforeSubmit(input);
+    if (typeof result !== "object") throw new Error("Expected direct send");
+    let reject!: (error: Error) => void;
+    vi.mocked(fetch).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    let request!: Promise<Response>;
+    act(() => {
+      request = capturedOptions!.api.fetch({
+        context: result.context,
+        chatSessionId: input.session_id,
+        input: [{ role: "user", content: input.query }],
+      });
+    });
+    const status = await within(ui).findByText(i18n.t("chat.steer.submitting"));
+    expect(status).toHaveAttribute("role", "status");
+    await waitFor(() => expect(reject).toBeTypeOf("function"));
+    expect(await capturedOptions!.sender.beforeSubmit(input)).toBe(false);
+    await act(async () => {
+      reject(new Error("offline"));
+      await expect(request).rejects.toThrow("offline");
+    });
+    expect(status).not.toBeInTheDocument();
+    expect(await capturedOptions!.sender.beforeSubmit(input)).toMatchObject({
+      proceed: true,
+    });
   });
 
   it("freezes stored queues while idle submissions and attachments still work", async () => {

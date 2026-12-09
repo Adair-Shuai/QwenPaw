@@ -194,7 +194,10 @@ function HeartbeatPage() {
 
   return (
     <div className={styles.heartbeatPage}>
-      <PageHeader items={[{ title: t("heartbeat.title") }]} />
+      <PageHeader
+        items={[{ title: t("heartbeat.title") }]}
+        description={t("settingsCenter.descriptions.heartbeat")}
+      />
       <Form
         form={form}
         layout="vertical"

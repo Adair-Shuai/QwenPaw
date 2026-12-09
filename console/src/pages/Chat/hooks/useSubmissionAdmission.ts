@@ -44,8 +44,7 @@ export function useSubmissionAdmission() {
   );
 
   const begin = useCallback(
-    (visit: object, input: AdmissionInput): (() => void) | undefined => {
-      const key = inputKey(input);
+    (visit: object, key: string): (() => void) | undefined => {
       let claims = pending.current.get(visit);
       if (claims?.has(key)) return undefined;
       if (!claims) {
@@ -55,8 +54,8 @@ export function useSubmissionAdmission() {
       claims.add(key);
       return () => claims.delete(key);
     },
-    [inputKey],
+    [],
   );
 
-  return { begin, isPending };
+  return { begin, isPending, inputKey };
 }

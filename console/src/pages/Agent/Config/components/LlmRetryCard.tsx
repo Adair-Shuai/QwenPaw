@@ -7,9 +7,13 @@ import styles from "../index.module.less";
 
 interface LlmRetryCardProps {
   llmRetryEnabled?: boolean;
+  collapsePreview?: boolean;
 }
 
-export function LlmRetryCard({ llmRetryEnabled = true }: LlmRetryCardProps) {
+export function LlmRetryCard({
+  llmRetryEnabled = true,
+  collapsePreview = false,
+}: LlmRetryCardProps) {
   const { t } = useTranslation();
   const form = Form.useFormInstance();
 
@@ -24,7 +28,7 @@ export function LlmRetryCard({ llmRetryEnabled = true }: LlmRetryCardProps) {
         <Switch />
       </SettingsField>
 
-      <RetryTimeline enabled={llmRetryEnabled} />
+      {!collapsePreview && <RetryTimeline enabled={llmRetryEnabled} />}
       <div className={styles.llmRetryRow}>
         <SettingsField
           label={t("agentConfig.llmMaxRetries")}
@@ -116,6 +120,12 @@ export function LlmRetryCard({ llmRetryEnabled = true }: LlmRetryCardProps) {
           />
         </SettingsField>
       </div>
+      {collapsePreview && (
+        <details className={styles.previewFold}>
+          <summary>{t("runtimeDesign.retryPreview")}</summary>
+          <RetryTimeline enabled={llmRetryEnabled} />
+        </details>
+      )}
     </Card>
   );
 }

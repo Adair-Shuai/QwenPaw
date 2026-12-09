@@ -1179,3 +1179,53 @@
     }
   }
 }
+
+:global([data-settings-page="mcp"]) {
+  .mcpGrid,
+  .providerGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    border: 1px solid var(--settings-line);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+  .mcpGrid > :not(:first-child),
+  .providerCard + .providerCard {
+    border-top: 1px solid var(--settings-hairline);
+  }
+  .providerCard {
+    padding: 12px 16px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .sectionIcon {
+    display: none;
+  }
+  .serviceCount {
+    color: var(--settings-secondary);
+    background: var(--settings-subtle);
+  }
+}
+
+.settingsMetadata {
+  display: none;
+}
+:global([data-settings-page="mcp"]) .settingsMetadata {
+  display: inline;
+}
+
+:global([data-settings-center] [data-settings-page="mcp"]) {
+  .embeddedTitle {
+    font-size: clamp(24px, 2vw, 30px);
+    color: var(--settings-ink);
+    letter-spacing: -0.035em;
+  }
+  .embeddedHeader,
+  .collectionToolbar {
+    margin-inline: 0;
+  }
+  .mcpSections {
+    padding-inline: 0;
+  }
+}

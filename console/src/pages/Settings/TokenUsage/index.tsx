@@ -229,7 +229,7 @@ function TokenUsagePage() {
     <div className={styles.container}>
       {pageHeader}
 
-      <div className={styles.content}>
+      <div data-settings-body className={styles.content}>
         <div className={styles.toolbar}>
           <Segmented
             value={chartView}

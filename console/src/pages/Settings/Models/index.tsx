@@ -1,6 +1,7 @@
 import { Cascade } from "@/components/interaction/Cascade";
 import { IconButton } from "@/components/interaction/IconButton";
 import { motion, useReducedMotion } from "motion/react";
+import { ConfiguredModelsTable } from "./ConfiguredModelsTable";
 import { GlobalModelDefaults } from "./GlobalModelDefaults";
 import {
   useCallback,
@@ -304,16 +305,55 @@ function ModelsPage() {
         cloudAvailableGroups.length > 0
       : localConfigured.length > 0 || localAvailable.length > 0;
 
+  const AvailableSection = isSettingsEntry ? "details" : "div";
+  const AvailableHeading = isSettingsEntry ? "summary" : "div";
+  const addProviderButton = (
+    <Button
+      type="primary"
+      icon={<Plus size={16} strokeWidth={1.5} />}
+      onClick={() => setAddProviderOpen(true)}
+      className={styles.addProviderBtn}
+    >
+      {t("models.addProvider")}
+    </Button>
+  );
+
+  const providerDetails = (
+    provider: ProviderInfo,
+    name: string,
+    card: React.ReactNode,
+    modelCount: number,
+  ) =>
+    isSettingsEntry ? (
+      <details className={styles.providerDetails}>
+        <summary>
+          <ProviderIcon providerId={provider.id} size={20} decorative />
+          <strong>{name}</strong>
+          <span>{t("models.modelsCount", { count: modelCount })}</span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </summary>
+        {card}
+      </details>
+    ) : (
+      card
+    );
+
   const renderProviderCards = (list: ProviderInfo[]) =>
     list.map((provider, index) => (
       <Cascade key={provider.id} index={index} animate={!searchQuery}>
-        <ProviderCard
-          provider={provider}
-          activeModels={activeModels}
-          onSaved={refreshProvidersSilently}
-          onOpenConfig={handleOpenConfig}
-          onOpenModels={handleOpenModels}
-        />
+        {providerDetails(
+          provider,
+          provider.name,
+          <ProviderCard
+            provider={provider}
+            activeModels={activeModels}
+            onSaved={refreshProvidersSilently}
+            onOpenConfig={handleOpenConfig}
+            onOpenModels={handleOpenModels}
+          />,
+          provider.model_count ??
+            provider.models.length + provider.extra_models.length,
+        )}
       </Cascade>
     ));
 
@@ -335,10 +375,19 @@ function ModelsPage() {
       ) : (
         <>
           {/* ---- LLM Section (top) ---- */}
-          <PageHeader
-            className={isSettingsEntry ? styles.pageHeader : undefined}
-            current={t("models.llmTitle")}
-          />
+          {isSettingsEntry ? (
+            <header data-page-header className={styles.pageHeader}>
+              <div>
+                <h1>{t("models.llmTitle")}</h1>
+                <p className={styles.pageSummary}>
+                  {t("models.providersDescription")}
+                </p>
+              </div>
+              {addProviderButton}
+            </header>
+          ) : (
+            <PageHeader current={t("models.llmTitle")} />
+          )}
           {/* ---- Scrollable Content ---- */}
           <div className={styles.content}>
             {warning && (
@@ -354,6 +403,7 @@ function ModelsPage() {
               />
             )}
             <GlobalModelDefaults
+              settingsView={isSettingsEntry}
               activeModels={activeModels}
               providers={providers}
               onSaved={refreshProvidersSilently}
@@ -361,10 +411,16 @@ function ModelsPage() {
             {/* ---- Providers Section ---- */}
             <div className={styles.providersBlock}>
               <div className={styles.sectionHeaderRow}>
-                <PageHeader
-                  current={t("models.providersTitle")}
-                  className={styles.providersPageHeader}
-                />
+                {isSettingsEntry ? (
+                  <h2 className={styles.providersPageHeader}>
+                    {t("models.providersTitle")}
+                  </h2>
+                ) : (
+                  <PageHeader
+                    current={t("models.providersTitle")}
+                    className={styles.providersPageHeader}
+                  />
+                )}
                 <div className={styles.headerRight}>
                   {/* ---- Search ---- */}
                   <div className={styles.searchRow}>
@@ -388,14 +444,7 @@ function ModelsPage() {
                       className={styles.searchBtn}
                     />
                   </div>
-                  <Button
-                    type="primary"
-                    icon={<Plus size={16} strokeWidth={1.5} />}
-                    onClick={() => setAddProviderOpen(true)}
-                    className={styles.addProviderBtn}
-                  >
-                    {t("models.addProvider")}
-                  </Button>
+                  {!isSettingsEntry && addProviderButton}
                 </div>
               </div>
 
@@ -456,11 +505,16 @@ function ModelsPage() {
                   {/* Cloud Configured */}
                   <div className={styles.panelSection}>
                     <div className={styles.panelTitle}>
-                      <span className={styles.panelDotGreen} />
+                      {!isSettingsEntry && (
+                        <span className={styles.panelDotGreen} />
+                      )}
                       {t("models.configuredGroup")}
                       <span className={styles.panelCount}>
-                        {configuredCloudProviderCount}{" "}
-                        {t("models.configuredOnline")}
+                        {isSettingsEntry
+                          ? `(${configuredCloudProviderCount})`
+                          : `${configuredCloudProviderCount} ${t(
+                              "models.configuredOnline",
+                            )}`}
                       </span>
                     </div>
 
@@ -468,13 +522,25 @@ function ModelsPage() {
                     cloudConfiguredUngrouped.length > 0 ? (
                       <div className={styles.providerCards}>
                         {cloudConfiguredGrouped.map((group) => (
-                          <ProviderGroupCard
-                            key={group.groupKey}
-                            group={group}
-                            onSaved={refreshProvidersSilently}
-                            onOpenConfig={handleOpenConfig}
-                            onOpenModels={handleOpenModels}
-                          />
+                          <div key={group.groupKey}>
+                            {providerDetails(
+                              group.providers[0],
+                              group.groupName,
+                              <ProviderGroupCard
+                                group={group}
+                                onSaved={refreshProvidersSilently}
+                                onOpenConfig={handleOpenConfig}
+                                onOpenModels={handleOpenModels}
+                              />,
+                              group.providers.reduce(
+                                (total, p) =>
+                                  total +
+                                  (p.model_count ??
+                                    p.models.length + p.extra_models.length),
+                                0,
+                              ),
+                            )}
+                          </div>
                         ))}
                         {renderProviderCards(cloudConfiguredUngrouped)}
                       </div>
@@ -496,14 +562,19 @@ function ModelsPage() {
 
                   {/* Cloud Available */}
                   {cloudAvailableGroups.length > 0 && (
-                    <div
+                    <AvailableSection
+                      open={
+                        isSettingsEntry
+                          ? hasSearchQuery || !configuredCloudProviderCount
+                          : undefined
+                      }
                       id="available-providers"
                       className={styles.panelSectionDashed}
                     >
-                      <div className={styles.panelTitle}>
+                      <AvailableHeading className={styles.panelTitle}>
                         <span className={styles.panelDotGray} />
                         {t("models.availableGroup")}
-                      </div>
+                      </AvailableHeading>
                       <div className={styles.availableGrid}>
                         {cloudAvailableGroups.map((g) => (
                           <motion.button
@@ -549,7 +620,7 @@ function ModelsPage() {
                           </motion.button>
                         ))}
                       </div>
-                    </div>
+                    </AvailableSection>
                   )}
                 </>
               ) : (
@@ -569,11 +640,18 @@ function ModelsPage() {
 
                   {/* Local Available */}
                   {localAvailable.length > 0 && (
-                    <div className={styles.panelSectionDashed}>
-                      <div className={styles.panelTitle}>
+                    <AvailableSection
+                      open={
+                        isSettingsEntry
+                          ? hasSearchQuery || !localConfigured.length
+                          : undefined
+                      }
+                      className={styles.panelSectionDashed}
+                    >
+                      <AvailableHeading className={styles.panelTitle}>
                         <span className={styles.panelDotGray} />
                         {t("models.availableGroup")}
-                      </div>
+                      </AvailableHeading>
                       <div className={styles.availableGrid}>
                         {localAvailable.map((provider) => (
                           <motion.button
@@ -610,11 +688,18 @@ function ModelsPage() {
                           </motion.button>
                         ))}
                       </div>
-                    </div>
+                    </AvailableSection>
                   )}
                 </>
               )}
             </div>
+            {isSettingsEntry && (
+              <ConfiguredModelsTable
+                providers={providers}
+                activeModels={activeModels}
+                onManage={handleOpenModels}
+              />
+            )}
             <CustomProviderModal
               open={addProviderOpen}
               onClose={() => setAddProviderOpen(false)}

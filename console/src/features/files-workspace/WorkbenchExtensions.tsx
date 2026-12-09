@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useState,
   type ComponentType,
+  type ReactNode,
 } from "react";
 import {
   Blocks,
@@ -65,6 +66,7 @@ export interface WorkbenchPanelContext {
   onReviewStateChange?: (state: { offset: number; turnId: string }) => void;
   terminalTarget?: { id: string; nonce: string };
   browserStartContent?: WorkbenchBrowserStartContent;
+  browserFileAction?: ReactNode;
   browserSession?: BrowserSession;
   onBrowserSessionChange?: (session: BrowserSession) => void;
   onRequestsChange?: (requests: InteractionRequest[]) => void;

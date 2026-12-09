@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
@@ -15,10 +17,23 @@ type Props = {
   adapter: ReturnType<typeof createSdkSessionAdapter>;
   sessionId?: string;
   pending?: boolean;
+  submitting?: boolean;
   error?: unknown;
   onRetry?: () => void;
   children: ReactNode;
 };
+
+const SubmittingContext = createContext(false);
+
+export function ComposerSubmissionStatus() {
+  const submitting = useContext(SubmittingContext);
+  const { t } = useTranslation();
+  return submitting ? (
+    <span className={styles.composerStatus} role="status">
+      {t("chat.steer.submitting")}
+    </span>
+  ) : null;
+}
 
 function useSessionReady({ adapter, sessionId, pending, error }: Props) {
   useSyncExternalStore(adapter.subscribe, adapter.getSnapshot);
@@ -30,6 +45,10 @@ export function ChatSessionTransition(props: Props) {
   const intent = useSessionSwitchStore((state) => state.intent);
   const sessionReady = useSessionReady(props);
   const ready = !intent && sessionReady;
+  const submitting =
+    ready &&
+    (props.submitting ||
+      ((!props.sessionId || props.sessionId === "new") && props.adapter.isCreating()));
   const failed =
     intent?.phase !== "preloading" &&
     (!!props.error || props.adapter.hasFailed(props.sessionId));
@@ -47,7 +66,9 @@ export function ChatSessionTransition(props: Props) {
   return (
     <div className={styles.container} aria-busy={!ready && !failed}>
       <div ref={surface} className={styles.surface}>
-        {props.children}
+        <SubmittingContext.Provider value={Boolean(submitting)}>
+          {props.children}
+        </SubmittingContext.Provider>
       </div>
       {!ready && (
         <div

@@ -85,7 +85,7 @@ function NetworkPage() {
     <div className={styles.networkPage}>
       <PageHeader parent={t("network.parent")} current={t("network.title")} />
 
-      <div className={styles.content}>
+      <div data-settings-body className={styles.content}>
         <Alert
           type="info"
           showIcon

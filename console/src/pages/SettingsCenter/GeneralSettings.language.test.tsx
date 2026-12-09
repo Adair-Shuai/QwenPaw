@@ -1,4 +1,5 @@
 import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/test/common_setup";
@@ -42,6 +43,90 @@ describe("GeneralSettings language persistence", () => {
     expect(container.querySelectorAll(".ant-segmented-vertical")).toHaveLength(
       3,
     );
+  });
+
+  it("opens the legacy notification link and preserves return navigation on tab changes", () => {
+    function LocationDetails() {
+      const { search, state } = useLocation();
+      return (
+        <output data-testid="location">
+          {search} {state?.settingsReturnTo}
+        </output>
+      );
+    }
+    renderWithProviders(
+      <>
+        <GeneralSettings />
+        <LocationDetails />
+      </>,
+      {
+        initialEntries: [
+          {
+            pathname: "/settings/general",
+            search: "?section=notifications&from=inbox",
+            state: { settingsReturnTo: "/inbox" },
+          },
+        ],
+      },
+    );
+    expect(
+      screen.getByRole("tab", { name: "systemNotifications.heading" }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByRole("heading", { name: "systemNotifications.heading" }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("tab", { name: "settingsCenter.desktopApplication" }),
+    );
+    expect(
+      screen.getByRole("tabpanel", {
+        name: "settingsCenter.desktopApplication",
+      }),
+    ).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "?section=desktop&from=inbox /inbox",
+    );
+  });
+
+  it("reflects stored message width and font size in the mounted reading preview", () => {
+    localStorage.removeItem("qwenpaw_chat_wide_mode");
+    renderWithProviders(<GeneralSettings />);
+    const preview = screen.getByRole("complementary", {
+      name: "settingsCenter.effectPreview",
+    });
+    expect(preview.querySelector("[data-wide]")).toHaveAttribute(
+      "data-wide",
+      "false",
+    );
+    fireEvent.click(screen.getByText("settingsCenter.contentWidthWide"));
+    expect(preview.querySelector("[data-wide]")).toHaveAttribute(
+      "data-wide",
+      "true",
+    );
+    expect(localStorage.getItem("qwenpaw_chat_wide_mode")).toBe("true");
+    const font = screen.getByRole("spinbutton", {
+      name: "settingsCenter.uiFontSize",
+    });
+    fireEvent.change(font, { target: { value: "17" } });
+    fireEvent.blur(font);
+    expect(preview).toHaveTextContent("17 px");
+    fireEvent.click(screen.getByText("settingsCenter.contentWidthStandard"));
+    fireEvent.click(screen.getByRole("radio", { name: "nav.tools" }));
+    fireEvent.click(
+      screen.getByRole("radio", { name: "settingsCenter.toolDisplayRaw" }),
+    );
+    expect(
+      JSON.parse(preview.querySelector("pre")!.textContent!),
+    ).toMatchObject({
+      toolDisplayMode: "raw-input-output",
+    });
+    expect(localStorage.getItem("qwenpaw_tool_display_mode")).toBe(
+      "raw-input-output",
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "settingsCenter.toolDisplayCurrent" }),
+    );
+    expect(preview.querySelector("pre")).not.toBeInTheDocument();
   });
 
   it("names the language selector from its visible heading", () => {

@@ -539,6 +539,70 @@ describe("native action scope changes", () => {
 });
 
 describe("delivery application association cache", () => {
+  const legacyMac = {
+    applications: [],
+    canOpenDefault: true,
+    canChooseApplication: false,
+  };
+
+  it("uses local Mac associations for a default-only host and keeps native and local tokens separate", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    try {
+      nativeInvoke.mockResolvedValueOnce(legacyMac);
+      mocks.api.mockResolvedValueOnce(applications);
+      const list = await listDeliveryApplications("report.csv", true, scope);
+      expect(list).toEqual({ ...applications, localMacFallback: true });
+      await revealDeliveryFile(target(), scope);
+      mocks.api
+        .mockResolvedValueOnce({ token: "mac-local" })
+        .mockResolvedValueOnce({ ok: true });
+      await openDeliveryFile(target(), scope, list.applications[0].id, {
+        localMacFallback: list.localMacFallback,
+      });
+      expect(mocks.api).toHaveBeenLastCalledWith(
+        expect.stringContaining("/desktop/action?session_id=session-a"),
+        expect.objectContaining({
+          body: JSON.stringify({
+            token: "mac-local",
+            action: "open",
+            applicationId: "sheet-app",
+          }),
+        }),
+      );
+      await revealDeliveryFile(target(), scope);
+      expect(calls("reveal_delivery_file")[1][1]).toEqual({
+        token: "opaque-1",
+      });
+      expect(calls("open_delivery_file")).toHaveLength(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("retains the native default after a failed local lookup and never queries a remote Mac backend", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    try {
+      nativeInvoke.mockResolvedValue(legacyMac);
+      mocks.api.mockRejectedValueOnce(new Error("service unavailable"));
+      expect(await listDeliveryApplications("report.md", true, scope)).toEqual({
+        ...legacyMac,
+        lookupIncomplete: true,
+      });
+      mocks.api.mockResolvedValueOnce(applications);
+      expect(
+        (await listDeliveryApplications("report.md", true, scope))
+          .localMacFallback,
+      ).toBe(true);
+      setRuntimeApiBaseUrl("https://remote.example");
+      expect(await listDeliveryApplications("report.md", true, scope)).toEqual(
+        legacyMac,
+      );
+      expect(mocks.api).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("merges enumeration and caches by case insensitive suffix", async () => {
     const listing = deferred<typeof applications>();
     nativeInvoke.mockReturnValueOnce(listing.promise);

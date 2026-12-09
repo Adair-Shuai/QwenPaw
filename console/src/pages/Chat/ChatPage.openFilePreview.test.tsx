@@ -23,6 +23,8 @@ import { useFilesSurfaceStore } from "@/stores/filesSurfaceStore";
 import { chatExtensions } from "@/plugins/registry/chatExtensions";
 import { toolCallsApi } from "@/api/modules/toolCalls";
 import { workspaceApi } from "@/api/modules/workspace";
+import { projectDirectoryApi } from "@/api/modules/projectDirectory";
+import { chatProjectDirectoryApi } from "@/api/modules/chatProjectDirectory";
 import { setPendingProjectDirectory } from "@/features/project-directory/pendingProjectDirectory";
 import sessionApi from "./sessionApi";
 import {
@@ -78,9 +80,7 @@ vi.mock("./components/ChatSessionInitializer", () => ({
 vi.mock("./components/ChatSessionDrawer", () => ({ default: () => null }));
 vi.mock("./components/ChatHeaderTitle", () => ({ default: () => null }));
 vi.mock("./ModelSelector", () => ({ default: () => null }));
-vi.mock("../../features/files-workspace/FilesDrawer", () => ({
-  default: () => null,
-}));
+vi.mock("../../monacoSetup", () => ({}));
 vi.mock("../../components/Workspace", () => ({
   WorkspacePanel: () => null,
 }));
@@ -211,20 +211,6 @@ vi.mock("@/api/modules/agent", () => ({
   TranscriptionError: class TranscriptionError extends Error {},
 }));
 
-vi.mock("antd", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("antd")>();
-  return {
-    ...actual,
-    Modal: ({
-      open,
-      children,
-    }: {
-      open: boolean;
-      children: React.ReactNode;
-    }) => (open ? <div data-testid="modal">{children}</div> : null),
-  };
-});
-
 vi.mock("@/api/config", () => ({
   getApiUrl: vi.fn((p: string) => `/api${p}`),
   getApiToken: vi.fn(() => ""),
@@ -307,6 +293,25 @@ vi.mock("./OptionsPanel/defaultConfig", () => ({
 }));
 
 import ChatPage from "./index";
+
+beforeEach(() => {
+  vi.spyOn(workspaceApi, "listFiles").mockResolvedValue([]);
+  vi.spyOn(workspaceApi, "getSystemPromptFiles").mockResolvedValue([]);
+  vi.spyOn(projectDirectoryApi, "get").mockResolvedValue({
+    name: "default",
+    path: "/workspace/default",
+    is_workspace_default: true,
+  });
+  vi.spyOn(chatProjectDirectoryApi, "get").mockResolvedValue({
+    project_dir: "/workspace/default",
+    agent_project_dir: "/workspace/default",
+    source: "agent",
+    exists: true,
+  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("ChatPage message Markdown action", () => {
   beforeEach(() => {
@@ -438,6 +443,7 @@ describe("ChatPage message Markdown action", () => {
   });
 
   it("UGSci workspace: the real header opens, expands and closes the current session panel", async () => {
+    await import("../../features/files-workspace/FilesWorkspace");
     renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
     const open = await screen.findByRole("button", {
       name: /^(打开工作区|Open Workspace|files.openWorkspace)$/i,
@@ -447,7 +453,7 @@ describe("ChatPage message Markdown action", () => {
         name: /^(终端|Terminal|terminal.title)$/i,
       }),
     ).not.toBeInTheDocument();
-    expect(open.querySelector(".lucide-panel-right-open")).toBeInTheDocument();
+    expect(open.querySelector(".lucide-panel-right")).toBeInTheDocument();
     fireEvent.click(open);
     expect(
       useFilesSurfaceStore.getState().sessionDrawers["session:default:new"],
@@ -455,9 +461,11 @@ describe("ChatPage message Markdown action", () => {
     const opened =
       useFilesSurfaceStore.getState().sessionDrawers["session:default:new"];
     expect(opened.kind !== "closed" && opened.trigger === open).toBe(true);
+    expect(open).toBeVisible();
+    expect(open).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(
-      screen.getByRole("button", {
-        name: /^(关闭工作区|Close Workspace|files.closeWorkspace)$/i,
+      await screen.findByRole("button", {
+        name: /^(收起工作区|Collapse workspace|files.collapseWorkspace)$/i,
       }),
     );
     expect(
@@ -469,8 +477,8 @@ describe("ChatPage message Markdown action", () => {
       useFilesSurfaceStore.getState().sessionDrawers["session:default:new"],
     ).toMatchObject({ kind: "preview", target });
     fireEvent.click(
-      screen.getByRole("button", {
-        name: /^(打开工作区|Open Workspace|files.openWorkspace)$/i,
+      await screen.findByRole("button", {
+        name: /^(展开工作区|Expand Workspace|files.expandWorkspace)$/i,
       }),
     );
     expect(

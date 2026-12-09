@@ -14,6 +14,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Dock from "./TerminalDock";
 import ChatActionGroup from "../../pages/Chat/components/ChatActionGroup";
+import WorkspaceToggle from "../files-workspace/WorkspaceToggle";
 import { message } from "antd";
 
 function TerminalDock(
@@ -26,8 +27,8 @@ function TerminalDock(
         terminalEnabled
         onToggleTerminal={() => setOpen(!open)}
         terminalOpen={open}
-        onToggleWorkspace={() => {}}
       />
+      <WorkspaceToggle open={false} onToggle={() => {}} />
       <Dock {...props} open={open} setOpen={setOpen} />
     </>
   );
@@ -181,7 +182,12 @@ describe("conversation terminal dock", () => {
     info.mockRestore();
   });
   it("hides the terminal launcher when access is unavailable", () => {
-    render(<ChatActionGroup onToggleWorkspace={() => {}} />);
+    render(
+      <>
+        <ChatActionGroup />
+        <WorkspaceToggle open={false} onToggle={() => {}} />
+      </>,
+    );
     expect(
       screen.queryByRole("button", { name: "Terminal" }),
     ).not.toBeInTheDocument();

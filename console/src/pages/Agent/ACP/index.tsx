@@ -629,12 +629,11 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
   const headerActions =
     !waitingForCurrentAgent && !loadError ? (
       <div className={stylesACP.headerActions}>
-        <Button
-          disabled={waitingForCurrentAgent || !!loadError}
-          onClick={handleNodeSettingsClick}
-        >
-          {t("acp.nodeSettings")}
-        </Button>
+        {embedded && (
+          <Button onClick={handleNodeSettingsClick}>
+            {t("acp.nodeSettings")}
+          </Button>
+        )}
         <Button
           disabled={waitingForCurrentAgent || !!loadError}
           type="primary"
@@ -667,15 +666,24 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
         <PageHeader
           className={stylesACP.pageHeader}
           current={t("acp.title")}
-          center={filterControls}
-          extra={headerActions}
+          description={t("acp.description")}
         />
       )}
       <div
+        data-settings-body={embedded ? undefined : true}
         className={`${styles.channelsContainer} ${
           embedded ? stylesACP.embeddedContainer : ""
         }`}
       >
+        {!embedded && (
+          <>
+            <div className={stylesACP.sectionHeading}>
+              <h2>{t("acp.clientList")}</h2>
+              {headerActions}
+            </div>
+            {filterControls}
+          </>
+        )}
         {waitingForCurrentAgent ? (
           <div className={styles.loading} role="status">
             <span className={styles.loadingText}>{t("acp.loading")}</span>
@@ -689,8 +697,16 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
           </div>
         ) : (
           <div
-            className={`${styles.channelsGrid} ${stylesACP.channelsGridMobile}`}
+            className={`${styles.channelsGrid} ${stylesACP.channelsGridMobile} ${!embedded ? stylesACP.clientList : ""}`}
+            data-acp-list={embedded ? undefined : true}
           >
+            {!embedded && cards.length > 0 && (
+              <div className={stylesACP.columnLabels} aria-hidden="true">
+                <span>{t("acp.agentKey")}</span>
+                <span>{t("acp.command")}</span>
+                <span>{t("common.actions")}</span>
+              </div>
+            )}
             {!cards.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
             {cards.map(({ key, config }, index) => (
               <Cascade key={key} index={index}>
@@ -726,6 +742,18 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
               </Cascade>
             ))}
           </div>
+        )}
+        {!embedded && !waitingForCurrentAgent && !loadError && (
+          <section className={stylesACP.runtimeSection}>
+            <h2>Node.js</h2>
+            <div className={stylesACP.runtimeRow}>
+              <span>{t("acp.configuredNodePath")}</span>
+              <code>{loadedConfig?.node_path || t("acp.notSet")}</code>
+              <Button onClick={handleNodeSettingsClick}>
+                {t("acp.nodeSettings")}
+              </Button>
+            </div>
+          </section>
         )}
       </div>
       <ACPDrawer

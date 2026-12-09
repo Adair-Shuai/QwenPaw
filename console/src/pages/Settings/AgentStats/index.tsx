@@ -351,7 +351,7 @@ function AgentStatsPage() {
   return (
     <div className={styles.page}>
       <PageHeader current={t("agentStats.title")} />
-      <div className={styles.content}>
+      <div data-settings-body className={styles.content}>
         {error && !data ? (
           <div className={styles.error}>
             <p>{error}</p>

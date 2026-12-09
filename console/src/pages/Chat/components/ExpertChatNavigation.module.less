@@ -689,9 +689,6 @@ details[open] > .historyDisclosure::before {
   align-items: center;
   border-radius: 8px;
 }
-.headerButtonLabel {
-  margin-inline-start: 2px;
-}
 .memberCount {
   display: inline-flex;
   align-items: center;
@@ -972,13 +969,10 @@ details[open] > .historyDisclosure::before {
     display: none;
   }
   .headerButton.headerButton {
-    width: 36px;
+    min-width: 36px;
     height: 36px;
     padding-inline: 0;
     justify-content: center;
-  }
-  .headerButton .headerButtonLabel {
-    display: none;
   }
   .memberGrid {
     grid-template-columns: minmax(0, 1fr);

@@ -18,7 +18,13 @@ import styles from "./index.module.less";
 
 const { Header: AntHeader } = Layout;
 
-export default function Header({ showBrand = false }: { showBrand?: boolean }) {
+export default function Header({
+  showBrand = false,
+  inline = false,
+}: {
+  showBrand?: boolean;
+  inline?: boolean;
+}) {
   const { pathname } = useLocation();
   const { t, i18n } = useTranslation();
   const { setThemeMode } = useTheme();
@@ -61,11 +67,16 @@ export default function Header({ showBrand = false }: { showBrand?: boolean }) {
     },
   ];
 
+  const Container = inline ? "div" : AntHeader;
   return (
-    <AntHeader
-      className={`${styles.header} ${
-        showBrand ? styles.headerWithBrand : styles.headerPluginOnly
-      }`}
+    <Container
+      className={
+        inline
+          ? styles.settingsToolbar
+          : `${styles.header} ${
+              showBrand ? styles.headerWithBrand : styles.headerPluginOnly
+            }`
+      }
     >
       <div className={styles.headerPluginLeft}>
         {showBrand && <AppBrand />}
@@ -96,6 +107,6 @@ export default function Header({ showBrand = false }: { showBrand?: boolean }) {
           </>
         )}
       </div>
-    </AntHeader>
+    </Container>
   );
 }

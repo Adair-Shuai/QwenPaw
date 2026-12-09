@@ -1,0 +1,75 @@
+/* Registered extension pages own their layout. These rules style core panes. */
+[data-settings-center] [data-settings-page][data-core-settings="true"] {
+  [data-settings-body] {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 0;
+    padding-top: 0;
+  }
+
+  :is(.ant-card, .qwenpaw-card) {
+    border-color: var(--settings-line);
+    border-radius: var(--app-radius);
+    background: var(--settings-paper);
+    box-shadow: none;
+  }
+
+  :is(.ant-card-head, .qwenpaw-card-head) {
+    min-height: 44px;
+    padding-inline: 16px;
+    border-bottom-color: var(--settings-hairline);
+  }
+
+  :is(.ant-card-body, .qwenpaw-card-body) {
+    padding: 14px 16px;
+  }
+
+  :is(.ant-card-head-title, .qwenpaw-card-head-title) {
+    white-space: normal;
+    line-height: 1.45;
+    font-size: calc(15px * var(--app-font-scale));
+    font-weight: 600;
+  }
+
+  :is(.ant-alert-info, .qwenpaw-alert-info) {
+    color: var(--settings-secondary);
+    background: var(--settings-subtle);
+    border-color: var(--settings-hairline);
+    border-radius: var(--app-radius);
+  }
+
+  :is(.ant-btn, .qwenpaw-btn) {
+    border-radius: min(7px, var(--app-radius));
+  }
+
+  :is(.ant-table-wrapper, .qwenpaw-table-wrapper) {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  :is(.ant-table, .qwenpaw-table) {
+    background: var(--settings-paper);
+    color: var(--settings-ink);
+  }
+
+  :is(.ant-table-thead, .qwenpaw-table-thead) > tr > th {
+    padding-block: 9px;
+    font-size: var(--app-font-secondary);
+    background: var(--settings-subtle);
+    color: var(--settings-secondary);
+    border-bottom-color: var(--settings-line);
+    font-weight: 550;
+  }
+
+  :is(.ant-table-tbody, .qwenpaw-table-tbody) > tr > td {
+    padding-block: 12px;
+    border-bottom-color: var(--settings-hairline);
+  }
+
+  @media (max-width: 768px) {
+    :is(.ant-table-content, .qwenpaw-table-content) {
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+    }
+  }
+}

@@ -192,6 +192,7 @@ export default function SessionProjectDirectory({
   const [pendingPath, setPendingPath] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const [syncAsAgentDefault, setSyncAsAgentDefault] = useState(false);
   const syncAsAgentDefaultRef = useRef(false);
   const updateSyncAsAgentDefault = useCallback((next: boolean) => {
@@ -297,19 +298,30 @@ export default function SessionProjectDirectory({
     ],
   );
 
+  const refreshDirectoryView = useCallback((preserveEdits = false) => {
+    const loading = refresh(preserveEdits);
+    const seq = refreshSeq.current;
+    setReadError(null);
+    void loading.catch((error: unknown) => {
+      if (seq === refreshSeq.current) {
+        setReadError(error instanceof Error ? error.message : String(error));
+      }
+    });
+  }, [refresh]);
+
   useEffect(() => {
     const sequence = refreshSeq;
     const unsubscribe = listenForProjectDirectoryChanges(
       (changedScopeKey, options) => {
-        if (changedScopeKey === scopeKey) void refresh(options.preserveTabs);
+        if (changedScopeKey === scopeKey) refreshDirectoryView(options.preserveTabs);
       },
     );
-    void refresh();
+    refreshDirectoryView();
     return () => {
       unsubscribe();
       sequence.current++;
     };
-  }, [refresh, scopeKey]);
+  }, [refreshDirectoryView, scopeKey]);
 
   useEffect(() => {
     updateSyncAsAgentDefault(false);
@@ -832,6 +844,14 @@ export default function SessionProjectDirectory({
         isListScope ? styles.panelWithList : ""
       }`.trim()}
     >
+      {readError && (
+        <div role="alert" className={styles.listError}>
+          {readError}
+          <Button size="small" onClick={() => refreshDirectoryView(true)}>
+            {t("common.retry")}
+          </Button>
+        </div>
+      )}
       {inline && multiAgentDefault ? (
         <div className={styles.inlineHeading}>
           <strong className={styles.inlineHint}>

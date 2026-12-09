@@ -1,4 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Grid } from "antd";
 import { useContext, type ComponentType } from "react";
@@ -107,6 +113,39 @@ describe("SettingsCenter", () => {
       focusItemIds: DEFAULT_FOCUS_ITEM_IDS,
       hiddenPluginItemIds: [],
     });
+  });
+
+  it("focuses settings search from the keyboard and opens the first matching field", async () => {
+    registry.routes = [
+      {
+        id: "core.models",
+        path: "/models",
+        Component: () => <div>Model settings</div>,
+      },
+      { id: "core.agent-config", path: "/agent-config", Component: () => null },
+    ];
+    renderWithProviders(<SettingsCenter />, {
+      initialEntries: ["/settings/agent-config"],
+    });
+    const header = within(screen.getByRole("banner"));
+    expect(header.getByRole("combobox", { name: "Select Agent" })).toBeInTheDocument();
+    expect(header.getByText("qwenpaw target")).toBeVisible();
+    const search = screen.getByPlaceholderText("Search settings");
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(search).toHaveFocus();
+    await userEvent.keyboard("Max Input Length{Enter}");
+    await waitFor(() =>
+      expect(screen.getByRole("main")).toHaveAttribute(
+        "data-settings-page",
+        "models",
+      ),
+    );
+    expect(screen.getByText("Model settings")).toBeVisible();
+    expect(header.queryByRole("combobox")).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: "Select Agent" }),
+    ).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose an item");
   });
 
   it("opens model configuration when searching the legacy maximum-input-length name", async () => {
@@ -349,7 +388,7 @@ describe("SettingsCenter", () => {
     });
 
     const appearance = screen
-      .getByRole("heading", { name: "Appearance & language" })
+      .getByRole("heading", { name: "Appearance" })
       .closest("section");
     const messageDisplay = screen
       .getByRole("heading", { name: "Message display" })
@@ -359,13 +398,6 @@ describe("SettingsCenter", () => {
     await waitFor(() =>
       expect(within(messageDisplay!).getByText("Message width")).toBeVisible(),
     );
-    expect(within(appearance!).getByText("Desktop Mode")).toBeVisible();
-    expect(
-      within(appearance!).getByRole("button", { name: "Open" }),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("heading", { name: "Desktop app" }),
-    ).not.toBeInTheDocument();
     const thinkingDisplay = within(messageDisplay!).getByText("Show thinking");
     const toolDisplay = within(messageDisplay!).getByText("Tool display");
     expect(
@@ -382,6 +414,10 @@ describe("SettingsCenter", () => {
     await userEvent.click(standard);
 
     expect(localStorage.getItem("qwenpaw_chat_wide_mode")).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Desktop app" }));
+    const desktop = screen.getByRole("tabpanel", { name: "Desktop app" });
+    expect(within(desktop).getByRole("button", { name: "Open" })).toBeVisible();
+    expect(within(desktop).queryByRole("combobox")).not.toBeInTheDocument();
   });
 
   it("offers color palettes without font controls", async () => {
@@ -438,9 +474,15 @@ describe("SettingsCenter", () => {
     });
     expect(thinkingSwitch).toBeChecked();
     await userEvent.click(thinkingSwitch);
-    await userEvent.click(screen.getByText("Raw parameters"));
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Tool display" }),
+    );
+    await userEvent.click(await screen.findByText("Raw parameters"));
 
-    await userEvent.click(screen.getByText("Collapse process"));
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Assistant message collapse" }),
+    );
+    await userEvent.click(await screen.findByText("Collapse process"));
 
     expect(localStorage.getItem("qwenpaw_tool_display_mode")).toBe(
       "raw-input-output",
@@ -494,7 +536,9 @@ describe("SettingsCenter", () => {
         "/settings/general",
       );
     });
-    expect(screen.getByRole("heading", { name: "General" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "General settings" }),
+    ).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Back to app" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/files");
@@ -513,7 +557,9 @@ describe("SettingsCenter", () => {
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/settings/plugin-account",
     );
-    expect(screen.queryByRole("heading", { name: "General" })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "General settings" }),
+    ).toBeNull();
 
     registry.pluginLoading = false;
     view.rerender(
@@ -568,19 +614,22 @@ describe("SettingsCenter", () => {
       screen.queryByRole("heading", { name: "Settings" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to app" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "General" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "General settings" }),
+    ).toBeVisible();
     await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "Appearance & language" }),
-      ).toBeVisible(),
+      expect(screen.getByRole("heading", { name: "Appearance" })).toBeVisible(),
     );
     expect(screen.getByText("Language")).toBeVisible();
-    await waitFor(() => expect(screen.getByText("Theme")).toBeVisible());
+    expect(screen.getByRole("group", { name: "Theme" })).toBeVisible();
     expect(screen.getByText("Message width")).toBeVisible();
     expect(screen.queryByText("Sidebar content")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Sidebar" }),
     ).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("tab", { name: "Chat and sidebar" }),
+    );
     expect(
       screen.getByRole("heading", { name: "Sidebar", level: 3 }),
     ).toBeVisible();
@@ -704,6 +753,9 @@ describe("SettingsCenter", () => {
     await userEvent.clear(search);
 
     await userEvent.click(screen.getByRole("button", { name: "General" }));
+    await userEvent.click(
+      screen.getByRole("tab", { name: "Chat and sidebar" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
 
     await waitFor(() =>
@@ -1005,6 +1057,9 @@ describe("SettingsCenter", () => {
       },
     );
 
+    await userEvent.click(
+      screen.getByRole("tab", { name: "Chat and sidebar" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
     await userEvent.click(
       screen.getByRole("button", { name: "Remove Example extension" }),
@@ -1048,6 +1103,9 @@ describe("SettingsCenter", () => {
     expect(
       screen.queryByRole("heading", { level: 3, name: "Global settings" }),
     ).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("tab", { name: "Chat and sidebar" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
     await waitFor(() =>
       expect(
@@ -1157,6 +1215,9 @@ describe("SettingsCenter", () => {
       },
     );
 
+    await userEvent.click(
+      screen.getByRole("tab", { name: "Chat and sidebar" }),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
     await userEvent.click(screen.getByRole("button", { name: "Add Security" }));
     await userEvent.click(

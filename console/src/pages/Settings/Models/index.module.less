@@ -3193,3 +3193,204 @@
     padding-inline: 8px;
   }
 }
+
+.pageSummary {
+  margin: 5px 0 0;
+  color: var(--settings-secondary, var(--app-text-secondary));
+  font-size: var(--app-font-secondary);
+}
+
+.defaults,
+.modelCatalog {
+  min-width: 0;
+  margin: 0 24px 24px;
+  h2 {
+    margin: 0 0 10px;
+    font-size: var(--app-font-subtitle);
+  }
+}
+.defaults
+  :is(:global(.ant-descriptions-view), :global(.qwenpaw-descriptions-view)),
+.settingsEntry .providerCards,
+.settingsEntry .availableGrid {
+  border: 1px solid var(--settings-line, var(--app-border));
+  border-radius: 9px;
+}
+.defaults {
+  :is(
+      :global(.ant-descriptions-header),
+      :global(.qwenpaw-descriptions-header)
+    ) {
+    margin-bottom: 10px;
+  }
+  :is(
+      :global(.ant-descriptions-item-container),
+      :global(.qwenpaw-descriptions-item-container)
+    ) {
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  :is(
+      :global(.ant-descriptions-item-content),
+      :global(.qwenpaw-descriptions-item-content)
+    ) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  :is(:global(.ant-descriptions-row), :global(.qwenpaw-descriptions-row)) > td {
+    padding: 14px 15px;
+  }
+  :is(:global(.ant-descriptions-row), :global(.qwenpaw-descriptions-row))
+    + tr
+    > td {
+    border-top: 1px solid var(--settings-hairline);
+  }
+}
+.settingsEntry {
+  .panelSection,
+  .panelSectionDashed {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+  }
+  .providerCards,
+  .availableGrid {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow: hidden;
+  }
+  .providerCards > :not(:first-child),
+  .availableItem + .availableItem {
+    border-top: 1px solid var(--settings-hairline, var(--app-border-subtle));
+  }
+  .availableItem {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    min-height: 46px;
+    padding: 9px 14px;
+    background: transparent;
+  }
+  .availableItem:hover {
+    background: var(--settings-subtle, var(--app-fill-faint));
+  }
+  .availableItemAction {
+    margin-left: auto;
+  }
+  .defaults,
+  .modelCatalog {
+    max-width: 100%;
+  }
+}
+.providerDetails summary {
+  list-style: none;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  cursor: pointer;
+  padding: 9px 14px;
+  &:hover {
+    background: var(--settings-subtle, var(--app-fill-faint));
+  }
+  &:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: -3px;
+  }
+  &::-webkit-details-marker {
+    display: none;
+  }
+  strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  > span:not(:first-child) {
+    margin-inline-start: auto;
+    color: var(--settings-secondary, var(--app-text-secondary));
+  }
+}
+.providerDetails[open] summary > svg:last-child {
+  transform: rotate(90deg);
+}
+.modelLink {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+  padding: 4px;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.modelLink:hover {
+  text-decoration: underline;
+}
+@media (max-width: 700px) {
+  .defaults,
+  .modelCatalog {
+    margin-inline: 16px;
+  }
+}
+
+:global([data-settings-center]) .settingsEntry {
+  > .pageHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 0 20px;
+    background: transparent;
+    border: 0;
+    h1 {
+      margin: 0;
+      font-size: clamp(24px, calc(30px * var(--app-font-scale)), 44px);
+      line-height: 1.24;
+      font-weight: 650;
+      letter-spacing: -0.035em;
+    }
+  }
+  .defaults
+    :is(
+      :global(.ant-descriptions-item-label),
+      :global(.qwenpaw-descriptions-item-label)
+    ) {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .sectionHeaderRow {
+    padding-inline: 0;
+  }
+  .providersPageHeader {
+    margin: 0;
+    padding: 0;
+    font-size: var(--app-font-subtitle);
+  }
+  .panelCount {
+    margin-inline-start: 0;
+    color: var(--settings-secondary);
+  }
+  .headerRight {
+    padding: 0;
+  }
+  .defaults,
+  .modelCatalog,
+  .panelSection,
+  .panelSectionDashed,
+  .tabsNav,
+  .searchEmpty {
+    margin-inline: 0;
+  }
+  .panelSectionDashed > summary {
+    list-style-position: inside;
+    cursor: pointer;
+    padding-block: 7px;
+    display: list-item;
+    .panelDotGray {
+      display: none;
+    }
+  }
+}

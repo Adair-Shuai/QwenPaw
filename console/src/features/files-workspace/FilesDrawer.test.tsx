@@ -17,14 +17,13 @@ import FilesDrawer from "./FilesDrawer";
 import ChatFilesLayout from "../../pages/Chat/components/ChatFilesLayout";
 import chatStyles from "../../pages/Chat/index.module.less";
 import workbenchStyles from "./WorkbenchTabs.module.less";
-import ChatActionGroup from "../../pages/Chat/components/ChatActionGroup";
 import { documentPreviewLoaders } from "../../components/Workspace/renderers/documentPreviewLoaders";
 import { useFilesSurfaceStore } from "../../stores/filesSurfaceStore";
 import { filesWorkspaceScopeKey } from "./filesWorkspaceScope";
 import { notifyProjectDirectoryChanged } from "../project-directory/projectDirectoryChangeEvent";
 import { useWorkbenchTabsStore } from "./workbenchTabsStore";
 import i18n from "../../i18n";
-import { CLOSED_FILES_DRAWER, filesDrawerReducer, headerWorkspaceToggleEvent } from "./filesDrawerState";
+import { filesDrawerReducer } from "./filesDrawerState";
 import { workspaceApi } from "../../api/modules/workspace";
 import { agentsApi } from "../../api/modules/agents";
 import type { FileTarget } from "./types";
@@ -201,14 +200,6 @@ describe("FilesDrawer", () => {
     const Transcript = vi.fn(() => <textarea aria-label="Message draft" />);
     renderWithProviders(
       <ChatFilesLayout scope={scope} scopeKey={scopeKey} transitioning={false} dispatch={dispatch}>
-        <ChatActionGroup
-          workspaceLabel="Files"
-          workspaceScopeKey={scopeKey}
-          onToggleWorkspace={(trigger) => {
-            const drawer = useFilesSurfaceStore.getState().sessionDrawers[scopeKey] ?? CLOSED_FILES_DRAWER;
-            dispatch(headerWorkspaceToggleEvent(drawer, trigger));
-          }}
-        />
         <Transcript />
       </ChatFilesLayout>,
     );
@@ -221,6 +212,9 @@ describe("FilesDrawer", () => {
     await screen.findByTestId("file-navigator", {}, { timeout: 12_000 });
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("region", { name: i18n.t("workbench.tabs.workspace") }),
+    ).toBeNull();
     expect(screen.getByRole("textbox", { name: "Message draft" })).toBe(draft);
     expect(draft).toHaveValue("keep my draft");
     expect(Transcript).toHaveBeenCalledTimes(renders);
@@ -265,6 +259,7 @@ describe("FilesDrawer", () => {
       let rootWidth = 1300;
       vi.spyOn(root, "clientWidth", "get").mockImplementation(() => rootWidth);
       vi.spyOn(chat, "offsetLeft", "get").mockReturnValue(200);
+      act(() => observed.get(root)!());
       act(() => dispatch({ type: "OPEN_WORKSPACE", trigger: null }));
       const drawer = screen.getByRole("region", {
         name: i18n.t("workbench.tabs.workspace"),
@@ -336,17 +331,16 @@ describe("FilesDrawer", () => {
     const drawer = screen.getByRole("region", {
       name: i18n.t("workbench.tabs.workspace"),
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: i18n.t("files.maximizeWorkspace") }),
-    );
-    expect(drawer.className).toContain("drawerMaximized");
-    fireEvent.click(
-      screen.getByRole("button", { name: i18n.t("files.restoreWorkspace") }),
-    );
-    expect(drawer.className).not.toContain("drawerMaximized");
-    const close = screen.getByRole("button", { name: i18n.t("common.close") });
-    expect(close.closest('[class*="tabBar"]')).not.toBeNull();
-    fireEvent.click(close);
+    const bar = drawer.querySelector<HTMLElement>("[data-workbench-tabbar]")!;
+    const collapse = within(bar).getByRole("button", {
+      name: i18n.t("files.collapseWorkspace"),
+    });
+    const buttons = bar.querySelectorAll("button");
+    expect(buttons[buttons.length - 1]).toBe(collapse);
+    expect(
+      within(bar).queryByRole("button", { name: i18n.t("common.close") }),
+    ).toBeNull();
+    fireEvent.click(collapse);
     expect(dispatch).toHaveBeenCalledWith({ type: "CLOSE" });
   });
 
@@ -472,7 +466,9 @@ describe("FilesDrawer", () => {
         await user.keyboard("{Escape}");
       } else {
         await user.click(
-          screen.getByRole("button", { name: /^(common.close|Close|关闭)$/ }),
+          screen.getByRole("button", {
+            name: i18n.t("files.collapseWorkspace"),
+          }),
         );
       }
 
@@ -509,8 +505,9 @@ describe("FilesDrawer", () => {
       { name: /selected.txt/ },
       { timeout: 10000 },
     );
+    fireEvent.click(await screen.findByRole("button", { name: i18n.t("delivery.fileMenu") }));
     fireEvent.click(
-      await screen.findByRole("button", {
+      await screen.findByRole("menuitem", {
         name: /backToPreview|返回预览|Back to Preview/i,
       }),
     );
@@ -1005,7 +1002,7 @@ describe("FilesDrawer", () => {
         />,
       );
       fireEvent.click(
-        screen.getByRole("button", { name: /^(Close|关闭|common.close)$/i }),
+        screen.getByRole("button", { name: i18n.t("files.collapseWorkspace") }),
       );
       await waitFor(() => expect(trigger).toHaveFocus());
       expect(dispatch).toHaveBeenCalledWith({ type: "CLOSE" });
@@ -1150,6 +1147,11 @@ describe("FilesDrawer", () => {
       "aria-selected",
       "true",
     );
+    expect(
+      screen.queryByRole("button", {
+        name: i18n.t("workspace.revealInFileManager"),
+      }),
+    ).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: i18n.t("delivery.fileMenu") }),
     );
@@ -3007,7 +3009,9 @@ it("docks a floating archived preview without duplicating its tab and restores t
   expect(drawer).toHaveAttribute("data-presentation", "docked");
   expect(screen.getAllByRole("tab", { name: /report.txt/ })).toHaveLength(1);
   expect(screen.getByTestId("monaco-editor")).toHaveValue("archived before");
-  fireEvent.click(screen.getByRole("button", { name: i18n.t("common.close") }));
+  fireEvent.click(
+    screen.getByRole("button", { name: i18n.t("files.collapseWorkspace") }),
+  );
   await waitFor(() => expect(origin).toHaveFocus());
 });
 
@@ -3029,9 +3033,9 @@ describe("workbench header application choices", () => {
     });
   });
 
-  function header(container: HTMLElement) {
+  function openActions(container: HTMLElement) {
     const element = container.querySelector<HTMLElement>(
-      "[data-workbench-tabbar] [data-workbench-file-actions]",
+      '[data-file-toolbar] [data-workbench-file-actions="open"]',
     );
     expect(element).not.toBeNull();
     return within(element!);
@@ -3094,7 +3098,7 @@ describe("workbench header application choices", () => {
       expect(screen.getByTestId("monaco-editor")).toHaveValue("after"),
     );
     fireEvent.click(
-      await header(view.container).findByRole("button", {
+      await openActions(view.container).findByRole("button", {
         name: /System Viewer.*report.csv/,
       }),
     );
@@ -3121,7 +3125,9 @@ describe("workbench header application choices", () => {
     await waitFor(() =>
       expect(screen.getByTestId("monaco-editor")).toHaveValue("before"),
     );
-    const more = header(view.container).getByRole("button", {
+    const more = within(
+      view.container.querySelector<HTMLElement>("[data-workbench-tabbar]")!,
+    ).getByRole("button", {
       name: i18n.t("delivery.fileMenu"),
     });
     fireEvent.click(more);
@@ -3144,7 +3150,7 @@ describe("workbench header application choices", () => {
     );
     expect(more).toHaveFocus();
     fireEvent.click(
-      await header(view.container).findByRole("button", {
+      await openActions(view.container).findByRole("button", {
         name: `${i18n.t("delivery.openWith")} report.csv`,
       }),
     );
@@ -3163,7 +3169,7 @@ describe("workbench header application choices", () => {
       expect.any(Object),
     );
     expect(
-      header(view.container).getByRole("button", {
+      openActions(view.container).getByRole("button", {
         name: /System Viewer.*report.csv/,
       }),
     ).toBeVisible();
@@ -3184,7 +3190,7 @@ describe("workbench header application choices", () => {
     );
     await waitFor(() => expect(current()).toBe(false));
     fireEvent.click(
-      await header(view.container).findByRole("button", {
+      await openActions(view.container).findByRole("button", {
         name: /System Viewer.*report.csv/,
       }),
     );
@@ -3245,7 +3251,9 @@ describe("workbench header application choices", () => {
     const drawer = screen.getByRole("region", {
       name: i18n.t("workbench.tabs.workspace"),
     });
-    const more = header(view.container).getByRole("button", {
+    const more = within(
+      view.container.querySelector<HTMLElement>("[data-workbench-tabbar]")!,
+    ).getByRole("button", {
       name: i18n.t("delivery.fileMenu"),
     });
     async function choose(action: string) {
@@ -3272,7 +3280,7 @@ describe("workbench header application choices", () => {
     expect(screen.getAllByRole("tab", { name: /notes.md/ })).toHaveLength(1);
     expect(workspaceApi.saveFileContent).not.toHaveBeenCalled();
     fireEvent.click(
-      screen.getByRole("button", { name: i18n.t("common.close") }),
+      screen.getByRole("button", { name: i18n.t("files.collapseWorkspace") }),
     );
     await waitFor(() => expect(origin).toHaveFocus());
   });
@@ -3303,7 +3311,7 @@ describe("workbench header application choices", () => {
     const editor = await screen.findByTestId("monaco-editor");
     fireEvent.change(editor, { target: { value: "unsaved preview content" } });
     fireEvent.click(
-      await header(view.container).findByRole("button", {
+      await openActions(view.container).findByRole("button", {
         name: /System Viewer.*notes.md/,
       }),
     );
@@ -3358,7 +3366,7 @@ describe("workbench header application choices", () => {
         expect(screen.getByTestId("monaco-editor")).toHaveValue(content),
       );
       fireEvent.click(
-        await header(view.container).findByRole("button", {
+        await openActions(view.container).findByRole("button", {
           name: /System Viewer.*notes.md/,
         }),
       );
@@ -3420,7 +3428,7 @@ describe("workbench header application choices", () => {
     );
     await waitFor(() => expect(finishLoad).toBeTypeOf("function"));
     expect(
-      header(view.container).getByRole("button", {
+      openActions(view.container).getByRole("button", {
         name: `${i18n.t("delivery.open")} notes.md`,
       }),
     ).toBeDisabled();
@@ -3431,7 +3439,7 @@ describe("workbench header application choices", () => {
         "restored memory",
       ),
     );
-    const open = await header(view.container).findByRole("button", {
+    const open = await openActions(view.container).findByRole("button", {
       name: /System Viewer.*notes.md/,
     });
     expect(open).toBeEnabled();
@@ -3476,7 +3484,7 @@ describe("workbench header application choices", () => {
     );
     await screen.findByTestId("monaco-editor");
     fireEvent.click(
-      await header(view.container).findByRole("button", {
+      await openActions(view.container).findByRole("button", {
         name: /System Viewer.*generated-notes.md/,
       }),
     );

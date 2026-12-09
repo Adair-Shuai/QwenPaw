@@ -4,6 +4,7 @@ import { ApiError } from "../../../api/request";
 import { createSdkSessionAdapter } from "../sdkSessionAdapter";
 import {
   ChatSessionTransition,
+  ComposerSubmissionStatus,
   ReadyChatWelcome,
 } from "./ChatSessionTransition";
 
@@ -54,6 +55,32 @@ function draftAdapter() {
     createSession: async () => [],
   });
 }
+
+it("keeps the composer visible and reports submission while the first chat is allocated", async () => {
+  let reject!: (error: Error) => void;
+  const adapter = createSdkSessionAdapter({
+    ...draftAdapter().api,
+    createSession: () => new Promise((_, fail) => { reject = fail; }),
+  });
+  render(
+    <ChatSessionTransition adapter={adapter}>
+      <textarea aria-label="Draft" defaultValue="My question" />
+      <ComposerSubmissionStatus />
+    </ChatSessionTransition>,
+  );
+  let result!: Promise<unknown>;
+  act(() => {
+    result = adapter.api.createSession({}).catch(() => undefined);
+  });
+  expect(screen.getByRole("status")).toHaveTextContent("chat.steer.submitting");
+  expect(screen.getByRole("textbox")).toHaveValue("My question");
+  await act(async () => {
+    reject(new Error("Offline"));
+    await result;
+  });
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("textbox")).toHaveValue("My question");
+});
 
 it("keeps the SDK mounted and inert while route ownership is pending", () => {
   const adapter = draftAdapter();

@@ -43,6 +43,7 @@
     "proxyUrlPlaceholder": "http://127.0.0.1:7890"
   },
   "common": {
+    "install": "インストール",
     "save": "保存",
     "reset": "リセット",
     "cancel": "キャンセル",
@@ -1250,6 +1251,12 @@
     "remote": "リモート",
     "invalidJson": "MCP サーバーを少なくとも 1 つ含む有効な JSON を入力してください。",
     "plugin": {
+      "loading": "MCP プラグインの状態を確認中",
+      "not_installed": "サーバーを管理するには MCP プラグインをインストールしてください",
+      "disabled": "MCP プラグインは無効です",
+      "active": "MCP 管理サービスを利用できません",
+      "inactive": "MCP プラグインは起動していません",
+      "failed": "MCP プラグインを読み込めませんでした",
       "version": "MCP プラグインのバージョン: {{version}}",
       "updateAvailable": "MCP プラグイン {{version}} を利用できます",
       "update": "プラグインを更新",
@@ -2553,6 +2560,7 @@
     "loadFailed": "ファイルを読み込めませんでした。現在のエージェントワークスペースのメイン作業ディレクトリにファイルがあることを確認してください。",
     "previewUnavailable": "プレビューできません。メタデータの表示とダウンロードは利用できます。",
     "mentionInChat": "チャットで参照",
+    "collapseWorkspace": "ワークスペースを折りたたむ",
     "expandWorkspace": "ワークスペースを展開",
     "openWorkspace": "ワークスペースを開く",
     "closeWorkspace": "ワークスペースを閉じる"
@@ -3421,6 +3429,15 @@
     }
   },
   "settingsCenter": {
+    "localPreferences": "ローカル設定",
+    "directoryTitle": "設定センター",
+    "generalTitle": "一般設定",
+    "generalDescription": "ワークスペースの外観、チャット表示、サイドバー、デスクトップの動作を管理します。",
+    "appearance": "外観",
+    "languageRegion": "言語と地域",
+    "effectPreview": "プレビュー",
+    "previewPrompt": "現在の表示設定を確認",
+    "previewResponse": "文字サイズ、テーマの配色、会話の幅を確認できます。",
     "chatAndSidebar": "チャットとサイドバー",
     "chatNavigation": "チャットナビゲーション",
     "classicLayout": "クラシック表示",
@@ -4675,6 +4692,8 @@
     "localWhisperDependency_missing": "見つかりません"
   },
   "acp": {
+    "clientList": "ACP クライアント",
+    "configuredNodePath": "設定済みの Node パス",
     "title": "ACP プロトコル連携",
     "loading": "ACP 設定を読み込み中...",
     "loadError": "ACP 設定を読み込めませんでした。",

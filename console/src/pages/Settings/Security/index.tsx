@@ -1,3 +1,4 @@
+import { useMatch } from "react-router-dom";
 import InlineHelp from "@/components/InlineHelp";
 import { Button, Tabs } from "@agentscope-ai/design";
 import { useTranslation } from "react-i18next";
@@ -14,6 +15,7 @@ import { PageHeader } from "@/components/PageHeader";
 import styles from "./index.module.less";
 
 function SecurityPage() {
+  const settingsView = !!useMatch("/settings/*");
   const { t } = useTranslation();
 
   const {
@@ -91,7 +93,14 @@ function SecurityPage() {
 
   return (
     <div className={styles.securityPage}>
-      <PageHeader current={t("security.security")} />
+      <PageHeader
+        current={t("security.security")}
+        subRow={
+          settingsView ? (
+            <p className={styles.pageSummary}>{t("security.description")}</p>
+          ) : undefined
+        }
+      />
 
       <div className={styles.content}>
         <Tabs

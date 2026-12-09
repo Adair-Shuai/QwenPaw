@@ -6,8 +6,8 @@ import styles from "./RuntimeWorkbench.module.less";
 
 const groups = [
   { id: "workspace", keys: ["reactAgent"] },
-  { id: "execution", keys: ["agentLoop", "toolExecutionLevel"] },
   { id: "recovery", keys: ["llmRetry", "llmRateLimiter"] },
+  { id: "execution", keys: ["agentLoop", "toolExecutionLevel"] },
   { id: "context", keys: ["lightContext"] },
   { id: "memory", keys: ["remeLightMemory", "embeddingModel"] },
 ];
