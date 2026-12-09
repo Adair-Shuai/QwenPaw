@@ -126,6 +126,9 @@ function VoiceTranscriptionPage() {
                   setProviderType(value);
                   schedule();
                 }}
+                deepSeekAvailable={availableProviders.some(
+                  (item) => item.id === "deepseek",
+                )}
                 isLocalWhisper={isLocalWhisper}
                 onInstall={() => void installLocalWhisper()}
                 onEnable={() => void enableLocalWhisper()}

@@ -25,13 +25,14 @@ from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, AsyncIterator, Literal
+from typing import Annotated, Any, AsyncIterator, Literal
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from fastapi import (
     APIRouter,
     Body,
     File,
+    Form,
     HTTPException,
     Query,
     Request,
@@ -2981,7 +2982,7 @@ async def put_audio_mode(
     summary="Get transcription provider type",
     description=(
         "Get the transcription provider type. "
-        'Values: "disabled", "whisper_api", "local_whisper".'
+        'Values: "disabled", "whisper_api", "deepseek_asr", "local_whisper".'
     ),
 )
 async def get_transcription_provider_type() -> dict:
@@ -3018,7 +3019,7 @@ async def put_transcription_provider_type(
     provider_type = (str(raw) if raw is not None else "").strip().lower()
     from ...plugins.registry import PluginRegistry
 
-    valid = {"disabled", "whisper_api", "local_whisper"}
+    valid = {"disabled", "whisper_api", "deepseek_asr", "local_whisper"}
     valid.update(PluginRegistry().get_transcription_backends())
     if provider_type not in valid:
         raise HTTPException(
@@ -3161,12 +3162,13 @@ async def put_transcription_model(
     summary="Transcribe audio to text",
     description=(
         "Transcribe an uploaded audio file "
-        "using the configured Whisper provider. "
+        "using the configured transcription provider. "
         "Returns the transcribed text."
     ),
 )
 async def post_transcribe_audio(
     file: UploadFile = File(..., description="Audio file to transcribe"),
+    expected_provider: Annotated[str | None, Form()] = None,
 ) -> dict:
     """Transcribe uploaded audio file using configured Whisper provider."""
     from ...agents.utils.audio_transcription import transcribe_audio
@@ -3174,6 +3176,14 @@ async def post_transcribe_audio(
     # Check transcription is enabled
     config = load_config()
     provider_type = config.agents.transcription_provider_type
+    if expected_provider and expected_provider != provider_type:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "ASR_PROVIDER_CHANGED",
+                "message": "The selected transcription provider has changed.",
+            },
+        )
     if provider_type == "disabled":
         raise HTTPException(
             status_code=400,
@@ -3240,6 +3250,19 @@ async def post_transcribe_audio(
         tmp_path = tmp.name
 
     try:
+        if provider_type == "deepseek_asr":
+            from ...agents.utils.deepseek_asr import (
+                DeepSeekASRError,
+                transcribe_deepseek_audio,
+            )
+
+            try:
+                return {"text": await transcribe_deepseek_audio(tmp_path)}
+            except DeepSeekASRError as exc:
+                raise HTTPException(
+                    status_code=exc.status,
+                    detail={"code": exc.code, "message": str(exc)},
+                ) from exc
         text = await transcribe_audio(tmp_path)
         if text is None:
             raise HTTPException(

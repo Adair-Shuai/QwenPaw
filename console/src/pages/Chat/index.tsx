@@ -2902,19 +2902,29 @@ export default function ChatPage() {
 
   const chatMessagesAreaRef = useRef<HTMLDivElement>(null);
   const speechButtonRef = useRef<WhisperSpeechButtonRef>(null);
-  const [whisperEnabled, setWhisperEnabled] = useState(false);
-  const [whisperChecked, setWhisperChecked] = useState(false);
-
-  // Check if Whisper transcription is configured
+  const [voiceProvider, setVoiceProvider] = useState<string | null>(null);
   useEffect(() => {
-    agentApi
-      .getTranscriptionProviderType()
-      .then((res) => {
-        setWhisperEnabled(res.transcription_provider_type !== "disabled");
-      })
-      .catch(() => setWhisperEnabled(false))
-      .finally(() => setWhisperChecked(true));
-  }, []);
+    let generation = 0;
+    const refresh = () => {
+      const request = ++generation;
+      agentApi
+        .getTranscriptionProviderType()
+        .then(({ transcription_provider_type }) => {
+          if (generation === request)
+            setVoiceProvider(transcription_provider_type);
+        })
+        .catch(() => {
+          if (generation === request) setVoiceProvider("disabled");
+        });
+    };
+    setVoiceProvider(null);
+    refresh();
+    window.addEventListener("voice-provider-changed", refresh);
+    return () => {
+      generation++;
+      window.removeEventListener("voice-provider-changed", refresh);
+    };
+  }, [selectedAgent]);
 
   const handleSpeechTranscription = useCallback((text: string) => {
     const textarea = chatMessagesAreaRef.current?.querySelector<HTMLTextAreaElement>(
@@ -6205,15 +6215,17 @@ export default function ChatPage() {
                 disabled={expertInputPending || isSessionTransition}
               />
             )}
-            {whisperEnabled ? (
+            {voiceProvider && voiceProvider !== "disabled" ? (
               <span data-composer-voice>
                 <WhisperSpeechButton
+                  key={JSON.stringify([queueKey, voiceProvider])}
+                  provider={voiceProvider}
                   ref={speechButtonRef}
                   onTranscription={handleSpeechTranscription}
                 />
               </span>
             ) : (
-              whisperChecked && (
+              voiceProvider === "disabled" && (
                 <BrowserSpeechButton
                   key={queueKey}
                   ref={speechButtonRef}
@@ -6762,8 +6774,7 @@ export default function ChatPage() {
     beginAdmission,
     queueSessionId,
     onFileCardClick,
-    whisperChecked,
-    whisperEnabled,
+    voiceProvider,
     handleSpeechTranscription,
     isWideMode,
     hasQueueItems,

@@ -3,6 +3,7 @@
 
 Transcribes audio files to text using either:
 - An OpenAI-compatible ``/v1/audio/transcriptions`` endpoint (Whisper API), or
+- The DeepSeek ASR tool, or
 - The locally installed ``openai-whisper`` Python library (Local Whisper).
 
 Transcription is only attempted when explicitly enabled via the
@@ -254,6 +255,14 @@ async def transcribe_audio(file_path: str) -> Optional[str]:
         return None
     if provider_type == "local_whisper":
         return await _transcribe_local_whisper(file_path)
+    if provider_type == "deepseek_asr":
+        from .deepseek_asr import DeepSeekASRError, transcribe_deepseek_audio
+
+        try:
+            return await transcribe_deepseek_audio(file_path)
+        except DeepSeekASRError as exc:
+            logger.warning("DeepSeek ASR failed: %s", exc.code)
+            return None
     if provider_type == "whisper_api":
         return await _transcribe_whisper_api(file_path)
 

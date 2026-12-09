@@ -48,7 +48,12 @@ export type TranscriptionErrorCode =
   | "TRANSCRIPTION_DISABLED"
   | "TRANSCRIPTION_UNAVAILABLE"
   | "FILE_TOO_LARGE"
-  | "UNSUPPORTED_FILE_TYPE";
+  | "UNSUPPORTED_FILE_TYPE"
+  | "ASR_CREDENTIALS"
+  | "ASR_BALANCE"
+  | "ASR_FORMAT"
+  | "ASR_UNAVAILABLE"
+  | "ASR_PROVIDER_CHANGED";
 
 export class TranscriptionError extends Error {
   status: number;
@@ -174,9 +179,13 @@ export const agentApi = {
       body: JSON.stringify({ enabled: true }),
     }),
 
-  transcribeAudio: async (file: File | Blob): Promise<{ text: string }> => {
+  transcribeAudio: async (
+    file: File | Blob,
+    provider?: string,
+  ): Promise<{ text: string }> => {
     const formData = new FormData();
     formData.append("file", file);
+    if (provider) formData.append("expected_provider", provider);
     const response = await fetch(getApiUrl("/workspace/transcribe"), {
       method: "POST",
       headers: buildAuthHeaders(),

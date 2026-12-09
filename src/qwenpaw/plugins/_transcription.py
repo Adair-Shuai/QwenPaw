@@ -91,7 +91,7 @@ def register(context, spec):
         raise SDKError("Expected a TranscriptionSpec")
     if (
         not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", spec.id)
-        or spec.id in {"disabled", "whisper_api"}
+        or spec.id in {"disabled", "whisper_api", "deepseek_asr"}
         or not callable(spec.transcribe)
         or not callable(spec.status)
     ):

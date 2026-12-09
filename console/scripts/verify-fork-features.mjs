@@ -1011,6 +1011,9 @@ requireCases("src/pages/Chat/components/BrowserSpeechButton.test.tsx", [
 requireCases("src/pages/Inbox/index.test.tsx", [
   "shows the compact file approval with both experts and submits the exact inbox request",
 ]);
+requireCases("src/pages/Settings/VoiceTranscription/index.test.tsx", [
+  "selects DeepSeek ASR without overwriting the saved Whisper model or credentials",
+]);
 requireCases("src/hooks/useToolCallControl.test.ts", [
   "bounds slow polling requests and resumes after failure without losing offload detection",
   "ignores slow polling results from a previous tool after switching identity",
