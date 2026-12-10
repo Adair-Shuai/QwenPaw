@@ -404,7 +404,7 @@ describe("published OpenUI interaction in the native right workspace", () => {
       agent: chatScope.agentId,
       body: { session_id: "runtime-a", expected_revision: 1, values },
     });
-    fireEvent.click(screen.getByLabelText("关闭", { selector: "button" }));
+    fireEvent.click(screen.getByLabelText("收起工作区", { selector: "button" }));
     expect(screen.queryByRole("form")).toBeNull();
     fireEvent.click(screen.getByText("打开工作区", { selector: "button" }));
     expect(await screen.findByLabelText(/长\s*\(m\)/)).toHaveValue(0);
@@ -494,7 +494,7 @@ describe("published OpenUI interaction in the native right workspace", () => {
       delivery_status: "pending",
       answer: { length: 0 },
     });
-    fireEvent.click(screen.getByLabelText("关闭", { selector: "button" }));
+    fireEvent.click(screen.getByLabelText("收起工作区", { selector: "button" }));
     fireEvent.click(screen.getByText("打开工作区", { selector: "button" }));
     fireEvent.click(
       await screen.findByText("继续任务／重试发送", { selector: "button" }),
@@ -523,7 +523,7 @@ describe("published OpenUI interaction in the native right workspace", () => {
       "aria-label",
       "计算参数确认（示例）",
     );
-    fireEvent.click(screen.getByLabelText("关闭", { selector: "button" }));
+    fireEvent.click(screen.getByLabelText("收起工作区", { selector: "button" }));
     act(() =>
       window.dispatchEvent(
         new CustomEvent("qwenpaw:open-interaction-workbench", {
@@ -662,7 +662,7 @@ describe("published OpenUI interaction in the native right workspace", () => {
         calls.filter((call) => call.path.endsWith("/submit")),
       ).toHaveLength(1),
     );
-    fireEvent.click(screen.getByLabelText("关闭", { selector: "button" }));
+    fireEvent.click(screen.getByLabelText("收起工作区", { selector: "button" }));
     expect(screen.queryByRole("form")).toBeNull();
     const values = { ...records[0].values, length: 27 };
     Object.assign(records[0], {
@@ -702,7 +702,7 @@ describe("published OpenUI interaction in the native right workspace", () => {
     fireEvent.change(await screen.findByLabelText(/长\s*\(m\)/), {
       target: { value: "17" },
     });
-    fireEvent.click(screen.getByLabelText("关闭", { selector: "button" }));
+    fireEvent.click(screen.getByLabelText("收起工作区", { selector: "button" }));
     fireEvent.click(screen.getByText("打开工作区", { selector: "button" }));
     expect(await screen.findByLabelText(/长\s*\(m\)/)).toHaveValue(17);
     records[0] = {
@@ -789,7 +789,7 @@ describe("published OpenUI interaction in the native right workspace", () => {
       screen.getByText("本次请求已取消，未提交计算。"),
     ).toBeInTheDocument();
     holdList = undefined;
-    fireEvent.click(screen.getByLabelText("关闭", { selector: "button" }));
+    fireEvent.click(screen.getByLabelText("收起工作区", { selector: "button" }));
     fireEvent.click(screen.getByText("打开工作区", { selector: "button" }));
     await screen.findByText("本次请求已取消，未提交计算。");
     expect(screen.getByLabelText(/长\s*\(m\)/)).toHaveValue(10);
@@ -876,7 +876,7 @@ describe("published OpenUI interaction in the native right workspace", () => {
       ),
     );
     expect(screen.getByLabelText(/长\s*\(m\)/)).toHaveValue(17);
-    fireEvent.click(screen.getByLabelText("关闭", { selector: "button" }));
+    fireEvent.click(screen.getByLabelText("收起工作区", { selector: "button" }));
     fireEvent.click(screen.getByText("打开工作区", { selector: "button" }));
     await screen.findByLabelText(/长\s*\(m\)/);
     fireEvent.click(screen.getByRole("button", { name: /第二个参数请求/ }));
