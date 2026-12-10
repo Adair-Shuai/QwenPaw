@@ -77,3 +77,15 @@ def test_manifest_rejects_traversal_and_core_mismatch():
     bad["core_min_version"] = "1.0.0"
     with pytest.raises(ValueError):
         validator.validate_manifest(bad, core_version="1.0.0")
+
+
+@pytest.mark.parametrize(
+    "version",
+    ["2.3.1b4", "2.3.1.post1", "2.3.1rc2.post1.dev3", "2.3.1.dev1"],
+)
+def test_desktop_minimum_uses_python_release_order(version):
+    from packaging.version import Version
+    from qwenpaw.components.update import _desktop_core_version
+
+    wire = _load("generate_update_manifest").to_semver(version)
+    assert Version(_desktop_core_version(wire)) == Version(version)

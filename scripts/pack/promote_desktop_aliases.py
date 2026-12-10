@@ -57,7 +57,34 @@ def put_link(bucket, key: str, target: str) -> None:
         raise ValueError(f"OSS returned the wrong target for {key}")
 
 
+def check_desktop_versions(backup: Path, candidate: str) -> None:
+    """Compare the exact snapshot that would be restored on promotion failure."""
+    newest = Version(candidate)
+    updater, index = (backup / key for key in INDEX_KEYS[:2])
+    if updater.is_file():
+        wire = json.loads(updater.read_bytes())["version"]
+        # Tauri carries a Python post release in SemVer build metadata.
+        base, sep, post = wire.partition("+post.")
+        current = Version(base)
+        if sep:
+            if not post.isdecimal():
+                raise ValueError("Invalid desktop post release")
+            prefix = current.public.split(".dev")[0]
+            dev = f".dev{current.dev}" if current.dev is not None else ""
+            current = Version(f"{prefix}.post{post}{dev}")
+        if newest < current:
+            raise ValueError(f"Desktop updater downgrade: {current} -> {newest}")
+    if index.is_file():
+        doc = json.loads(index.read_bytes())
+        for platform in ("win-tauri", "mac-tauri"):
+            key = doc["platforms"][platform]["latest"]
+            current = Version(doc["files"][key]["version"])
+            if newest < current:
+                raise ValueError(f"Desktop index downgrade: {current} -> {newest}")
+
+
 def snapshot(bucket, backup: Path) -> None:
+    backup.mkdir(parents=True, exist_ok=True)
     aliases = artifact_keys("latest")
     objects = {}
     for key in (
@@ -72,6 +99,8 @@ def snapshot(bucket, backup: Path) -> None:
             continue
         target = symlink_target(bucket, key, head)
         if target:
+            if key in INDEX_KEYS:
+                raise ValueError(f"Expected a JSON document at {key}")
             objects[key] = {"target": target}
             continue
         local = backup / key
@@ -273,7 +302,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("snapshot", "restore"):
-        commands.add_parser(name).add_argument("backup", type=Path)
+        sub = commands.add_parser(name)
+        sub.add_argument("backup", type=Path)
+        if name == "snapshot":
+            sub.add_argument("--candidate")
     publish = commands.add_parser("promote")
     publish.add_argument("version")
     publish.add_argument("public_base")
@@ -292,6 +324,8 @@ def main() -> None:
     )
     if args.command == "snapshot":
         snapshot(bucket, args.backup)
+        if args.candidate:
+            check_desktop_versions(args.backup, args.candidate)
     elif args.command == "restore":
         restore(bucket, args.backup)
     elif args.command == "promote":

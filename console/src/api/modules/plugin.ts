@@ -1,3 +1,4 @@
+import { compareVersions } from "../../utils/compareVersions";
 import { notifyPluginChange } from "../../utils/pluginChangeEvents";
 import { getApiUrl } from "../config";
 import { buildAuthHeaders } from "../authHeaders";
@@ -34,6 +35,8 @@ export interface PendingPluginUpdate {
 
 export interface PluginInfo {
   installation_origin?: InstallationOrigin | null;
+  original_market_origin?: InstallationOrigin | null;
+  market_source?: "platform" | "other" | "unknown" | "unverified";
   pending_update?: PendingPluginUpdate | null;
   id: string;
   name: string;
@@ -260,39 +263,13 @@ interface RemoteCatalogFile {
 
 const QWENPAW_PLUGIN_CDN = UPSTREAM_PLUGIN_CDN;
 
-function comparePluginVersions(a: string, b: string): number {
-  const tokenize = (value: string) =>
-    value
-      .replace(/^v/i, "")
-      .split(/[.+-]/)
-      .flatMap((part) => part.match(/\d+|[a-z]+/gi) ?? [])
-      .map((part) => {
-        if (/^\d+$/.test(part)) return Number(part);
-        const label = part.toLowerCase();
-        return label === "alpha" ? "a" : label === "beta" ? "b" : label;
-      });
-  const left = tokenize(a);
-  const right = tokenize(b);
-  const length = Math.max(left.length, right.length);
-  for (let index = 0; index < length; index += 1) {
-    const l = left[index] ?? 0;
-    const r = right[index] ?? 0;
-    if (l === r) continue;
-    if (typeof l === "number" && typeof r === "number") return l - r;
-    if (typeof l === "number") return 1;
-    if (typeof r === "number") return -1;
-    return l.localeCompare(r);
-  }
-  return 0;
-}
-
 function latestPerPlugin(
   plugins: OfficialPluginCatalogEntry[],
 ): OfficialPluginCatalogEntry[] {
   const latest = new Map<string, OfficialPluginCatalogEntry>();
   for (const entry of plugins) {
     const current = latest.get(entry.plugin_id);
-    if (!current || comparePluginVersions(entry.version, current.version) > 0) {
+    if (!current || compareVersions(entry.version, current.version) > 0) {
       latest.set(entry.plugin_id, entry);
     }
   }
@@ -323,8 +300,8 @@ function isCompatible(entry: RemoteCatalogFile, appVersion: string): boolean {
     min && /(?:alpha|beta|rc|a|b)[.-]?\d+(?:\+.*)?$/i.test(min)
       ? installedVersion
       : hostVersion;
-  if (min && comparePluginVersions(lowerVersion, min) < 0) return false;
-  if (max && comparePluginVersions(hostVersion, max) >= 0) return false;
+  if (min && compareVersions(lowerVersion, min) < 0) return false;
+  if (max && compareVersions(hostVersion, max) >= 0) return false;
   return true;
 }
 
@@ -333,7 +310,7 @@ async function installedVersionMap(): Promise<Map<string, string>> {
   const installed = new Map<string, string>();
   for (const plugin of plugins) {
     const current = installed.get(plugin.id);
-    if (!current || comparePluginVersions(plugin.version, current) > 0) {
+    if (!current || compareVersions(plugin.version, current) > 0) {
       installed.set(plugin.id, plugin.version);
     }
   }
@@ -438,7 +415,7 @@ export async function fetchUGSciPluginCatalog(): Promise<OfficialPluginCatalog> 
         installed_version: installedVersion,
         upgrade_available: Boolean(
           installedVersion &&
-            comparePluginVersions(entry.version, installedVersion) > 0,
+            compareVersions(entry.version, installedVersion) > 0,
         ),
       };
     });
@@ -499,7 +476,7 @@ export async function fetchQwenPawPluginCatalog(): Promise<OfficialPluginCatalog
         installed_version: installedVersion,
         upgrade_available: Boolean(
           installedVersion &&
-            comparePluginVersions(catalogVersion, installedVersion) > 0,
+            compareVersions(catalogVersion, installedVersion) > 0,
         ),
       } satisfies OfficialPluginCatalogEntry;
     });

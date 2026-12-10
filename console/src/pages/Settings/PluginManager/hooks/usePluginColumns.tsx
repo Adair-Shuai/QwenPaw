@@ -9,6 +9,7 @@ import type {
 } from "@/api/modules/plugin";
 import { PluginTypeTag } from "../components/PluginTypeTag";
 import { CommunityFeedback } from "@/components/CommunityFeedback";
+import { PluginSource } from "../components/PluginSource";
 import { PluginStatusTag } from "../components/PluginStatusTag";
 
 const { Text } = Typography;
@@ -52,6 +53,7 @@ export function usePluginColumns({
               {record.description}
             </Text>
           )}
+          <PluginSource plugin={record} />
         </Space>
       ),
     },

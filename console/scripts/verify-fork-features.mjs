@@ -317,6 +317,7 @@ const suites = {
     "src/pages/Chat/pluginSubmission.test.ts",
   ],
   extensionsAndUpdates: [
+    "src/api/modules/pluginMarket.contract.test.ts",
     "src/api/modules/plugin.test.ts",
     "src/pages/Settings/PluginManager/PluginManager.upgrades.test.tsx",
     "src/pages/Settings/PluginManager/hooks/usePluginManager.test.ts",
@@ -1572,6 +1573,7 @@ requireCases(
   "src/pages/Settings/PluginManager/components/InstalledPluginList.test.tsx",
   [
     "shows update-check progress on the refresh action and clears it when finished",
+    "shows the original publisher as history for an external replacement",
   ],
 );
 
@@ -1902,6 +1904,9 @@ requireCases("src/layouts/useSidebarAppEntries.test.tsx", [
   "ignores stale replies and supports retry after a failed app list request",
 ]);
 
+requireCases("src/api/modules/pluginMarket.contract.test.ts", [
+  "keeps a local replacement out of the installed market results",
+]);
 requireCases("src/api/modules/pawapp.contract.test.ts", [
   "refreshes app shortcuts only after a confirmed successful uninstall",
 ]);

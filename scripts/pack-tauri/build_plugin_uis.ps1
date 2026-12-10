@@ -91,11 +91,15 @@ $pluginSources | ForEach-Object {
     }
     Push-Location $uiDir
     try {
-        npm ci 2>$null
-        if ($LASTEXITCODE -ne 0) {
-            npm install
+        if ($pluginName -eq "ugsci") {
+            node (Join-Path $REPO_ROOT "console/scripts/prepare-ugsci-ui.mjs") --build-plugin
+        } else {
+            npm ci 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                npm install
+            }
+            npm run build
         }
-        npm run build
         if ($LASTEXITCODE -ne 0) {
             throw "Build failed for $pluginName"
         }

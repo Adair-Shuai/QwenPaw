@@ -19,6 +19,20 @@ function entry(overrides: Partial<MarketPluginEntry> = {}): MarketPluginEntry {
 }
 
 describe("marketPluginMatches", () => {
+  it("does not let historical or package-provided identity match a current external install", () => {
+    expect(
+      marketPluginMatches(
+        {
+          id: "@owner/example",
+          author: "owner",
+          market_id: "@owner/example",
+          market_source: "other",
+        },
+        entry(),
+      ),
+    ).toBe(false);
+  });
+
   it("matches a package short ID when its author owns the market entry", () => {
     expect(
       marketPluginMatches(

@@ -20,7 +20,7 @@ def _release_metadata(path: str) -> bool:
     )
 
 
-def verify_comparison(comparison: dict) -> None:
+def comparison_paths(comparison: dict) -> list[str]:
     if comparison.get("status") not in {"ahead", "identical"}:
         raise ValueError("Desktop artifact source is not an ancestor")
     files = comparison.get("files")
@@ -32,6 +32,7 @@ def verify_comparison(comparison: dict) -> None:
         )
     if not files and comparison["status"] != "identical":
         raise ValueError("No changed paths were attested for these commits")
+    changed = []
     for change in files:
         if not isinstance(change, dict):
             raise ValueError("Missing desktop artifact change metadata")
@@ -42,16 +43,31 @@ def verify_comparison(comparison: dict) -> None:
         ):
             paths.append(change.get("previous_filename"))
         for path in paths:
-            if not isinstance(path, str) or not _release_metadata(path):
-                raise ValueError(
-                    f"Desktop artifacts cannot cross product change: {path!r}",
-                )
+            if not isinstance(path, str) or not path or not path.isprintable():
+                raise ValueError(f"Invalid path in desktop artifact comparison: {path!r}")
+            changed.append(path)
+    return changed
 
 
-if __name__ == "__main__":
+def verify_comparison(comparison: dict) -> None:
+    for path in comparison_paths(comparison):
+        if not _release_metadata(path):
+            raise ValueError(f"Desktop artifacts cannot cross product change: {path!r}")
+
+
+def main() -> None:
     try:
-        verify_comparison(json.load(sys.stdin))
+        comparison = json.load(sys.stdin)
+        if sys.argv[1:] == ["--paths"]:
+            for path in comparison_paths(comparison):
+                print(path)
+        else:
+            verify_comparison(comparison)
     except (ValueError, TypeError, AttributeError) as error:
         sys.exit(
             f"::error::{error}. Build desktop artifacts from the selected commit.",
         )
+
+
+if __name__ == "__main__":
+    main()

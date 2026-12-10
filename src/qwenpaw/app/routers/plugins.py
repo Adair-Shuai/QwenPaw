@@ -51,7 +51,7 @@ from ...plugins.dependency_upgrade import (
 )
 from ...plugins.dependency_gate import SharedDependencyError
 from ...market.registry import MarketProviderBusyError
-from ...installation_origin import read_plugin_origin
+from ...installation_origin import MARKET_MARKER_FILE, read_plugin_origins
 from ...utils.io_utils import run_sync_io
 from ...plugins.activity import PluginBusyError
 from ...plugins.registry import MemoryBackendInUseError
@@ -203,7 +203,6 @@ def _log_safe(value: object) -> str:
 # installed plugin back to its market entry exactly instead of
 # re-deriving identity from the free-form ``author`` field, which
 # frequently differs from the market owner login (#8176).
-_MARKET_MARKER_FILE = ".qwenpaw-market.json"
 
 # ``{market}/plugins/{owner}/{name}/archive/zip/{ref}`` download URLs
 # (the shape both ``buildMarketDownloadUrl`` and the update flow use).
@@ -236,7 +235,7 @@ def _read_market_id(plugin_dir: Path) -> Optional[str]:
     """Read the recorded market id from a plugin's install directory."""
     try:
         payload = json.loads(
-            (plugin_dir / _MARKET_MARKER_FILE).read_text(encoding="utf-8"),
+            (plugin_dir / MARKET_MARKER_FILE).read_text(encoding="utf-8"),
         )
     except (OSError, ValueError, TypeError):
         return None
@@ -244,6 +243,17 @@ def _read_market_id(plugin_dir: Path) -> Optional[str]:
     if isinstance(market_id, str) and market_id.strip():
         return market_id.strip()
     return None
+
+
+def _plugin_provenance(plugin_dir: Path, plugin_id: str) -> dict:
+    origins = read_plugin_origins(plugin_dir.parent, plugin_id)
+    current = origins["installation_origin"]
+    # Older installs only have the in-tree market marker. New installs always
+    # use the installer's out-of-tree identity, even after a local overwrite.
+    market_id = current["resource_id"] if current else None
+    if origins["market_source"] == "unknown":
+        market_id = _read_market_id(plugin_dir)
+    return {**origins, "market_id": market_id}
 
 
 async def _stamp_market_provenance(source_path: Path, source: str) -> None:
@@ -263,7 +273,7 @@ async def _stamp_market_provenance(source_path: Path, source: str) -> None:
     )
 
     def _write() -> None:
-        (source_path / _MARKET_MARKER_FILE).write_text(
+        (source_path / MARKET_MARKER_FILE).write_text(
             payload,
             encoding="utf-8",
         )
@@ -421,11 +431,7 @@ def _list_plugins_from_disk() -> list[dict]:
                 ),
                 "sdk_harnesses": "harnesses"
                 in (manifest.sdk or {}).get("capabilities", []),
-                "market_id": _read_market_id(item),
-                "installation_origin": read_plugin_origin(
-                    plugins_dir,
-                    manifest.id,
-                ),
+                **_plugin_provenance(item, manifest.id),
                 **(
                     {"pending_update": pending[manifest.id]}
                     if manifest.id in pending
@@ -636,10 +642,9 @@ async def list_plugins(request: Request):
             "diagnostics": list(getattr(record, "diagnostics", None) or []),
             "plugin_type": manifest.plugin_type,
             "frontend_entry": manifest.entry.frontend,
-            "market_id": _read_market_id(record.source_path),
-            "installation_origin": await run_sync_io(
-                read_plugin_origin,
-                record.source_path.parent,
+            **await run_sync_io(
+                _plugin_provenance,
+                record.source_path,
                 manifest.id,
             ),
         }
@@ -1360,9 +1365,9 @@ async def install_plugin(
         "id": record.manifest.id,
         "name": record.manifest.name,
         "version": record.manifest.version,
-        "installation_origin": await run_sync_io(
-            read_plugin_origin,
-            record.source_path.parent,
+        **await run_sync_io(
+            _plugin_provenance,
+            record.source_path,
             record.manifest.id,
         ),
         "description": record.manifest.description,
@@ -1823,9 +1828,9 @@ async def upload_plugin(
         "id": record.manifest.id,
         "name": record.manifest.name,
         "version": record.manifest.version,
-        "installation_origin": await run_sync_io(
-            read_plugin_origin,
-            record.source_path.parent,
+        **await run_sync_io(
+            _plugin_provenance,
+            record.source_path,
             record.manifest.id,
         ),
         "description": record.manifest.description,
@@ -2433,11 +2438,12 @@ async def search_market_plugins(
             resp.raise_for_status()
             payload = resp.json()
             installed = {
-                str(plugin.get("id") or ""): str(
+                str(plugin.get("market_id") or plugin.get("id") or ""): str(
                     plugin.get("version") or "0.0.0",
                 )
                 for plugin in await asyncio.to_thread(_list_plugins_from_disk)
                 if plugin.get("id")
+                and plugin.get("market_source") not in {"other", "unverified"}
             }
             data = payload.get("data") if isinstance(payload, dict) else None
             plugins = data.get("plugins") if isinstance(data, dict) else None
@@ -2462,6 +2468,8 @@ async def search_market_plugins(
                     entry["installed"] = installed_id is not None
                     if installed_id is not None:
                         entry["installed_version"] = installed[installed_id]
+                    else:
+                        entry.pop("installed_version", None)
             return payload
     except Exception as exc:
         logger.warning("Plugin market search failed: %s", exc)

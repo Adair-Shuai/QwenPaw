@@ -87,7 +87,7 @@ def test_shortcut_rename_follows_health_and_preserves_rollback() -> None:
     assert '"UGSci Desktop.lnk"' in source
     assert "RestoreShortcutBytes(value.start_menu_shortcut_path" in source
     assert "RestoreShortcutBytes(value.desktop_shortcut_path" in source
-    assert "if (File.Exists(value.transaction_file))" in source
+    assert "File.Move(value.transaction_file, receipt)" in source
     assert "RemoveLegacyShortcut(startMenu, executable)" in source
     assert (
         "string.Equals(target, executable, StringComparison.OrdinalIgnoreCase)"
@@ -343,6 +343,7 @@ def test_installer_stages_at_short_same_volume_path() -> None:
     script = _script()
 
     assert "$transactionParent = if (" in script
+    assert "-not $DeferredCommit -and (Test-CurrentProcessElevated)" in script
     assert "$installRoot -match '^[A-Za-z]:\\\\$'" in script
     assert (
         '$stagingDir = Join-Path $transactionParent ".ug-i-$transactionId"'

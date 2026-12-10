@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Real source backups remain durable and preserve read-only file modes."""
+import json
 import os
 import stat
 
@@ -9,7 +10,42 @@ from qwenpaw.plugins.dependency_transaction import (
     _sync_source,
     backup_source,
     restore_source,
+    source_manifest_digest,
 )
+
+
+def test_reviewed_manifest_protects_backup_and_recovery(tmp_path):
+    target = tmp_path / "installed"
+    journal = tmp_path / "operation"
+    source = journal / "source"
+    target.mkdir()
+    source.mkdir(parents=True)
+
+    def manifest(root, version):
+        (root / "plugin.json").write_text(
+            json.dumps({"id": "demo", "version": version}),
+            encoding="utf-8",
+        )
+
+    manifest(target, "1.0")
+    manifest(source, "2.0")
+    operation = {"installed_manifest_sha256": source_manifest_digest(target)}
+    manifest(target, "3.0")
+    with pytest.raises(RuntimeError, match="DEPENDENCY_PLAN_STALE"):
+        backup_source(journal, target, operation)
+    assert not (journal / "previous_source").exists()
+    manifest(target, "1.0")
+    operation["source_before"] = backup_source(journal, target, operation)
+    manifest(target, "3.0")
+    restore_source(journal, operation)
+    assert (
+        json.loads((target / "plugin.json").read_bytes())["version"] == "3.0"
+    )
+    (target / "plugin.json").write_bytes(b'{"truncated"')
+    restore_source(journal, operation)
+    assert (
+        json.loads((target / "plugin.json").read_bytes())["version"] == "1.0"
+    )
 
 
 @pytest.mark.parametrize("read_only", [False, True])

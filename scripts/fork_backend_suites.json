@@ -1567,6 +1567,7 @@
       "test_dependency_root_alias_is_rechecked_after_retarget"
     ],
     "tests/unit/plugins/test_dependency_source_sync.py": [
+      "test_reviewed_manifest_protects_backup_and_recovery",
       "test_source_backup_and_restore_flush_exact_bytes_and_modes",
       "test_source_sync_failure_preserves_original_read_only_mode"
     ],
@@ -1652,6 +1653,8 @@
     ],
     "tests/unit/test_installation_origin.py": [
       "test_origin_write_failure_keeps_committed_plugin",
+      "test_plugin_install_restart_upgrade_and_local_replacement",
+      "test_failed_origin_write_cannot_label_new_bytes_as_market",
       "test_dependency_plan_binds_source_and_accepts_legacy_plans",
       "test_first_plugin_install_retries_windows_sharing"
     ],

@@ -77,6 +77,13 @@ jobs:
       components_artifacts_run_id: ${{ steps.pick.outputs.components_artifacts_run_id }}
       was_draft: ${{ steps.pick.outputs.was_draft }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: scripts/pack/verify_desktop_artifact_reuse.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Resolve target draft release and commit
         id: pick
         env:
@@ -102,12 +109,9 @@ jobs:
               echo "::error::Artifact source $base_sha is not an ancestor of release commit $head_sha"
               exit 1
             fi
-            # GitHub caps compare responses at 300 changed files. At the cap,
-            # completeness cannot be established for this reuse attestation.
-            if [ "$(jq '.files | length' <<<"$comparison")" -ge 300 ]; then
-              echo "::error::Artifact comparison may be truncated; build from the release commit"
-              exit 1
-            fi
+            local paths
+            paths=$(python .release-tools/scripts/pack/verify_desktop_artifact_reuse.py --paths <<<"$comparison")
+            test -n "$paths" || return 0
             while IFS= read -r file; do
               case "$file" in
                 .pre-commit-config.yaml|\
@@ -196,7 +200,7 @@ jobs:
                   exit 1
                   ;;
               esac
-            done < <(jq -r '.files[] | .filename, (.previous_filename // empty)' <<<"$comparison")
+            done <<<"$paths"
             echo "Reusing product artifacts across release tooling and test-only changes"
           }
           verify_cleanup_only_failure() {
@@ -656,84 +660,9 @@ jobs:
       macos_desktop_artifacts_run_id: ${{ format('{0}', github.run_id) }}
     secrets: inherit
 
-  # Failed draft retries may leave immutable objects behind before the final
-  # publish transaction completes. They are not reachable from a published
-  # pointer, so remove only the exact version being retried before republishing.
-  cleanup-draft-immutable-artifacts:
-    needs: [resolve]
-    if: ${{ !inputs.dry_run && needs.resolve.outputs.was_draft == 'true' }}
-    runs-on: ubuntu-latest
-    # Cleanup is deliberately best-effort; a failed delete must not block a
-    # release whose build and verification gates are otherwise healthy.
-    continue-on-error: true
-    permissions:
-      contents: write
-    concurrency:
-      group: release-draft-cleanup
-      cancel-in-progress: false
-    env:
-      OSS_BUCKET: ${{ vars.OSS_BUCKET || 'ugsci-download' }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.resolve.outputs.sha }}
-
-      - name: Install ossutil
-        run: |
-          wget -q https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil-v1.7.18-linux-amd64.zip
-          unzip -q ossutil-v1.7.18-linux-amd64.zip
-          chmod +x ossutil-v1.7.18-linux-amd64/ossutil64
-          sudo mv ossutil-v1.7.18-linux-amd64/ossutil64 /usr/local/bin/ossutil
-
-      - name: Configure ossutil
-        run: |
-          ossutil config -e ${{ secrets.OSS_ENDPOINT }} \
-            -i ${{ secrets.OSS_ACCESS_KEY_ID }} \
-            -k ${{ secrets.OSS_ACCESS_KEY_SECRET }} \
-            -L CH
-
-      - name: Remove unpublished draft-version immutable objects
-        env:
-          RELEASE_ID: ${{ needs.resolve.outputs.release_id }}
-        run: |
-          set -euo pipefail
-          test "$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" --jq '.draft')" = true
-          VERSION="$(python -c 'import re; from pathlib import Path; text=Path("src/qwenpaw/__version__.py").read_text(encoding="utf-8"); print(re.search(r"__version__\s*=\s*\"([^\"]+)\"", text).group(1))')"
-          echo "Cleaning unpublished immutable objects for ${VERSION}"
-
-          for object in \
-            "files/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-portable.zip" \
-            "files/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-setup.exe" \
-            "files/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-updater.exe" \
-            "files/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.dmg" \
-            "files/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.zip" \
-            "files/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.app.tar.gz" \
-            "metadata/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-portable.zip.json" \
-            "metadata/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-setup.exe.json" \
-            "metadata/apps/desktop/win-tauri/UGSci-Tauri-${VERSION}-Windows-updater.exe.json" \
-            "metadata/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.dmg.json" \
-            "metadata/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.zip.json" \
-            "metadata/apps/desktop/mac-tauri/UGSci-Tauri-${VERSION}-macOS.app.tar.gz.json"; do
-            ossutil rm "oss://${OSS_BUCKET}/${object}" --force || true
-          done
-
-          # Component archives are content-addressed and shared with signed
-          # history. Their immutable uploads already accept identical bytes.
-          # Draft cleanup must not remove them or match other version prefixes.
-
-          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100" \
-            --jq ".[] | select(.name == \"UGSci-Tauri-${VERSION}-Windows-portable.zip\" or .name == \"UGSci-Tauri-${VERSION}-Windows-setup.exe\" or .name == \"UGSci-Tauri-${VERSION}-Windows-updater.exe\" or .name == \"UGSci-Tauri-${VERSION}-macOS.dmg\" or .name == \"UGSci-Tauri-${VERSION}-macOS.zip\" or .name == \"UGSci-Tauri-${VERSION}-macOS.app.tar.gz\") | .id" |
-            while IFS= read -r asset_id; do
-              [ -n "$asset_id" ] && gh api -X DELETE \
-                "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}"
-            done || true
-
-  # ── Gate: publish jobs below run only if every prepare job above is green ──
-
   publish-desktop:
-    needs: [resolve, build-wheel, verify-web, build-desktop, build-components, cleanup-draft-immutable-artifacts, full-test-gate]
-    if: ${{ always() && !cancelled() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (needs.cleanup-draft-immutable-artifacts.result == 'success' || ((inputs.dry_run || needs.resolve.outputs.was_draft == 'false') && needs.cleanup-draft-immutable-artifacts.result == 'skipped')) && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
+    needs: [resolve, build-wheel, verify-web, build-desktop, build-components, full-test-gate]
+    if: ${{ always() && !cancelled() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
     uses: ./.github/workflows/desktop-publish.yml
     with:
       tag: ${{ needs.resolve.outputs.tag }}
@@ -746,8 +675,8 @@ jobs:
     secrets: inherit
 
   publish-components:
-    needs: [resolve, build-wheel, verify-web, build-desktop, build-components, cleanup-draft-immutable-artifacts, full-test-gate]
-    if: ${{ always() && !cancelled() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (needs.cleanup-draft-immutable-artifacts.result == 'success' || ((inputs.dry_run || needs.resolve.outputs.was_draft == 'false') && needs.cleanup-draft-immutable-artifacts.result == 'skipped')) && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
+    needs: [resolve, build-wheel, verify-web, build-desktop, build-components, full-test-gate]
+    if: ${{ always() && !cancelled() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -1014,10 +943,22 @@ jobs:
           import json, sys
           from pathlib import Path
           from packaging.version import Version
-          def version(path):
-              return Version(json.loads(Path(path).read_bytes())["version"])
-          if version("ugsci-core-latest.json") < version(sys.argv[1]):
+          previous = json.loads(Path(sys.argv[1]).read_bytes())
+          path = Path("ugsci-core-latest.json")
+          result = json.loads(path.read_bytes())
+          old_version = Version(previous["version"])
+          new_version = Version(result["version"])
+          if new_version < old_version:
               raise SystemExit("Refusing to downgrade the published core latest version")
+          stable = previous.get("stable_version") if old_version.is_prerelease else previous["version"]
+          if not new_version.is_prerelease:
+              stable = result["version"]
+          if stable:
+              stable_version = Version(stable)
+              if stable_version.is_prerelease or stable_version > new_version:
+                  raise SystemExit("Invalid previous stable core version")
+              result["stable_version"] = stable
+              path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
           PY
           elif ! grep -Eqi 'StatusCode.?[:=]? ?404|NoSuchKey|ObjectNotExist' <<<"$latest_stat"; then
             echo "::error::Could not verify the existing core latest version"

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 import stat
 import subprocess
 import tarfile
@@ -152,6 +153,7 @@ def verify(archive, target, fingerprint):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--check-receipt", action="store_true")
     parser.add_argument(
         "--target",
         required=True,
@@ -164,17 +166,42 @@ def main():
     args = parser.parse_args()
     source = Path.cwd()
     expected = published_host_fingerprint(source)
-    if os.environ.get("QWENPAW_BUILD_HOST_FINGERPRINT", expected) != expected:
+    build_fingerprint = os.environ.get("QWENPAW_BUILD_HOST_FINGERPRINT")
+    if not args.check_receipt and build_fingerprint != expected:
         raise ValueError(
             "Desktop host inputs changed after the initial checkout",
         )
     receipt = verify(args.archive, args.target, expected)
+    output = args.archive.with_name(args.archive.name + ".host.json")
+    if args.check_receipt:
+        expected_commit = os.environ.get("QWENPAW_EXPECTED_DESKTOP_COMMIT")
+        if expected_commit and not output.is_file():
+            raise ValueError(
+                f"Manual promotion requires a source receipt for {args.archive}",
+            )
+        if output.is_file():
+            saved = json.loads(output.read_bytes())
+            commit = saved.pop("source_commit", "")
+            if expected_commit and commit != expected_commit:
+                raise ValueError(
+                    f"Desktop receipt source differs from published tag: {commit}",
+                )
+            if not re.fullmatch(r"[0-9a-f]{40}", commit) or saved != receipt:
+                raise ValueError(
+                    f"Verified host receipt differs from {args.archive}",
+                )
+        else:
+            # Older build artifacts have no sidecar. The archive itself has
+            # still been checked against the pinned release source above.
+            print(
+                f"Re-verified archived host without a receipt: {args.archive}",
+            )
+        return
     receipt["source_commit"] = subprocess.check_output(
         ["git", "rev-parse", "HEAD"],
         cwd=source,
         text=True,
     ).strip()
-    output = args.archive.with_name(args.archive.name + ".host.json")
     output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     print(
         f"Verified {receipt['executable']} in {args.archive}; receipt {output}",

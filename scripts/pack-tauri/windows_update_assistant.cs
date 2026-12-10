@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -10,8 +11,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.6.2")]
 
@@ -123,6 +126,9 @@ internal static class UGSciUpdateAssistant
         private readonly string logPath;
         private readonly string journalPath;
         private string stagingRoot;
+        private string fullInstallerPath;
+        private bool preserveStaging;
+        private Dictionary<string, string> payloadHashes;
         private InstallTransaction transaction;
         private Process launchedApplication;
         private bool allowClose;
@@ -185,6 +191,14 @@ internal static class UGSciUpdateAssistant
         {
             try
             {
+                WithSetupIdle(delegate {
+                    foreach (string guard in Directory.GetFiles(stateRoot, "install-transaction-*-guarded.json.writer"))
+                    {
+                        CheckLegacyWriter(guard);
+                        try { using (File.Open(guard, FileMode.Open, FileAccess.Read, FileShare.None)) { } }
+                        catch (IOException) { throw new SetupStillRunningException(); }
+                    }
+                });
                 string parent = Path.GetDirectoryName(options.ReadyFile);
                 if (!string.IsNullOrWhiteSpace(parent)) Directory.CreateDirectory(parent);
                 File.WriteAllText(options.ReadyFile, Process.GetCurrentProcess().Id.ToString(
@@ -205,12 +219,22 @@ internal static class UGSciUpdateAssistant
             try
             {
                 SetStage("Verifying update package", "Checking the signed download before installation...", 2);
+                string target;
                 // Keep the package read-locked across verification and extraction.
                 using (var package = File.Open(options.PackagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     VerifySha256(package, options.ExpectedSha256);
                     package.Position = 0;
                     WriteJournal("verified", null);
+                    target = FindTrustedRegisteredInstallLocation() ?? Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "UGSci");
+                    InstallBlock blocked = FindProtectedTransactionPath(stateRoot, target);
+                    if (blocked != null)
+                    {
+                        if (blocked.Journal == null) OfferFullInstaller(blocked.Directory);
+                        else RequireProtectedRecovery(blocked);
+                        return;
+                    }
 
                     string extraction = Path.Combine(Environment.GetFolderPath(
                         Environment.SpecialFolder.LocalApplicationData), "UGSci", "u",
@@ -225,6 +249,7 @@ internal static class UGSciUpdateAssistant
                 }
                 string setup = Path.Combine(stagingRoot, "Setup.exe");
                 if (!File.Exists(setup)) throw new InvalidDataException("The update package does not contain Setup.exe.");
+                payloadHashes = ReadPayloadHashes(Path.Combine(stagingRoot, "checksums.sha256"));
                 WriteJournal("extracted", null);
 
                 SetStage("Waiting for UGSci to close", "Finishing the hand-off from the running application...", 72);
@@ -232,12 +257,20 @@ internal static class UGSciUpdateAssistant
                 WriteJournal("parent-exited", null);
 
                 SetStage("Recovering previous update", "Checking for an interrupted installation transaction...", 74);
-                RecoverInterruptedTransactions(stateRoot, options);
+                WithSetupIdle(delegate { RecoverInterruptedTransactions(stateRoot, options, payloadHashes, AppendLog); });
 
                 SetStage("Installing update", "Backing up data and replacing application components...", 76);
                 string transactionFile = Path.Combine(stateRoot, "install-transaction-" +
-                    Guid.NewGuid().ToString("N") + ".json");
-                RunSetup(setup, stagingRoot, transactionFile);
+                    Path.GetFileName(stagingRoot) + "-guarded.json");
+                try { RunSetup(setup, stagingRoot, transactionFile, target); }
+                catch (SetupStillRunningException) { preserveStaging = true; throw; }
+                catch
+                {
+                    // Setup removes its journal after a successful internal rollback.
+                    // A remaining journal describes work that still needs recovery.
+                    if (File.Exists(transactionFile)) transaction = ReadTransaction(transactionFile);
+                    throw;
+                }
                 transaction = ReadTransaction(transactionFile);
                 WriteJournal("installed", null);
 
@@ -254,18 +287,21 @@ internal static class UGSciUpdateAssistant
                     throw new InvalidOperationException("The updated UGSci process did not start.");
                 WaitForStartupHealth(markerBefore, options.TargetVersion, launchedApplication, TimeSpan.FromMinutes(3));
                 WriteJournal("health-checked", null);
-                CommitTransaction(transaction);
+                string cleanup = CommitTransaction(transaction);
                 transaction = null;
                 try { RepairApplicationShortcuts(installed, Path.GetDirectoryName(installed)); }
                 catch (Exception error) { AppendLog("Shortcut refresh failed: " + error.Message); }
-                TryWriteFinalJournal("restarted", null);
+                if (cleanup != null) AppendLog(cleanup);
+                TryWriteFinalJournal(cleanup == null ? "restarted" : "restarted-cleanup-pending", cleanup);
                 CleanupStaging();
-                SetStage("Update complete", "UGSci " + options.TargetVersion + " has been installed and restarted.", 100);
+                SetStage(cleanup == null ? "Update complete" : "Update running; cleanup pending",
+                    cleanup ?? ("UGSci " + options.TargetVersion + " has been installed and restarted."), 100);
                 BeginInvoke((MethodInvoker)delegate {
                     ResultCode = 0;
                     allowClose = true;
                     closeButton.Enabled = true;
                     closeButton.Text = "Done";
+                    if (cleanup != null) { logButton.Enabled = true; return; }
                     var timer = new System.Windows.Forms.Timer { Interval = 1800 };
                     timer.Tick += delegate { timer.Stop(); Close(); };
                     timer.Start();
@@ -277,13 +313,14 @@ internal static class UGSciUpdateAssistant
         private void FinishFailure(Exception error)
         {
             string rollback = null;
-            string outcome = "failed";
+            bool setupPending = error is SetupStillRunningException;
+            string outcome = setupPending ? "setup-pending" : "failed";
             if (transaction != null)
             {
                 try
                 {
                     SetStage("Restoring previous version", "The new version did not pass its health check.", 0);
-                    RollbackTransaction(transaction, launchedApplication);
+                    WithSetupIdle(delegate { RollbackTransaction(transaction, launchedApplication, true, payloadHashes, AppendLog); });
                     rollback = " The previous UGSci version was restored and restarted.";
                     outcome = "rolled-back";
                     transaction = null;
@@ -296,11 +333,11 @@ internal static class UGSciUpdateAssistant
             }
             AppendLog(error.ToString() + rollback);
             TryWriteFinalJournal(outcome, error.Message + rollback);
-            CleanupStaging();
+            if (!preserveStaging) CleanupStaging();
             BeginInvoke((MethodInvoker)delegate {
                 ResultCode = UpdateFailed;
                 progress.Value = 0;
-                stageLabel.Text = "Update failed";
+                stageLabel.Text = setupPending ? "Setup still running" : "Update failed";
                 detailLabel.Text = error.Message + rollback;
                 logButton.Enabled = true;
                 closeButton.Enabled = true;
@@ -319,6 +356,151 @@ internal static class UGSciUpdateAssistant
             AppendLog(stage + ": " + detail);
         }
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFile(string name, uint access, uint share,
+            IntPtr security, uint creation, uint flags, IntPtr template);
+
+        private static bool HasDirectoryAccess(string directory, uint access)
+        {
+            // OPEN_EXISTING with BACKUP_SEMANTICS and OPEN_REPARSE_POINT checks
+            // this process token's effective rights without creating a probe.
+            using (var handle = CreateFile(PathForIo(directory), access, 7,
+                IntPtr.Zero, 3, 0x02200000, IntPtr.Zero))
+                return !handle.IsInvalid;
+        }
+
+        private static bool CanManageTree(string path)
+        {
+            const uint addDirectory = 4, deleteChild = 0x40, delete = 0x10000;
+            string parent = Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent) || IsLink(parent) ||
+                !HasDirectoryAccess(parent, addDirectory)) return false;
+            if (!Directory.Exists(path)) return true;
+            // Windows grants rename/delete via DELETE on the existing object
+            // or FILE_DELETE_CHILD on its parent. A standard Modify ACL uses DELETE.
+            return !IsLink(path) && (HasDirectoryAccess(parent, deleteChild) || HasDirectoryAccess(path, delete));
+        }
+
+        private sealed class InstallBlock
+        {
+            public string Directory;
+            public string Journal;
+            public string Backup;
+        }
+
+        private static InstallBlock FindProtectedTransactionPath(string state, string target)
+        {
+            bool protectedTarget = !CanManageTree(target);
+            if (protectedTarget)
+                foreach (string invalid in Directory.GetFiles(state, "install-transaction-*.json.invalid-*"))
+                    return new InstallBlock { Directory = target, Journal = invalid };
+            foreach (string path in Directory.GetFiles(state, "install-transaction-*.json"))
+            {
+                InstallTransaction prior;
+                try { prior = ReadTransaction(path); }
+                catch (Exception error)
+                {
+                    if (protectedTarget) return new InstallBlock { Directory = target, Journal = path };
+                    if (!(error is InvalidDataException || error is ArgumentException ||
+                        error is InvalidOperationException || error is FormatException)) throw;
+                    continue; // Normal recovery isolates malformed journals.
+                }
+                foreach (string tree in new[] { prior.install_dir, prior.backup_dir, prior.staging_dir })
+                    if (protectedTarget || (!string.IsNullOrEmpty(tree) && !CanManageTree(tree)))
+                        return new InstallBlock { Directory = prior.install_dir, Journal = path, Backup = prior.backup_dir };
+            }
+            return protectedTarget ? new InstallBlock { Directory = target } : null;
+        }
+
+        private void RequireProtectedRecovery(InstallBlock blocked)
+        {
+            string detail = "An earlier installation must be recovered before any new Setup. Install folder: " +
+                blocked.Directory + ". Previous transaction: " + blocked.Journal +
+                (blocked.Backup == null ? "" : ". Recorded backup: " + blocked.Backup);
+            AppendLog(detail);
+            TryWriteFinalJournal("protected-recovery-required", detail);
+            BeginInvoke((MethodInvoker)delegate {
+                stageLabel.Text = "Previous installation needs recovery";
+                detailLabel.Text = "Keep the installation and its backup. Open the log for the transaction location and ask your administrator to recover it before updating.";
+                allowClose = true;
+                closeButton.Enabled = true;
+                logButton.Enabled = true;
+            });
+        }
+
+        private void OfferFullInstaller(string blocked)
+        {
+            AppendLog("Automatic recovery requires directory permissions at " + blocked +
+                ". No installation files were changed. Verified package: " + options.PackagePath);
+            TryWriteFinalJournal("full-installer-offered", "Automatic recovery requires directory permissions at " + blocked);
+            BeginInvoke((MethodInvoker)delegate {
+                stageLabel.Text = "Full installer available";
+                detailLabel.Text = "Windows protects this folder. Full Setup handles installation errors and removes its old backup after commit. Startup rollback is unavailable.";
+                allowClose = true;
+                closeButton.Enabled = true;
+                logButton.Enabled = true;
+                var full = new Button { Text = "Prepare verified full installer", Width = 225, Location = new Point(32, 214) };
+                Controls.Add(full);
+                full.Click += delegate {
+                    full.Enabled = false;
+                    closeButton.Enabled = false;
+                    allowClose = false;
+                    TryWriteFinalJournal("full-installer-selected", null);
+                    var worker = new Thread(delegate() {
+                        try
+                        {
+                            if (fullInstallerPath == null)
+                            {
+                                string root = Path.Combine(stateRoot, "full-" + Guid.NewGuid().ToString("N"));
+                                fullInstallerPath = PrepareVerifiedFullInstaller(options.PackagePath,
+                                    options.ExpectedSha256, root, delegate(int n, string entry) {
+                                        SetStage("Preparing full installer", entry, n);
+                                    });
+                            }
+                            AppendLog("Verified full installer ready for explicit installation: " + fullInstallerPath);
+                            TryWriteFinalJournal("full-installer-ready", null);
+                            Process.Start(new ProcessStartInfo {
+                                FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                                Arguments = "/select," + Quote(fullInstallerPath), UseShellExecute = false
+                            });
+                            SetStage("Full installer ready", "Run the selected Setup.exe to install. This assistant has not applied the update.", 100);
+                        }
+                        catch (Exception error)
+                        {
+                            AppendLog(error.ToString());
+                            TryWriteFinalJournal("full-installer-preparation-failed", error.Message);
+                            SetStage("Full installer needs attention", error.Message, 0);
+                        }
+                        finally { BeginInvoke((MethodInvoker)delegate { allowClose = true; closeButton.Enabled = true; full.Enabled = true; }); }
+                    }) { IsBackground = true };
+                    worker.Start();
+                };
+            });
+        }
+
+        private static string PrepareVerifiedFullInstaller(string packagePath, string digest, string root, Action<int, string> report)
+        {
+            root = Path.GetFullPath(root);
+            using (var archive = File.Open(packagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                VerifySha256(archive, digest);
+                archive.Position = 0;
+                if (Directory.Exists(root) || File.Exists(root)) throw new IOException("Full installer folder already exists.");
+                try
+                {
+                    ExtractSafely(archive, root, report);
+                    foreach (string required in new[] { "Setup.exe", "install.ps1", "checksums.sha256", "version.json", "payload/UGSci.exe" })
+                        if (!File.Exists(Path.Combine(root, required))) throw new InvalidDataException("Missing full installer member: " + required);
+                    return Path.Combine(root, "Setup.exe");
+                }
+                catch
+                {
+                    if (Directory.Exists(root) && !IsLink(root)) Directory.Delete(PathForIo(root), true);
+                    throw;
+                }
+            }
+        }
+
         private void TryWriteFinalJournal(string stage, string error)
         {
             try { WriteJournal(stage, error); }
@@ -333,6 +515,7 @@ internal static class UGSciUpdateAssistant
                 "  \"package\": \"" + Json(options.PackagePath) + "\",\n" +
                 "  \"sha256\": \"" + options.ExpectedSha256 + "\",\n" +
                 "  \"stage\": \"" + Json(stage) + "\",\n" +
+                "  \"fullInstallerPath\": " + (fullInstallerPath == null ? "null" : "\"" + Json(fullInstallerPath) + "\"") + ",\n" +
                 "  \"updatedAt\": \"" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + "\",\n" +
                 "  \"error\": " + (error == null ? "null" : "\"" + Json(error) + "\"") + "\n" +
                 "}\n";
@@ -482,11 +665,12 @@ internal static class UGSciUpdateAssistant
             catch (ArgumentException) { }
         }
 
-        private void RunSetup(string setup, string workingDirectory, string transactionFile)
+        private void RunSetup(string setup, string workingDirectory, string transactionFile, string expectedInstall)
         {
             var start = new ProcessStartInfo {
                 FileName = setup,
-                Arguments = "--silent --deferred-commit --transaction-file " + Quote(transactionFile),
+                Arguments = "--silent --deferred-commit --transaction-file " + Quote(transactionFile) +
+                    " --expected-install-dir " + Quote(expectedInstall),
                 WorkingDirectory = workingDirectory,
                 UseShellExecute = true,
                 Verb = "runas",
@@ -494,23 +678,124 @@ internal static class UGSciUpdateAssistant
             };
             DateTime started = DateTime.UtcNow;
             Process process;
+            string guard = transactionFile + ".writer";
+            var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
+                File.ReadAllText(Path.Combine(workingDirectory, "version.json")));
+            object protocol;
+            bool guarded = metadata.TryGetValue("setup_writer_protocol", out protocol) &&
+                object.Equals(protocol, 1);
+            // Legacy installers do not lock their own worker receipt. If
+            // interrupted, only a subsequent boot proves no orphan can write.
+            using (var stream = new FileStream(guard, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream))
+                if (!guarded) writer.Write(CurrentBootId());
+            var budget = TimeSpan.FromMinutes(30);
+            var elapsed = Stopwatch.StartNew();
             try
             {
-                process = Process.Start(start);
+                process = WaitForSetupLaunch(Task.Factory.StartNew(() => Process.Start(start)), budget);
             }
+            catch (SetupStillRunningException) { if (!guarded) throw LegacyWriterPending(); throw; }
             catch (System.ComponentModel.Win32Exception)
             {
+                File.Delete(guard);
                 throw new InvalidOperationException(
                     "Administrator approval was cancelled or could not be started.");
             }
             using (process)
             {
                 if (process == null) throw new InvalidOperationException("UGSci Setup did not start.");
-                process.WaitForExit();
+                try { WaitForSetupExit(process, budget - elapsed.Elapsed); }
+                catch (SetupStillRunningException) { if (!guarded) throw LegacyWriterPending(); throw; }
+                catch (System.ComponentModel.Win32Exception) { throw new SetupStillRunningException(); }
+                if (!guarded && process.ExitCode != 0)
+                    throw LegacyWriterPending(ReadSetupFailure(Path.GetTempPath(), process.Id, started, AppendLog));
+                try { File.Delete(guard); }
+                catch (IOException) { throw new SetupStillRunningException(); }
+                catch (UnauthorizedAccessException) { throw new SetupStillRunningException(); }
                 if (process.ExitCode == 0) return;
                 string detail = ReadSetupFailure(Path.GetTempPath(), process.Id, started, AppendLog);
                 throw new InvalidOperationException("UGSci Setup failed with exit code " +
                     process.ExitCode.ToString(CultureInfo.InvariantCulture) + ". " + detail);
+            }
+        }
+
+        private sealed class SetupStillRunningException : IOException
+        {
+            public SetupStillRunningException(string message =
+                "Setup has not finished. You can close this window. Once Setup exits, retry the update to recover the installation.") : base(message) { }
+        }
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtQuerySystemInformation(int kind, [Out] byte[] data, int size, out int used);
+
+        private static string CurrentBootId()
+        {
+            // SYSTEM_BOOT_ENVIRONMENT_INFORMATION starts with BootIdentifier.
+            byte[] data = new byte[32], uuid = new byte[16];
+            int used;
+            if (NtQuerySystemInformation(90, data, data.Length, out used) != 0 || used < uuid.Length)
+                throw new IOException("Could not identify this Windows boot for legacy Setup recovery.");
+            Array.Copy(data, uuid, uuid.Length);
+            return new Guid(uuid).ToString("N");
+        }
+
+        private static SetupStillRunningException LegacyWriterPending(string detail = null)
+        {
+            return new SetupStillRunningException("Legacy Setup stopped before confirming completion. " +
+                "Restart Windows, then retry the update to restore the installation. " + detail);
+        }
+
+        private static void CheckLegacyWriter(string guard)
+        {
+            string boot = File.ReadAllText(guard);
+            if (boot.Length == 0) return;
+            Guid parsed;
+            if (!Guid.TryParseExact(boot, "N", out parsed))
+                throw new InvalidDataException("The Setup writer guard is damaged: " + guard);
+            if (boot == CurrentBootId()) throw LegacyWriterPending();
+        }
+
+        private static void WaitForSetupExit(Process process, TimeSpan budget)
+        {
+            if (!process.WaitForExit((int)Math.Max(0, budget.TotalMilliseconds)))
+                throw new SetupStillRunningException();
+        }
+
+        private static Process WaitForSetupLaunch(Task<Process> launch, TimeSpan budget)
+        {
+            try
+            {
+                if (launch.Wait(budget)) return launch.Result;
+            }
+            catch (AggregateException error)
+            {
+                if (error.InnerException is System.ComponentModel.Win32Exception)
+                    throw (System.ComponentModel.Win32Exception)error.InnerException;
+                throw;
+            }
+            // ShellExecute may still be displaying the UAC prompt. Leave the
+            // writer guard intact so a late approval cannot race a retry.
+            launch.ContinueWith(task => {
+                if (task.Status == TaskStatus.RanToCompletion && task.Result != null) task.Result.Dispose();
+                if (task.IsFaulted) GC.KeepAlive(task.Exception);
+            });
+            throw new SetupStillRunningException("Administrator approval timed out. Close the outstanding approval prompt, then retry the update.");
+        }
+
+        private static void WithSetupIdle(Action work)
+        {
+            // The portable bootstrap (including older releases) owns this mutex
+            // until its elevated installer exits. Hold it throughout recovery.
+            Mutex setup;
+            try { setup = new Mutex(false, "Local\\UGSciDesktopPortableSetup"); }
+            catch (UnauthorizedAccessException) { throw new SetupStillRunningException(); }
+            using (setup)
+            {
+                try { if (!setup.WaitOne(0)) throw new SetupStillRunningException(); }
+                catch (AbandonedMutexException) { }
+                try { work(); }
+                finally { setup.ReleaseMutex(); }
             }
         }
 
@@ -603,9 +888,29 @@ internal static class UGSciUpdateAssistant
                 value.staging_dir = Path.GetFullPath(value.staging_dir).TrimEnd(Path.DirectorySeparatorChar);
             value.transaction_file = path;
             string parent = Path.GetDirectoryName(value.install_dir);
-            if (string.IsNullOrWhiteSpace(parent) ||
-                !string.Equals(Path.GetDirectoryName(value.backup_dir), parent, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The deferred update backup is outside the installation parent.");
+            string backupParent = Path.GetDirectoryName(value.backup_dir);
+            if (!string.Equals(parent, backupParent, StringComparison.OrdinalIgnoreCase))
+            {
+                // Beta 4 wrote paired short names at the drive root. Require the
+                // live registered target as independent evidence before using them.
+                string root = Path.GetPathRoot(value.install_dir);
+                string backup = Path.GetFileName(value.backup_dir);
+                if (value.schema_version != 2 || root.Length != 3 || root[1] != ':' ||
+                    !string.Equals(backupParent, root, StringComparison.OrdinalIgnoreCase) ||
+                    !backup.StartsWith(".ug-b-", StringComparison.Ordinal) ||
+                    string.IsNullOrWhiteSpace(value.staging_dir) ||
+                    !string.Equals(value.staging_dir, Path.Combine(root, ".ug-i-" + backup.Substring(6)),
+                        StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The deferred update backup is outside the installation parent.");
+                if (!string.Equals(FindTrustedRegisteredInstallLocation(), value.install_dir,
+                        StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Cannot confirm the registered target of the previous update: " + value.install_dir);
+                parent = root;
+            }
+            foreach (string directory in new[] { value.backup_dir, value.staging_dir })
+                if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory) &&
+                    (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("The deferred update transaction directory is a link.");
             string trustedInstall = NormalizeRegisteredInstallLocation(
                 SnapshotValue(value, "InstallLocation") ?? FindTrustedRegisteredInstallLocation());
             if (string.IsNullOrWhiteSpace(trustedInstall) || !Path.IsPathRooted(trustedInstall) ||
@@ -746,29 +1051,39 @@ internal static class UGSciUpdateAssistant
                 throw new InvalidDataException("The deferred update shortcut path is outside the expected Windows folder.");
         }
 
-        private static void CommitTransaction(InstallTransaction value)
+        private static string CommitTransaction(InstallTransaction value)
         {
-            if (value == null) return;
-            // The new version is already healthy at this point.  Mark the
-            // transaction committed before best-effort cleanup; a locked old
-            // file must never turn a successful update into a rollback from a
-            // partially deleted backup.
-            try { File.Delete(value.transaction_file); } catch { }
-            if (File.Exists(value.transaction_file))
-                throw new IOException("Could not commit the installation transaction.");
+            if (value == null) return null;
+            // Atomically retire the rollback journal before touching the backup.
+            // An incomplete cleanup must retain the exact location without being
+            // mistaken for an interrupted installation on the next launch.
+            string receipt = value.transaction_file + ".cleanup";
+            File.Move(value.transaction_file, receipt);
             try
             {
-                if (Directory.Exists(value.backup_dir)) Directory.Delete(value.backup_dir, true);
+                try
+                {
+                    if (IsLink(value.backup_dir)) throw new InvalidDataException("Backup is a link.");
+                    Directory.Delete(PathForIo(value.backup_dir), true);
+                }
+                catch (DirectoryNotFoundException) { }
+                catch (FileNotFoundException) { }
+                File.Delete(receipt);
+                return null;
             }
-            catch
+            catch (Exception error)
             {
-                // A later maintenance pass can remove the orphaned backup.
+                return "The updated application is running. Cleanup is pending at " + value.backup_dir +
+                    ". Receipt: " + receipt + ". " + error.Message;
             }
         }
 
-        private static void RecoverInterruptedTransactions(string stateDirectory, Options options)
+        private static void RecoverInterruptedTransactions(string stateDirectory, Options options,
+            Dictionary<string, string> hashes, Action<string> log)
         {
             if (!Directory.Exists(stateDirectory)) return;
+            foreach (string guard in Directory.GetFiles(stateDirectory, "install-transaction-*-guarded.json.writer"))
+                RevokeWriter(guard);
             foreach (string path in Directory.GetFiles(stateDirectory, "install-transaction-*.json"))
             {
                 InstallTransaction interrupted;
@@ -788,12 +1103,37 @@ internal static class UGSciUpdateAssistant
                 }
                 // A busy installation or unavailable backup is still recoverable.
                 // Leave its journal intact and stop before starting another Setup.
-                RollbackTransaction(interrupted, null, false);
+                RollbackTransaction(interrupted, null, false, hashes, log);
+            }
+            foreach (string retired in Directory.GetFiles(stateDirectory, "install-transaction-*-guarded.json.writer.released"))
+            {
+                const string prefix = "install-transaction-", suffix = "-guarded.json.writer.released";
+                string name = Path.GetFileName(retired);
+                string id = name.Substring(prefix.Length, name.Length - prefix.Length - suffix.Length);
+                Guid parsed;
+                if (!Guid.TryParseExact(id, "N", out parsed)) continue;
+                string root = Path.Combine(Path.GetDirectoryName(stateDirectory), "u");
+                string extraction = Path.Combine(root, id);
+                if (Directory.Exists(extraction))
+                {
+                    if (IsLink(root) || IsLink(extraction)) continue;
+                    Directory.Delete(PathForIo(extraction), true);
+                }
+                File.Delete(retired);
             }
         }
 
+        private static void RevokeWriter(string guard)
+        {
+            // The rename is atomic with the elevated writer opening this path.
+            // A late worker must open the original name before it can install.
+            CheckLegacyWriter(guard);
+            try { File.Move(guard, guard + ".released"); }
+            catch (IOException) { throw new SetupStillRunningException(); }
+        }
+
         private static void RollbackTransaction(InstallTransaction value, Process application,
-            bool restartApplication = true)
+            bool restartApplication, Dictionary<string, string> hashes, Action<string> log)
         {
             if (value == null) return;
             if (application != null && !application.HasExited)
@@ -848,6 +1188,107 @@ internal static class UGSciUpdateAssistant
                     FileName = executable, WorkingDirectory = value.install_dir, UseShellExecute = true
                 });
             DeleteTransactionAndStaging(value);
+            if (Directory.Exists(failed))
+            {
+                try
+                {
+                    string recovery = CleanupFailedTree(failed, value.install_dir, hashes);
+                    if (recovery != null)
+                        log("Preserved additional files from the unsuccessful update at " + recovery);
+                }
+                catch (Exception error) { log("Could not finish cleanup of " + failed + ": " + error.Message); }
+            }
+        }
+
+        private static bool IsLink(string path)
+        {
+            return (File.GetAttributes(PathForIo(path)) & FileAttributes.ReparsePoint) != 0;
+        }
+
+        private static string CleanupFailedTree(string failed, string restored, Dictionary<string, string> hashes)
+        {
+            PruneFailedTree(failed, restored, "", hashes);
+            if (!Directory.Exists(failed)) return null;
+            string recovery = restored + ".recovered-" + Guid.NewGuid().ToString("N");
+            Directory.Move(failed, recovery);
+            return recovery;
+        }
+
+        private static Dictionary<string, string> ReadPayloadHashes(string manifest)
+        {
+            var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!File.Exists(manifest)) return hashes;
+            foreach (string line in File.ReadLines(manifest))
+            {
+                const string prefix = "  payload/";
+                // Setup copies the verified top-level version manifest into
+                // the activated tree after staging the payload directory.
+                if (line.Length == 64 + "  version.json".Length && line.EndsWith("  version.json", StringComparison.OrdinalIgnoreCase))
+                    hashes["version.json"] = line.Substring(0, 64);
+                if (line.Length <= 64 + prefix.Length ||
+                    !line.Substring(64).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                hashes[line.Substring(64 + prefix.Length).Replace('/', '\\')] = line.Substring(0, 64);
+            }
+            return hashes;
+        }
+
+        private static string FileDigest(Stream stream)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+        }
+
+        private static void PruneFailedTree(string failed, string restored, string relative,
+            Dictionary<string, string> hashes)
+        {
+            // Only process the one tree we just renamed. Never follow links.
+            if (IsLink(failed)) return;
+            if (restored != null && (!Directory.Exists(PathForIo(restored)) || IsLink(restored))) restored = null;
+            string[] entries = Directory.GetFileSystemEntries(PathForIo(failed));
+            foreach (string entry in entries)
+            {
+                try
+                {
+                    if (IsLink(entry)) continue;
+                    string name = Path.GetFileName(entry);
+                    string key = Path.Combine(relative, name);
+                    string previous = restored == null ? null : Path.Combine(restored, name);
+                    if (Directory.Exists(entry)) PruneFailedTree(entry, previous, key, hashes);
+                    else PruneFailedFile(entry, previous, key, hashes);
+                }
+                catch (IOException) { } // Leave busy files in the recovery copy.
+                catch (UnauthorizedAccessException) { }
+            }
+            if (entries.Length == 0 && restored == null && relative.Length != 0) return;
+            if (Directory.GetFileSystemEntries(PathForIo(failed)).Length == 0)
+                Directory.Delete(PathForIo(failed), false);
+        }
+
+        private static void PruneFailedFile(string entry, string previous, string key,
+            Dictionary<string, string> hashes)
+        {
+            using (var candidate = File.Open(entry, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            {
+                string digest = null, expected;
+                // User roots can overlay a packaged default. Keep changed
+                // data even if its bytes match the shipped version.
+                string root = key.Split(Path.DirectorySeparatorChar)[0].ToLowerInvariant();
+                bool userData = root == "execution-runtime" || root == "optional-components" || root == "engines" ||
+                    root == "data" || root == "state" || root == "user-data" || root == "workspace" || root == "models";
+                if (!userData && hashes != null && hashes.TryGetValue(key, out expected))
+                {
+                    digest = FileDigest(candidate);
+                    if (string.Equals(digest, expected, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(entry);
+                        return;
+                    }
+                }
+                if (previous == null || !File.Exists(PathForIo(previous)) || IsLink(previous)) return;
+                using (var original = File.OpenRead(PathForIo(previous)))
+                    if (candidate.Length == original.Length && (digest ?? FileDigest(candidate)) == FileDigest(original))
+                        File.Delete(entry);
+            }
         }
 
         private static void RestorePreviousWindowsState(InstallTransaction value)

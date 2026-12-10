@@ -64,6 +64,32 @@ function fixture(t, installedNpm = "10.9.9") {
   return { temporary, frontend, npm, spawn, log, options };
 }
 
+test("plugin release builds with pinned npm and installs only its own dependencies", (t) => {
+  const { frontend, npm, spawn, options } = fixture(t);
+  const other = join(
+    options.repository,
+    "src/qwenpaw/plugins_bundle/flowforge/ui",
+  );
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "package-lock.json"), "{}");
+  assert.equal(prepareUgsciUi({ ...options, buildPlugin: true }), "built");
+  assert.equal(spawn.mock.callCount(), 3);
+  const [, install, build] = spawn.mock.calls.map((call) => call.arguments);
+  assert.ok(install[1].includes("--engine-strict"));
+  assert.deepEqual(build[1], [
+    npm,
+    "exec",
+    "--yes",
+    "--package=npm@12.2.2",
+    "--",
+    "npm",
+    "run",
+    "build",
+  ]);
+  assert.equal(install[2].cwd, frontend);
+  assert.equal(build[2].cwd, frontend);
+});
+
 test("older host npm uses the exact pinned npm with strict dependency installation", (t) => {
   const { frontend, npm, spawn, options } = fixture(t);
   assert.equal(prepareUgsciUi(options), "installed");

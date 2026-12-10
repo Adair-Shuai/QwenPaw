@@ -18,6 +18,7 @@ from qwenpaw.cli.update_cmd import (
     _build_upgrade_command,
     _detect_running_service,
     _detect_installation,
+    _fetch_core_manifest_version,
     _is_newer_version,
     _probe_service,
     _detect_source_type,
@@ -90,6 +91,27 @@ def test_select_latest_version_prefers_stable_by_default() -> None:
 
     assert _select_latest_version(data, include_prerelease=False) == "1.9.0"
     assert _select_latest_version(data, include_prerelease=True) == "2.0.0b1"
+
+
+def test_oss_prerelease_selection_respects_cli_flag(monkeypatch):
+    import click
+    from qwenpaw.cli import update_cmd as command
+
+    manifest = {"version": "2.3.1b4", "stable_version": "2.3.0"}
+
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return manifest
+
+    monkeypatch.setattr(command.httpx, "get", lambda *args, **kwargs: Reply())
+    assert _fetch_core_manifest_version() == "2.3.0"
+    assert _fetch_core_manifest_version(include_prerelease=True) == "2.3.1b4"
+    del manifest["stable_version"]
+    with pytest.raises(click.ClickException, match="only a pre-release"):
+        _fetch_core_manifest_version()
 
 
 def test_build_upgrade_command_adds_prerelease_flag_for_uv_only_when_requested(

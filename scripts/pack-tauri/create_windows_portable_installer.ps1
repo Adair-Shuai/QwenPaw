@@ -79,6 +79,7 @@ param(
   [switch]$Elevated,
   [string]$ElevationLogPath,
   [string]$TransactionFile,
+  [string]$ExpectedInstallDir,
   [switch]$ConsumePrivatePayload,
   [string]$PackageRoot,
   [string]$InstallDir
@@ -198,6 +199,10 @@ function Invoke-ElevatedInstaller([string]$ResolvedInstallDir) {
     $arguments += "-DeferredCommit"
     $arguments += "-TransactionFile"
     $arguments += Quote-ProcessArgument $TransactionFile
+    if ($ExpectedInstallDir) {
+      $arguments += "-ExpectedInstallDir"
+      $arguments += Quote-ProcessArgument $ExpectedInstallDir
+    }
   }
   Write-Host "Administrator approval is required to install UGSci."
   $start = @{
@@ -216,6 +221,12 @@ function Invoke-ElevatedInstaller([string]$ResolvedInstallDir) {
   exit $process.ExitCode
 }
 
+if ($DeferredCommit -and $TransactionFile.EndsWith("-guarded.json", [StringComparison]::OrdinalIgnoreCase)) {
+  # Keep the stream rooted for this writer's lifetime, including rollback. A
+  # supervisor that exits unexpectedly must not allow overlapping recovery.
+  $script:setupWriterGuard = [IO.File]::Open(
+    "$TransactionFile.writer", [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+}
 $activeLayout = Get-Content -LiteralPath (Join-Path $PayloadRoot "binaries\state\active.json") `
   -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($activeLayout.schemaVersion -ne 1 -or -not $activeLayout.components) {
@@ -420,6 +431,10 @@ if ($existingInstallDir -and $requestedInstallDir -and
 }
 $installDir = if ($requestedInstallDir) { $requestedInstallDir } elseif ($existingInstallDir) { $existingInstallDir } else { $defaultInstallDir }
 $installDir = Get-NormalizedDirectoryPath -Path $installDir
+if ($DeferredCommit -and $ExpectedInstallDir -and
+    -not $installDir.Equals($ExpectedInstallDir, [StringComparison]::OrdinalIgnoreCase)) {
+  throw "The registered installation changed after the update permission check. Reopen UGSci and retry."
+}
 $installRoot = Get-NormalizedDirectoryPath -Path ([IO.Path]::GetPathRoot($installDir))
 if ($installDir.Equals($installRoot, [StringComparison]::OrdinalIgnoreCase)) {
   throw "UGSci cannot be installed directly into a drive root"
@@ -450,7 +465,7 @@ $verifiedPackage = Test-PackageIntegrity
 Complete-InstallerPhase "Verifying package"
 
 $transactionParent = if (
-  (Test-CurrentProcessElevated) -and $installRoot -match '^[A-Za-z]:\\$'
+  -not $DeferredCommit -and (Test-CurrentProcessElevated) -and $installRoot -match '^[A-Za-z]:\\$'
 ) {
   $installRoot
 } else {
@@ -1468,6 +1483,7 @@ Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction Silent
   version = $Version
   platform = "windows-x86_64"
   entrypoint = "Setup.exe"
+  setup_writer_protocol = 1
   payload = "payload"
 } | ConvertTo-Json | Set-Content -LiteralPath $versionManifest -Encoding UTF8
 

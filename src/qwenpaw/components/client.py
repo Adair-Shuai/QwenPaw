@@ -102,11 +102,6 @@ class ComponentClient:
         allowed = set(self.allowed_hosts)
         if self.default_allowed_host:
             allowed.add(self.default_allowed_host)
-        # Backwards compatibility for tests/custom clients that do not pass
-        # either allowlist input. Production ``configured_service`` always
-        # passes the signed manifest host as the default.
-        if not allowed and self.default_allowed_host is None:
-            return
         if host not in allowed:
             raise ComponentUpdateError(
                 f"component artifact host is not allowlisted: {host}",
@@ -139,7 +134,10 @@ class ComponentClient:
             and pointer.get("schema_version") == 1
             and pointer_fields.issubset(pointer)
         ):
-            return self._fetch_signed_pointer(url, pointer)
+            manifest = self._fetch_signed_pointer(url, pointer)
+            if not self.default_allowed_host and not self.allowed_hosts:
+                self.default_allowed_host = urlparse(url).hostname
+            return manifest
         pointer_only = {
             "release_id",
             "manifest_url",
@@ -206,7 +204,10 @@ class ComponentClient:
             response.content,
             signature_response.content,
         )
-        return self.updater.load_manifest(manifest_path, signature_path)
+        manifest = self.updater.load_manifest(manifest_path, signature_path)
+        if not self.default_allowed_host and not self.allowed_hosts:
+            self.default_allowed_host = manifest_host
+        return manifest
 
     def _fetch_signed_pointer(self, pointer_url: str, pointer: dict) -> dict:
         # pylint: disable=too-many-branches

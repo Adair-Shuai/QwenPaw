@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from ...plugins.browser_access import browser_prefixes
-from ...installation_origin import read_plugin_origin
+from ...installation_origin import read_plugin_origins
 from ...plugins.registry import MemoryBackendInUseError
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ def _build_app_info(
         "id": manifest.get("id", fallback_id),
         "name": manifest.get("name", fallback_id),
         "version": manifest.get("version", "0.0.0"),
-        "installation_origin": read_plugin_origin(
+        **read_plugin_origins(
             _get_apps_dir(),
             str(manifest.get("id", fallback_id)),
         ),

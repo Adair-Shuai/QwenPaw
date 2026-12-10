@@ -116,18 +116,21 @@ pub(crate) fn component_version_lte(a: &str, b: &str) -> bool {
         if Version::parse(value).is_ok() {
             return value.to_owned();
         }
-        let value = value.replace(".post", "+post.");
-        let mut value = if value.contains("rc") {
-            value.replace("rc", "-rc.")
-        } else if value.contains('b') {
-            value.replace('b', "-beta.")
-        } else {
-            value.replace('a', "-alpha.")
-        };
-        if !value.contains('-') {
-            value = value.replace(".dev", "-dev.");
+        let (release, dev) = value.split_once(".dev").unwrap_or((value, ""));
+        let (base, post) = release.split_once(".post").unwrap_or((release, ""));
+        let mut normalized = base.replace("rc", "-rc.").replace('b', "-beta.");
+        if !normalized.contains('-') {
+            normalized = normalized.replace('a', "-alpha.");
         }
-        value
+        if !dev.is_empty() {
+            normalized.push_str(if normalized.contains('-') { ".dev." } else { "-dev." });
+            normalized.push_str(dev);
+        }
+        if !post.is_empty() {
+            normalized.push_str("+post.");
+            normalized.push_str(post);
+        }
+        normalized
     }
     version_lte(&normalize(a), &normalize(b))
 }
@@ -173,6 +176,9 @@ mod tests {
         assert!(!component_version_lte("2.2.2b8", "2.2.2b7"));
         assert!(component_version_lte("2.2.2.dev1", "2.2.2b1"));
         assert!(!component_version_lte("2.2.2.post1", "2.2.2"));
+        assert!(component_version_lte("2.3.1b3.dev1", "2.3.1-beta.3"));
+        assert!(!component_version_lte("2.3.1b3", "2.3.1b3.dev1"));
+        assert!(component_version_lte("2.3.1rc2.post1.dev3", "2.3.1-rc.2.dev.3+post.1"));
     }
 
     fn version_gt(a: &str, b: &str) -> bool {

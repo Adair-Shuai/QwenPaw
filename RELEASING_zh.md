@@ -8,6 +8,10 @@
 
 ## 三条交付路径
 
+官方市场支持 Windows 与 macOS 都已公开的最近两个桌面核心版本，公开 Beta 也计入，同一版本的不同安装包只计一次。市场从 OSS 桌面索引取版本，插件声明的最低版本、最高版本和 SDK 要求仍然生效。
+
+桌面发布成功后，独立的 `Refresh marketplace desktop compatibility` 工作流会刷新历史目录条目。首次启用或刷新失败时可手动重跑该工作流。单个插件或应用发布只更新本次候选条目，刷新目录无需重打 ZIP。核心发布不等待市场刷新。统一插件发布默认保留其他条目，显式启用 `retire_legacy_plugins` 时才同时下架已列入弃用清单的插件。
+
 | 交付物 | 入口 | 内容与门禁 |
 | --- | --- | --- |
 | 主程序 | `release-resume.yml`，Actions 名称 Release Core | Windows x64、macOS Apple Silicon、签名组件更新；wheel 安装与服务启动验证、完整回归、安装包实际内容和签名验证 |

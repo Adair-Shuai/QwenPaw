@@ -91,6 +91,10 @@ python -m pip install --disable-pip-version-check \
 echo ""
 
 # Step 1: Build console static assets
+if [ -z "${QWENPAW_BUILD_HOST_FINGERPRINT:-}" ]; then
+    QWENPAW_BUILD_HOST_FINGERPRINT=$(uv run --no-project python -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts/pack-tauri"); from component_host import published_host_fingerprint; print(published_host_fingerprint(Path.cwd()))')
+    export QWENPAW_BUILD_HOST_FINGERPRINT
+fi
 echo "== Step 1: Building Console Static Assets =="
 cd console
 pnpm install --frozen-lockfile

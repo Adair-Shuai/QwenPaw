@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import hashlib
 import io
+import json
 import plistlib
 import sys
 import tarfile
@@ -117,6 +118,50 @@ def test_changed_host_inputs_cannot_produce_receipt(
     with pytest.raises(ValueError, match="changed after"):
         verifier.main()
     assert not (tmp_path / "desktop.zip.host.json").exists()
+
+
+def test_release_receipt_is_checked_against_the_archive(
+    verifier,
+    monkeypatch,
+    tmp_path,
+):
+    archive = tmp_path / "desktop.zip"
+    dos = b"MZ".ljust(60, b"\0") + (64).to_bytes(4, "little")
+    native = dos + b"PE\0\0\x64\x86" + FINGERPRINT.encode()
+    write_archive(archive, [(verifier.WINDOWS_BIN, native)])
+    monkeypatch.setattr(
+        verifier,
+        "published_host_fingerprint",
+        lambda _: FINGERPRINT,
+    )
+    args = ["verify", str(archive), "--target", "windows-x86_64"]
+    monkeypatch.setattr(sys, "argv", args)
+    monkeypatch.delenv("QWENPAW_BUILD_HOST_FINGERPRINT", raising=False)
+    with pytest.raises(ValueError, match="changed after"):
+        verifier.main()
+    monkeypatch.setenv("QWENPAW_BUILD_HOST_FINGERPRINT", FINGERPRINT)
+    verifier.main()
+    monkeypatch.setattr(sys, "argv", [*args, "--check-receipt"])
+    verifier.main()
+    sidecar = archive.with_suffix(".zip.host.json")
+    receipt = json.loads(sidecar.read_bytes())
+    monkeypatch.setenv("QWENPAW_EXPECTED_DESKTOP_COMMIT", "0" * 40)
+    with pytest.raises(ValueError, match="source differs"):
+        verifier.main()
+    monkeypatch.setenv(
+        "QWENPAW_EXPECTED_DESKTOP_COMMIT",
+        receipt["source_commit"],
+    )
+    verifier.main()
+    receipt["archive_sha256"] = "0" * 64
+    sidecar.write_text(json.dumps(receipt), encoding="utf-8")
+    with pytest.raises(ValueError, match="receipt differs"):
+        verifier.main()
+    sidecar.unlink()
+    with pytest.raises(ValueError, match="requires a source receipt"):
+        verifier.main()
+    monkeypatch.delenv("QWENPAW_EXPECTED_DESKTOP_COMMIT")
+    verifier.main()
 
 
 def test_desktop_workflow_checks_and_archives_host_on_each_native_target():

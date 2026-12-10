@@ -348,7 +348,8 @@ def test_resumable_release_publish_waits_for_full_test_gate() -> None:
             f"  {following}:\n",
             1,
         )[0]
-        assert "cleanup-draft-immutable-artifacts, full-test-gate]" in block
+        assert "full-test-gate]" in block
+        assert "cleanup-draft-immutable-artifacts" not in release
         assert "needs.full-test-gate.result == 'success'" in block
 
 
@@ -814,11 +815,10 @@ def test_release_job_conditions_handle_resume_and_skipped_uploads():
         for name in ("publish-desktop", "publish-components", "finalize")
     }
     cases = []
-    for was_draft, dry_run, reuse, cleanup in itertools.product(
+    for was_draft, dry_run, reuse in itertools.product(
         ("true", "false"),
         (True, False),
         (True, False),
-        ("success", "skipped", "failure"),
     ):
         cases.append(
             {
@@ -830,9 +830,7 @@ def test_release_job_conditions_handle_resume_and_skipped_uploads():
                 "needs": {
                     name: {
                         "result": (
-                            cleanup
-                            if name == "cleanup-draft-immutable-artifacts"
-                            else "skipped"
+                            "skipped"
                             if reuse and name.startswith("build-")
                             else "success"
                         ),
@@ -893,17 +891,9 @@ console.log(JSON.stringify(results));
     for case, actual in zip(cases, json.loads(result.stdout)):
         needs = case["needs"]
         # Missing dependencies in a case represent skipped upstream jobs.
-        if "cleanup-draft-immutable-artifacts" in needs:
-            cleanup = needs["cleanup-draft-immutable-artifacts"]["result"]
-            expected = cleanup == "success" or (
-                cleanup == "skipped"
-                and (
-                    case["inputs"]["dry_run"]
-                    or needs["resolve"]["outputs"]["was_draft"] == "false"
-                )
-            )
-            assert actual["publish-desktop"] is expected, case
-            assert actual["publish-components"] is expected, case
+        if "publish-desktop" in case["checks"]:
+            assert actual["publish-desktop"] is True, case
+            assert actual["publish-components"] is True, case
         else:
             expected = all(
                 dependency["result"] == "success"
@@ -992,7 +982,8 @@ def test_release_reuse_executes_product_and_rename_guards(
     allowed,
 ):
     workflow = yaml.safe_load(_workflow("release-resume.yml"))
-    script = workflow["jobs"]["resolve"]["steps"][0]["run"]
+    steps = workflow["jobs"]["resolve"]["steps"]
+    script = next(step["run"] for step in steps if step.get("id") == "pick")
     function = script.split("validate_artifact_reuse_diff() {", 1)[1]
     function = (
         "validate_artifact_reuse_diff() {"
@@ -1009,94 +1000,58 @@ def test_release_reuse_executes_product_and_rename_guards(
         "WINDOWS_ARTIFACTS_RUN_ID=1\nMACOS_ARTIFACTS_RUN_ID=2\n"
         "COMPONENTS_ARTIFACTS_RUN_ID=3\n"
     )
+    checker = "scripts/pack/verify_desktop_artifact_reuse.py"
     probe = _release_bash_probe(
         prelude
-        + function
+        + function.replace(f".release-tools/{checker}", '"$REUSE_CHECKER"')
         + "\nvalidate_artifact_reuse_diff old new "
         + ("true" if replacements else "false"),
-        {"COMPARE_RESPONSE": response},
+        {
+            "COMPARE_RESPONSE": response,
+            "REUSE_CHECKER": (REPO_ROOT / checker).as_posix(),
+        },
     )
     assert (probe.returncode == 0) is allowed, probe.stdout + probe.stderr
 
 
-@pytest.mark.parametrize("draft", (True, False))
-def test_release_draft_cleanup_executes_only_exact_desktop_deletes(draft):
+@pytest.mark.parametrize("same_content", (True, False))
+def test_release_draft_cleanup_executes_only_exact_desktop_deletes(
+    tmp_path,
+    same_content,
+):
+    """A retry verifies identical objects and preserves conflicting ones."""
     workflow = yaml.safe_load(_workflow("release-resume.yml"))
-    steps = workflow["jobs"]["cleanup-draft-immutable-artifacts"]["steps"]
-    script = steps[-1]["run"]
-    # Execute the deletion plan with recording transports and the real jq
-    # filter, including a future beta whose version starts with the draft's.
-    prelude = """
-set -euo pipefail
-python() { printf '%s\n' 2.3.0b5; }
-ossutil() { printf 'OSS %s\n' "$*"; }
-gh() {
-  if [[ "$*" == *'--jq .draft' ]]; then
-    printf '%s\n' "$DRAFT"
-  elif [[ "$*" == *'/assets?per_page=100'* ]]; then
-    printf '%s' "$ASSETS" | jq "${@: -1}"
-  elif [[ "$*" == *'-X DELETE'* ]]; then
-    printf 'DELETE %s\n' "${@: -1}"
-  else
-    return 1
-  fi
+    assert "cleanup-draft-immutable-artifacts" not in workflow["jobs"]
+    jobs = yaml.safe_load(_workflow("desktop-publish.yml"))["jobs"]
+    start = "publish_immutable() {"
+    end = "publish_metadata_immutable() {"
+    script = next(
+        step["run"]
+        for step in jobs["upload-oss"]["steps"]
+        if start in step.get("run", "")
+    )
+    function = start + script.split(start, 1)[1].split(end, 1)[0]
+    remote = tmp_path / "published.zip"
+    remote.write_bytes(b"published")
+    candidate = tmp_path / "candidate.zip"
+    candidate.write_bytes(b"published" if same_content else b"different")
+    probe = _release_bash_probe(
+        """set -euo pipefail
+cd "$OBJECT_ROOT"
+ossutil() {
+    case "$1" in
+        stat) test -f "$2" ;;
+        cp) cp "$2" "$3" ;;
+        *) exit 5 ;;
+    esac
 }
 """
-    suffixes = (
-        "Windows-portable.zip",
-        "Windows-setup.exe",
-        "macOS.dmg",
-        "Windows-updater.exe",
-        "macOS.zip",
-        "macOS.app.tar.gz",
+        + function
+        + "\npublish_immutable candidate.zip published.zip desktop",
+        {"OBJECT_ROOT": tmp_path.as_posix()},
     )
-    assets = [
-        {"id": index, "name": f"UGSci-Tauri-2.3.0b5-{suffix}"}
-        for index, suffix in enumerate(suffixes, 1)
-    ] + [{"id": 50, "name": "UGSci-Tauri-2.3.0b50-Windows-updater.exe"}]
-    probe = _release_bash_probe(
-        prelude + script,
-        {
-            "DRAFT": str(draft).lower(),
-            "ASSETS": json.dumps(assets),
-            "GITHUB_REPOSITORY": "example/repo",
-            "RELEASE_ID": "1",
-            "OSS_BUCKET": "test-bucket",
-        },
-    )
-    if not draft:
-        assert probe.returncode != 0
-        assert "OSS " not in probe.stdout and "DELETE " not in probe.stdout
-        return
-    assert probe.returncode == 0, probe.stdout + probe.stderr
-    deletes = [
-        line
-        for line in probe.stdout.splitlines()
-        if line.startswith("DELETE ")
-    ]
-    assert deletes == [
-        f"DELETE repos/example/repo/releases/assets/{i}"
-        for i in range(1, len(suffixes) + 1)
-    ]
-    objects = [
-        line for line in probe.stdout.splitlines() if line.startswith("OSS ")
-    ]
-    expected = {
-        f"OSS rm oss://test-bucket/{prefix}/desktop/{platform}/"
-        f"UGSci-Tauri-2.3.0b5-{suffix}{extension} --force"
-        for suffix in suffixes
-        for prefix, extension in (
-            ("files/apps", ""),
-            ("metadata/apps", ".json"),
-        )
-        for platform in (
-            "win-tauri" if suffix.startswith("Windows") else "mac-tauri",
-        )
-    }
-    assert set(objects) == expected
-    assert all(
-        "2.3.0b5-" in line and "--recursive" not in line for line in objects
-    )
+    assert (probe.returncode == 0) is same_content, probe.stdout + probe.stderr
+    assert remote.read_bytes() == b"published"
 
 
 def test_replacement_desktop_runs_overlay_pair() -> None:
@@ -1543,6 +1498,27 @@ def _desktop_alias_fixture(monkeypatch):
     spec.loader.exec_module(aliases)
 
     return aliases, bucket, objects, links
+
+
+def test_desktop_snapshot_checks_both_version_sources(monkeypatch, tmp_path):
+    aliases, bucket, objects, _links = _desktop_alias_fixture(monkeypatch)
+    keys = aliases.INDEX_KEYS
+    objects[keys[0]] = json.dumps({"version": "2.3.1+post.1"}).encode()
+    objects[keys[1]] = json.dumps(
+        {
+            "platforms": {
+                p: {"latest": "previous"} for p in ("win-tauri", "mac-tauri")
+            },
+            "files": {"previous": {"version": "2.3.1"}},
+        },
+    ).encode()
+    aliases.snapshot(bucket, tmp_path)
+    with pytest.raises(ValueError, match="updater downgrade"):
+        aliases.check_desktop_versions(tmp_path, "2.3.1")
+    aliases.check_desktop_versions(tmp_path, "2.3.1.post1")
+    (tmp_path / keys[0]).unlink()
+    with pytest.raises(ValueError, match="index downgrade"):
+        aliases.check_desktop_versions(tmp_path, "2.3.0")
 
 
 def test_desktop_latest_aliases_reuse_versioned_objects_and_restore(
@@ -2540,10 +2516,17 @@ def test_application_version_preparation_commits_and_repacks_real_artifact(
 def test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket():
     channel = yaml.safe_load(_workflow("channel-release.yml"))
     plugins = yaml.safe_load(_workflow("plugins-release.yml"))
-    assert (
-        channel["jobs"]["publish-catalog"]["concurrency"]["group"]
-        == plugins["jobs"]["publish-catalog"]["concurrency"]["group"]
-        == "oss-production-metadata"
+    guard = yaml.safe_load(_workflow("plugin-release-guard.yml"))
+    shared = "oss-production-metadata"
+    for workflow, writers in (
+        (channel, ("publish", "publish-catalog")),
+        (plugins, ("upload-oss", "publish-catalog")),
+    ):
+        for writer in writers:
+            assert workflow["jobs"][writer]["concurrency"]["group"] == shared
+    assert guard["jobs"]["verify"]["concurrency"]["group"] == (
+        "${{ inputs.check-only && format('plugins-preflight-{0}', "
+        "github.run_id) || 'oss-production-metadata' }}"
     )
     assert (
         channel["env"]["OSS_BUCKET"]
@@ -2552,18 +2535,25 @@ def test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket():
 
 
 @pytest.mark.parametrize(
-    ("previous", "candidate", "allowed"),
+    ("previous", "previous_stable", "candidate", "allowed", "expected_stable"),
     [
-        ("2.3.1b2", "2.3.1b10", True),
-        ("2.3.1", "2.3.1", True),
-        ("2.3.1", "2.3.1b10", False),
+        ("2.3.1b2", None, "2.3.1b10", True, None),
+        ("2.3.1", None, "2.3.1", True, "2.3.1"),
+        ("2.3.1", None, "2.3.1b10", False, None),
+        ("2.3.0", None, "2.3.1b1", True, "2.3.0"),
+        ("2.3.1b4", "2.3.0", "2.3.1b5", True, "2.3.0"),
+        ("2.3.1b4", "2.3.0", "2.3.1", True, "2.3.1"),
+        ("2.3.1b4", "2.3.1b1", "2.3.1b5", False, None),
+        ("2.3.1b4", "2.4.0", "2.3.1b5", False, None),
     ],
 )
 def test_core_latest_monotonic_check_runs_before_promotion(
     tmp_path,
     previous,
+    previous_stable,
     candidate,
     allowed,
+    expected_stable,
 ):
     jobs = yaml.safe_load(_workflow("release-resume.yml"))["jobs"]
     step = next(
@@ -2577,10 +2567,12 @@ def test_core_latest_monotonic_check_runs_before_promotion(
         "printf '%s\\t%s\\t%s\\n' 'ugsci-core-latest.json'",
     )
     check = step.split(command + " <<'PY'\n", 1)[1].split("\nPY", 1)[0]
-    (tmp_path / "previous.json").write_text(json.dumps({"version": previous}))
-    (tmp_path / "ugsci-core-latest.json").write_text(
-        json.dumps({"version": candidate}),
-    )
+    old = {"version": previous}
+    if previous_stable is not None:
+        old["stable_version"] = previous_stable
+    (tmp_path / "previous.json").write_text(json.dumps(old))
+    manifest = tmp_path / "ugsci-core-latest.json"
+    manifest.write_text(json.dumps({"version": candidate}))
     result = subprocess.run(
         [sys.executable, "-", "previous.json"],
         input=check,
@@ -2590,6 +2582,10 @@ def test_core_latest_monotonic_check_runs_before_promotion(
         check=False,
     )
     assert (result.returncode == 0) is allowed, result.stderr
+    assert (
+        json.loads(manifest.read_bytes()).get("stable_version")
+        == expected_stable
+    )
 
 
 def test_standalone_host_verification_precedes_oss_upload():
@@ -2676,6 +2672,7 @@ def test_standalone_host_verification_precedes_oss_upload():
 def test_channel_catalog_readback_failure_restores_indexes(
     monkeypatch,
     existing,
+    desktop_index,
 ):
     monkeypatch.syspath_prepend(str(REPO_ROOT / "scripts/pack"))
     from patch_main_index import publish_channel_indexes
@@ -2685,6 +2682,10 @@ def test_channel_catalog_readback_failure_restores_indexes(
     plugin, main = "metadata/plugins/index.json", "metadata/index.json"
     originals = (
         {plugin: b'{"files":{}}', main: b'{"products":{}}'} if existing else {}
+    )
+    originals["metadata/apps/desktop/index.json"] = desktop_index(
+        "2.3.1b3",
+        "2.3.1b4",
     )
     objects = dict(originals)
     writes = []
@@ -2753,6 +2754,7 @@ def test_independent_catalog_publish_uses_selected_bucket(
     name,
     tmp_path,
     monkeypatch,
+    desktop_index,
 ):
     import shlex
 
@@ -2770,6 +2772,10 @@ def test_independent_catalog_publish_uses_selected_bucket(
         if s.get("name") == "Publish and verify catalog indexes"
     )
     command = step["run"].split("scripts/pack/publish_plugin_indexes.py ")[1]
+    if name == "plugins":
+        # Bash expands the empty options array to zero arguments by default.
+        assert '"${options[@]}"' in command
+        command = command.replace('"${options[@]}"', "")
     args = shlex.split(command.replace(chr(92) + chr(10), " "))
     index = tmp_path / "index.json"
     index.write_text('{"files": {}}', encoding="utf-8")
@@ -2780,6 +2786,10 @@ def test_independent_catalog_publish_uses_selected_bucket(
     ]
     args[:3] = [str(index), "--bucket", "fork-bucket"]
     objects = {
+        "metadata/apps/desktop/index.json": desktop_index(
+            "2.3.1b3",
+            "2.3.1b4",
+        ),
         "metadata/plugins/index.json": json.dumps(
             {"files": {"old": {"plugin_id": "computer-use-tool"}}},
         ).encode(),
@@ -2798,7 +2808,7 @@ def test_independent_catalog_publish_uses_selected_bucket(
     publisher.main(args)
     merged = json.loads(objects["metadata/plugins/index.json"])
     assert json.loads(index.read_bytes()) == merged
-    assert ("old" in merged["files"]) == (name != "plugins")
+    assert "old" in merged["files"]
     assert json.loads(objects["metadata/index.json"])["products"]["plugins"]
 
 
@@ -3054,7 +3064,8 @@ ossutil() {
 python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
 """
     script.write_text(mock + command, encoding="utf-8", newline="\n")
-    key = Ed25519PrivateKey.generate()
+    # The fixture public key begins with a slash in Base64.
+    key = Ed25519PrivateKey.from_private_bytes((4).to_bytes(32, "big"))
 
     def encode(data):
         return base64.b64encode(data).decode("ascii")
@@ -3089,6 +3100,16 @@ python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
         **os.environ,
         "AUDIT_PYTHON": Path(sys.executable).as_posix(),
         "AUDIT_ROOT": REPO_ROOT.as_posix(),
+        # Keep Git Bash from converting signing keys to Windows paths.
+        "MSYS2_ENV_CONV_EXCL": ";".join(
+            item
+            for item in (
+                os.environ.get("MSYS2_ENV_CONV_EXCL"),
+                "COMPONENT_SIGNING_PUBLIC_KEY",
+                "COMPONENT_SIGNING_PRIVATE_KEY",
+            )
+            if item
+        ),
         "OSS_ENDPOINT": "local",
         "OSS_ACCESS_KEY_ID": "test",
         "OSS_ACCESS_KEY_SECRET": "test",
@@ -3287,4 +3308,77 @@ def test_flowforge_requires_manual_dispatch_and_verified_candidate():
     assert any(
         "publish_flowforge.py" in step.get("run", "")
         for step in publish["steps"]
+    )
+
+
+def test_renewal_tracks_one_issue_until_both_targets_verify():
+    jobs = yaml.safe_load(_workflow("component-pointer-renewal.yml"))["jobs"]
+    assert set(jobs["renew"]["strategy"]["matrix"]["target"]) == {
+        "windows-x86_64",
+        "macos-aarch64",
+    }
+    report = jobs["report"]
+    assert report["needs"] == "renew"
+    assert report["permissions"] == {"issues": "write"}
+    assert "github.event.repository.default_branch" in report["if"]
+    (step,) = report["steps"]
+    assert step["env"]["RENEWAL_RESULT"] == "${{ needs.renew.result }}"
+    script = step["with"]["script"]
+    harness = r"""
+const assert = require('node:assert/strict');
+const issues = [];
+const calls = [];
+const api = {
+  listForRepo() {},
+  async create(data) {
+    calls.push('create');
+    issues.push({number: 7, state: 'open', ...data});
+  },
+  async update(data) {
+    calls.push('update');
+    assert.equal(data.issue_number, 7);
+    Object.assign(issues[0], data);
+  },
+};
+const github = {
+  rest: {issues: api},
+  async paginate(method, options) {
+    assert.equal(method, api.listForRepo);
+    assert.equal(options.creator, 'github-actions[bot]');
+    return issues.filter(x => x.state === options.state);
+  },
+};
+const context = {
+  repo: {owner: 'fixture', repo: 'fixture'}, runId: 10,
+  payload: {repository: {owner: {type: 'User'}}},
+};
+process.env.GITHUB_SERVER_URL = 'https://example.invalid';
+process.env.GITHUB_RUN_ATTEMPT = '1';
+(async () => {
+  process.env.RENEWAL_RESULT = 'success';
+  await report(github, context);
+  process.env.RENEWAL_RESULT = 'failure';
+  await report(github, context);
+  await report(github, context);
+  context.runId = 11;
+  await report(github, context);
+  assert.ok(issues[0].body.includes("/runs/11/attempts/1"));
+  assert.deepEqual(calls, ['create', 'update']);
+  assert.deepEqual(issues[0].assignees, ['fixture']);
+  process.env.RENEWAL_RESULT = 'success';
+  await report(github, context);
+  assert.equal(issues[0].state, 'closed');
+  assert.match(issues[0].body, /Recovery run/);
+  await report(github, context);
+  assert.equal(calls.length, 3);
+})().catch(err => { console.error(err); process.exitCode = 1; });
+"""
+    subprocess.run(
+        [
+            "node",
+            "-e",
+            f"async function report(github, context) {{\n{script}\n}}\n"
+            + harness,
+        ],
+        check=True,
     )

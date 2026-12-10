@@ -1,6 +1,7 @@
 import { getApiUrl } from "../config";
 import { buildAuthHeaders } from "../authHeaders";
 import { fetchPlugins } from "./plugin";
+import { findMatchingInstalledPlugin } from "../../utils/marketPluginIdentity";
 
 export interface MarketPluginLocale {
   description: string;
@@ -94,18 +95,10 @@ export async function fetchMarketPlugins(
     throw new Error(json.message || "Failed to fetch market plugins");
   }
 
-  const installed = new Map(
-    (await installedPromise).map((plugin) => [plugin.id, plugin.version]),
-  );
+  const installed = await installedPromise;
   const plugins = (json.data.plugins ?? []).map((entry) => {
-    const normalizedId = entry.id.startsWith("@")
-      ? entry.id.slice(1)
-      : entry.id;
-    const shortId = normalizedId.split("/").pop() || normalizedId;
-    const installedVersion =
-      installed.get(entry.id) ||
-      installed.get(normalizedId) ||
-      installed.get(shortId);
+    const installedVersion = findMatchingInstalledPlugin(entry, installed)
+      ?.version;
     return {
       ...entry,
       installed: Boolean(installedVersion),

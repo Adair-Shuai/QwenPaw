@@ -435,6 +435,7 @@ jobs:
             dist/UGSci-Tauri-*-Windows-setup.exe.sha256
             dist/UGSci-Tauri-*-Windows-portable.zip
             dist/UGSci-Tauri-*-Windows-portable.zip.sha256
+            dist/UGSci-Tauri-*-Windows-portable.zip.host.json
             dist/UGSci-Tauri-*-Windows-updater.exe
             dist/UGSci-Tauri-*-Windows-updater.exe.sha256
           compression-level: 0
@@ -728,6 +729,7 @@ jobs:
             dist/UGSci-Tauri-*-macOS.zip
             dist/UGSci-Tauri-*-macOS.dmg.sha256
             dist/UGSci-Tauri-*-macOS.zip.sha256
+            dist/UGSci-Tauri-*-macOS.zip.host.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -756,6 +758,7 @@ jobs:
             dist/UGSci-Tauri-*-macOS.app.tar.gz.sha256
             dist/UGSci-Tauri-*-macOS.app.tar.gz.sig
             dist/UGSci-Tauri-*-macOS.app.tar.gz.sig.sha256
+            dist/UGSci-Tauri-*-macOS.app.tar.gz.host.json
             dist/tauri-darwin-*-updater.json
             dist/tauri-darwin-*-updater.json.sha256
           if-no-files-found: error

@@ -21,7 +21,7 @@ on:
       ref:
         description: "Ref/SHA containing promotion scripts"
         required: false
-        default: release
+        default: ""
         type: string
       artifacts_run_id:
         description: "Completed full build run containing macOS artifacts"
@@ -38,6 +38,13 @@ on:
         default: ""
         type: string
   workflow_call:
+    secrets:
+      OSS_ENDPOINT:
+        required: false
+      OSS_ACCESS_KEY_ID:
+        required: false
+      OSS_ACCESS_KEY_SECRET:
+        required: false
     inputs:
       tag:
         description: "Published release tag (for updater manifest notes)"
@@ -86,7 +93,7 @@ jobs:
       - name: Checkout release target
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || inputs.tag || github.ref }}
 
       - name: Checkout release infrastructure
         uses: actions/checkout@v4
@@ -111,6 +118,34 @@ jobs:
 
       - name: Install packaging helper dependencies
         run: python -m pip install packaging 'oss2==2.19.1'
+
+      - name: Verify manual promotion sources against the published tag
+        if: github.event_name == 'workflow_dispatch' && github.workflow_ref == format('{0}/.github/workflows/desktop-promote.yml@{1}', github.repository, github.ref)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          BASE_RUN: ${{ inputs.artifacts_run_id }}
+          WINDOWS_RUN: ${{ inputs.windows_artifacts_run_id }}
+          MACOS_RUN: ${{ inputs.macos_artifacts_run_id }}
+        run: |
+          set -euo pipefail
+          git check-ref-format "refs/tags/$TAG"
+          git fetch --no-tags origin "refs/tags/$TAG"
+          sha=$(git rev-parse 'FETCH_HEAD^{commit}')
+          test "$(git rev-parse HEAD)" = "$sha"
+          echo "QWENPAW_EXPECTED_DESKTOP_COMMIT=$sha" >> "$GITHUB_ENV"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,tagName |
+            jq -e --arg tag "$TAG" '.tagName == $tag and .isDraft == false'
+          for run in "$BASE_RUN" "$WINDOWS_RUN" "$MACOS_RUN"; do
+            test -n "$run" || continue
+            [[ "$run" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+              jq -e --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
+                .head_sha == $sha and .head_repository.full_name == $repo and
+                .status == "completed" and .conclusion == "success" and
+                (.event == "workflow_dispatch" or .event == "release") and
+                (.path == ".github/workflows/release-resume.yml" or .path == ".github/workflows/desktop-build.yml")'
+          done
 
       - name: Get version
         id: version
@@ -218,6 +253,9 @@ jobs:
           python scripts/pack-tauri/build_windows_single_file.py --verify \
             --portable UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip \
             --exe UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-setup.exe
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target windows-x86_64 UGSci-Desktop-Tauri-Windows-*/UGSci-Tauri-*-Windows-portable.zip
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target macos-aarch64 "${mac_zips[0]}"
+          python "$RELEASE_INFRA/scripts/pack-tauri/verify_desktop_host.py" --check-receipt --target macos-aarch64 "${mac_updaters[0]}"
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_zips[0]}"
           python scripts/pack-tauri/verify_frozen_plugins.py --archive "${mac_updaters[0]}"
 
@@ -236,28 +274,6 @@ jobs:
             -k ${{ secrets.OSS_ACCESS_KEY_SECRET }} \
             -L CH
 
-      - name: Prevent desktop pointer downgrade
-        run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          if ossutil cp "oss://${OSS_BUCKET}/metadata/apps/desktop/index.json" current-desktop-index.json >/dev/null 2>&1; then
-            python - "$VERSION" current-desktop-index.json <<'PY'
-          import json
-          import sys
-          from packaging.version import Version
-
-          candidate = Version(sys.argv[1])
-          index = json.load(open(sys.argv[2], encoding="utf-8"))
-          files = index.get("files", {})
-          for platform in ("win-tauri", "mac-tauri"):
-              latest = index.get("platforms", {}).get(platform, {}).get("latest")
-              current = files.get(latest, {}).get("version") if latest else None
-              if current and candidate < Version(current):
-                  raise SystemExit(
-                      f"refusing desktop pointer downgrade for {platform}: {current} -> {candidate}"
-                  )
-          PY
-          fi
-
       - name: Snapshot mutable desktop pointers
         id: snapshot
         env:
@@ -266,7 +282,7 @@ jobs:
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
         run: |
           python "$RELEASE_INFRA/scripts/pack/promote_desktop_aliases.py" \
-            snapshot "$RUNNER_TEMP/desktop-pointer-backup"
+            snapshot "$RUNNER_TEMP/desktop-pointer-backup" --candidate "${{ steps.version.outputs.version }}"
 
       - name: Link latest OSS URLs to immutable artifacts
         env:
@@ -377,8 +393,10 @@ jobs:
           RELEASE_UPDATED_AT="$(git show -s --format=%cI HEAD)"
 
           # Download existing desktop/index.json if exists
-          ossutil cp "oss://${OSS_BUCKET}/metadata/apps/desktop/index.json" \
-            desktop-index.json 2>/dev/null || cat > desktop-index.json << 'EOF'
+          if [ -f "$RUNNER_TEMP/desktop-pointer-backup/metadata/apps/desktop/index.json" ]; then
+            cp "$RUNNER_TEMP/desktop-pointer-backup/metadata/apps/desktop/index.json" desktop-index.json
+          else
+            cat > desktop-index.json << 'EOF'
           {
             "product": "desktop",
             "updated_at": "",
@@ -386,6 +404,7 @@ jobs:
             "files": {}
           }
           EOF
+          fi
 
           merge_tauri_metadata() {
             local metadata="$1"
@@ -452,14 +471,17 @@ jobs:
       - name: Update main index
         run: |
           # Download main index if exists
-          ossutil cp "oss://${OSS_BUCKET}/metadata/index.json" \
-            main-index.json 2>/dev/null || cat > main-index.json << 'EOF'
+          if [ -f "$RUNNER_TEMP/desktop-pointer-backup/metadata/index.json" ]; then
+            cp "$RUNNER_TEMP/desktop-pointer-backup/metadata/index.json" main-index.json
+          else
+            cat > main-index.json << 'EOF'
           {
             "version": "1.0",
             "updated_at": "",
             "products": {}
           }
           EOF
+          fi
 
           # Ensure desktop product is in main index
           python3 << 'PYTHON'

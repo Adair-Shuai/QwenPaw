@@ -14,6 +14,7 @@ import {
 import { Package, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { CommunityFeedback } from "@/components/CommunityFeedback";
+import { PluginSource } from "./PluginSource";
 import type { PluginInfo, PluginUpdateInfo } from "@/api/modules/plugin";
 import { usePluginColumns } from "../hooks/usePluginColumns";
 import { PluginTypeTag } from "./PluginTypeTag";
@@ -242,6 +243,7 @@ export function InstalledPluginList({
                     {plugin.author ? ` · ${plugin.author}` : ""}
                   </span>
                 </div>
+                <PluginSource plugin={plugin} />
                 <div className={cardStyles.cardActions}>
                   {renderActivation(plugin)}
                   {renderUpdateAction(plugin)}
@@ -305,6 +307,7 @@ export function InstalledPluginList({
                       v{plugin.version}
                       {plugin.author ? ` · ${plugin.author}` : ""}
                     </div>
+                    <PluginSource plugin={plugin} />
                   </div>
                   <div className={rowStyles.catalogActions}>
                     {renderActivation(plugin)}

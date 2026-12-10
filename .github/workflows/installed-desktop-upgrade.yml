@@ -1,0 +1,203 @@
+name: Verify installed Beta4 desktop upgrade
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Published desktop updater version
+        required: true
+        type: choice
+        options:
+          - 2.3.1-beta.5
+      platform:
+        description: Installed clients
+        required: true
+        type: choice
+        options: [both, windows, macos]
+      windows_build_run:
+        description: Optional signed Desktop Build run to test before promotion (Windows only)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 5
+    outputs:
+      runners: ${{ steps.select.outputs.runners }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/verify
+      - id: select
+        name: Require upgrade verifier on the dispatched revision
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          TARGET: ${{ inputs.target }}
+          BUILD_RUN: ${{ inputs.windows_build_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! test -f scripts/verify/installed_desktop_upgrade.py; then
+            echo "::error::This registration ref lacks the upgrade verifier. Dispatch with --ref codex/release-2.3.1b5."
+            exit 1
+          fi
+          test "$TARGET" = 2.3.1-beta.5
+          if [[ -n "$BUILD_RUN" ]]; then
+            test "$PLATFORM" = windows && [[ "$BUILD_RUN" =~ ^[1-9][0-9]*$ ]] || exit 1
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" | jq -e \
+              --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" \
+              '.head_sha == $sha and .head_repository.full_name == $repo and
+               .event == "workflow_dispatch" and .conclusion == "success" and
+               .path == ".github/workflows/desktop-build.yml"' > /dev/null
+          fi
+          case "$PLATFORM" in
+            both)    echo 'runners=["windows-2022","macos-15"]' ;;
+            windows) echo 'runners=["windows-2022"]' ;;
+            macos)   echo 'runners=["macos-15"]' ;;
+            *) exit 1 ;;
+          esac >> "$GITHUB_OUTPUT"
+
+  upgrade:
+    needs: plan
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 55
+    env:
+      TARGET: ${{ inputs.target }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Prepare verification and check the selected update channel
+        shell: bash
+        env:
+          BUILD_RUN: ${{ inputs.windows_build_run }}
+        run: |
+          set -euo pipefail
+          python -m pip install packaging psutil
+          if [[ -z "$BUILD_RUN" ]]; then
+            python scripts/verify/installed_desktop_upgrade.py --target "$TARGET" --preflight
+          fi
+      - name: Fetch the fixed public Beta4 installer and verify its pinned digest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Windows)
+              asset=UGSci-Tauri-2.3.1b4-Windows-portable.zip
+              digest=327b4f2b751ed3dde6b6bfd8748173453c5dd4b313292a322d32cf31f3e16325 ;;
+            macOS)
+              test "$(uname -m)" = arm64
+              asset=UGSci-Tauri-2.3.1b4-macOS.dmg
+              digest=01e177896de12d74aba7a66d9a7e007bbd646fcb45d513a4b797d2a476e219d9 ;;
+          esac
+          mkdir -p dist
+          gh release download v2.3.1-beta.4 --repo Adair-Shuai/QwenPaw --pattern "$asset" --dir dist
+          python - "$asset" "$digest" <<'PY'
+          import hashlib, pathlib, sys
+          with (pathlib.Path("dist") / sys.argv[1]).open("rb") as stream:
+              if hashlib.file_digest(stream, "sha256").hexdigest() != sys.argv[2]:
+                  sys.exit("Public Beta4 installer digest mismatch")
+          PY
+      - name: Start installed Windows client
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install -r scripts/verify/requirements-verify.txt pywinauto
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+          $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Write-Host "Beta4 launcher token elevated: $elevated"
+          . scripts/verify/launch_tauri_windows.ps1
+          $expectedRoot = Join-Path $env:ProgramFiles "UGSci"
+          if ([IO.Path]::GetFullPath($installRoot) -ne [IO.Path]::GetFullPath($expectedRoot)) {
+            throw "Expected the Beta4 Program Files installation at $expectedRoot, found $installRoot"
+          }
+          # The old app now runs from its registered directory. Reclaim the
+          # temporary extraction before its updater stages another complete app.
+          $runnerRoot = (Resolve-Path -LiteralPath $env:RUNNER_TEMP).Path
+          $extracted = (Resolve-Path -LiteralPath (Join-Path $runnerRoot "qwenpaw-portable-install")).Path
+          if ((Split-Path -Parent $extracted) -ne $runnerRoot) { throw "Unexpected extraction path" }
+          Remove-Item -LiteralPath $extracted -Recurse -Force
+          Remove-Item -LiteralPath "dist/UGSci-Tauri-2.3.1b4-Windows-portable.zip"
+      - name: Start installed macOS client
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r scripts/pack-tauri/requirements-macos-dmg.txt pyobjc-framework-ApplicationServices
+          source scripts/verify/launch_tauri_macos.sh
+      - name: Fetch signed updater and signature from the verified build
+        if: inputs.windows_build_run != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.windows_build_run }}
+        run: |
+          $candidate = Join-Path $env:RUNNER_TEMP "verified-updater"
+          $downloads = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "updater-download")
+          try {
+            foreach ($name in @("UGSci-Desktop-Tauri-Windows-2.3.1b5", "tauri-updater-meta-windows")) {
+              gh run download $env:BUILD_RUN --repo $env:GITHUB_REPOSITORY --name $name --dir $downloads.FullName
+              if ($LASTEXITCODE -ne 0) { throw "Cannot download $name" }
+            }
+            $receipt = Get-Content -Raw -LiteralPath (Join-Path $downloads.FullName "UGSci-Tauri-2.3.1b5-Windows-portable.zip.host.json") | ConvertFrom-Json
+            if ($receipt.source_commit -ne $env:GITHUB_SHA -or $receipt.platform -ne "windows-x86_64") {
+              throw "Windows host receipt does not match the candidate commit and platform"
+            }
+            $ready = New-Item -ItemType Directory -Path (Join-Path $downloads.FullName "verified")
+            foreach ($leaf in @("UGSci-Tauri-2.3.1b5-Windows-updater.exe", "UGSci-Tauri-2.3.1b5-Windows-updater.exe.sig")) {
+              $file = Join-Path $downloads.FullName $leaf
+              $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
+              if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) { throw "Invalid digest for $leaf" }
+              Move-Item -LiteralPath $file -Destination $ready.FullName
+            }
+            [IO.Directory]::Move($ready.FullName, $candidate)
+          } finally {
+            $root = (Resolve-Path -LiteralPath $env:RUNNER_TEMP).Path
+            if ((Split-Path -Parent $downloads.FullName) -ne $root) { throw "Unexpected download directory" }
+            Remove-Item -LiteralPath $downloads.FullName -Recurse -Force
+          }
+      - name: Drive the installed desktop and verify replacement, restart and workspace retention
+        shell: bash
+        env:
+          BUILD_RUN: ${{ inputs.windows_build_run }}
+        run: |
+          args=()
+          if [[ -n "$BUILD_RUN" ]]; then
+            updater="$RUNNER_TEMP/verified-updater/UGSci-Tauri-2.3.1b5-Windows-updater.exe"
+            args+=(--candidate-updater "$updater" --candidate-signature "$updater.sig")
+          fi
+          python scripts/verify/installed_desktop_upgrade.py --target "$TARGET" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-upgrade-diagnostics-${{ runner.os }}
+          if-no-files-found: ignore
+          retention-days: 5
+          path: |
+            ${{ runner.temp }}/qwenpaw-desktop-stdout.log
+            ${{ runner.temp }}/qwenpaw-desktop-stderr.log
+            ${{ runner.temp }}/qwenpaw-native-ui-report.json
+            ${{ runner.temp }}/qwenpaw-desktop-logs/

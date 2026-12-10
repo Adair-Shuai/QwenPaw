@@ -654,6 +654,39 @@ def test_nightly_archive_check_detects_bundled_shared_harness_css(tmp_path):
     compare_release_archives(baseline, candidate)
 
 
+@pytest.mark.parametrize("versioning", ["Enabled", "Suspended", ""])
+def test_immutable_writer_verifies_stored_bytes(monkeypatch, versioning):
+    from types import SimpleNamespace
+    from check_plugin_versions import CatalogStore, OSSStore
+
+    objects = {}
+    writes = []
+
+    def put(key, data, headers):
+        writes.append(headers)
+        objects[key] = b"different" if key == "damaged" else data
+
+    bucket = SimpleNamespace(
+        get_bucket_versioning=lambda: SimpleNamespace(status=versioning),
+        put_object=put,
+    )
+    monkeypatch.setattr(
+        CatalogStore,
+        "__init__",
+        lambda self, _: setattr(self, "bucket", bucket),
+    )
+    monkeypatch.setattr(CatalogStore, "read", lambda _, key: objects.get(key))
+    store = OSSStore("fixture")
+    assert store.create("identity", b"one") == b"one"
+    with pytest.raises(ValueError, match="read-back mismatch: damaged"):
+        store.create("damaged", b"two", public=True)
+    if versioning:
+        assert store.create("identity", b"conflict") == b"one"
+        assert len(writes) == 2
+    else:
+        assert all(h["x-oss-forbid-overwrite"] == "true" for h in writes)
+
+
 @pytest.mark.parametrize("failure", [None, "content", "read", "race"])
 def test_immutable_release_keeps_original_artifact_and_identity(
     tmp_path,
@@ -672,6 +705,7 @@ def test_immutable_release_keeps_original_artifact_and_identity(
             return self.objects.get(key)
 
         def create(self, key, data, *, public=False):
+            assert public == key.endswith(".zip")
             if failure == "race" and key.endswith(".json"):
                 record = json.loads(data)
                 record["content_sha256"] = "0" * 64

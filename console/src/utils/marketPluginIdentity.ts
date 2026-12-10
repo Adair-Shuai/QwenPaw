@@ -7,6 +7,7 @@ export interface InstalledPluginIdentity {
   version?: string;
   /** Scoped market id recorded at install time, e.g. `@owner/name`. */
   market_id?: string;
+  market_source?: PluginInfo["market_source"];
 }
 
 export function normalizeMarketPluginId(id: string): string {
@@ -34,6 +35,12 @@ export function marketPluginMatches(
   plugin: InstalledPluginIdentity | PluginInfo,
   entry: MarketPluginEntry,
 ): boolean {
+  if (
+    plugin.market_source === "other" ||
+    plugin.market_source === "unverified"
+  ) {
+    return false;
+  }
   const recordedId = plugin.market_id?.trim();
   if (recordedId) {
     return (

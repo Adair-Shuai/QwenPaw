@@ -28,6 +28,7 @@ spec.loader.exec_module(publisher)
 
 @pytest.fixture(name="release")
 def release_fixture(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(REPO / "scripts/pack"))
     root = tmp_path / "dist/document-forms"
     key = f"files/plugins/apps/document-forms/{FILE_ID}.zip"
     archive = root / key.removeprefix("files/plugins/")
@@ -41,6 +42,7 @@ def release_fixture(tmp_path, monkeypatch):
             "backend/builtin.py",
             "backend/projects.py",
             "backend/review.py",
+            "backend/response_visuals.py",
             "backend/spreadsheets.py",
             "ui/index.js",
             "README.md",
@@ -69,6 +71,8 @@ def release_fixture(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     old = {
+        "supported_desktop_versions": ["2.3.1b3", "2.3.1b4"],
+        "marketplace_minimum": "2.3.1b3",
         "files": {"other-1.0": {"plugin_id": "other", "sha256": "keep"}},
         "platforms": {"apps": {"versions": ["other-1.0"]}},
         "custom": "preserved",

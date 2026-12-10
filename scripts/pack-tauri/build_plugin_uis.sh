@@ -60,6 +60,10 @@ while IFS= read -r plugin_dir; do
     fi
     (
         cd "$ui_dir"
+        if [[ "$plugin_name" == ugsci ]]; then
+            node "$REPO_ROOT/console/scripts/prepare-ugsci-ui.mjs" --build-plugin
+            exit $?
+        fi
         if ! npm ci --prefix "$ui_dir"; then
             if [ "${QWENPAW_ALLOW_NPM_INSTALL_FALLBACK:-false}" = "true" ]; then
                 echo "  - $plugin_name: npm ci failed; using explicitly enabled npm install fallback"

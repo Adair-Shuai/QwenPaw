@@ -18,6 +18,7 @@ import zipfile
 
 from packaging.version import Version
 
+from catalog_store import CatalogStore
 from generate_plugin_metadata import (
     KIND_DIRS,
     _format_size,
@@ -336,32 +337,6 @@ def _publish_plugin_archives(artifacts_root, public, store, history):
     )
 
 
-class CatalogStore:
-    """Read and update catalog objects without bucket-administration access."""
-
-    def __init__(self, bucket_name):
-        import oss2
-
-        self.oss = oss2
-        endpoint = os.environ["OSS_ENDPOINT"]
-        if not endpoint.startswith(("https://", "http://")):
-            endpoint = "https://" + endpoint
-        self.bucket = oss2.Bucket(
-            oss2.Auth(
-                os.environ["OSS_ACCESS_KEY_ID"],
-                os.environ["OSS_ACCESS_KEY_SECRET"],
-            ),
-            endpoint,
-            bucket_name,
-        )
-
-    def read(self, key):
-        try:
-            return self.bucket.get_object(key).read()
-        except self.oss.exceptions.NoSuchKey:
-            return None
-
-
 class OSSStore(CatalogStore):
     """Publish immutable artifacts using the bucket versioning policy."""
 
@@ -383,7 +358,7 @@ class OSSStore(CatalogStore):
             )
         if self._versioned:
             # OSS ignores forbid-overwrite on versioned buckets. This fallback
-            # relies on publishers sharing the plugins-release concurrency group.
+            # relies on writers sharing the oss-production-metadata group.
             existing = self.read(key)
             if existing is not None:
                 return existing
@@ -391,7 +366,6 @@ class OSSStore(CatalogStore):
             headers["x-oss-forbid-overwrite"] = "true"
         try:
             self.bucket.put_object(key, data, headers=headers)
-            return data
         except self.oss.exceptions.ServerError as exc:
             if exc.code != "FileAlreadyExists":
                 raise
@@ -401,6 +375,9 @@ class OSSStore(CatalogStore):
                     f"Concurrent object disappeared: {key}"
                 ) from exc
             return existing
+        if self.read(key) != data:
+            raise ValueError(f"Immutable object read-back mismatch: {key}")
+        return data
 
 
 def main():

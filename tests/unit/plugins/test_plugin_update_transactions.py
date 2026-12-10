@@ -599,6 +599,23 @@ async def test_stale_concurrent_update_does_not_downgrade_newer_version(
         json.loads((installed / "plugin.json").read_text())["version"]
         == "3.0.0"
     )
+    # A previously approved dependency operation can outlive its queue record.
+    from qwenpaw.plugins.downloaded_updates import install_confirmed_update
+
+    monkeypatch.setattr(loader, "load_plugin_from_path", original)
+    for offline in (False, True):
+        with pytest.raises(RuntimeError, match="DEPENDENCY_PLAN_STALE"):
+            await install_confirmed_update(
+                loader,
+                tmp_path / "v2",
+                {"plugin_id": PLUGIN_ID, "id": "superseded", "force": True},
+                files_only=offline,
+            )
+        assert (
+            json.loads((installed / "plugin.json").read_bytes())["version"]
+            == "3.0.0"
+        )
+    monkeypatch.setattr(loader, "load_plugin_from_path", hold_newer)
     # The update endpoint continues supporting same-version repair installs.
     repaired = await router.replace_installed_plugin(body3, request)
     assert repaired["version"] == "3.0.0"

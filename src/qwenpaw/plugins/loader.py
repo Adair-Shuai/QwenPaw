@@ -89,6 +89,7 @@ from .safe_fs import safe_remove, same_location
 from .registry import PluginRegistry
 from ..utils.windows_paths import copy_tree
 from .install_receipts import INSTALL_COMMIT, write_install_commit
+from ..installation_origin import MARKET_MARKER_FILE
 from .ownership import RuntimeKey, RuntimeSourceBusyError, RuntimeStopReceipt
 from .source_usage import source_writers
 
@@ -3780,6 +3781,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 safe_remove(staging, purpose="clear plugin staging")
             shutil.copytree(incoming, staging)
             (staging / INSTALL_COMMIT).unlink(missing_ok=True)
+            (staging / MARKET_MARKER_FILE).unlink(missing_ok=True)
             if not (staging / "plugin.json").exists():
                 raise RuntimeError("staged plugin is missing plugin.json")
             if backup.exists():
@@ -4132,13 +4134,15 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
             await self._retry_plugin_recovery_unlocked(manifest.id)
             if self.find_installed_plugin_dir(manifest.id) is not None:
                 raise ValueError("Bundled source already exists")
-            return await self._load_plugin_from_path_unlocked(
+            record = await self._load_plugin_from_path_unlocked(
                 source_path,
                 manifest,
                 config,
                 enabled=enabled,
                 _bundled_seed=True,
             )
+            await self._write_installation_origin(record, "")
+            return record
 
     def _install_location(
         self,
@@ -4208,11 +4212,25 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         async with source_writers(plugin_id, paths):
             yield
 
+    def _check_confirmed_version(self, manifest, install_dir):
+        from packaging.version import Version
+
+        _, target = self._install_paths(manifest.id, install_dir)
+        if target.exists():
+            _, current = self._read_source_manifest(target)
+            if Version(current.version) > Version(manifest.version):
+                raise RuntimeError(
+                    f"DEPENDENCY_PLAN_STALE: {manifest.id} is already at "
+                    f"{current.version}, newer than approved "
+                    f"{manifest.version}.",
+                )
+
     async def install_plugin_files(
         self,
         source_path: Path,
         *,
         force: bool = False,
+        confirmed_update: bool = False,
         allow_install: bool = True,
         install_origin: Optional[Dict] = None,
         user_requested: bool = True,
@@ -4248,6 +4266,12 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     "Use --force to reinstall.",
                 )
             await self._recover_or_refuse_prepared_update(manifest.id)
+            if confirmed_update:
+                await asyncio.to_thread(
+                    self._check_confirmed_version,
+                    manifest,
+                    None,
+                )
             binding = await run_sync_io(
                 self.backend_resolver.resolve,
                 source_path,
@@ -4273,10 +4297,10 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 replace_files=force,
                 enabled=False,
                 install_origin=install_origin,
-                installation_source=installation_source,
             )
             if user_requested:
                 await self._commit_explicit_install(record)
+            await self._write_installation_origin(record, installation_source)
             return record
 
     async def _commit_explicit_install(self, record: PluginRecord) -> None:
@@ -4357,6 +4381,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         install_dir: Optional[Path] = None,
         *,
         force: bool = False,
+        confirmed_update: bool = False,
         wheels=(),
         interrupt_tasks: bool = False,
         before_force_unload: Optional[Any] = None,
@@ -4415,6 +4440,12 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 self.plugin_lifecycle(plugin_id, dependency_force=force),
             ):
                 await self._retry_plugin_recovery_unlocked(plugin_id)
+                if confirmed_update:
+                    await asyncio.to_thread(
+                        self._check_confirmed_version,
+                        manifest,
+                        install_dir,
+                    )
                 if force and plugin_id in self._loaded_plugins:
                     was_blocked = plugin_id in self.startup_blocked_plugins
                     report = None
@@ -4492,7 +4523,6 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                         manifest,
                         incoming,
                         install_dir,
-                        installation_source=installation_source,
                         replace_files=force,
                         pawport_owner=pawport_owner,
                         recover_incomplete=recover_incomplete,
@@ -4511,6 +4541,10 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                             missing_ok=True,
                         )
                     await self._commit_explicit_install(record)
+                    await self._write_installation_origin(
+                        record,
+                        installation_source,
+                    )
                     return record
                 except BaseException:
                     already_committed = self._install_already_committed(
@@ -4549,7 +4583,6 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
         replace_files: bool = False,
         pawport_owner: Optional[dict[str, Any]] = None,
         recover_incomplete: bool = False,
-        installation_source: str = "",
         enabled: bool = True,
         install_origin: Optional[Dict] = None,
         wheels=(),
@@ -4670,6 +4703,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 try:
                     copy_tree(source_path, stage_dir)
                     (stage_dir / INSTALL_COMMIT).unlink(missing_ok=True)
+                    (stage_dir / MARKET_MARKER_FILE).unlink(missing_ok=True)
                     if install_origin is not None:
                         from ..utils.io_utils import write_json_atomic
 
@@ -4830,7 +4864,6 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 plugin_id,
                 plugins_dir=install_base,
             )
-            await self._write_installation_origin(record, installation_source)
             return record
         except BaseException:
             if files_committed:
@@ -5481,14 +5514,13 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                 logger.info(
                     f"Deleted plugin files at {source_path}",
                 )
-            from ..installation_origin import write_plugin_origin
+            from ..installation_origin import remove_plugin_origin
             from ..utils.io_utils import run_sync_io
 
             await run_sync_io(
-                write_plugin_origin,
+                remove_plugin_origin,
                 source_path.parent,
                 plugin_id,
-                None,
             )
             self.registry.forget_harness_manifest(plugin_id)
 
@@ -5924,13 +5956,12 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     source_path,
                     purpose="uninstall plugin directory",
                 )
-            from ..installation_origin import write_plugin_origin
+            from ..installation_origin import remove_plugin_origin
 
             await run_sync_io(
-                write_plugin_origin,
+                remove_plugin_origin,
                 source_path.parent,
                 plugin_id,
-                None,
             )
         self.registry.forget_harness_manifest(plugin_id)
         self.lifecycle.drop_instance(plugin_id)

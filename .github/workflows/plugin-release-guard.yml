@@ -37,7 +37,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     concurrency:
-      group: ${{ inputs.check-only && format('plugins-preflight-{0}', github.run_id) || 'plugins-release' }}
+      group: ${{ inputs.check-only && format('plugins-preflight-{0}', github.run_id) || 'oss-production-metadata' }}
       cancel-in-progress: false
       queue: max
     steps:

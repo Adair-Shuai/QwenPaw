@@ -29,6 +29,13 @@ internal static partial class PortableSetup
         try
         {
             string packageRoot = AppDomain.CurrentDomain.BaseDirectory;
+            string transaction = ArgumentValue(args, "--transaction-file");
+            // Both this supervisor and its PowerShell writer deny deletion of the
+            // guard until they exit. Opening an already revoked guard must fail.
+            using (var writer = HasArgument(args, "--deferred-commit") &&
+                !string.IsNullOrEmpty(transaction) &&
+                transaction.EndsWith("-guarded.json", StringComparison.OrdinalIgnoreCase)
+                ? File.Open(transaction + ".writer", FileMode.Open, FileAccess.Read, FileShare.Read) : null)
             using (var singleton = new Mutex(false, "Local\\UGSciDesktopPortableSetup"))
             {
                 bool acquired;
@@ -62,7 +69,8 @@ internal static partial class PortableSetup
                     {
                         return RunInstaller(packageRoot, null, HasNoCliPath(args), false,
                             HasArgument(args, "--deferred-commit"),
-                            ArgumentValue(args, "--transaction-file")).ExitCode;
+                            ArgumentValue(args, "--transaction-file"), null,
+                            ArgumentValue(args, "--expected-install-dir")).ExitCode;
                     }
 
                     Application.EnableVisualStyles();
@@ -178,22 +186,22 @@ internal static partial class PortableSetup
 
     private static ProcessResult RunInstaller(string packageRoot, string installDir, bool noCliPath,
         bool noDesktopShortcut, bool deferredCommit, string transactionFile,
-        Action<string> reportStage = null)
+        Action<string> reportStage = null, string expectedInstall = null)
     {
 #if SINGLE_FILE
         return WithExtractedBundle(reportStage, delegate(string extracted) {
             return RunTransaction(extracted, installDir, noCliPath, noDesktopShortcut, deferredCommit,
-                transactionFile, reportStage);
+                transactionFile, reportStage, expectedInstall);
         });
 #else
         return RunTransaction(packageRoot, installDir, noCliPath, noDesktopShortcut, deferredCommit,
-            transactionFile, reportStage);
+            transactionFile, reportStage, expectedInstall);
 #endif
     }
 
     private static ProcessResult RunTransaction(string packageRoot, string installDir, bool noCliPath,
         bool noDesktopShortcut, bool deferredCommit, string transactionFile,
-        Action<string> reportStage)
+        Action<string> reportStage, string expectedInstall)
     {
         var arguments = new List<string> { "-Silent" };
 #if SINGLE_FILE
@@ -208,6 +216,10 @@ internal static partial class PortableSetup
             arguments.Add("-DeferredCommit");
             arguments.Add("-TransactionFile");
             arguments.Add(transactionFile);
+            if (!string.IsNullOrEmpty(expectedInstall)) {
+                arguments.Add("-ExpectedInstallDir");
+                arguments.Add(expectedInstall);
+            }
         }
         if (!string.IsNullOrWhiteSpace(installDir)) arguments.Add("-InstallDir");
         if (!string.IsNullOrWhiteSpace(installDir)) arguments.Add(installDir);

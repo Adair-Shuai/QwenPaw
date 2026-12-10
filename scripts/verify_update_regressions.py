@@ -10,6 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = (
+    "tests/unit/cli/test_cli_update.py",
     "tests/unit/cli/test_uninstall_cmd.py",
     "tests/unit/app/test_expert_repair.py",
     "tests/unit/app/test_expert_publication.py",
@@ -36,6 +37,8 @@ SUITES = (
     "tests/unit/app/test_desktop_update_manifest.py",
     "tests/unit/verify/test_prepare_core_release.py",
     "tests/unit/verify/test_release_workflow_safety.py",
+    "tests/unit/verify/test_app_market_catalog_recovery.py",
+    "tests/unit/verify/test_installed_desktop_upgrade.py",
     "tests/unit/tauri/test_installed_component_upgrade.py",
     "tests/unit/tauri/test_component_update_preview.py",
     "tests/unit/tauri/test_desktop_host_receipt.py",
@@ -89,9 +92,29 @@ SUITES = (
     "tests/unit/tauri/test_frozen_plugin_archive.py",
     "tests/unit/tauri/test_bundled_plugin_packaging.py",
     "tests/unit/verify/test_unit_sharding.py",
+    "tests/unit/test_installation_origin.py",
 )
 REQUIRED_CASES = {
+    "tests/unit/test_installation_origin.py": {
+        "test_plugin_install_restart_upgrade_and_local_replacement",
+        "test_failed_origin_write_cannot_label_new_bytes_as_market",
+    },
+    "tests/unit/cli/test_cli_update.py": (
+        "test_oss_prerelease_selection_respects_cli_flag",
+    ),
+    "tests/unit/tauri/test_component_manifest_validation.py": (
+        "test_desktop_minimum_uses_python_release_order",
+    ),
+    "tests/unit/tauri/test_windows_update_assistant_contract.py": (
+        "test_compiled_assistant_accepts_deferred_setup_layout",
+        "test_compiled_assistant_wait_and_rollback_cleanup",
+        "test_compiled_assistant_protected_install_and_cleanup_receipt",
+    ),
+    "tests/unit/tauri/test_component_client.py": (
+        "test_direct_download_requires_an_artifact_origin",
+    ),
     "tests/unit/tauri/test_desktop_host_receipt.py": (
+        "test_release_receipt_is_checked_against_the_archive",
         "test_macos_verifies_executable_declared_by_archived_plist",
         "test_windows_rejects_wrong_cpu_and_records_payload_digest",
         "test_corrupt_macos_gzip_trailer_fails_verification",
@@ -119,6 +142,9 @@ REQUIRED_CASES = {
         "test_catalog_readers_share_download_and_revalidate_expired_document",
     ),
     "tests/unit/verify/test_market_catalog_retry.py": (
+        "test_published_window_rolls_without_changing_archives",
+        "test_single_plugin_publisher_retires_only_by_request",
+        "test_market_refresh_is_independent_from_desktop_promotion",
         "test_retry_reuses_actual_bytes_and_preserves_later_unrelated_entries",
         "test_retry_verifies_inputs_before_writing_online_catalog",
         "test_failed_catalog_job_can_rerun_without_rebuilding",
@@ -133,6 +159,7 @@ REQUIRED_CASES = {
         "test_signing_skips_debug_symbols_and_keeps_native_signatures",
     ),
     "tests/unit/plugins/test_generate_plugin_metadata.py": (
+        "test_immutable_writer_verifies_stored_bytes",
         "test_main_release_excludes_apps_and_preserves_independent_packing",
     ),
     "tests/unit/tauri/test_frozen_plugin_archive.py": (
@@ -215,6 +242,7 @@ REQUIRED_CASES = {
         "test_console_brand_assets_revalidate_after_upgrade",
     },
     "tests/unit/plugins/test_dependency_source_sync.py": {
+        "test_reviewed_manifest_protects_backup_and_recovery",
         "test_source_backup_and_restore_flush_exact_bytes_and_modes",
         "test_source_sync_failure_preserves_original_read_only_mode",
     },
@@ -447,7 +475,17 @@ REQUIRED_CASES = {
     "tests/unit/verify/test_prepare_core_release.py": {
         "test_core_release_resumes_from_the_origin_repository",
     },
+    "tests/unit/verify/test_installed_desktop_upgrade.py": {
+        "test_public_channel_requires_exact_signed_target",
+        "test_windows_cached_candidate_preserves_signature_and_existing_cache",
+        "test_rejects_incomplete_installed_upgrade",
+    },
+    "tests/unit/verify/test_app_market_catalog_recovery.py": {
+        "test_market_application_archive_and_scoped_catalog",
+    },
     "tests/unit/verify/test_release_workflow_safety.py": {
+        "test_renewal_tracks_one_issue_until_both_targets_verify",
+        "test_desktop_snapshot_checks_both_version_sources",
         "test_sdk_upload_reuses_identical_bytes_and_rejects_conflicts",
         "test_flowforge_requires_manual_dispatch_and_verified_candidate",
         "test_standalone_dispatch_checks_signed_component_versions",

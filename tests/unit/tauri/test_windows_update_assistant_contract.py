@@ -2,7 +2,11 @@
 """Contracts for the visible Windows desktop update hand-off."""
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SOURCE = REPO_ROOT / "scripts" / "pack-tauri" / "windows_update_assistant.cs"
@@ -66,14 +70,16 @@ def test_assistant_covers_visible_handoff_and_safe_install_stages() -> None:
         source
     )
     assert "ReadTransaction(transactionFile)" in source
-    assert "RecoverInterruptedTransactions(stateRoot, options)" in source
+    assert "RecoverInterruptedTransactions(stateRoot, options," in source
     assert (
         'Directory.GetFiles(stateDirectory, "install-transaction-*.json")'
         in source
     )
     assert "WaitForStartupHealth(" in source
     assert "CommitTransaction(transaction)" in source
-    assert "RollbackTransaction(transaction, launchedApplication)" in source
+    assert (
+        "RollbackTransaction(transaction, launchedApplication, true," in source
+    )
     assert (
         "RestorePreviousShortcuts(value, executable, value.install_dir)"
         in source
@@ -98,16 +104,15 @@ def test_assistant_covers_visible_handoff_and_safe_install_stages() -> None:
     )
     assert 'DllImport("shell32.dll"' in source
     assert "Never leave InstallLocation empty" in source
-    assert (
-        "Mark the\n            // transaction committed before "
-        "best-effort cleanup" in source
+    assert source.index("File.Move(value.transaction_file, receipt)") < (
+        source.index("Directory.Delete(PathForIo(value.backup_dir), true)")
     )
     assert 'outcome = "rolled-back"' in source
     assert 'outcome = "rollback-failed"' in source
     assert "TryWriteFinalJournal(outcome, error.Message + rollback)" in source
     assert 'WriteJournal("installed"' in source
     assert 'WriteJournal("health-checked"' in source
-    assert 'TryWriteFinalJournal("restarted"' in source
+    assert '"restarted" : "restarted-cleanup-pending"' in source
     assert "Process.Start(new ProcessStartInfo" in source
 
 
@@ -208,3 +213,124 @@ def test_assistant_checks_expanded_package_space_before_extraction() -> None:
     create = extract_body.index("Directory.CreateDirectory(destination)")
     extract = extract_body.index("entry.Open()")
     assert size < check < create < extract
+
+
+@pytest.fixture(name="compiled_assistant", scope="module")
+def build_assistant_fixture(tmp_path_factory):
+    shell = shutil.which("powershell.exe")
+    if not shell:
+        pytest.skip("requires Windows .NET Framework")
+    exe = tmp_path_factory.mktemp("assistant") / "assistant.exe"
+    subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(BUILD),
+            "-OutputPath",
+            str(exe),
+        ],
+        check=True,
+    )
+    return shell, exe
+
+
+def test_compiled_assistant_accepts_deferred_setup_layout(
+    tmp_path,
+    compiled_assistant,
+):
+    shell, exe = compiled_assistant
+    script = tmp_path / "check.ps1"
+    script.write_text(
+        r"""
+param($exe, $workspace)
+$ErrorActionPreference = "Stop"
+$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+$type = $assembly.GetType("UGSciUpdateAssistant+UpdateForm", $true)
+$flags = [Reflection.BindingFlags]"NonPublic,Static"
+$read = $type.GetMethod("ReadTransaction", $flags)
+$guid = [guid]::NewGuid().ToString("N")
+$programs = [Environment]::GetFolderPath("ProgramFiles")
+$driveRoot = [IO.Path]::GetPathRoot($programs)
+foreach ($parent in @($programs, $workspace, $driveRoot)) {
+  $install = Join-Path $parent "UGSci"
+  $receipt = @{
+    schema_version = 2; stage = "prepared"; install_dir = $install
+    backup_dir = (Join-Path $parent ".ug-b-$guid")
+    staging_dir = (Join-Path $parent ".ug-i-$guid")
+    previous_uninstall_values = @(
+      @{ name="InstallLocation"; kind="String"; value=$install }
+    )
+  }
+  $path = Join-Path $workspace "install-transaction.json"
+  $receipt | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $path
+  $result = $read.Invoke($null, [object[]]@([string]$path))
+  if ($result.install_dir -ne $install) {
+    throw "Unexpected transaction target"
+  }
+}
+""",
+        encoding="utf-8-sig",
+    )
+    subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script),
+            str(exe),
+            str(tmp_path),
+        ],
+        check=True,
+    )
+
+
+def test_compiled_assistant_wait_and_rollback_cleanup(
+    tmp_path,
+    compiled_assistant,
+):
+    shell, exe = compiled_assistant
+    probe = Path(__file__).with_name("windows_update_recovery_probe.ps1")
+    installer = BUILD.with_name("create_windows_portable_installer.ps1")
+    subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(probe),
+            str(exe),
+            str(installer),
+            str(tmp_path),
+        ],
+        check=True,
+        timeout=45,
+    )
+
+
+def test_compiled_assistant_protected_install_and_cleanup_receipt(
+    tmp_path,
+    compiled_assistant,
+):
+    shell, exe = compiled_assistant
+    probe = Path(__file__).with_name("windows_protected_install_probe.ps1")
+    subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(probe),
+            str(exe),
+            str(tmp_path),
+            str(BUILD.with_name("create_windows_portable_installer.ps1")),
+        ],
+        check=True,
+        timeout=45,
+    )

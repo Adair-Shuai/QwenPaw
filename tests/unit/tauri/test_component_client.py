@@ -270,6 +270,7 @@ def test_completed_artifact_cache_hit_uses_no_network(tmp_path):
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
     digest = hashlib.sha256(artifact).hexdigest()
@@ -301,6 +302,7 @@ def test_cache_prunes_orphan_part_and_old_manifests(
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda _request: httpx.Response(500),
@@ -334,6 +336,7 @@ def _p1_client(tmp_path, handler):
     return ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
 
@@ -383,6 +386,7 @@ def test_fresh_download_lease_still_blocks(tmp_path):
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda _r: httpx.Response(200, content=artifact),
@@ -414,6 +418,7 @@ def test_long_download_lease_with_fresh_part_is_not_reclaimed(tmp_path):
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda _r: httpx.Response(200, content=artifact),
@@ -452,6 +457,7 @@ def test_old_owner_cannot_delete_reclaimed_lease(tmp_path):
     downloader = ComponentClient(
         updater,
         tmp_path / "cache",
+        default_allowed_host="oss.example",
         client=httpx.Client(
             transport=httpx.MockTransport(
                 lambda _r: httpx.Response(200, content=b"data"),
@@ -477,3 +483,23 @@ def test_old_owner_cannot_delete_reclaimed_lease(tmp_path):
     downloader._release_download_lease(lease, token_b)
     assert not lease.exists()
     downloader.close()
+
+
+def test_direct_download_requires_an_artifact_origin(tmp_path, monkeypatch):
+    monkeypatch.delenv("QWENPAW_COMPONENT_ALLOWED_HOSTS", raising=False)
+    updater = ComponentUpdater(
+        public_key_b64="",
+        managed_components=set(),
+        core_version="1.0.0",
+    )
+    downloader = ComponentClient(updater, tmp_path / "cache")
+    try:
+        with pytest.raises(ComponentUpdateError, match="not allowlisted"):
+            downloader.download_artifact(
+                "https://unconfigured.invalid/artifact.zip",
+                sha256="0" * 64,
+                size=0,
+                name="artifact.zip",
+            )
+    finally:
+        downloader.close()

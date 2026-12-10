@@ -45,6 +45,7 @@ def write_install_commit(
         "schema": 1,
         "plugin_id": plugin_id,
         "transaction": uuid4().hex,
+        "tracks_market_origin": True,
         "digest": plugin_tree_digest(directory),
     }
     if channel_cleanup_pending:

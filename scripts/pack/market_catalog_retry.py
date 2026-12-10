@@ -7,6 +7,13 @@ import subprocess
 from pathlib import Path
 
 from upload_plugin_artifacts import artifact_plan, check_candidate_versions
+from market_compatibility import (
+    DECLARED,
+    WINDOW,
+    catalog_window,
+    declared_row,
+    market_row,
+)
 
 
 def target_rows(index, identifiers):
@@ -43,7 +50,21 @@ def verified_index(payload, digest, bucket, source, connect):
     identifiers = {row["plugin_id"] for row in candidates.values()}
     actual = target_rows(current, identifiers)
     previous = receipt["previous"]
-    if actual not in (previous, {**previous, **candidates}):
+    if WINDOW in current:
+        window = catalog_window(current, store.read)
+        for key, row in actual.items():
+            if DECLARED in row and market_row(row, window) != row:
+                raise ValueError(
+                    f"{key}: published compatibility differs from the market window"
+                )
+
+    def declarations(rows):
+        return {key: declared_row(row) for key, row in rows.items()}
+
+    if declarations(actual) not in (
+        declarations(previous),
+        declarations({**previous, **candidates}),
+    ):
         raise ValueError(
             "Selected plugin catalog changed since the ZIP upload"
         )
