@@ -3846,7 +3846,9 @@ describe("ChatPage coverage", () => {
     const applied = vi
       .mocked(setTextareaValue)
       .mock.calls.map((call) => call[1]);
-    expect(applied).toContain("follow up");
+    expect(composerTextarea()).toHaveValue("follow up");
+    expect(composerTextarea().selectionStart).toBe(9);
+    expect(composerTextarea().selectionEnd).toBe(9);
     expect(applied).not.toContain("");
     expect(localStorage.getItem(sessionKey)).not.toContain("stale legacy");
     expect(localStorage.getItem(pending)).toBeNull();

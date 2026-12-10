@@ -48,6 +48,8 @@ fn main() {
         "console/buildVersion.ts",
         "console/src-tauri/tauri.conf.json",
         "console/src-tauri/tauri.macos.conf.json",
+        "console/src-tauri/Info.plist",
+        "console/src-tauri/Entitlements.plist",
         "console/src-tauri/bootstrap-inputs.txt",
         "scripts/pack-tauri/finalize_tauri_bootstrap.mjs",
         "console/pnpm-lock.yaml",

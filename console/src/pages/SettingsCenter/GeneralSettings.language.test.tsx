@@ -37,21 +37,20 @@ describe("GeneralSettings language persistence", () => {
     localStorage.removeItem("language");
   });
 
-  it("uses vertical segmented controls on mobile widths", () => {
+  it("uses vertical segmented controls on mobile widths", async () => {
     const { container } = renderWithProviders(<GeneralSettings />);
 
     expect(container.querySelectorAll(".ant-segmented-vertical")).toHaveLength(
-      5,
+      3,
     );
+    fireEvent.click(screen.getByRole("tab", { name: "settingsCenter.chatAndSidebar" }));
     for (const label of [
       "settingsCenter.chatNavigation",
       "settingsCenter.sidebarDensity",
     ]) {
-      expect(
-        container.querySelector(
-          `.ant-segmented-vertical[aria-label="${label}"]`,
-        ),
-      ).toBeVisible();
+      const control = await screen.findByLabelText(label);
+      expect(control).toBeVisible();
+      expect(control).toHaveClass("ant-segmented-vertical");
     }
   });
 

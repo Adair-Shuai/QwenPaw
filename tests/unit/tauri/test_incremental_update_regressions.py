@@ -9,6 +9,7 @@ import hashlib
 import importlib
 import json
 import random
+import re
 import sys
 from datetime import datetime, timezone
 
@@ -45,6 +46,8 @@ def test_windows_update_assistant_changes_require_a_host_upgrade(tmp_path):
 
     inputs = (
         "console/src-tauri/tauri.macos.conf.json",
+        "console/src-tauri/Info.plist",
+        "console/src-tauri/Entitlements.plist",
         "scripts/pack-tauri/windows_update_assistant.cs",
         "scripts/pack-tauri/build_windows_update_assistant.ps1",
         "scripts/pack-tauri/windows_portable_bootstrap.cs",
@@ -56,6 +59,8 @@ def test_windows_update_assistant_changes_require_a_host_upgrade(tmp_path):
     rust_build = (ROOT / "console/src-tauri/build.rs").read_text(
         encoding="utf-8",
     )
+    rust_inputs = rust_build.split("for name in [", 1)[1].split("]", 1)[0]
+    assert tuple(re.findall(r'"([^"]+)"', rust_inputs)) == HOST_INPUTS
     for name in inputs:
         assert name in HOST_INPUTS
         assert f'"{name}"' in rust_build
