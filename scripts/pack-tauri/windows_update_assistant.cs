@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Web.Script.Serialization;
 using System.Threading;
@@ -360,13 +361,28 @@ internal static class UGSciUpdateAssistant
         private static extern SafeFileHandle CreateFile(string name, uint access, uint share,
             IntPtr security, uint creation, uint flags, IntPtr template);
 
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool CreateRestrictedToken(SafeAccessTokenHandle existingToken, uint flags,
+            uint disabledSidCount, IntPtr disabledSids, uint deletedPrivilegeCount, IntPtr deletedPrivileges,
+            uint restrictedSidCount, IntPtr restrictedSids, out SafeAccessTokenHandle restrictedToken);
+
         private static bool HasDirectoryAccess(string directory, uint access)
         {
-            // OPEN_EXISTING with BACKUP_SEMANTICS and OPEN_REPARSE_POINT checks
-            // this process token's effective rights without creating a probe.
-            using (var handle = CreateFile(PathForIo(directory), access, 7,
-                IntPtr.Zero, 3, 0x02200000, IntPtr.Zero))
-                return !handle.IsInvalid;
+            // Opening a directory requires BACKUP_SEMANTICS. Drop backup and restore
+            // privileges for this check so it measures the ordinary installer's ACL rights.
+            const uint disableMaxPrivilege = 1;
+            using (var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Duplicate | TokenAccessLevels.Query))
+            {
+                SafeAccessTokenHandle token;
+                if (!CreateRestrictedToken(identity.AccessToken, disableMaxPrivilege, 0, IntPtr.Zero,
+                    0, IntPtr.Zero, 0, IntPtr.Zero, out token)) return false;
+                using (token)
+                    return WindowsIdentity.RunImpersonated(token, delegate {
+                        using (var handle = CreateFile(PathForIo(directory), access, 7,
+                            IntPtr.Zero, 3, 0x02200000, IntPtr.Zero))
+                            return !handle.IsInvalid;
+                    });
+            }
         }
 
         private static bool CanManageTree(string path)
