@@ -20,8 +20,11 @@ vi.mock("@agentscope-ai/design", () => ({
   ),
 }));
 vi.mock("antd", () => ({
+  Button: ({ children, onClick }: ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button onClick={onClick}>{children}</button>
+  ),
   Tooltip: ({ children }: { children: ReactNode }) => children,
-  message: { error: errorMessage, warning: vi.fn() },
+  message: { error: errorMessage, warning: vi.fn(), destroy: vi.fn() },
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -139,3 +142,53 @@ it("shows microphone access errors and waits for an explicit retry", () => {
     screen.getByRole("button", { name: "chat.speech.startRecording" }),
   ).toBeEnabled();
 });
+
+it.each([
+  ["network", "browserNetwork"],
+  ["audio-capture", "browserCapture"],
+  ["service-not-allowed", "browserService"],
+  ["language-not-supported", "browserLanguage"],
+])("explains %s and links to transcription settings", (error, reason) => {
+  const onOpenSettings = vi.fn();
+  render(
+    <BrowserSpeechButton
+      onTranscription={vi.fn()}
+      onOpenSettings={onOpenSettings}
+    />,
+  );
+  start();
+  act(() => RecognitionMock.current.onerror?.({ error }));
+  render(errorMessage.mock.calls[0][0].content);
+  expect(screen.getByText("chat.speech." + reason)).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "nav.voiceTranscription" }),
+  );
+  expect(onOpenSettings).toHaveBeenCalledOnce();
+  start();
+  expect(RecognitionMock.current.start).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["available", true],
+  ["downloadable", false],
+])(
+  "uses local recognition only for an installed pack (%s)",
+  async (status, expected) => {
+    class LocalRecognition extends RecognitionMock {
+      static available = vi.fn().mockResolvedValue(status);
+      processLocally = false;
+    }
+    vi.stubGlobal("SpeechRecognition", LocalRecognition);
+    await act(async () => {
+      render(<BrowserSpeechButton onTranscription={vi.fn()} />);
+    });
+    start();
+    expect(LocalRecognition.available).toHaveBeenCalledWith({
+      langs: [navigator.language],
+      processLocally: true,
+    });
+    expect((RecognitionMock.current as LocalRecognition).processLocally).toBe(
+      expected,
+    );
+  },
+);

@@ -213,6 +213,54 @@
   text-align: start;
   transition: background 120ms ease;
 }
+.conversationRow {
+  position: relative;
+  --topic-action-size: 30px;
+  --topic-mask-direction: to right;
+  &:dir(rtl) { --topic-mask-direction: to left; }
+}
+.newTopicAction {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: var(--topic-action-size);
+  height: var(--topic-action-size);
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  &:hover:not(:disabled), &:focus-visible {
+    background: var(--app-fill-subtle);
+    color: var(--app-text);
+  }
+  &:focus-visible { outline: 2px solid var(--app-focus-ring); }
+}
+.showTopicAction() {
+  .newTopicAction { opacity: 1; pointer-events: auto; }
+  .rowText {
+    mask-image: linear-gradient(var(--topic-mask-direction),
+      black calc(100% - var(--topic-action-size) - 20px),
+      transparent calc(100% - var(--topic-action-size)));
+  }
+  time { opacity: 0; }
+}
+.conversationRow:has(.newTopicAction):is(:hover, :focus-within) {
+  .showTopicAction();
+  .row:not([aria-current="true"]) { background: var(--app-fill-subtle); }
+}
+@media (hover: none), (pointer: coarse) {
+  .conversationRow:has(.newTopicAction) {
+    .showTopicAction();
+    --topic-action-size: 36px;
+  }
+}
 .row {
   min-height: 62px;
 }

@@ -133,14 +133,16 @@ const WhisperSpeechButton = forwardRef<
         if (!mounted.current) return;
         setRetryFile(null);
         if (result.text) onTranscription(result.text);
-        else if (provider === "deepseek_asr") message.info(t("voiceTranscription.deepseekNoSpeech"));
+        else if (provider === "deepseek_asr")
+          message.info(t("voiceTranscription.deepseekNoSpeech"));
       } catch (err) {
         if (!mounted.current) return;
         const code = err instanceof TranscriptionError ? err.code : undefined;
         if (file && code !== "ASR_PROVIDER_CHANGED") setRetryFile(file);
         if (code === "ASR_CREDENTIALS")
           message.error(t("voiceTranscription.deepseekKey"));
-        else if (code === "ASR_UNAVAILABLE") message.error(t("voiceTranscription.deepseekUnavailable"));
+        else if (code === "ASR_UNAVAILABLE")
+          message.error(t("voiceTranscription.deepseekUnavailable"));
         else if (code === "ASR_BALANCE")
           message.error(t("voiceTranscription.deepseekBalance"));
         else if (code === "ASR_FORMAT")
@@ -185,10 +187,13 @@ const WhisperSpeechButton = forwardRef<
         return;
       }
       setRetryFile(null);
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
-        ? "audio/webm"
-        : "audio/mp4";
-      const recorder = new MediaRecorder(stream, { mimeType });
+      const preferredType = ["audio/webm", "audio/mp4"].find((type) =>
+        MediaRecorder.isTypeSupported(type),
+      );
+      const recorder = preferredType
+        ? new MediaRecorder(stream, { mimeType: preferredType })
+        : new MediaRecorder(stream);
+      const mimeType = recorder.mimeType || preferredType;
       chunksRef.current = [];
 
       recorder.ondataavailable = (e) => {
@@ -241,7 +246,21 @@ const WhisperSpeechButton = forwardRef<
       stream?.getTracks().forEach((track) => track.stop());
       if (!mounted.current) return;
       console.error("Microphone access error:", err);
-      message.error(t("chat.speech.microphoneError"));
+      const name = err instanceof Error ? err.name : "";
+      const reason = !window.isSecureContext
+        ? t("chat.speech.microphoneSecureContext")
+        : name === "NotAllowedError"
+        ? t("chat.speech.microphoneDenied")
+        : name === "NotFoundError"
+        ? t("chat.speech.microphoneMissing")
+        : name === "NotReadableError"
+        ? t("chat.speech.microphoneBusy")
+        : err instanceof Error
+        ? err.message
+        : "";
+      message.error(
+        [t("chat.speech.microphoneError"), reason].filter(Boolean).join(" · "),
+      );
     } finally {
       requesting.current = false;
     }

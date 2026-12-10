@@ -1104,6 +1104,35 @@ describe("ChatPage coverage", () => {
     }
   });
 
+  it("reopens the previous chat after leaving an untouched expert topic", async () => {
+    const prior = {
+      id: "93322222-2222-4222-8222-777777777777", session_id: "previous-topic",
+      name: "Previous topic", user_id: "default", channel: "console",
+      created_at: null, updated_at: null,
+    };
+    mockAgentList.mockReturnValue([
+      { id: "default", name: "Default", backend: "qwenpaw", enabled: true },
+    ]);
+    vi.mocked(chatApi.listChats).mockResolvedValue([prior]);
+    vi.mocked(chatApi.createChat).mockClear();
+    function CurrentRoute() {
+      return <output data-testid="topic-route">{useLocation().pathname}</output>;
+    }
+    act(() => expertChatModePreference.set("experts"));
+    try {
+      renderWithProviders(<><ChatPage /><CurrentRoute /></>, { initialEntries: ["/chat/" + prior.id] });
+      const nav = within(await screen.findByRole("navigation", { name: /Expert chats|专家会话/i }));
+      fireEvent.click(await nav.findByRole("button", { name: /^(New topic|新建话题) ·/ }));
+      await waitFor(() => expect(screen.getByTestId("topic-route").textContent).toBe("/chat"));
+      fireEvent.click(await nav.findByTitle(prior.name));
+      await waitFor(() => expect(screen.getByTestId("topic-route").textContent).toBe("/chat/" + prior.id));
+      expect(chatApi.createChat).not.toHaveBeenCalled();
+    } finally {
+      act(() => expertChatModePreference.set("classic"));
+      vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
+    }
+  });
+
   it("reconciles expert history in place on focus and ignores clicks on the open chat", async () => {
     mockAgentList.mockReturnValue([
       { id: "default", name: "Default", backend: "qwenpaw", enabled: true },
@@ -2078,7 +2107,7 @@ describe("ChatPage coverage", () => {
         }),
       );
       expect(
-        await nav.findByRole("button", { name: /Field review/ }),
+        await nav.findByRole("button", { name: /^Field review/ }),
       ).toBeVisible();
       async function send(query: string) {
         let submission!: Exclude<
@@ -4329,7 +4358,7 @@ describe("ChatPage coverage", () => {
             await screen.findByRole("navigation", {
               name: /Expert chats|专家会话/i,
             }),
-          ).findByRole("button", { name: /Retry room/ });
+          ).findByRole("button", { name: /^Retry room/ });
         const bubble = await screen.findByTestId("historical-user-0");
         await act(async () => {});
         fireEvent.click(

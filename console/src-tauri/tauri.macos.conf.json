@@ -1,5 +1,11 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "macOS": {
+      "infoPlist": "Info.plist",
+      "entitlements": "Entitlements.plist"
+    }
+  },
   "app": {
     "windows": [
       {

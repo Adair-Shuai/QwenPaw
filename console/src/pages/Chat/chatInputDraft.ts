@@ -181,9 +181,9 @@ export function discardLegacyDraft(agentId?: string): void {
 export function handoverDraftToSession(
   agentId: string | undefined,
   sessionId: string,
+  fromKey = getDraftStorageKey(agentId),
 ): void {
   if (!sessionId || sessionId === "new") return;
-  const fromKey = getDraftStorageKey(agentId);
   const toKey = getDraftStorageKey(agentId, sessionId);
   if (fromKey !== toKey) {
     const pending = localStorage.getItem(fromKey);
@@ -233,10 +233,11 @@ export function useChatInputDraft(
   active: boolean,
   agentId?: string,
   sessionId?: string,
+  pendingKey?: string,
 ) {
   const blank = isBlankDraftSession(sessionId);
   const [, bumpPendingComposer] = useState(0);
-  const storageKey = getDraftStorageKey(agentId, sessionId);
+  const storageKey = (blank && pendingKey) || getDraftStorageKey(agentId, sessionId);
 
   useEffect(() => {
     const onRotated = (event: Event) => {

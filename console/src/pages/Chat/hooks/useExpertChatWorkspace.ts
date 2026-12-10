@@ -21,7 +21,9 @@ import {
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
 import { isAgentAvailableInChat } from "../../../utils/agentVisibility";
 import { createClientMessageId } from "../../../utils/clientMessageId";
-import { buildChatPath } from "../../../utils/sessionRoute";
+import { rotatePendingComposer, getDraftStorageKey, handoverDraftToSession, parseDraft } from "../chatInputDraft";
+import { useAppMessage } from "../../../hooks/useAppMessage";
+import { CHAT_BASE_PATH, buildChatPath } from "../../../utils/sessionRoute";
 import {
   captureAgentMentionContext,
   getSubmittedAgentMention,
@@ -111,7 +113,54 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
   const { selectedAgent, agents: storedAgents } = useAgentStore();
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, state } = useLocation();
+  const draft = enabled && !chatId && state?.expertTopic?.owner === selectedAgent
+    ? state.expertTopic as { owner: string; title: string; group?: ExpertGroup; storageKey: string }
+    : undefined;
+  const { message } = useAppMessage();
+  const allocateTopic = useMemo(() => {
+    if (!draft) return undefined;
+    const token = getApiToken();
+    const api = getApiUrl("/chats");
+    const sameAccount = () => token === getApiToken() && api === getApiUrl("/chats");
+    let pending: Promise<ChatSpec> | undefined;
+    return () => {
+      if (!sameAccount()) return Promise.reject(new DOMException("Account changed", "AbortError"));
+      const previousChat = useAgentStore.getState().getLastChatId(draft.owner);
+      pending ??= chatApi.createChat({
+        session_id: createClientMessageId(),
+        user_id: "default",
+        channel: "console",
+        name: draft.title,
+        meta: draft.group ? { ugsci_expert_group: draft.group } : {},
+      }, draft.owner).then(chat => {
+        if (!sameAccount()) throw new DOMException("Account changed", "AbortError");
+        // The user may have left before the server returned the durable ID.
+        if (localStorage.getItem(draft.storageKey)) {
+          handoverDraftToSession(draft.owner, chat.id, draft.storageKey);
+          const store = useAgentStore.getState();
+          if (store.getLastChatId(draft.owner) === previousChat)
+            store.setLastChatId(draft.owner, chat.id);
+        }
+        document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT));
+        return chat;
+      }).catch(error => {
+        pending = undefined;
+        throw error;
+      });
+      return pending;
+    };
+  }, [draft]);
+  useEffect(() => {
+    if (!draft || !allocateTopic) return;
+    return () => {
+      if (parseDraft(localStorage.getItem(draft.storageKey))?.value.trim()) {
+        void allocateTopic().catch(error => {
+          if (error?.name !== "AbortError") message.error(String(error));
+        });
+      }
+    };
+  }, [draft, allocateTopic, message]);
   const agents = useMemo(
     () =>
       enabled
@@ -332,7 +381,7 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
   const active = sessions.find(
     (entry) => entry.agentId === selectedAgent && entry.id === canonicalId,
   );
-  const group = active ? active.group : getGroup(registered?.meta);
+  const group = draft?.group ?? (active ? active.group : getGroup(registered?.meta));
   const activeGroupMemberIds = group?.members || NO_MEMBERS;
   const unavailable = activeGroupMemberIds.filter(
     (id) =>
@@ -535,7 +584,34 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
       members,
     });
   };
-  const onNewTopic = (title: string) => {
+  const onNewTopic = (title: string, target?: ExpertChatEntry) => {
+    if (target) {
+      const entry = sessions.find(
+        (item) => item.agentId === target.agentId && item.id === target.id,
+      );
+      if (!entry || entry.historyKind)
+        return Promise.reject(new Error(t("expertChat.retryHistory")));
+      const missingMembers = entry.group?.members.filter(
+        (id) => !agents.some((agent) => agent.id === id),
+      );
+      if (missingMembers?.length)
+        return Promise.reject(new Error(t("expertChat.missingMembers", {
+          names: missingMembers.join(", "),
+        })));
+      ++selection.current;
+      rotatePendingComposer(entry.agentId);
+      const params = new URLSearchParams({ agent: entry.agentId });
+      if (import.meta.env.DEV && new URLSearchParams(search).get("previewLayout") === "experts")
+        params.set("previewLayout", "experts");
+      navigate({ pathname: CHAT_BASE_PATH, search: params.toString() }, {
+        state: { expertTopic: {
+          owner: entry.agentId, title, group: entry.group,
+          storageKey: getDraftStorageKey(entry.agentId),
+        } },
+      });
+      if (entry.agentId !== selectedAgent) useAgentStore.getState().setSelectedAgent(entry.agentId);
+      return Promise.resolve();
+    }
     if (!ready || unavailable.length)
       return Promise.reject(
         new Error(
@@ -546,6 +622,8 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
   };
   const currentExpert = agents.find((agent) => agent.id === selectedAgent);
   return {
+    draft,
+    allocateTopic,
     activeConversationTitle:
       (active?.historyKind && active.title) ||
       group?.name ||

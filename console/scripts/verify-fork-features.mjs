@@ -1035,6 +1035,8 @@ requireCases("src/pages/Chat/components/BrowserSpeechButton.test.tsx", [
   "keeps dictation active across phrases and browser pauses until the user stops",
   "cancels the reconnect and discards late speech when leaving the conversation",
   "shows microphone access errors and waits for an explicit retry",
+  "explains %s and links to transcription settings",
+  "uses local recognition only for an installed pack (%s)",
 ]);
 requireCases("src/pages/Inbox/index.test.tsx", [
   "shows the compact file approval with both experts and submits the exact inbox request",

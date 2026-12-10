@@ -1363,10 +1363,12 @@ export default function ChatPage() {
         session: IAgentScopeRuntimeWebUISession,
       ) => IAgentScopeRuntimeWebUISession
     >();
+  const topicDraft = expertWorkspace.draft;
+  const allocateTopic = expertWorkspace.allocateTopic;
   const sdkSessionAdapter = useMemo(
     () =>
       createSdkSessionAdapter(
-        sessionApi.bindToOwner(),
+        sessionApi.bindToOwner(allocateTopic),
         (id, session) => {
           // SDK 1.2 only clears hydrated idle state when its own queue is enabled.
           // CoPaw owns the queue: clear the loaded Chat's cached connection state
@@ -1380,7 +1382,7 @@ export default function ChatPage() {
             ? transformHistorySessionRef.current?.(id, session) ?? session
             : session,
       ),
-    [selectedAgent],
+    [selectedAgent, allocateTopic],
   );
   const sdkSessionApi = sdkSessionAdapter.api;
   const { enabled: terminalEnabled, confirmed: terminalCapabilityConfirmed } =
@@ -1480,6 +1482,14 @@ export default function ChatPage() {
   }, [toggleFilesWorkspace]);
   const loopAvailableModes = useLoopStore((state) => state.availableModes);
   const { message } = useAppMessage();
+  const saveExpertTopic = () => {
+    if (!allocateTopic || isSessionTransition) return;
+    void sdkSessionApi.createSession({}).then(result => {
+      if (!Array.isArray(result)) sessionApi.activateCreatedSession(result.session.id);
+    }).catch(error => {
+      if (error?.name !== "AbortError") message.error(String(error));
+    });
+  };
 
   useEffect(() => {
     const openPreview = (event: Event) => {
@@ -1557,7 +1567,7 @@ export default function ChatPage() {
     selectedAgentInfo ?? { id: selectedAgent, name: "" },
     t,
   );
-  const expertHeaderTitle =
+  const expertHeaderTitle = topicDraft ? expertHeading || selectedAgentDisplayName :
     routeChatId === "new" ||
     (!routeChatId && location.state?.draftView === "new-task")
       ? t("chat.newTask")
@@ -1566,7 +1576,7 @@ export default function ChatPage() {
       : isSessionTransition || expertInputPending
       ? t("chat.openingConversationShort")
       : expertHeading || selectedAgentDisplayName;
-  const expertHeaderContext = !chatId ? selectedAgentDisplayName : undefined;
+  const expertHeaderContext = !chatId && !topicDraft ? selectedAgentDisplayName : undefined;
   const selectedAgentBackend = selectedAgentInfo?.backend ?? "qwenpaw";
   const backendCapabilities = useBackendCapabilities(selectedAgentInfo);
   const usesQwenPawBackend = requiresQwenPawModel(selectedAgentBackend);
@@ -2665,7 +2675,7 @@ export default function ChatPage() {
   useLayoutEffect(() => {
     sessionApi.invalidateSessionCreation();
     return () => sessionApi.invalidateSessionCreation();
-  }, [chatId, selectedAgent, isChatActivePage]);
+  }, [chatId, selectedAgent, isChatActivePage, allocateTopic]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -2956,6 +2966,7 @@ export default function ChatPage() {
     isChatActivePage && linkedDraft === null,
     selectedAgent,
     routeChatId,
+    topicDraft?.storageKey,
   );
   const importedDraftLocation = useRef<string>();
   useEffect(() => {
@@ -3931,10 +3942,15 @@ export default function ChatPage() {
   // history and emits no onSessionSelected callback. Do not persist the old
   // Agent's raw route during the transition gate (chatId is undefined then).
   useEffect(() => {
+    if (topicDraft && !isSessionTransition) {
+      lastSessionIdRef.current = null;
+      sessionApi.lastActiveChatId = null;
+      sessionApi.preferredChatId = null;
+    }
     if (!chatId) return;
     lastSessionIdRef.current = chatId;
     sessionApi.trackNavigatedSession(chatId, setLastChatId, selectedAgent);
-  }, [chatId, selectedAgent, setLastChatId]);
+  }, [chatId, selectedAgent, setLastChatId, topicDraft, isSessionTransition]);
 
   const handleCompactCommand = useCallback(() => {
     const execution = chatRef.current?.execution;
@@ -4003,7 +4019,7 @@ export default function ChatPage() {
   const safeLastStored = isLocalTimestampId(getLastChatId(selectedAgent))
     ? null
     : getLastChatId(selectedAgent);
-  const effectiveChatId = isSessionTransition
+  const effectiveChatId = isSessionTransition || topicDraft
     ? undefined
     : chatId || safeLastActive || safeLastStored;
   if (effectiveChatId && sessionApi.preferredChatId !== effectiveChatId) {
@@ -4241,7 +4257,7 @@ export default function ChatPage() {
         removeLastChatIdRef.current(selectedAgentRef.current);
       } else {
         setLastChatIdRef.current(selectedAgentRef.current, sessionId);
-        handoverDraftToSession(agentId, sessionId);
+        handoverDraftToSession(agentId, sessionId, locationRef.current.state?.expertTopic?.storageKey);
       }
       navigateRef.current(
         isLocalTimestampId(sessionId)
@@ -4315,12 +4331,16 @@ export default function ChatPage() {
       }
       if (import.meta.env.DEV && sourceQuery.get("previewLayout") === "experts")
         nextQuery.set("previewLayout", "experts");
+      const expertDraftState = !targetChatId &&
+        locationRef.current.state?.expertTopic?.owner === selectedAgent
+        ? locationRef.current.state : undefined;
+      if (expertDraftState) nextQuery.set("agent", selectedAgent);
       navigateRef.current(
         {
           pathname: targetChatId ? buildChatPath(targetChatId) : CHAT_BASE_PATH,
           search: nextQuery.toString(),
         },
-        { replace: true },
+        { replace: true, state: expertDraftState },
       );
       // Mark the current session as stale so late-arriving onSessionSelected
       // callbacks from the OLD library instance are suppressed (Bug: after
@@ -6447,6 +6467,12 @@ export default function ChatPage() {
                   key={queueKey}
                   ref={speechButtonRef}
                   onTranscription={handleSpeechTranscription}
+                  onOpenSettings={() => {
+                    const { pathname, search, hash } = locationRef.current;
+                    navigateRef.current("/settings/voice", {
+                      state: { settingsReturnTo: pathname + search + hash },
+                    });
+                  }}
                 />
               )
             )}
@@ -7055,6 +7081,14 @@ export default function ChatPage() {
         runtimeSessionId={bgBackendSessionId}
         dispatch={dispatchFilesDrawer}
         onClickCapture={handleInternalFileLink}
+        onClick={topicDraft ? event => {
+          const target = event.target;
+          if (target instanceof Element && event.currentTarget.contains(target) &&
+              !target.closest("nav[data-expanded]") &&
+              !target.closest(".qwenpaw-sender-actions-btn, .ant-sender-actions-btn") &&
+              target.closest('button:not(:disabled), [role="menuitem"], [role="option"]'))
+            saveExpertTopic();
+        } : undefined}
       >
         {expertSidebarTarget
           ? createPortal(expertNavigation, expertSidebarTarget)
@@ -7088,6 +7122,10 @@ export default function ChatPage() {
             )}
           <div
             ref={chatMessagesAreaRef}
+            onChangeCapture={topicDraft ? event => {
+              if (event.target instanceof HTMLInputElement && event.target.type === "file" && event.target.files?.length)
+                saveExpertTopic();
+            } : undefined}
             data-chat-wide={isWideMode ? "true" : "false"}
             onClick={focusMessageScrollerOnClick}
             onScrollCapture={handleHistoryScroll}

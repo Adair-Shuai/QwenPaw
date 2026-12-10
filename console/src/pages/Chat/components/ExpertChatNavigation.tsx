@@ -171,7 +171,7 @@ interface Props {
     memberIds: string[],
     coordinatorId?: string,
   ) => Promise<void>;
-  onNewTopic?: (title: string) => Promise<void>;
+  onNewTopic?: (title: string, target?: ExpertChatEntry) => Promise<void>;
   directoryRevision?: number;
   loading?: boolean;
   loadError?: string | null;
@@ -803,49 +803,75 @@ export default function ExpertChatNavigation({
                         : NaN;
                       return (
                         <Fragment key={JSON.stringify([item.agentId, item.id])}>
-                          <button
-                            type="button"
-                            className={styles.row}
-                            aria-current={active ? "true" : undefined}
-                            title={item.title}
-                            onClick={() =>
-                              openRow(() =>
-                                onOpenSession(item, tab === "chats"),
-                              )
-                            }
-                          >
-                            <span className={styles.avatarSlot}>
-                              <ExpertAvatar
-                                id={item.agentId}
-                                group={item.kind === "group"}
-                                members={item.members}
-                                size={42}
-                              />
-                            </span>
-                            <span className={styles.rowText}>
-                              <span className={styles.rowTop}>
-                                <strong>
-                                  {tab === "history" ? item.title : owner}
-                                </strong>
-                                {Number.isFinite(stamp) && (
-                                  <time dateTime={item.updatedAt || undefined}>
-                                    {stamp >= +today
-                                      ? clock.format(stamp)
-                                      : calendar.format(stamp)}
-                                  </time>
+                          <div className={styles.conversationRow}>
+                            <button
+                              type="button"
+                              className={styles.row}
+                              aria-current={active ? "true" : undefined}
+                              title={item.title}
+                              onClick={() =>
+                                openRow(() =>
+                                  onOpenSession(item, tab === "chats"),
+                                )
+                              }
+                            >
+                              <span className={styles.avatarSlot}>
+                                <ExpertAvatar
+                                  id={item.agentId}
+                                  group={item.kind === "group"}
+                                  members={item.members}
+                                  size={42}
+                                />
+                              </span>
+                              <span className={styles.rowText}>
+                                <span className={styles.rowTop}>
+                                  <strong>
+                                    {tab === "history" ? item.title : owner}
+                                  </strong>
+                                  {Number.isFinite(stamp) && (
+                                    <time dateTime={item.updatedAt || undefined}>
+                                      {stamp >= +today
+                                        ? clock.format(stamp)
+                                        : calendar.format(stamp)}
+                                    </time>
+                                  )}
+                                </span>
+                                {tab === "history" ? (
+                                  <small>{owner}</small>
+                                ) : (
+                                  <ExpertMessagePreview
+                                    key={item.updatedAt || item.id}
+                                    entry={item}
+                                    cache={previewCache}
+                                  />
                                 )}
                               </span>
-                              {tab === "history" ? (
-                                <small>{owner}</small>
-                              ) : (
-                                <ExpertMessagePreview
-                                  key={item.updatedAt || item.id}
-                                  entry={item}
-                                  cache={previewCache}
-                                />
-                              )}
-                            </span>
-                          </button>
+                            </button>
+                            {tab === "chats" && onNewTopic && (
+                              <button
+                                type="button"
+                                className={styles.newTopicAction}
+                                aria-label={topicLabel + " · " + owner}
+                                title={topicLabel + " · " + owner}
+                                disabled={saving}
+                                onClick={() => {
+                                  if (sending.current) return;
+                                  sending.current = true;
+                                  setSaving(true);
+                                  openRow(async () => {
+                                    try {
+                                      await onNewTopic(t("chat.newChat", "New chat"), item);
+                                    } finally {
+                                      sending.current = false;
+                                      setSaving(false);
+                                    }
+                                  });
+                                }}
+                              >
+                                <Plus size={15} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                           {active &&
                             item.kind === "group" &&
                             selectedGroupTasks.length > 0 && (

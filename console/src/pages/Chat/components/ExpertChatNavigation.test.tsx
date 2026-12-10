@@ -148,6 +148,14 @@ function renderNavigation(
 }
 
 describe("ExpertChatNavigation", () => {
+  it.each(sessions)("starts a topic in the clicked conversation $id", async (entry) => {
+    const onNewTopic = vi.fn().mockResolvedValue(undefined);
+    const { onOpenSession } = renderNavigation({ onNewTopic });
+    const row = screen.getByTitle(entry.title);
+    fireEvent.click(within(row.parentElement!).getByRole("button", { name: /^New topic ·/ }));
+    await waitFor(() => expect(onNewTopic).toHaveBeenCalledWith("New chat", entry));
+    expect(onOpenSession).not.toHaveBeenCalled();
+  });
   it("renders group member avatars, contact presence and the group action", () => {
     renderNavigation();
     const nav = within(

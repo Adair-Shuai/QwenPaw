@@ -1174,7 +1174,7 @@ export default function Sidebar({
             }
             action={
               <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-                <SearchTrigger compact />
+                {!expertTargetRef && <SearchTrigger compact />}
                 <Button
                   type="text"
                   icon={<PanelLeftClose size={18} />}
@@ -1278,20 +1278,22 @@ export default function Sidebar({
                     </Tooltip>
                   </Popover>
                 )}
-                <Tooltip
-                  title={t("chat.newTask", "New task")}
-                  placement="right"
-                  mouseEnterDelay={0.5}
-                >
-                  <button
-                    type="button"
-                    className={styles.collapsedNavItem}
-                    aria-label={t("chat.newTask", "New task")}
-                    onClick={handleNewChat}
+                {!expertTargetRef && (
+                  <Tooltip
+                    title={t("chat.newTask", "New task")}
+                    placement="right"
+                    mouseEnterDelay={0.5}
                   >
-                    <SparkNewChatLine size={18} />
-                  </button>
-                </Tooltip>
+                    <button
+                      type="button"
+                      className={styles.collapsedNavItem}
+                      aria-label={t("chat.newTask", "New task")}
+                      onClick={handleNewChat}
+                    >
+                      <SparkNewChatLine size={18} />
+                    </button>
+                  </Tooltip>
+                )}
                 {!fullWidthPage && (
                   <Popover
                     open={historyPopoverOpen}
@@ -1333,7 +1335,7 @@ export default function Sidebar({
                 )}
               </div>
               <div className={styles.collapsedNavScroll}>
-                <SearchTrigger compact />
+                {!expertTargetRef && <SearchTrigger compact />}
                 {collapsedNavItems.map(renderCollapsedNavItem)}
               </div>
             </nav>
@@ -1476,19 +1478,21 @@ export default function Sidebar({
                     </AnimatePresence>
                   </InteractiveCard>
                 )}
-                <div className={dualStyles.createRow}>
-                  <button
-                    type="button"
-                    data-press
-                    data-page-new-task={redesigned || undefined}
-                    className={skin.newTask}
-                    onClick={handleNewChat}
-                  >
-                    <SparkNewChatLine size={18} />
-                    <span>{t("chat.newTask", "New task")}</span>
-                  </button>
-                  {dualSidebar && <SearchTrigger compact />}
-                </div>
+                {!expertTargetRef && (
+                  <div className={dualStyles.createRow}>
+                    <button
+                      type="button"
+                      data-press
+                      data-page-new-task={redesigned || undefined}
+                      className={skin.newTask}
+                      onClick={handleNewChat}
+                    >
+                      <SparkNewChatLine size={18} />
+                      <span>{t("chat.newTask", "New task")}</span>
+                    </button>
+                    {dualSidebar && <SearchTrigger compact />}
+                  </div>
+                )}
                 {redesigned && !dualSidebar && (
                   <AppearanceNavigation
                     entries={allNavigation}

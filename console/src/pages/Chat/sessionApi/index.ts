@@ -1954,7 +1954,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
   }
 
   /** Bind SDK callbacks to their mounted Agent, including late effect calls. */
-  bindToOwner(): IAgentScopeRuntimeWebUISessionAPI {
+  bindToOwner(allocateChat?: () => Promise<ChatSpec>): IAgentScopeRuntimeWebUISessionAPI {
     const owner = this.getActiveOwner();
     return {
       getSessionList: async () =>
@@ -1974,7 +1974,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
         if (!this.isActiveOwner(owner)) {
           throw new DOMException("Agent changed", "AbortError");
         }
-        return this.createSession(session);
+        return this.createSession(session, allocateChat);
       },
     };
   }
@@ -2883,6 +2883,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
 
   async createSession(
     session: Partial<IAgentScopeRuntimeWebUISession>,
+    allocateChat?: () => Promise<ChatSpec>,
   ): Promise<IAgentScopeRuntimeWebUICreateSessionResult> {
     const owner = this.getActiveOwner();
     const visit = this.creationVisit;
@@ -2903,7 +2904,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     const existing = this.sessionList.find(
       (s) => isLocalTimestamp(s.id) && !(s as ExtendedSession).realId,
     ) as ExtendedSession | undefined;
-    if (existing) {
+    if (existing && !allocateChat) {
       this.pendingCreatedSessions.add(existing.id);
       return { sessions: [...this.sessionList], session: existing };
     }
@@ -2917,7 +2918,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
           // Resolve the backend UUID before the first turn. Only this shared
           // operation publishes the session and fires the creation callback.
           const placeholderName = session.name?.slice(0, 10) || "Media Message";
-          const chat = await api.createChat({
+          const chat = allocateChat ? await allocateChat() : await api.createChat({
             session_id: runtimeSessionId,
             user_id: DEFAULT_USER_ID,
             channel: DEFAULT_CHANNEL,

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>UGSci 在你点击录音后使用麦克风，将语音转为聊天输入。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>UGSci 使用语音识别将你的听写内容填入聊天输入框。</string>
+</dict>
+</plist>

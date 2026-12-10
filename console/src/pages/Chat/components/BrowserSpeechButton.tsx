@@ -7,12 +7,14 @@ import {
   useState,
 } from "react";
 import { IconButton } from "@agentscope-ai/design";
-import { Tooltip, message } from "antd";
+import { Button, Tooltip, message } from "antd";
 import { LoaderCircle, Mic, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { WhisperSpeechButtonRef } from "./WhisperSpeechButton";
 
 interface BrowserRecognition {
+  lang: string;
+  processLocally?: boolean;
   continuous: boolean;
   interimResults: boolean;
   onresult:
@@ -28,7 +30,13 @@ interface BrowserRecognition {
   abort: () => void;
 }
 
-type RecognitionConstructor = new () => BrowserRecognition;
+interface RecognitionConstructor {
+  new (): BrowserRecognition;
+  available?: (options: {
+    langs: string[];
+    processLocally: boolean;
+  }) => Promise<string>;
+}
 
 function getRecognition() {
   const browser = window as Window & {
@@ -50,14 +58,28 @@ const RESTART_DELAY_MS = 250;
 
 const BrowserSpeechButton = forwardRef<
   WhisperSpeechButtonRef,
-  { onTranscription: (text: string) => void }
->(function BrowserSpeechButton({ onTranscription }, ref) {
-  const { t } = useTranslation();
+  { onTranscription: (text: string) => void; onOpenSettings?: () => void }
+>(function BrowserSpeechButton({ onTranscription, onOpenSettings }, ref) {
+  const { t, i18n } = useTranslation();
   const [phase, setPhase] = useState<"idle" | "listening" | "finishing">(
     "idle",
   );
   const active = useRef<Dictation>();
   const Recognition = getRecognition();
+  const language = i18n?.resolvedLanguage || navigator.language;
+  const localLanguage = useRef<string>();
+  useEffect(() => {
+    let current = true;
+    localLanguage.current = undefined;
+    Recognition?.available?.({ langs: [language], processLocally: true })
+      .then((status) => {
+        if (current && status === "available") localLanguage.current = language;
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [Recognition, language]);
 
   const finish = useCallback((dictation: Dictation) => {
     if (active.current !== dictation) return;
@@ -94,6 +116,9 @@ const BrowserSpeechButton = forwardRef<
     if (!Recognition) return;
 
     const recognition = new Recognition();
+    recognition.lang = language;
+    if ("processLocally" in recognition && localLanguage.current === language)
+      recognition.processLocally = true;
     recognition.continuous = true;
     recognition.interimResults = false;
     const dictation: Dictation = { recognition, stopping: false };
@@ -120,18 +145,40 @@ const BrowserSpeechButton = forwardRef<
       if (active.current !== dictation || error === "no-speech") return;
       finish(dictation);
       if (error === "aborted" && dictation.stopping) return;
-      const microphoneFailure = [
-        "not-allowed",
-        "service-not-allowed",
-        "audio-capture",
-      ].includes(error);
-      message.error(
-        t(
-          microphoneFailure
-            ? "chat.speech.microphoneError"
-            : "chat.speech.transcriptionFailed",
+      if (error === "not-allowed") {
+        message.error(t("chat.speech.microphoneError"));
+        return;
+      }
+      const causes: Record<string, string> = {
+        network: "chat.speech.browserNetwork",
+        "audio-capture": "chat.speech.browserCapture",
+        "service-not-allowed": "chat.speech.browserService",
+        "language-not-supported": "chat.speech.browserLanguage",
+      };
+      const reason = t(causes[error] ?? "chat.speech.browserFailure", {
+        code: error,
+      });
+      message.error({
+        key: "browser-dictation-error",
+        duration: 8,
+        content: (
+          <>
+            {reason}{" "}
+            {onOpenSettings && (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => {
+                  message.destroy("browser-dictation-error");
+                  onOpenSettings();
+                }}
+              >
+                {t("nav.voiceTranscription")}
+              </Button>
+            )}
+          </>
         ),
-      );
+      });
     };
     recognition.onend = () => {
       if (active.current !== dictation) return;
@@ -152,7 +199,7 @@ const BrowserSpeechButton = forwardRef<
       stop(dictation);
     }, MAX_DURATION_MS);
     start();
-  }, [Recognition, finish, onTranscription, stop, t]);
+  }, [Recognition, finish, language, onOpenSettings, onTranscription, stop, t]);
 
   useImperativeHandle(
     ref,
