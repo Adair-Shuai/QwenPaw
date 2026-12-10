@@ -12,6 +12,7 @@ Run: pytest tests/test_skills_p0.py -v
 from __future__ import annotations
 
 import logging
+import re
 import time
 import pytest
 from playwright.sync_api import Page, expect
@@ -32,7 +33,10 @@ def navigate_to_skills(page: Page):
     page.goto(SKILLS_URL)
     page.wait_for_load_state("domcontentloaded")
     page.locator(SKILL_PAGE_CONTAINER).first.wait_for(state="visible", timeout=10000)
-    page.wait_for_timeout(2000)
+    grid = page.get_by_role("button", name=re.compile(r"^(Grid view|卡片视图)$"))
+    grid.click()
+    expect(grid).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(SKILL_CARD_SELECTOR).first).to_be_visible()
 
 
 def get_skill_cards(page: Page):

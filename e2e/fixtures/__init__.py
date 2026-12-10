@@ -71,7 +71,8 @@ def browser(playwright_context):
 
     # Launch based on browser type
     if cfg.browser_type == "chromium":
-        browser = playwright_context.chromium.launch(**browser_kwargs)
+        # Exercise the full Chromium renderer in headless and headed runs.
+        browser = playwright_context.chromium.launch(channel="chromium", **browser_kwargs)
     elif cfg.browser_type == "firefox":
         browser = playwright_context.firefox.launch(**browser_kwargs)
     elif cfg.browser_type == "webkit":
