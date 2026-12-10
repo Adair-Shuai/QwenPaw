@@ -846,7 +846,9 @@ jobs:
         run: npx tsc -b --noEmit
 
       - name: Run vitest with coverage (ratchet enforced)
-        run: npm run test:coverage
+        # Stream logs directly to Actions. Vitest can otherwise close a
+        # worker while its final onUserConsoleLog RPC is still pending.
+        run: npm run test:coverage -- --disableConsoleIntercept
 
       - name: Stage frontend coverage xml for report
         if: always()

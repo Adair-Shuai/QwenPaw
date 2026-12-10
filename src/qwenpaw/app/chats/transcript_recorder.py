@@ -6,9 +6,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any
 
-from ...utils.io_utils import run_sync_io
+from ...utils.io_utils import run_async_to_completion, run_sync_io
 from ...constant import QWENPAW_CLIENT_MESSAGE_ID_KEY
 from ..._session_signals import (
     TRANSCRIPT_RECORDING_READY_KEY,
@@ -89,15 +90,22 @@ class TranscriptRecorder:
         """Try failure-only settlement even after a recording write failed."""
         if not self._started or self._finished or self._store is None:
             return
-        identity = dict(
-            session_id=self._session_id,
-            turn_id=self._turn_id,
-        )
+        identity = {"session_id": self._session_id, "turn_id": self._turn_id}
         # Catalog routing needs the full identity; a store owns one session.
         if not isinstance(self._store, TranscriptStore):
             identity.update(user_id=self._user_id, channel=self._channel)
-        await run_sync_io(self._store.fail_turn, **identity, error=error)
-        self._finished = True
+        await self._settle_write(
+            run_sync_io(self._store.fail_turn, **identity, error=error),
+        )
+
+    async def _settle_write(self, write: Awaitable[Any]) -> None:
+        # Stream cleanup reads finished after cancellation. Publish the durable
+        # result before cancellation reaches that cleanup, even on a late stop.
+        async def commit() -> None:
+            await write
+            self._finished = True
+
+        await run_async_to_completion(commit())
 
     async def steer_io(self, method: str, **kwargs: Any) -> Any:
         """Use strict writes and wait out database cancellation."""
@@ -251,21 +259,21 @@ class TranscriptRecorder:
         ):
             return
         pending = self._request.request_context.get(TURN_COMMIT_KEY, {})
-        await self._write(
-            self._store.commit_turn,
-            session_id=self._session_id,
-            user_id=self._user_id,
-            channel=self._channel,
-            turn_id=self._turn_id,
-            status=status,
-            error=error,
-            finished_at=finished_at,
-            messages=messages or [],
-            runtime=pending.get("runtime"),
-            usage=pending.get("usage"),
+        await self._settle_write(
+            self._write(
+                self._store.commit_turn,
+                session_id=self._session_id,
+                user_id=self._user_id,
+                channel=self._channel,
+                turn_id=self._turn_id,
+                status=status,
+                error=error,
+                finished_at=finished_at,
+                messages=messages or [],
+                runtime=pending.get("runtime"),
+                usage=pending.get("usage"),
+            ),
         )
-        if not self._degraded:
-            self._finished = True
 
     async def _record_message(
         self,

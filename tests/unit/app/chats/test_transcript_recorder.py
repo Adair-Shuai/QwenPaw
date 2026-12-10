@@ -65,6 +65,7 @@ async def test_records_request_and_terminal_response(
     request = _request()
     request.user_id = user_id
     request.channel = channel
+    # pylint: disable-next=protected-access
     request._channel_actor_unknown = unknown
     recorder = TranscriptRecorder(
         store=store,
@@ -211,6 +212,54 @@ async def test_records_only_materialized_message_snapshots() -> None:
     del materialized
     gc.collect()
     assert message_ref() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["completed", "failed"])
+async def test_cancellation_during_terminal_commit_preserves_durable_status(
+    tmp_path,
+    monkeypatch,
+    status,
+):
+    store = TranscriptStore(tmp_path / "session.db")
+    recorder = TranscriptRecorder(store=store, request=_request())
+    entered = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    method = "commit_turn" if status == "completed" else "fail_turn"
+    commit = getattr(store, method)
+
+    def delayed_commit(**kwargs):
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(timeout=10)
+        commit(**kwargs)
+
+    monkeypatch.setattr(store, method, delayed_commit)
+    try:
+        await recorder.start()
+        write = (
+            recorder.finish("completed")
+            if status == "completed"
+            else recorder.finish_failed({"code": "test-error"})
+        )
+        task = asyncio.create_task(write)
+        await asyncio.wait_for(entered.wait(), 10)
+        task.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        # The stream's cleanup must leave the original terminal status intact.
+        await recorder.finish("cancelled")
+        assert recorder.finished
+        row = store._conn.execute(  # pylint: disable=protected-access
+            "SELECT status FROM transcript_turns WHERE turn_id = ?",
+            (recorder.turn_id,),
+        ).fetchone()
+        assert row["status"] == status
+    finally:
+        release.set()
+        store.close()
 
 
 @pytest.mark.asyncio
