@@ -16,6 +16,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -163,12 +164,13 @@ describe.each([
             </div>
           ),
       );
+    const { result } = renderHook(() => antd.App.useApp(), { wrapper: antd.App });
     Object.defineProperty(window, "QwenPaw", {
       configurable: true,
       value: {
         host: {
           React,
-          antd,
+          antd: { ...antd, message: result.current.message },
           antdIcons: {},
           fetch: fetchHost,
           getApiUrl: (value: string) => `/api${value}`,

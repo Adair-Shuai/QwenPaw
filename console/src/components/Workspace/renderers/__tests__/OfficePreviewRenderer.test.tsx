@@ -341,7 +341,7 @@ describe("Office preview integration", () => {
         ),
       )
       .mockResolvedValue(
-        new Response(new Blob(["image"]), {
+        new Response("image", {
           headers: { "X-Total-Pages": "1" },
         }),
       );

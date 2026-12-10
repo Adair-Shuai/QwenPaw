@@ -791,7 +791,6 @@
         "defaultRoleHint": "Tài khoản tự đăng ký luôn là người dùng thông thường để bảo mật."
       },
       "security": {
-        "sandboxDegradedWarning": "Đã yêu cầu sandbox nhưng không khả dụng",
         "title": "Bảo vệ xác thực",
         "description": "Hạn chế lạm dụng đăng nhập và đăng ký cũng như chặn địa chỉ hoặc mạng.",
         "ipBlacklist": "danh sách đen IP",
@@ -3524,6 +3523,7 @@
     "localDeleteFailed": "Không thể xóa mô hình"
   },
   "security": {
+    "sandboxDegradedWarning": "Đã yêu cầu sandbox nhưng không khả dụng",
     "parent": "Cài đặt",
     "security": "Bảo mật",
     "title": "Bảo mật",

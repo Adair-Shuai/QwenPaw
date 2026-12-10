@@ -805,7 +805,6 @@
         "defaultRoleHint": "Akun yang didaftarkan sendiri selalu menjadi pengguna biasa demi keamanan."
       },
       "security": {
-        "sandboxDegradedWarning": "Sandbox diminta tetapi tidak tersedia",
         "title": "Perlindungan otentikasi",
         "description": "Batasi penyalahgunaan login dan registrasi dan blokir alamat atau jaringan.",
         "ipBlacklist": "Daftar hitam IP",
@@ -2438,6 +2437,7 @@
     "modelNotConfigured": "Konfigurasi model di Pengaturan sebelum memakai chat"
   },
   "security": {
+    "sandboxDegradedWarning": "Sandbox diminta tetapi tidak tersedia",
     "parent": "Pengaturan",
     "security": "Keamanan",
     "title": "Keamanan",
