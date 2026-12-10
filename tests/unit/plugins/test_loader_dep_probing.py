@@ -2136,6 +2136,7 @@ async def test_dependency_import_resolution_rejects_changed_module(
     from types import ModuleType
     from qwenpaw.plugins import dependency_transaction as transaction
     from qwenpaw.utils import io_utils
+    from .timing import WAIT_TIMEOUT
 
     name, unrelated = "_qwenpaw_stale_dependency_test", "_qwenpaw_other_import"
     source, other = tmp_path / "sdk.py", tmp_path / "other.py"
@@ -2148,7 +2149,7 @@ async def test_dependency_import_resolution_rejects_changed_module(
     if change != "addition":
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setitem(sys.modules, unrelated, outside)
-    started, release = threading.Event(), threading.Event()
+    observed, release = asyncio.Event(), asyncio.Event()
     offload, canonical = io_utils.run_sync_io, transaction.canonical
     loop_thread = threading.get_ident()
 
@@ -2157,13 +2158,10 @@ async def test_dependency_import_resolution_rejects_changed_module(
         return canonical(path)
 
     async def paused(operation, *args, **kwargs):
-        def worker():
-            result = operation(*args, **kwargs)
-            started.set()
-            assert release.wait(3)
-            return result
-
-        return await offload(worker)
+        result = await offload(operation, *args, **kwargs)
+        observed.set()
+        await release.wait()
+        return result
 
     monkeypatch.setattr(transaction, "canonical", resolve)
     monkeypatch.setattr(io_utils, "run_sync_io", paused)
@@ -2173,7 +2171,7 @@ async def test_dependency_import_resolution_rejects_changed_module(
         ),
     )
     try:
-        assert await asyncio.to_thread(started.wait, 2)
+        await asyncio.wait_for(observed.wait(), WAIT_TIMEOUT)
         if change == "order":
             sys.modules[name] = sys.modules.pop(name)
         elif change in {"no_file", "empty_no_file", "unrelated_addition"}:

@@ -1339,14 +1339,22 @@ plugin = Plugin()
                     "runtime-cleanup-caller",
                 )
                 workspace = host._workspaces["bound"]
-                producers = await workspace.task_tracker.snapshot_active_tasks(
+                active = await workspace.task_tracker.snapshot_active_tasks(
                     owner=instance,
                 )
+                producers = set(active.values())
                 assert producers
-                assert all(
-                    task in instance.activity.protected_cleanup_tasks
-                    for task in producers.values()
-                ), "App teardown must be protected from repeated cancellation"
+                activity = instance.activity
+                assert producers <= (
+                    activity._interrupted_tasks
+                    | activity.protected_cleanup_tasks
+                ), "Reload must not cancel an interrupted producer twice"
+                # Busy can be returned while the cancelled stream is still
+                # unwinding. Keep the provider blocked until the same producers
+                # enter protected teardown, then exercise the public retry.
+                await until(
+                    lambda: producers <= activity.protected_cleanup_tasks,
+                )
             provider.storage.write_json("release.json", True)
             with _describe_cleanup_failure(
                 host,
