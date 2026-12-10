@@ -85,8 +85,9 @@ class TestACPPageDisplay:
         try:
             # 1. Navigate to ACP page
             log_test_step("1. Navigate to ACP page")
-            page.goto(f"{config.base_url}/acp", wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(3000)
+            navigate_to_acp_config(page)
+            all_filter = page.get_by_role("button", name=re.compile(r"^(All|全部)$"))
+            expect(all_filter).to_be_visible(timeout=30000)
             logger.info("ACP page loaded")
 
             # 2. Verify breadcrumb
@@ -102,28 +103,20 @@ class TestACPPageDisplay:
 
             # 3. Verify filter tabs
             log_test_step("3. Verify filter tabs")
-            page_text = page.locator("body").inner_text()
-            has_all_tab = "All" in page_text or "全部" in page_text
-            has_builtin_tab = "Builtin" in page_text or "内置" in page_text
-            has_custom_tab = "Custom" in page_text or "自定义" in page_text
-
-            assert has_all_tab, "Page should contain All tab"
-            logger.info("All tab visible")
-            if has_builtin_tab:
-                logger.info("Builtin tab visible")
-            if has_custom_tab:
-                logger.info("Custom tab visible")
+            for label in (r"^(Presets|预设)$", r"^(Custom|自定义)$"):
+                expect(page.get_by_role("button", name=re.compile(label))).to_be_visible()
 
             # 4. Verify create button
             log_test_step("4. Verify create button")
             create_btn = page.locator(ACP_CREATE_BUTTON).first
-            assert create_btn.is_visible(timeout=5000), "Create button should be visible"
+            expect(create_btn).to_be_visible()
             logger.info("Create button visible")
 
             # 5. Verify ACP card list
             log_test_step("5. Verify ACP card list")
-            cards = page.locator(ACP_CARD_SELECTOR).all()
-            assert len(cards) > 0, "ACP card list should not be empty (at least builtin ACP expected)"
+            card_list = page.locator(ACP_CARD_SELECTOR)
+            expect(card_list.first).to_be_visible()
+            cards = card_list.all()
             logger.info(f"Found {len(cards)} ACP cards")
 
             # Verify builtin ACPs exist
