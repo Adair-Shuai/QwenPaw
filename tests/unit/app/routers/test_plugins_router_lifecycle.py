@@ -387,6 +387,8 @@ class TestListPluginsRoute:
                 "sdk_harnesses": False,
                 "market_id": None,
                 "installation_origin": None,
+                "market_source": "unknown",
+                "original_market_origin": None,
             },
         ]
 
@@ -415,6 +417,8 @@ class TestListPluginsRoute:
                 "frontend_entry": "ui/index.js",
                 "market_id": None,
                 "installation_origin": None,
+                "market_source": "unknown",
+                "original_market_origin": None,
             },
         ]
 
@@ -986,6 +990,9 @@ class TestInstallPluginRoute:
             "diagnostics": diagnostics,
             "message": "Plugin 'plug display name' installation: active.",
             "installation_origin": None,
+            "market_source": "unknown",
+            "original_market_origin": None,
+            "market_id": None,
         }
 
     @pytest.mark.parametrize(
