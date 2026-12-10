@@ -61,6 +61,27 @@ function expectTags(text: string, color: string, count: number) {
 }
 
 describe("installed plugin status", () => {
+  it("shows the original publisher as history for an external replacement", () => {
+    const external: PluginInfo = {
+      ...plugin(true),
+      market_source: "other",
+      installation_origin: null,
+      original_market_origin: {
+        provider: "agentscope-platform",
+        resource_id: "@alice/demo",
+        resource_type: "plugin",
+        source_url: "https://platform.agentscope.io/plugins/@alice/demo",
+      },
+    };
+    render(<InstalledPluginList {...props} plugins={[external]} />);
+    const labels = screen.getAllByText(/@alice\/demo/);
+    for (const label of labels) {
+      expect(label).toHaveTextContent("pluginManager.nonMarketSource");
+      expect(label).toHaveTextContent("pluginManager.originalMarketSource");
+      expect(label.closest("a, button")).toBeNull();
+    }
+  });
+
   it("shows update-check progress on the refresh action and clears it when finished", async () => {
     const onRefresh = vi.fn();
     const view = render(

@@ -193,9 +193,11 @@ describe.each([
       },
     });
   });
-  afterEach(() => {
-    cleanup();
-    antd.message.destroy();
+  afterEach(async () => {
+    await act(async () => {
+      antd.message.destroy();
+      cleanup();
+    });
     listeners.clear();
     routeRegistry.__resetForTests();
     Reflect.deleteProperty(window, "QwenPaw");

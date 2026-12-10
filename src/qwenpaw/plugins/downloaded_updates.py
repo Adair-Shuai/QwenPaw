@@ -127,11 +127,11 @@ def _prepare_downloaded_candidate(
     import tempfile
 
     from .._version_compat import check_plugin_version_compat
+    from ..installation_origin import MARKET_MARKER_FILE
     from ..app.routers.plugins import (
         _validate_upgrade_archive,
         _extract_downloaded_plugin_zip,
         _market_id_from_source,
-        _MARKET_MARKER_FILE,
     )
     from ..components.update import ComponentUpdatePlan
     from ..update_policy import DEFAULT_PRESERVE_PATHS
@@ -154,7 +154,7 @@ def _prepare_downloaded_candidate(
         candidate = _extract_downloaded_plugin_zip(extracted_archive, root)
         market_id = _market_id_from_source(body.source)
         if market_id:
-            (candidate / _MARKET_MARKER_FILE).write_text(
+            (candidate / MARKET_MARKER_FILE).write_text(
                 json.dumps({"schema_version": 1, "market_id": market_id}),
                 encoding="utf-8",
             )

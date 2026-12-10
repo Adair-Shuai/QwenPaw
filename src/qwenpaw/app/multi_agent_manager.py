@@ -285,8 +285,8 @@ class MultiAgentManager:
             and instance is not candidate
             and (
                 pending
-                or instance.history_store is None
-                or not instance.history_store.matches_path(target)
+                or instance.scroll_history_store is None
+                or not instance.scroll_history_store.matches_path(target)
             )
         }
         if not owners:

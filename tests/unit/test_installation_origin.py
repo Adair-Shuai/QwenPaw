@@ -11,6 +11,7 @@ import pytest
 from qwenpaw.installation_origin import (
     origin_from_platform_url,
     read_plugin_origin,
+    read_plugin_origins,
     validated_origin,
     write_plugin_origin,
 )
@@ -305,10 +306,25 @@ async def test_plugin_install_restart_upgrade_and_local_replacement(
         read_plugin_origin(plugins_dir, "local-demo")["installed_version"]
         == "2.0.0"
     )
-    # The identical local id/package, including its claimed origin, is local.
+    # The replacement may carry metadata from its original package.
+    (source_dir / ".qwenpaw-market.json").write_text(
+        json.dumps({"market_id": "@alice/demo"}),
+        encoding="utf-8",
+    )
     await loader.load_plugin_from_path(source_dir, force=True)
     assert read_plugin_origin(plugins_dir, "local-demo") is None
-    assert plugins._list_plugins_from_disk()[0]["installation_origin"] is None
+    assert not (plugins_dir / "local-demo/.qwenpaw-market.json").exists()
+    from qwenpaw.plugins.automatic_updates import _market_matches
+
+    for row in [
+        plugins._list_plugins_from_disk()[0],
+        (await plugins.list_plugins(request))[0],
+    ]:
+        assert row["installation_origin"] is None
+        assert row["original_market_origin"] == stored
+        assert row["market_source"] == "other"
+        assert row["market_id"] is None
+        assert not _market_matches(row, {"id": "local-demo"})
     if is_pawapp:
         assert (
             pawapps._scan_installed_apps_fallback()[0]["installation_origin"]
@@ -345,6 +361,90 @@ async def test_uninstall_removes_origin_record(tmp_path, monkeypatch):
     await loader.unload_plugin("demo", delete_files=True)
     assert not installed.exists()
     assert read_plugin_origin(plugins_dir, "demo") is None
+
+
+def test_legacy_market_origin_is_retained_across_distinct_publishers(tmp_path):
+    from qwenpaw.installation_origin import remove_plugin_origin
+
+    first = origin_from_platform_url(
+        "https://platform.agentscope.io/plugins/alice/demo",
+        "plugin",
+        "1.0",
+    )
+    other = origin_from_platform_url(
+        "https://platform.agentscope.io/plugins/bob/demo",
+        "plugin",
+        "2.0",
+    )
+    write_plugin_origin(tmp_path, "demo", first)
+    sidecar = next((tmp_path / ".installation-origins").glob("*.json"))
+    sidecar.write_text(json.dumps({"local_id": "demo", "origin": first}))
+    write_plugin_origin(tmp_path, "demo", None)
+    write_plugin_origin(tmp_path, "demo", other)
+    assert read_plugin_origins(tmp_path, "demo") == {
+        "installation_origin": other,
+        "market_source": "platform",
+        "original_market_origin": first,
+    }
+    remove_plugin_origin(tmp_path, "demo")
+    assert (
+        read_plugin_origins(tmp_path, "demo")["original_market_origin"] is None
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_failed_origin_write_cannot_label_new_bytes_as_market(
+    tmp_path,
+    monkeypatch,
+    legacy,
+):
+    from qwenpaw import installation_origin
+    from qwenpaw.plugins.loader import PluginLoader
+
+    plugins = tmp_path / "plugins"
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "plugin.json").write_text(
+        json.dumps(
+            {
+                "id": "demo",
+                "version": "1.0.0",
+                "type": "frontend",
+                "entry": {"frontend": "index.js"},
+            },
+        ),
+        encoding="utf-8",
+    )
+    (source / "index.js").write_text("export default 1;", encoding="utf-8")
+    loader = PluginLoader(plugin_dirs=[plugins])
+    url = "https://platform.agentscope.io/plugins/alice/demo"
+    await loader.load_plugin_from_path(
+        source,
+        installation_source=url,
+    )
+    if legacy:
+        sidecar = next((plugins / ".installation-origins").glob("*.json"))
+        origin = read_plugin_origin(plugins, "demo")
+        sidecar.write_text(
+            json.dumps({"local_id": "demo", "origin": origin}),
+            encoding="utf-8",
+        )
+
+    def fail_write(*_args):
+        raise OSError("identity store unavailable")
+
+    monkeypatch.setattr(installation_origin, "write_plugin_origin", fail_write)
+    (source / "index.js").write_text("export default 2;", encoding="utf-8")
+    record = await loader.load_plugin_from_path(source, force=True)
+    assert any(
+        "identity store unavailable" in row for row in record.diagnostics
+    )
+    assert (plugins / "demo/index.js").read_text() == "export default 2;"
+    origins = read_plugin_origins(plugins, "demo")
+    assert origins["original_market_origin"]["resource_id"] == "@alice/demo"
+    assert origins["market_source"] == "unverified"
+    assert origins["installation_origin"] is None
 
 
 @pytest.mark.parametrize("is_pawapp", [False, True])

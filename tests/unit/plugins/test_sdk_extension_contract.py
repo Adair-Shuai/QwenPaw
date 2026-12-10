@@ -818,9 +818,12 @@ plugin = Plugin()
         assert ctx.storage.read_json("reply-count.json") == 1
 
         assert completed[0].attributes["name"] == "named-author"
-        assert dict(completed[0].attributes["metadata"]) == {
-            "author": "message",
-        }
+        metadata = dict(completed[0].attributes["metadata"])
+        assert metadata.pop("steer_scope")
+        assert metadata.pop("after_user_message_id")
+        position = metadata.pop("qwenpaw_transcript_position")
+        assert position["turn_id"] and position["ordinal"] == 1
+        assert metadata == {"author": "message"}
         identity = completed[0].attributes["sdk_message"]
         assert (
             identity["version"] == 1

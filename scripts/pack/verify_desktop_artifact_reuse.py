@@ -55,15 +55,19 @@ def verify_comparison(comparison: dict) -> None:
             raise ValueError(f"Desktop artifacts cannot cross product change: {path!r}")
 
 
-if __name__ == "__main__":
+def main() -> None:
     try:
-        comparison_payload = json.load(sys.stdin)
+        comparison = json.load(sys.stdin)
         if sys.argv[1:] == ["--paths"]:
-            for changed_path in comparison_paths(comparison_payload):
-                print(changed_path)
+            for path in comparison_paths(comparison):
+                print(path)
         else:
-            verify_comparison(comparison_payload)
+            verify_comparison(comparison)
     except (ValueError, TypeError, AttributeError) as error:
         sys.exit(
             f"::error::{error}. Build desktop artifacts from the selected commit.",
         )
+
+
+if __name__ == "__main__":
+    main()

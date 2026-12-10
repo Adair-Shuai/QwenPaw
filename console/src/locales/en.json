@@ -6590,7 +6590,11 @@
       "invalidMetadata": "Dependency installation information is incomplete or invalid. Check the application logs, repair the environment, then retry.",
       "failed": "Dependency preparation did not finish. Check the application logs, resolve the dependency issue, then retry."
     },
-    "kindProtocol": "Protocol"
+    "kindProtocol": "Protocol",
+    "currentSource": "Current source:",
+    "nonMarketSource": "Outside the AgentScope market",
+    "unverifiedMarketSource": "Unverified",
+    "originalMarketSource": "Original market source:"
   },
   "codingMode": {
     "toolPresentationHelp": "When enabled, the agent uses a single code tool. It searches, processes files, and performs other tool operations by writing and running Python code.",

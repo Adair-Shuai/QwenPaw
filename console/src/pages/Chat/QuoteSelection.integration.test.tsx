@@ -61,11 +61,13 @@ function Chat({
   submit = emptyResponse,
   enabled = true,
   hostQuotes = false,
+  pythonExample = "if ready:\n    run()",
 }: {
   scopeKey?: string;
   submit?: NonNullable<IAgentScopeRuntimeWebUIOptions["api"]>["fetch"];
   enabled?: boolean;
   hostQuotes?: boolean;
+  pythonExample?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [agent, session] = scopeKey.split(":");
@@ -100,7 +102,7 @@ function Chat({
                   content: [
                     {
                       type: "text",
-                      text: "First **answer** paragraph.\n\nSecond paragraph.\n\n```python\nif ready:\n    run()\n```\n\nNext example.\n\n```javascript\nconst ready = true;\n```",
+                      text: `First **answer** paragraph.\n\nSecond paragraph.\n\n\`\`\`python\n${pythonExample}\n\`\`\`\n\nNext example.\n\n\`\`\`javascript\nconst ready = true;\n\`\`\``,
                     },
                   ],
                 },
@@ -157,13 +159,19 @@ beforeEach(async () => {
 describe("host quote composer with the real SDK response", () => {
   it("keeps upstream keyboard quoting and exact code whitespace in structured drafts", async () => {
     const scopeKey = crypto.randomUUID();
-    const { container } = render(<Chat hostQuotes scopeKey={scopeKey} />);
-    await waitFor(() =>
-      expect(container.querySelector("pre code")).not.toBeNull(),
+    const pythonExample = "  if ready:\n    run()\n\n  finish()";
+    const { container } = render(
+      <Chat hostQuotes scopeKey={scopeKey} pythonExample={pythonExample} />,
     );
-    const code = container.querySelector("pre code")!;
-    code.textContent = "  if ready:\n    run()\n";
+    const code = await waitFor(() => {
+      const code = container.querySelector('[data-language="python"] pre code');
+      // Prism replaces the fallback text nodes when its language loads.
+      expect(code?.querySelector(".token")).toBeInTheDocument();
+      expect(code?.textContent).toBe(pythonExample);
+      return code!;
+    });
     await select(code);
+    expect(screen.getByRole("button", { name: "Quote" })).toBeVisible();
     for (const modifier of ["ctrlKey", "metaKey"]) {
       fireEvent.keyDown(document, {
         key: "q",
@@ -181,7 +189,7 @@ describe("host quote composer with the real SDK response", () => {
       shiftKey: true,
     });
     expect(readAnswerQuotes(scopeKey).map((q) => q.text)).toEqual([
-      "  if ready:\n    run()\n",
+      pythonExample,
     ]);
     expect(screen.getByRole("textbox")).toHaveValue("");
     expect(

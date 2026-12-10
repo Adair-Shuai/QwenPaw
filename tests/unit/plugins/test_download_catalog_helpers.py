@@ -105,7 +105,7 @@ def test_fetch_json_decodes_gzip_from_content_encoding_header() -> None:
     body = gzip.compress(json.dumps({"gzip": "header"}).encode("utf-8"))
     resp = _FakeResponse(body, {"Content-Encoding": "gzip"})
     with patch("urllib.request.urlopen", return_value=resp):
-        assert _fetch_json("https://cdn.example/x.json") == {
+        assert _fetch_json("https://cdn.example/gzip-header.json") == {
             "gzip": "header",
         }
 
@@ -115,14 +115,16 @@ def test_fetch_json_sniffs_gzip_magic_when_header_absent() -> None:
     body = gzip.compress(json.dumps({"sniffed": 1}).encode("utf-8"))
     resp = _FakeResponse(body, {})
     with patch("urllib.request.urlopen", return_value=resp):
-        assert _fetch_json("https://cdn.example/x.json") == {"sniffed": 1}
+        assert _fetch_json("https://cdn.example/gzip-sniff.json") == {
+            "sniffed": 1,
+        }
 
 
 def test_fetch_json_passes_plain_json_through_untouched() -> None:
     body = json.dumps({"plain": True}).encode("utf-8")
     resp = _FakeResponse(body, {})
     with patch("urllib.request.urlopen", return_value=resp):
-        assert _fetch_json("https://cdn.example/x.json") == {"plain": True}
+        assert _fetch_json("https://cdn.example/plain.json") == {"plain": True}
 
 
 def test_fetch_json_propagates_read_failure() -> None:
@@ -133,14 +135,14 @@ def test_fetch_json_propagates_read_failure() -> None:
 
     with patch("urllib.request.urlopen", side_effect=exploding_urlopen):
         with pytest.raises(http.client.IncompleteRead):
-            _fetch_json("https://cdn.example/x.json")
+            _fetch_json("https://cdn.example/truncated.json")
 
 
 def test_fetch_json_propagates_malformed_payload() -> None:
     resp = _FakeResponse(b"{not json", {})
     with patch("urllib.request.urlopen", return_value=resp):
         with pytest.raises(json.JSONDecodeError):
-            _fetch_json("https://cdn.example/x.json")
+            _fetch_json("https://cdn.example/malformed.json")
 
 
 # ---------------------------------------------------------------------

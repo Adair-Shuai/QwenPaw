@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Native worker boundary checks supplement the real Runtime/channel scenarios."""
+"""Native worker boundary checks for real Runtime and channel scenarios."""
 
 import asyncio
 import json
@@ -481,12 +481,20 @@ async def test_real_workers_keep_concurrent_workspace_and_user_events_separate(
         run_ids, pids = set(), []
         for workspace, user in owners:
             store = stores[workspace]
-            await eventually(
-                lambda: (store / "runs.json").exists()
-                and len(json.loads((store / "runs.json").read_text())) == 2,
-                timeout=15,
-            )
-            events = json.loads((store / "runs.json").read_text())
+            events = []
+
+            def received_both_events(store=store):
+                nonlocal events
+                try:
+                    events = json.loads(
+                        (store / "runs.json").read_text(encoding="utf-8"),
+                    )
+                except (FileNotFoundError, PermissionError):
+                    # The atomic replacement can briefly block Windows reads.
+                    return False
+                return len(events) == 2
+
+            await eventually(received_both_events, timeout=15)
             assert [(event["phase"], event["status"]) for event in events] == [
                 ("start", "running"),
                 ("end", "completed"),

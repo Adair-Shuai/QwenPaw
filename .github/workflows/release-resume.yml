@@ -102,6 +102,7 @@ jobs:
           set -euo pipefail
           validate_artifact_reuse_diff() {
             local base_sha="$1" head_sha="$2"
+            local allow_replacements="${3:-false}"
             local comparison status file
             comparison="$(gh api "repos/$REPO/compare/${base_sha}...${head_sha}")"
             status="$(jq -r .status <<<"$comparison")"
@@ -120,10 +121,8 @@ jobs:
                 .github/workflows/release-verify.yml|\
                 .github/workflows/apps-release.yml|\
                 .github/workflows/plugins-release.yml|\
-                .github/workflows/desktop-build.yml|\
                 .github/workflows/desktop-publish.yml|\
                 .github/workflows/desktop-promote.yml|\
-                .github/workflows/component-release.yml|\
                 RELEASING.md|RELEASING_zh.md|\
                 scripts/fork_backend_suites.json|\
                 scripts/verify_update_regressions.py|\
@@ -157,10 +156,7 @@ jobs:
                 plugins/bundle/computer-use/frontend/package-lock.json|\
                 plugins/bundle/chrome/frontend/package-lock.json|\
                 tests/unit/tauri/test_component_release.py|\
-                scripts/pack-tauri/build_python_layers.py|\
-                scripts/pack-tauri/stage_node_runtime.py|\
                 tests/unit/tauri/test_stage_node_runtime.py|\
-                scripts/pack-tauri/stage_desktop_components.py|\
                 tests/unit/tauri/test_stage_desktop_components.py|\
                 tests/unit/verify/test_release_workflow_safety.py|\
                 tests/unit/config/test_config_utils_runtime_paths.py|\
@@ -174,21 +170,26 @@ jobs:
                 e2e/tests/test_agent_stats.py)
                   ;;
                 scripts/pack-tauri/macos_dmg.py)
-                  if [ -z "$MACOS_ARTIFACTS_RUN_ID" ]; then
+                  if [ "$allow_replacements" != true ] || [ -z "$MACOS_ARTIFACTS_RUN_ID" ]; then
                     echo "::error::macOS packaging changes require replacement macOS artifacts"
                     exit 1
                   fi
                   ;;
+                .github/workflows/component-release.yml|\
                 scripts/pack-tauri/build_component_release.py)
-                  if [ -z "$COMPONENTS_ARTIFACTS_RUN_ID" ]; then
+                  if [ "$allow_replacements" != true ] || [ -z "$COMPONENTS_ARTIFACTS_RUN_ID" ]; then
                     echo "::error::Component archive changes require replacement component artifacts"
                     exit 1
                   fi
                   ;;
+                .github/workflows/desktop-build.yml|\
+                scripts/pack-tauri/build_python_layers.py|\
+                scripts/pack-tauri/stage_node_runtime.py|\
+                scripts/pack-tauri/stage_desktop_components.py|\
                 scripts/pack-tauri/assemble_desktop_layout.py|\
-                scripts/pack-tauri/windows_portable_bootstrap.cs|\
-                tests/unit/tauri/test_desktop_layer_layout.py)
-                  if [ -z "$WINDOWS_ARTIFACTS_RUN_ID" ] || \
+                scripts/pack-tauri/windows_portable_bootstrap.cs)
+                  if [ "$allow_replacements" != true ] || \
+                     [ -z "$WINDOWS_ARTIFACTS_RUN_ID" ] || \
                      [ -z "$MACOS_ARTIFACTS_RUN_ID" ] || \
                      [ -z "$COMPONENTS_ARTIFACTS_RUN_ID" ]; then
                     echo "::error::Desktop layout changes require Windows, macOS, and component replacement artifacts"
@@ -293,7 +294,7 @@ jobs:
               exit 1
             fi
             if [ "$source_sha" != "$sha" ]; then
-              validate_artifact_reuse_diff "$source_sha" "$sha"
+              validate_artifact_reuse_diff "$source_sha" "$sha" true
             fi
             source_jobs="$(gh api --paginate "repos/$REPO/actions/runs/$ARTIFACTS_RUN_ID/jobs?per_page=100" --jq '.jobs[] | [.name, (.conclusion // "")] | @tsv')"
             require_source_job_success() {
@@ -667,7 +668,7 @@ jobs:
 
   publish-desktop:
     needs: [resolve, build-wheel, verify-web, build-desktop, build-components, full-test-gate]
-    if: ${{ always() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
+    if: ${{ always() && !cancelled() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
     uses: ./.github/workflows/desktop-publish.yml
     with:
       tag: ${{ needs.resolve.outputs.tag }}
@@ -684,7 +685,7 @@ jobs:
 
   publish-components:
     needs: [resolve, build-wheel, verify-web, build-desktop, build-components, full-test-gate]
-    if: ${{ always() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
+    if: ${{ always() && !cancelled() && needs.resolve.result == 'success' && needs.full-test-gate.result == 'success' && (!inputs.reverify_web || needs.verify-web.result == 'success') && (inputs.artifacts_run_id != '' || (needs.build-wheel.result == 'success' && needs.verify-web.result == 'success' && needs.build-desktop.result == 'success' && needs.build-components.result == 'success')) }}
     runs-on: ubuntu-latest
     outputs:
       promotion_artifact_id: ${{ steps.promotion-metadata.outputs.artifact-id }}
@@ -790,7 +791,7 @@ jobs:
 
   finalize:
     needs: [resolve, publish-desktop, publish-components, full-test-gate]
-    if: ${{ always() && !inputs.dry_run && !failure() && !cancelled() }}
+    if: ${{ always() && !inputs.dry_run && !cancelled() && needs.resolve.result == 'success' && needs.publish-desktop.result == 'success' && needs.publish-components.result == 'success' && needs.full-test-gate.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -971,18 +972,19 @@ jobs:
           import json, sys
           from pathlib import Path
           from packaging.version import Version
-          def version(path):
-              return Version(json.loads(Path(path).read_bytes())["version"])
-          if version("ugsci-core-latest.json") < version(sys.argv[1]):
-              raise SystemExit("Refusing to downgrade the published core latest version")
           previous = json.loads(Path(sys.argv[1]).read_bytes())
           path = Path("ugsci-core-latest.json")
           result = json.loads(path.read_bytes())
-          stable = previous.get("stable_version") if version(sys.argv[1]).is_prerelease else previous["version"]
-          if not version(path).is_prerelease:
+          old_version = Version(previous["version"])
+          new_version = Version(result["version"])
+          if new_version < old_version:
+              raise SystemExit("Refusing to downgrade the published core latest version")
+          stable = previous.get("stable_version") if old_version.is_prerelease else previous["version"]
+          if not new_version.is_prerelease:
               stable = result["version"]
           if stable:
-              if Version(stable).is_prerelease or Version(stable) > version(path):
+              stable_version = Version(stable)
+              if stable_version.is_prerelease or stable_version > new_version:
                   raise SystemExit("Invalid previous stable core version")
               result["stable_version"] = stable
               path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

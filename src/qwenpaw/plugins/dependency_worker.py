@@ -46,17 +46,17 @@ def _alive(pid):
 
 def _continue(directory, operation, *, preflight=False):
     command = operation.get("continuation_command")
-    # Preserve the audited search order if the support root is already visible.
+    # Preserve import order if the support root is already visible.
     code = (
         "import asyncio, sys\n"
         "from pathlib import Path\n"
         "support_root = Path(sys.argv[1]).resolve()\n"
-        "if not any(Path(p).resolve() == support_root "
-        "for p in sys.path if p):\n"
+        "paths = (Path(p).resolve() for p in sys.path if p)\n"
+        "if support_root not in paths:\n"
         "    sys.path.insert(0, str(support_root))\n"
         "from qwenpaw.plugins.dependency_upgrade import continue_operation\n"
-        "asyncio.run(continue_operation(sys.argv[2], "
-        "preflight=sys.argv[3] == '1'))"
+        "preflight = sys.argv[3] == '1'\n"
+        "asyncio.run(continue_operation(sys.argv[2], preflight=preflight))"
     )
     result = subprocess.run(
         [*command, "1" if preflight else "0"]

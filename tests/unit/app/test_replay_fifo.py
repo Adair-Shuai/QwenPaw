@@ -213,10 +213,8 @@ async def test_subscription_boundary_excludes_future_db_completions(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("materialized", [False, True])
 async def test_router_restores_fifo_for_both_client_versions(
     tmp_path,
-    materialized,
 ):
     from qwenpaw.app.routers.console import _attach_reconnect
 
@@ -234,11 +232,7 @@ async def test_router_restores_fifo_for_both_client_versions(
     try:
         await tracker.attach_or_start("chat", None, stream)
         await tracker.wait_all_done(timeout=5)
-        prefix, queue = await _attach_reconnect(
-            tracker,
-            "chat",
-            materialized,
-        )
+        prefix, queue = await _attach_reconnect(tracker, "chat")
         events = [item async for item in prefix]
         output = json.loads(materialize_replay(events)[0][6:])["output"]
         assert len(output) == 9

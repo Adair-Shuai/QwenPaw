@@ -89,6 +89,10 @@ SUITES = (
     "tests/unit/tauri/test_frozen_plugin_archive.py",
     "tests/unit/tauri/test_bundled_plugin_packaging.py",
     "tests/unit/verify/test_unit_sharding.py",
+    "tests/unit/verify/test_app_market_catalog_recovery.py",
+    "tests/unit/verify/test_installed_desktop_upgrade.py",
+    "tests/unit/channels/test_isolated_channel_checkpoint.py",
+    "tests/unit/test_installation_origin.py",
 )
 REQUIRED_CASES = {
     "tests/unit/cli/test_cli_update.py": {
@@ -99,6 +103,8 @@ REQUIRED_CASES = {
     },
     "tests/unit/tauri/test_windows_update_assistant_contract.py": {
         "test_compiled_assistant_accepts_deferred_setup_layout",
+        "test_compiled_assistant_protected_install_and_cleanup_receipt",
+        "test_compiled_assistant_wait_and_rollback_cleanup",
     },
     "tests/unit/tauri/test_desktop_host_receipt.py": (
         "test_release_receipt_is_checked_against_the_archive",
@@ -134,6 +140,7 @@ REQUIRED_CASES = {
         "test_retry_reuses_actual_bytes_and_preserves_later_unrelated_entries",
         "test_retry_verifies_inputs_before_writing_online_catalog",
         "test_failed_catalog_job_can_rerun_without_rebuilding",
+        "test_single_plugin_publisher_retires_only_by_request",
     ),
     "tests/unit/cli/test_uninstall_cmd.py": (
         "test_installer_upgrade_reuses_environment_with_plugin_dependency",
@@ -148,6 +155,7 @@ REQUIRED_CASES = {
     ),
     "tests/unit/plugins/test_generate_plugin_metadata.py": (
         "test_main_release_excludes_apps_and_preserves_independent_packing",
+        "test_immutable_writer_verifies_stored_bytes",
     ),
     "tests/unit/tauri/test_frozen_plugin_archive.py": (
         "test_desktop_publication_rejects_application_payloads",
@@ -502,6 +510,10 @@ REQUIRED_CASES = {
         "test_replaced_platforms_are_excluded_from_base_downloads",
         "test_resumed_artifacts_must_match_release_commit_and_metadata",
         "test_standalone_desktop_artifact_source_attests_every_product_path",
+        "test_release_draft_cleanup_executes_only_exact_desktop_deletes",
+        "test_release_job_conditions_handle_resume_and_skipped_uploads",
+        "test_release_reuse_executes_product_and_rename_guards",
+        "test_renewal_tracks_one_issue_until_both_targets_verify",
     },
     "tests/unit/tauri/test_stage_officecli.py": {
         "test_reviewed_pin_does_not_query_latest",
@@ -570,6 +582,21 @@ REQUIRED_CASES = {
     "tests/unit/plugins/test_install_lock.py": {
         "test_long_scoped_reader_blocks_maintenance_until_process_exit",
     },
+    "tests/unit/channels/test_isolated_channel_checkpoint.py": (
+        "test_checkpoint_retries_transient_windows_replace_error",
+    ),
+    "tests/unit/test_installation_origin.py": (
+        "test_failed_origin_write_cannot_label_new_bytes_as_market",
+        "test_plugin_install_restart_upgrade_and_local_replacement",
+    ),
+    "tests/unit/verify/test_app_market_catalog_recovery.py": (
+        "test_market_application_archive_and_scoped_catalog",
+    ),
+    "tests/unit/verify/test_installed_desktop_upgrade.py": (
+        "test_public_channel_requires_exact_signed_target",
+        "test_rejects_incomplete_installed_upgrade",
+        "test_windows_cached_candidate_preserves_signature_and_existing_cache",
+    ),
 }
 
 

@@ -206,7 +206,7 @@ export function MarketplacePage({
   const [activeTab, setActiveTab] = useState("skills");
 
   // Skill market state
-  const [providers, setProviders] = useState<MarketProviderInfo[]>([]);
+  const [providers, setProviders] = useState<MarketProviderInfo[] | null>(null);
   const [categories, setCategories] = useState<MarketCategory[]>([]);
   const [results, setResults] = useState<MarketResult[]>([]);
   const [searchText, setSearchText] = useState("");
@@ -302,7 +302,9 @@ export function MarketplacePage({
       .then((value) => {
         if (alive) setProviders(value);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive) setProviders([]);
+      });
     fetchMarketCategories("zh")
       .then((value) => {
         if (alive) setCategories(value);
@@ -445,11 +447,12 @@ export function MarketplacePage({
       category: string,
       pages: Record<string, number>,
       append = false,
+      useHostDefaults = false,
     ) => {
       const generation = ++searchGeneration.current;
       const current = () => generation === searchGeneration.current;
       if (!append) setProviderPages({});
-      if (Object.keys(pages).length === 0) {
+      if (!useHostDefaults && Object.keys(pages).length === 0) {
         setResults([]);
         setLoading(false);
         return;
@@ -469,8 +472,8 @@ export function MarketplacePage({
         );
         const newPages: Record<string, number> = {};
         for (const [key, info] of Object.entries(resp.by_provider || {})) {
-          if (info.has_more && pages[key] !== undefined) {
-            newPages[key] = pages[key] + 1;
+          if (info.has_more && (useHostDefaults || pages[key] !== undefined)) {
+            newPages[key] = (pages[key] ?? 1) + 1;
           }
         }
         setProviderPages(newPages);
@@ -495,6 +498,7 @@ export function MarketplacePage({
   const searchFirstPage = useCallback(() => {
     const query = searchText.trim();
     const pages: Record<string, number> = {};
+    if (providers === null) return;
     for (const provider of providers) {
       if (
         provider.available &&
@@ -503,7 +507,14 @@ export function MarketplacePage({
         pages[provider.key] = 1;
       }
     }
-    void doSearch(query, selectedCategory, pages);
+    // Older hosts can serve a search even when provider discovery returns no entries.
+    void doSearch(
+      query,
+      selectedCategory,
+      pages,
+      false,
+      providers.length === 0,
+    );
   }, [doSearch, providers, searchText, selectedCategory]);
 
   useEffect(() => {
@@ -660,7 +671,7 @@ export function MarketplacePage({
   }, [allSkills, searchText, selectedCategory, ossSkillCategories]);
 
   // Available providers
-  const availableProviders = providers.filter((p) => p.available);
+  const availableProviders = (providers ?? []).filter((p) => p.available);
 
   // Filtered market results based on category filter
   const filteredResults = useMemo(() => {

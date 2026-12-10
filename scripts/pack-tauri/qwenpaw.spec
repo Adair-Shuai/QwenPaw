@@ -155,10 +155,18 @@ for relative in (
 # The dependency gate needs complete host metadata, not only the packages
 # that query their own versions. Both desktop builds install qwenpaw[full].
 # Optional Harness runtimes remain outside that dependency graph.
+_desktop_requirements = ["qwenpaw[full]"]
+if sys.platform != "win32":
+    _ugsci_requirements = REPO_ROOT / "plugins/bundle/ugsci/requirements.txt"
+    _desktop_requirements.extend(
+        line.strip()
+        for line in _ugsci_requirements.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    )
 datas += runpy.run_path(str(Path(SPECPATH) / "collect_runtime_metadata.py"))[
     "collect_runtime_metadata"
 ](
-    ["qwenpaw[full]"],
+    _desktop_requirements,
     copy_metadata,
 )
 
@@ -202,6 +210,9 @@ a = Analysis(
     binaries=[],
     datas=datas,
     hiddenimports=[
+        # UGSci imports these readers from plugin source at runtime.
+        "xlrd",
+        "openpyxl",
         # Optional PyTorch imports this stdlib module after installation.
         "pickletools",
         # Bundled Hub entrypoints are plugin data, not statically imported.

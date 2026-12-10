@@ -228,7 +228,8 @@
       "tests/unit/channels/test_matrix_state.py",
       "tests/unit/plugins/test_channel_dependency_roots.py",
       "tests/unit/plugins/test_dependency_source_sync.py",
-      "tests/unit/channels/test_channel_host.py"
+      "tests/unit/channels/test_channel_host.py",
+      "tests/unit/channels/test_isolated_channel_checkpoint.py"
     ],
     "run_center": [
       "tests/unit/plugins/run_center/test_research_router_contract.py",
@@ -386,10 +387,19 @@
     ]
   },
   "required_cases": {
-    "tests/unit/utils/test_http.py": ["test_proxy_mode_round_trip_preserves_original_bypass"],
-    "tests/unit/services/test_unified_workspace_files.py": ["test_non_utf8_tail_remains_read_only"],
-    "tests/unit/app/routers/test_workspace_files_router.py": ["test_save_uses_if_match_conflict_detection"],
-    "tests/unit/app/routers/test_config_router.py": ["test_sandbox_reports_probe_detail", "test_network_save_applies_valid_policy_and_preserves_other_settings"],
+    "tests/unit/utils/test_http.py": [
+      "test_proxy_mode_round_trip_preserves_original_bypass"
+    ],
+    "tests/unit/services/test_unified_workspace_files.py": [
+      "test_non_utf8_tail_remains_read_only"
+    ],
+    "tests/unit/app/routers/test_workspace_files_router.py": [
+      "test_save_uses_if_match_conflict_detection"
+    ],
+    "tests/unit/app/routers/test_config_router.py": [
+      "test_sandbox_reports_probe_detail",
+      "test_network_save_applies_valid_policy_and_preserves_other_settings"
+    ],
     "tests/unit/app/chats/test_message_search.py": [
       "test_expert_search_and_navigation_use_original_but_keep_replay",
       "test_scoped_batch_search_reads_older_text_and_excludes_other_surfaces",
@@ -1651,7 +1661,10 @@
       "test_desktop_packaging_helpers_install_icon_dependencies",
       "test_backend_units_install_only_the_locked_native_icon_renderer",
       "test_standalone_desktop_artifact_source_attests_every_product_path",
-      "test_resumed_artifacts_must_match_release_commit_and_metadata"
+      "test_resumed_artifacts_must_match_release_commit_and_metadata",
+      "test_release_job_conditions_handle_resume_and_skipped_uploads",
+      "test_release_reuse_executes_product_and_rename_guards",
+      "test_release_draft_cleanup_executes_only_exact_desktop_deletes"
     ],
     "tests/unit/tauri/test_component_client.py": [
       "test_signed_manifest_pointer_prevents_json_signature_mismatch",
@@ -1681,7 +1694,9 @@
     "tests/unit/test_installation_origin.py": [
       "test_origin_write_failure_keeps_committed_plugin",
       "test_dependency_plan_binds_source_and_accepts_legacy_plans",
-      "test_first_plugin_install_retries_windows_sharing"
+      "test_first_plugin_install_retries_windows_sharing",
+      "test_plugin_install_restart_upgrade_and_local_replacement",
+      "test_failed_origin_write_cannot_label_new_bytes_as_market"
     ],
     "plugins/harness/qoder/tests/test_qoder_harness.py": [
       "test_skill_projection_retries_windows_sharing",
@@ -1750,6 +1765,9 @@
       "test_uploaded_wav_is_split_within_both_limits_and_joined_in_order",
       "test_provider_change_never_uploads_a_recording",
       "test_asr_service_failures_provide_safe_diagnoses"
+    ],
+    "tests/unit/channels/test_isolated_channel_checkpoint.py": [
+      "test_checkpoint_retries_transient_windows_replace_error"
     ]
   }
 }

@@ -2,6 +2,8 @@
 import hashlib
 import io
 import json
+import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 import zipfile
@@ -153,6 +155,54 @@ def test_published_window_rolls_without_changing_archives(
     for host in ("2.3.1b4", "2.3.1rc4", "2.3.1", "2.3.2"):
         monkeypatch.setattr("qwenpaw.__version__.__version__", host)
         assert _is_entry_compatible(row) is (host in stable.versions)
+
+
+@pytest.mark.parametrize("retire", ["false", "true"])
+def test_single_plugin_publisher_retires_only_by_request(retire):
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/plugins-release.yml").read_bytes(),
+    )
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]
+    assert inputs["retire_legacy_plugins"]["default"] is False
+    steps = workflow["jobs"]["publish-catalog"]["steps"]
+    step = next(
+        s
+        for s in steps
+        if s.get("name") == "Publish and verify catalog indexes"
+    )
+    assert (
+        step["env"]["RETIRE_LEGACY_PLUGINS"]
+        == "${{ inputs.retire_legacy_plugins }}"
+    )
+    # Capture argv after the same Bash expansion as the hosted runner.
+    shell = (
+        str(
+            Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+            / "Git/bin/bash.exe",
+        )
+        if os.name == "nt"
+        else "bash"
+    )
+    result = subprocess.run(
+        [shell, "-c", 'python() { printf "%s\\n" "$@"; }\n' + step["run"]],
+        env={
+            **os.environ,
+            "OSS_BUCKET": "fixture",
+            "RETIRE_LEGACY_PLUGINS": retire,
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    expected = [
+        "scripts/pack/publish_plugin_indexes.py",
+        "dist/plugins/index.json",
+        "--bucket",
+        "fixture",
+    ]
+    if retire == "true":
+        expected.append("--retire-legacy-plugins")
+    assert result.stdout.splitlines() == expected
 
 
 @pytest.fixture(name="release")

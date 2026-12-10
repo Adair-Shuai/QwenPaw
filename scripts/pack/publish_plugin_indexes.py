@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from check_plugin_versions import CatalogStore
+from catalog_store import CatalogStore
 from patch_main_index import publish_channel_indexes
 
 

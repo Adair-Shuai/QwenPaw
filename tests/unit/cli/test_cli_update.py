@@ -18,6 +18,7 @@ from qwenpaw.cli.update_cmd import (
     _build_upgrade_command,
     _detect_running_service,
     _detect_installation,
+    _fetch_core_manifest_version,
     _is_newer_version,
     _probe_service,
     _detect_source_type,
@@ -93,7 +94,6 @@ def test_select_latest_version_prefers_stable_by_default() -> None:
 
 
 def test_oss_prerelease_selection_respects_cli_flag(monkeypatch):
-    from qwenpaw.cli.update_cmd import _fetch_core_manifest_version
     import click
     from qwenpaw.cli import update_cmd as command
 

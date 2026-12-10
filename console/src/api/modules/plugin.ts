@@ -35,6 +35,8 @@ export interface PendingPluginUpdate {
 
 export interface PluginInfo {
   installation_origin?: InstallationOrigin | null;
+  original_market_origin?: InstallationOrigin | null;
+  market_source?: "platform" | "other" | "unknown" | "unverified";
   pending_update?: PendingPluginUpdate | null;
   id: string;
   name: string;

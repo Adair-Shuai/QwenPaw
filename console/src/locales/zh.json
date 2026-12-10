@@ -6612,7 +6612,11 @@
       "invalidMetadata": "依赖安装信息不完整或无效。请查看应用日志，修复依赖环境后重试。",
       "failed": "依赖准备未完成。请查看应用日志，处理依赖问题后重试。"
     },
-    "kindProtocol": "协议"
+    "kindProtocol": "协议",
+    "currentSource": "当前来源",
+    "nonMarketSource": "非 AgentScope 市场",
+    "unverifiedMarketSource": "未核实",
+    "originalMarketSource": "最初市场来源"
   },
   "codingMode": {
     "toolPresentationHelp": "开启后，智能体只使用一个代码工具。搜索、文件处理等操作，统一通过编写并执行 Python 代码完成。",

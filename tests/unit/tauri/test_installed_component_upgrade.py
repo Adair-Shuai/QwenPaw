@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from qwenpaw.__version__ import __version__ as CORE_VERSION
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts/pack-tauri"))
@@ -44,7 +45,7 @@ def _write_installed_client_fixture(source, component, sequence):
             json.dumps(
                 {
                     "id": "backend",
-                    "version": f"2.3.1b3.post{sequence}",
+                    "version": f"{CORE_VERSION}.post{sequence}",
                     "schema_version": 1,
                     "install_scope": "desktop-runtime",
                     "preserve": [],
@@ -107,7 +108,7 @@ def test_installed_client_preserves_user_import_and_rejects_tampered_update(
             channel="stable",
             target=target,
             core_min_version="2.2.2b9",
-            release_version="2.3.1b3",
+            release_version=CORE_VERSION,
             protocol_version=2,
             release_sequence=sequence,
             release_id=f"seq-{sequence}",

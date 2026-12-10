@@ -72,6 +72,10 @@ def test_missing_plugins_report_backend_startup_failure(monkeypatch):
         "frontend_plugin": "[]",
         "startup/status": '{"state":"error","message":"missing dependency"}',
         "plugins/bundled/status": '{"state":"error","loaded_count":0}',
+        "plugins": (
+            '[{"id":"flowforge","status":"failed",'
+            '"diagnostics":["unavailable dependency"]}]'
+        ),
     }
     monkeypatch.setattr(
         desktop_verify,
@@ -82,6 +86,7 @@ def test_missing_plugins_report_backend_startup_failure(monkeypatch):
         desktop_verify.verify_bundled_plugins("http://127.0.0.1:9999")
     assert "flowforge" in str(error.value)
     assert "loaded_count" in str(error.value)
+    assert "unavailable dependency" in str(error.value)
 
 
 def test_native_ui_report_accepts_required_capabilities(

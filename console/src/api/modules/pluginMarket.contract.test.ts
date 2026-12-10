@@ -31,6 +31,7 @@ import {
   type FetchMarketPluginsParams,
   type MarketPluginEntry,
 } from "./pluginMarket";
+import { fetchPlugins } from "./plugin";
 
 const ORIGIN = "http://localhost:3000";
 
@@ -89,6 +90,37 @@ afterEach(() => {
 });
 
 describe("fetchMarketPlugins request contract", () => {
+  it("keeps a local replacement out of the installed market results", async () => {
+    vi.mocked(fetchPlugins).mockResolvedValueOnce([
+      {
+        id: "demo",
+        name: "Demo",
+        author: "acme",
+        version: "2.0.0",
+        loaded: true,
+        enabled: true,
+        description: "",
+        plugin_type: "tool",
+        market_source: "other",
+        installation_origin: null,
+        original_market_origin: {
+          provider: "agentscope-platform",
+          resource_type: "plugin",
+          resource_id: "@acme/demo",
+        },
+      },
+    ]);
+    stubFetch(
+      jsonResponse({
+        success: true,
+        data: { total: 1, plugins: [{ ...entry, installed: true }] },
+      }),
+    );
+    const result = await fetchMarketPlugins(baseParams());
+    expect(result.plugins[0].installed).toBe(false);
+    expect(result.plugins[0].installed_version).toBeUndefined();
+  });
+
   it("always sends pagination params even when no filter is given", async () => {
     const f = stubFetch(
       jsonResponse({

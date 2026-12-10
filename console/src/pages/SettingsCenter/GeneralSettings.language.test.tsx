@@ -41,8 +41,18 @@ describe("GeneralSettings language persistence", () => {
     const { container } = renderWithProviders(<GeneralSettings />);
 
     expect(container.querySelectorAll(".ant-segmented-vertical")).toHaveLength(
-      3,
+      5,
     );
+    for (const label of [
+      "settingsCenter.chatNavigation",
+      "settingsCenter.sidebarDensity",
+    ]) {
+      expect(
+        container.querySelector(
+          `.ant-segmented-vertical[aria-label="${label}"]`,
+        ),
+      ).toBeVisible();
+    }
   });
 
   it("opens the legacy notification link and preserves return navigation on tab changes", () => {

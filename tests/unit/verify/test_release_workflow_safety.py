@@ -2425,10 +2425,17 @@ def test_application_version_preparation_commits_and_repacks_real_artifact(
 def test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket():
     channel = yaml.safe_load(_workflow("channel-release.yml"))
     plugins = yaml.safe_load(_workflow("plugins-release.yml"))
-    assert (
-        channel["jobs"]["publish-catalog"]["concurrency"]["group"]
-        == plugins["jobs"]["publish-catalog"]["concurrency"]["group"]
-        == "oss-production-metadata"
+    guard = yaml.safe_load(_workflow("plugin-release-guard.yml"))
+    shared = "oss-production-metadata"
+    for workflow, writers in (
+        (channel, ("publish", "publish-catalog")),
+        (plugins, ("upload-oss", "publish-catalog")),
+    ):
+        for writer in writers:
+            assert workflow["jobs"][writer]["concurrency"]["group"] == shared
+    assert guard["jobs"]["verify"]["concurrency"]["group"] == (
+        "${{ inputs.check-only && format('plugins-preflight-{0}', "
+        "github.run_id) || 'oss-production-metadata' }}"
     )
     assert (
         channel["env"]["OSS_BUCKET"]
@@ -2437,18 +2444,25 @@ def test_channel_catalog_writer_uses_the_shared_production_lock_and_bucket():
 
 
 @pytest.mark.parametrize(
-    ("previous", "candidate", "allowed"),
+    ("previous", "previous_stable", "candidate", "allowed", "expected_stable"),
     [
-        ("2.3.1b2", "2.3.1b10", True),
-        ("2.3.1", "2.3.1", True),
-        ("2.3.1", "2.3.1b10", False),
+        ("2.3.1b2", None, "2.3.1b10", True, None),
+        ("2.3.1", None, "2.3.1", True, "2.3.1"),
+        ("2.3.1", None, "2.3.1b10", False, None),
+        ("2.3.0", None, "2.3.1b1", True, "2.3.0"),
+        ("2.3.1b4", "2.3.0", "2.3.1b5", True, "2.3.0"),
+        ("2.3.1b4", "2.3.0", "2.3.1", True, "2.3.1"),
+        ("2.3.1b4", "2.3.1b1", "2.3.1b5", False, None),
+        ("2.3.1b4", "2.4.0", "2.3.1b5", False, None),
     ],
 )
 def test_core_latest_monotonic_check_runs_before_promotion(
     tmp_path,
     previous,
+    previous_stable,
     candidate,
     allowed,
+    expected_stable,
 ):
     jobs = yaml.safe_load(_workflow("release-resume.yml"))["jobs"]
     step = next(
@@ -2462,10 +2476,12 @@ def test_core_latest_monotonic_check_runs_before_promotion(
         "printf '%s\\t%s\\t%s\\n' 'ugsci-core-latest.json'",
     )
     check = step.split(command + " <<'PY'\n", 1)[1].split("\nPY", 1)[0]
-    (tmp_path / "previous.json").write_text(json.dumps({"version": previous}))
-    (tmp_path / "ugsci-core-latest.json").write_text(
-        json.dumps({"version": candidate}),
-    )
+    old = {"version": previous}
+    if previous_stable is not None:
+        old["stable_version"] = previous_stable
+    (tmp_path / "previous.json").write_text(json.dumps(old))
+    manifest = tmp_path / "ugsci-core-latest.json"
+    manifest.write_text(json.dumps({"version": candidate}))
     result = subprocess.run(
         [sys.executable, "-", "previous.json"],
         input=check,
@@ -2475,6 +2491,10 @@ def test_core_latest_monotonic_check_runs_before_promotion(
         check=False,
     )
     assert (result.returncode == 0) is allowed, result.stderr
+    assert (
+        json.loads(manifest.read_bytes()).get("stable_version")
+        == expected_stable
+    )
 
 
 def test_standalone_dispatch_checks_signed_component_versions(monkeypatch):
@@ -2732,6 +2752,10 @@ def test_independent_catalog_publish_uses_selected_bucket(
         if s.get("name") == "Publish and verify catalog indexes"
     )
     command = step["run"].split("scripts/pack/publish_plugin_indexes.py ")[1]
+    if name == "plugins":
+        # Bash expands the empty options array to zero arguments by default.
+        assert '"${options[@]}"' in command
+        command = command.replace('"${options[@]}"', "")
     args = shlex.split(command.replace(chr(92) + chr(10), " "))
     index = tmp_path / "index.json"
     index.write_text('{"files": {}}', encoding="utf-8")
@@ -2764,7 +2788,7 @@ def test_independent_catalog_publish_uses_selected_bucket(
     publisher.main(args)
     merged = json.loads(objects["metadata/plugins/index.json"])
     assert json.loads(index.read_bytes()) == merged
-    assert ("old" in merged["files"]) == (name != "plugins")
+    assert "old" in merged["files"]
     assert json.loads(objects["metadata/index.json"])["products"]["plugins"]
 
 
@@ -3137,3 +3161,331 @@ python() { "$AUDIT_PYTHON" "$AUDIT_ROOT/$1" "${@:2}"; }
             == expected
             for t in targets
         )
+
+
+def test_release_job_conditions_handle_resume_and_skipped_uploads():
+    """Execute conditions for fresh, resumed and partial release runs."""
+    import itertools
+    import re
+    import shutil
+
+    jobs = yaml.safe_load(_workflow("release-resume.yml"))["jobs"]
+    expressions = {
+        name: re.sub(
+            r"\bneeds\.([\w-]+)\.",
+            r'needs["\1"].',
+            jobs[name]["if"][3:-2].strip(),
+        )
+        for name in ("publish-desktop", "publish-components", "finalize")
+    }
+    cases = []
+    for was_draft, dry_run, reuse in itertools.product(
+        ("true", "false"),
+        (True, False),
+        (True, False),
+    ):
+        cases.append(
+            {
+                "checks": ["publish-desktop", "publish-components"],
+                "inputs": {
+                    "dry_run": dry_run,
+                    "artifacts_run_id": "123" if reuse else "",
+                },
+                "needs": {
+                    name: {
+                        "result": (
+                            "skipped"
+                            if reuse and name.startswith("build-")
+                            else "success"
+                        ),
+                        "outputs": {"was_draft": was_draft},
+                    }
+                    for name in jobs["publish-components"]["needs"]
+                },
+                "cancelled": False,
+            },
+        )
+    # Upload failures, skipped tests and cancellation must block finalization.
+    for job in jobs["finalize"]["needs"]:
+        for result in ("success", "skipped", "failure", "cancelled"):
+            cases.append(
+                {
+                    "checks": ["finalize"],
+                    "inputs": {"dry_run": False, "artifacts_run_id": "123"},
+                    "needs": {
+                        name: {"result": result if name == job else "success"}
+                        for name in jobs["finalize"]["needs"]
+                    },
+                    "cancelled": result == "cancelled",
+                },
+            )
+    node = shutil.which("node")
+    assert node, "Node is required to execute release workflow conditions"
+    result = subprocess.run(
+        [
+            node,
+            "-e",
+            """
+const fs = require('node:fs');
+const vm = require('node:vm');
+const {expressions, cases} = JSON.parse(fs.readFileSync(0, 'utf8'));
+const results = cases.map(context => {
+  const globals = {
+    ...context,
+    always: () => true,
+    failure: () => Object.values(context.needs).some(
+      dependency => dependency.result === 'failure'
+    ),
+    cancelled: () => context.cancelled
+  };
+  return Object.fromEntries(context.checks.map(name => [
+    name, vm.runInNewContext(expressions[name], globals, {timeout: 1000})
+  ]));
+});
+console.log(JSON.stringify(results));
+""",
+        ],
+        input=json.dumps({"expressions": expressions, "cases": cases}),
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    for case, actual in zip(cases, json.loads(result.stdout)):
+        needs = case["needs"]
+        # Missing dependencies in a case represent skipped upstream jobs.
+        if "publish-desktop" in case["checks"]:
+            assert actual["publish-desktop"] is True, case
+            assert actual["publish-components"] is True, case
+        else:
+            expected = all(
+                dependency["result"] == "success"
+                for dependency in needs.values()
+            )
+            assert actual["finalize"] is expected, case
+
+
+def _release_bash_probe(script, environment):
+    import os
+    import shutil
+
+    if os.name == "nt":
+        git = shutil.which("git")
+        assert git, "Git for Windows is required for release shell checks"
+        bash = next(
+            (
+                str(candidate)
+                for root in Path(git).resolve().parents
+                if (candidate := root / "usr/bin/bash.exe").is_file()
+            ),
+            None,
+        )
+        # Native jq.exe emits CRLF into Git Bash pipes. Linux/macOS jq uses
+        # LF, which is what the production workflow's Ubuntu runner consumes.
+        script = 'jq() { command jq "$@" | /usr/bin/tr -d "\\r"; }\n' + script
+    else:
+        bash = shutil.which("bash")
+    assert bash and shutil.which("jq"), "Release shell checks require bash/jq"
+    return subprocess.run(
+        [bash, "-c", script],
+        env={**os.environ, **environment},
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize(
+    "paths,replacements,allowed",
+    [
+        ([{"filename": "RELEASING.md"}], False, True),
+        (
+            [{"filename": "scripts/pack-tauri/stage_node_runtime.py"}],
+            False,
+            False,
+        ),
+        (
+            [{"filename": "scripts/pack-tauri/stage_node_runtime.py"}],
+            True,
+            True,
+        ),
+        (
+            [{"filename": "scripts/pack-tauri/build_python_layers.py"}],
+            False,
+            False,
+        ),
+        (
+            [{"filename": "scripts/pack-tauri/stage_desktop_components.py"}],
+            False,
+            False,
+        ),
+        ([{"filename": ".github/workflows/desktop-build.yml"}], False, False),
+        (
+            [{"filename": ".github/workflows/component-release.yml"}],
+            False,
+            False,
+        ),
+        (
+            [
+                {
+                    "filename": "RELEASING.md",
+                    "previous_filename": "src/qwenpaw/app.py",
+                },
+            ],
+            False,
+            False,
+        ),
+        ([{"filename": "RELEASING.md"}] * 300, False, False),
+    ],
+)
+def test_release_reuse_executes_product_and_rename_guards(
+    paths,
+    replacements,
+    allowed,
+):
+    workflow = yaml.safe_load(_workflow("release-resume.yml"))
+    steps = workflow["jobs"]["resolve"]["steps"]
+    script = next(step["run"] for step in steps if step.get("id") == "pick")
+    function = script.split("validate_artifact_reuse_diff() {", 1)[1]
+    function = (
+        "validate_artifact_reuse_diff() {"
+        + function.split(
+            "verify_cleanup_only_failure() {",
+            1,
+        )[0]
+    )
+    response = json.dumps({"status": "ahead", "files": paths})
+    prelude = (
+        "set -euo pipefail\n"
+        "gh() { printf '%s' \"$COMPARE_RESPONSE\"; }\n"
+        "REPO=example/repo\n"
+        "WINDOWS_ARTIFACTS_RUN_ID=1\nMACOS_ARTIFACTS_RUN_ID=2\n"
+        "COMPONENTS_ARTIFACTS_RUN_ID=3\n"
+    )
+    checker = "scripts/pack/verify_desktop_artifact_reuse.py"
+    probe = _release_bash_probe(
+        prelude
+        + function.replace(f".release-tools/{checker}", '"$REUSE_CHECKER"')
+        + "\nvalidate_artifact_reuse_diff old new "
+        + ("true" if replacements else "false"),
+        {
+            "COMPARE_RESPONSE": response,
+            "REUSE_CHECKER": (REPO_ROOT / checker).as_posix(),
+        },
+    )
+    assert (probe.returncode == 0) is allowed, probe.stdout + probe.stderr
+
+
+@pytest.mark.parametrize("same_content", (True, False))
+def test_release_draft_cleanup_executes_only_exact_desktop_deletes(
+    tmp_path,
+    same_content,
+):
+    """A retry verifies identical objects and preserves conflicting ones."""
+    workflow = yaml.safe_load(_workflow("release-resume.yml"))
+    assert "cleanup-draft-immutable-artifacts" not in workflow["jobs"]
+    jobs = yaml.safe_load(_workflow("desktop-publish.yml"))["jobs"]
+    start = "publish_immutable() {"
+    end = "publish_metadata_immutable() {"
+    script = next(
+        step["run"]
+        for step in jobs["upload-oss"]["steps"]
+        if start in step.get("run", "")
+    )
+    function = start + script.split(start, 1)[1].split(end, 1)[0]
+    remote = tmp_path / "published.zip"
+    remote.write_bytes(b"published")
+    candidate = tmp_path / "candidate.zip"
+    candidate.write_bytes(b"published" if same_content else b"different")
+    probe = _release_bash_probe(
+        """set -euo pipefail
+cd "$OBJECT_ROOT"
+ossutil() {
+    case "$1" in
+        stat) test -f "$2" ;;
+        cp) cp "$2" "$3" ;;
+        *) exit 5 ;;
+    esac
+}
+"""
+        + function
+        + "\npublish_immutable candidate.zip published.zip desktop",
+        {"OBJECT_ROOT": tmp_path.as_posix()},
+    )
+    assert (probe.returncode == 0) is same_content, probe.stdout + probe.stderr
+    assert remote.read_bytes() == b"published"
+
+
+def test_renewal_tracks_one_issue_until_both_targets_verify():
+    jobs = yaml.safe_load(_workflow("component-pointer-renewal.yml"))["jobs"]
+    assert set(jobs["renew"]["strategy"]["matrix"]["target"]) == {
+        "windows-x86_64",
+        "macos-aarch64",
+    }
+    report = jobs["report"]
+    assert report["needs"] == "renew"
+    assert report["permissions"] == {"issues": "write"}
+    assert "github.event.repository.default_branch" in report["if"]
+    (step,) = report["steps"]
+    assert step["env"]["RENEWAL_RESULT"] == "${{ needs.renew.result }}"
+    script = step["with"]["script"]
+    harness = r"""
+const assert = require('node:assert/strict');
+const issues = [];
+const calls = [];
+const api = {
+  listForRepo() {},
+  async create(data) {
+    calls.push('create');
+    issues.push({number: 7, state: 'open', ...data});
+  },
+  async update(data) {
+    calls.push('update');
+    assert.equal(data.issue_number, 7);
+    Object.assign(issues[0], data);
+  },
+};
+const github = {
+  rest: {issues: api},
+  async paginate(method, options) {
+    assert.equal(method, api.listForRepo);
+    assert.equal(options.creator, 'github-actions[bot]');
+    return issues.filter(x => x.state === options.state);
+  },
+};
+const context = {
+  repo: {owner: 'fixture', repo: 'fixture'}, runId: 10,
+  payload: {repository: {owner: {type: 'User'}}},
+};
+process.env.GITHUB_SERVER_URL = 'https://example.invalid';
+process.env.GITHUB_RUN_ATTEMPT = '1';
+(async () => {
+  process.env.RENEWAL_RESULT = 'success';
+  await report(github, context);
+  process.env.RENEWAL_RESULT = 'failure';
+  await report(github, context);
+  await report(github, context);
+  context.runId = 11;
+  await report(github, context);
+  assert.ok(issues[0].body.includes("/runs/11/attempts/1"));
+  assert.deepEqual(calls, ['create', 'update']);
+  assert.deepEqual(issues[0].assignees, ['fixture']);
+  process.env.RENEWAL_RESULT = 'success';
+  await report(github, context);
+  assert.equal(issues[0].state, 'closed');
+  assert.match(issues[0].body, /Recovery run/);
+  await report(github, context);
+  assert.equal(calls.length, 3);
+})().catch(err => { console.error(err); process.exitCode = 1; });
+"""
+    subprocess.run(
+        [
+            "node",
+            "-e",
+            f"async function report(github, context) {{\n{script}\n}}\n"
+            + harness,
+        ],
+        check=True,
+    )

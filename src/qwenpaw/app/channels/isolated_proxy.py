@@ -70,6 +70,7 @@ from qwenpaw.utils.io_utils import (
     run_sync_io,
 )
 from qwenpaw.utils.outbound_media import update_outbound_media
+from qwenpaw.utils.windows_paths import retry_windows_io
 from .base import BaseChannel
 from .process_supervisor import ChannelCallUnknown, ChannelProcess, LaunchSpec
 from .renderer import ChannelDisplayConfig
@@ -979,7 +980,7 @@ class IsolatedChannelProxy(BaseChannel):
                     output.write(raw)
                     output.flush()
                     os.fsync(output.fileno())
-                os.replace(temporary, path)
+                retry_windows_io(partial(os.replace, temporary, path))
             finally:
                 if temporary is not None:
                     temporary.unlink(missing_ok=True)

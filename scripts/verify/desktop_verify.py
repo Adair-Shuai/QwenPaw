@@ -202,7 +202,7 @@ def verify_reme_runtime(base_url: str) -> None:
 def verify_bundled_plugins(base_url: str) -> None:
     """Require fork-critical plugins and their frontend bundles."""
     deadline = time.monotonic() + DEFAULT_TIMEOUT
-    last_body = ""
+    loaded = {}
     required = {
         "flowforge",
         "qwenpaw-run-center",
@@ -262,10 +262,23 @@ def verify_bundled_plugins(base_url: str) -> None:
             diagnostics[endpoint] = _http("GET", f"{base_url}/api/{endpoint}")
         except Exception as error:
             diagnostics[endpoint] = str(error)
+    missing = required - loaded.keys()
+    try:
+        records = json.loads(_http("GET", f"{base_url}/api/plugins"))
+        diagnostics["missing_plugins"] = {
+            row["id"]: {
+                "status": row.get("status"),
+                "diagnostics": (row.get("diagnostics") or [])[:3],
+            }
+            for row in records
+            if isinstance(row, dict) and row.get("id") in missing
+        }
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError) as error:
+        diagnostics["missing_plugins"] = str(error)
     raise RuntimeError(
         "Critical bundled plugins did not load before timeout: "
-        f"{sorted(required)}; last response={last_body[:500]}; "
-        f"startup diagnostics={json.dumps(diagnostics, ensure_ascii=False)[:2000]}",
+        f"{sorted(missing)}; visible plugins={sorted(loaded)}; "
+        f"startup diagnostics={json.dumps(diagnostics, ensure_ascii=False)[:3000]}",
     )
 
 
@@ -1197,11 +1210,10 @@ def _run_llm_with_retry(
 # pylint: disable-next=R0915
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(line_buffering=True)
-            except Exception:  # noqa: BLE001
-                pass
+        try:
+            stream.reconfigure(line_buffering=True)
+        except Exception:  # noqa: BLE001
+            pass
     parser = argparse.ArgumentParser(
         description=(
             "Verify a running QwenPaw desktop backend end-to-end: API "

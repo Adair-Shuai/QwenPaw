@@ -168,10 +168,16 @@ fi
 # channel. The pin keeps every environment in the known-good state.
 # Reuse published wheels; build source-only dependencies once for both the
 # frozen host and readable runtime, using the canonical Python ABI.
+DOMAIN_PACKAGES=(
+    numpy pandas scipy matplotlib requests openpyxl python-docx python-pptx
+    Pillow lasio welly bruges simpeg dlisio xtgeo pvtlib
+)
+UGSCI_REQUIREMENTS="${REPO_ROOT}/plugins/bundle/ugsci/requirements.txt"
 "$PYTHON_BIN" -m pip wheel --prefer-binary --wheel-dir "$DESKTOP_WHEELS" \
     ${WHEEL_CONSTRAINTS[@]+"${WHEEL_CONSTRAINTS[@]}"} \
-    ".[full]" "setuptools<82" wheel \
-    -r "${REPO_ROOT}/scripts/pack-tauri/native-host-requirements.txt"
+    ".[full]" "setuptools<82" wheel "${DOMAIN_PACKAGES[@]}" \
+    -r "${REPO_ROOT}/scripts/pack-tauri/native-host-requirements.txt" \
+    -r "$UGSCI_REQUIREMENTS"
 HOST_WHEELS=("$DESKTOP_WHEELS"/qwenpaw-*.whl)
 [ "${#HOST_WHEELS[@]}" -eq 1 ] && [ -f "${HOST_WHEELS[0]}" ] || \
     { echo "Expected one host wheel"; exit 1; }
@@ -179,7 +185,8 @@ HOST_WHEEL="${HOST_WHEELS[0]}"
 
 echo "== Installing project dependencies =="
 install_python_packages --no-index --only-binary=:all: \
-    --find-links "$DESKTOP_WHEELS" "${HOST_WHEEL}[full]" "setuptools<82" wheel
+    --find-links "$DESKTOP_WHEELS" "${HOST_WHEEL}[full]" "setuptools<82" wheel \
+    -r "$UGSCI_REQUIREMENTS"
 echo "Project dependencies installed with full extras"
 
 # Fix agent-client-protocol namespace collision
@@ -196,6 +203,8 @@ echo ""
 # Run PyInstaller
 echo "== Running PyInstaller =="
 echo "Building onedir backend bundle..."
+
+bash "${REPO_ROOT}/scripts/pack-tauri/build_plugin_uis.sh"
 
 SPEC_FILE="${REPO_ROOT}/scripts/pack-tauri/qwenpaw.spec"
 if [ ! -f "$SPEC_FILE" ]; then
@@ -230,6 +239,13 @@ if [ ! -f "${CLI_EXE}" ]; then
 fi
 "$PYTHON_BIN" "${REPO_ROOT}/scripts/pack-tauri/verify_model_catalog.py" \
     "${BACKEND_DIR}/_internal/qwenpaw/providers/data"
+
+echo "== Staging and verifying the bundled plugins =="
+FROZEN_PLUGINS="${BACKEND_DIR}/_internal/qwenpaw/plugins_bundle"
+"$PYTHON_BIN" "${REPO_ROOT}/scripts/pack-tauri/stage_bundled_plugins.py" \
+    --repo "${REPO_ROOT}" --dest "$FROZEN_PLUGINS"
+"$PYTHON_BIN" "${REPO_ROOT}/scripts/pack-tauri/verify_frozen_plugins.py" \
+    "$FROZEN_PLUGINS"
 
 echo "== Pruning build-only files from backend bundle =="
 "$PYTHON_BIN" "${REPO_ROOT}/scripts/pack-tauri/prune_desktop_bundle.py" \
@@ -283,15 +299,11 @@ echo ""
 
 if [ "$LAYERED_DESKTOP" = false ]; then
     echo "== Installing common + petroleum domain packages into bundled runtime =="
-    PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple/}"
-    PIP_EXTRA_INDEX_URL="${PIP_EXTRA_INDEX_URL:-https://pypi.org/simple/}"
     "$NATIVE_HOST_PYTHON" -m pip install \
         --disable-pip-version-check \
         --no-input \
-        --index-url "$PIP_INDEX_URL" \
-        --extra-index-url "$PIP_EXTRA_INDEX_URL" \
-        numpy pandas scipy matplotlib requests openpyxl python-docx python-pptx Pillow \
-        lasio welly bruges simpeg dlisio xtgeo pvtlib
+        --no-index --only-binary=:all: --find-links "$DESKTOP_WHEELS" \
+        "${DOMAIN_PACKAGES[@]}"
 fi
 echo ""
 

@@ -70,9 +70,10 @@ internal static class ExtractorProbe
         if (args[1] == "--recover")
         {
             try {
+                var log = (Action<string>)Console.WriteLine;
                 owner.GetMethod("RecoverInterruptedTransactions",
                     BindingFlags.NonPublic | BindingFlags.Static).Invoke(
-                        null, new object[] { args[2], null });
+                        null, new object[] { args[2], null, null, log });
                 return 0;
             } catch (TargetInvocationException e) {
                 Console.Error.WriteLine(e.InnerException.Message);
@@ -294,11 +295,12 @@ def test_unavailable_recovery_material_blocks_setup_and_retains_transaction(
         [str(probe), str(assistant), "--recover", str(tmp_path)],
         capture_output=True,
         text=True,
+        errors="backslashreplace",
         check=False,
         timeout=30,
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
-    assert result.returncode == 1
+    assert result.returncode == 1, result.stdout + result.stderr
     assert "backup" in result.stderr
     assert journal.read_bytes() == original
     assert not list(tmp_path.glob("*.invalid-*"))

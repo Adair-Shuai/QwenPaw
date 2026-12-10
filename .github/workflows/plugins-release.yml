@@ -7,6 +7,10 @@ on:
         description: "One plugin ID to build and release (apps use their dedicated workflows)"
         required: true
         type: string
+      retire_legacy_plugins:
+        description: "Also retire the deprecated plugin IDs from the catalog"
+        type: boolean
+        default: false
       upload_to_oss:
         description: "Upload to OSS"
         required: false
@@ -100,6 +104,10 @@ jobs:
         if: inputs.plugin_id != 'qwenpaw-openui' && inputs.plugin_id != 'qwenpaw-run-center'
         run: |
           set -euo pipefail
+          if [[ "$PLUGIN_ID" == ugsci ]]; then
+            node console/scripts/prepare-ugsci-ui.mjs --build-plugin
+            exit 0
+          fi
           if [[ "$PLUGIN_DIRECTORY" == plugins/memory/* ]]; then exit 0; fi
           for frontend in "$PLUGIN_DIRECTORY/ui" "$PLUGIN_DIRECTORY/frontend"; do
             if [[ -f "$frontend/package-lock.json" ]]; then
@@ -285,11 +293,16 @@ jobs:
           python scripts/pack/market_catalog_retry.py --bucket "$OSS_BUCKET" --receipt catalog-candidate.json verify --sha256 "$CANDIDATE_SHA" --out dist/plugins/index.json
       - name: Publish and verify catalog indexes
         env:
+          RETIRE_LEGACY_PLUGINS: ${{ inputs.retire_legacy_plugins }}
           OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
           OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
         run: |
-          python scripts/pack/publish_plugin_indexes.py dist/plugins/index.json --bucket "$OSS_BUCKET" --retire-legacy-plugins
+          options=()
+          if [[ "$RETIRE_LEGACY_PLUGINS" == true ]]; then
+            options+=(--retire-legacy-plugins)
+          fi
+          python scripts/pack/publish_plugin_indexes.py dist/plugins/index.json --bucket "$OSS_BUCKET" "${options[@]}"
 
       - name: Summary
         run: |

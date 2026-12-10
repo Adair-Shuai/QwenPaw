@@ -1739,7 +1739,10 @@ def test_implicit_provider_write_verifies_the_recorded_app(
                         ],
                     },
                 )
-                assert set(response.json()) == {"version"}
+                assert set(response.json()) == {
+                    "version",
+                    "download_base_url",
+                }
                 return httpx.Response(
                     response.status_code,
                     headers=response.headers,

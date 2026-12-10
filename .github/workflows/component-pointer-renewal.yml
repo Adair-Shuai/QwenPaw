@@ -42,3 +42,44 @@ jobs:
             echo "::error::${{ matrix.target }} pointer renewal failed. Re-run Renew Component Metadata before the current signed pointer expires."
             exit 1
           fi
+
+  report:
+    needs: renew
+    if: >-
+      always() && github.ref_name == github.event.repository.default_branch &&
+      (needs.renew.result == 'failure' || needs.renew.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Track renewal failures until both signed pointers verify
+        uses: actions/github-script@v7
+        env:
+          RENEWAL_RESULT: ${{ needs.renew.result }}
+        with:
+          script: |
+            const repo = context.repo;
+            const title = 'Signed component pointer renewal failed';
+            const marker = '<!-- component-pointer-renewal -->';
+            const run = `${process.env.GITHUB_SERVER_URL}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...repo, creator: 'github-actions[bot]', state: 'open', per_page: 100
+            });
+            const issue = issues.find(item => !item.pull_request && item.title === title && item.body?.startsWith(marker));
+            if (process.env.RENEWAL_RESULT === 'success') {
+              if (issue) {
+                await github.rest.issues.update({
+                  ...repo, issue_number: issue.number, state: 'closed',
+                  body: `${issue.body}\n\nBoth signed pointers passed read-back verification. [Recovery run](${run})`
+                });
+              }
+              return;
+            }
+            const body = `${marker}\n[Inspect the failing renewal jobs](${run}). Correct the reported cause and use **Re-run failed jobs** before the current pointers expire.\n\nThis issue closes when Windows and macOS renewal both succeed.`;
+            if (!issue) {
+              const assignees = context.payload.repository.owner.type === 'User' ? [repo.owner] : [];
+              await github.rest.issues.create({ ...repo, title, body, assignees });
+            } else if (issue.body !== body) {
+              await github.rest.issues.update({ ...repo, issue_number: issue.number, body });
+            }

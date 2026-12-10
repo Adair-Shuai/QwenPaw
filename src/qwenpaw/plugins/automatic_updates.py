@@ -38,6 +38,9 @@ def _newer(candidate, current):
 
 
 def _market_matches(plugin, entry):
+    if plugin.get("market_source") in {"other", "unverified"}:
+        return False
+
     def normalize(value):
         return str(value or "").strip().removeprefix("@").lower()
 

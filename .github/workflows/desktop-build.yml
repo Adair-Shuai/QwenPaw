@@ -55,7 +55,7 @@ on:
       platform:
         description: "Desktop platform or standalone DMG regression"
         type: choice
-        options: [all, windows, macos, macos-dmg-tests]
+        options: [all, windows, macos, linux, macos-dmg-tests]
         required: false
         default: all
       macos_runner:
@@ -773,6 +773,7 @@ jobs:
           retention-days: 14
 
   build-tauri-linux:
+    if: ${{ inputs.platform == 'all' || inputs.platform == 'linux' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -928,4 +929,5 @@ jobs:
           path: |
             ${{ runner.temp }}/qwenpaw-desktop-stdout.log
             ${{ runner.temp }}/qwenpaw-desktop-stderr.log
+            ${{ runner.temp }}/qwenpaw-native-ui-report.json
             ${{ runner.temp }}/verify-screenshots/
