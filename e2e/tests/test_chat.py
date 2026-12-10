@@ -934,20 +934,21 @@ class TestToolApproval:
             "aria-disabled", str(not decision_enabled).lower()
         )
         if not decision_enabled:
-            previous_label = toggle.inner_text()
+            previous_label = toggle.get_attribute("aria-description")
+            assert previous_label
             previous_storage = chat.get_approval_storage_entries()
             jev.click()
-            expect(toggle).to_have_text(previous_label)
+            expect(toggle).to_have_attribute("aria-description", previous_label)
             assert chat.get_approval_storage_entries() == previous_storage
         chat.page.keyboard.press("Escape")
         chat.wait(300)
 
-        log_test_step("4. Select each level and verify the Tag text follows")
+        log_test_step("4. Select each level and verify the trigger describes the current level")
         for level, (en_label, _zh) in ChatPage.APPROVAL_LEVELS.items():
             if level == "JEV" and not decision_enabled:
                 continue
             chat.select_approval_level(level)
-            expect(chat.get_approval_toggle()).to_contain_text(en_label)
+            expect(chat.get_approval_toggle()).to_have_attribute("aria-description", en_label)
 
         log_test_result(test_name, True, 0)
 
@@ -962,9 +963,9 @@ class TestToolApproval:
         log_test_step("1. Open the Chat page")
         chat = clean_chat_page.open()
 
-        log_test_step("2. Select STRICT and confirm the Tag updates")
+        log_test_step("2. Select STRICT and confirm the trigger describes it")
         chat.select_approval_level("STRICT")
-        expect(chat.get_approval_toggle()).to_contain_text("Strict Mode")
+        expect(chat.get_approval_toggle()).to_have_attribute("aria-description", "Strict Mode")
 
         log_test_step("3. Assert the choice is written to localStorage")
         entries = chat.get_approval_storage_entries()
@@ -975,7 +976,7 @@ class TestToolApproval:
         chat.page.locator(chat.CHAT_INPUT).first.wait_for(
             state="visible", timeout=30000
         )
-        expect(chat.get_approval_toggle()).to_contain_text("Strict Mode")
+        expect(chat.get_approval_toggle()).to_have_attribute("aria-description", "Strict Mode")
         entries_after = chat.get_approval_storage_entries()
         assert "STRICT" in entries_after.values(), (
             f"STRICT lost after reload: {entries_after}"

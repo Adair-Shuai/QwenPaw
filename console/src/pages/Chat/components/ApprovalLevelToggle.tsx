@@ -163,11 +163,16 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
     return items;
   }, [decisionModelConfigured, handleSelect, t]);
 
+  const levelName = t(
+    `agentConfig.toolExecutionLevel.${effectiveLevel.toLowerCase()}`,
+    effectiveLevel,
+  );
   const trigger = (
     <button
       className={[drawerStyles.trigger, className].filter(Boolean).join(" ")}
       aria-expanded={open}
       aria-haspopup="listbox"
+      aria-description={levelName}
       aria-label={t("agentConfig.toolExecutionLevelTitle")}
       onClick={isMobile ? () => setOpen((current) => !current) : undefined}
       type="button"
@@ -191,10 +196,7 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
       {meta.icon}
       {!compact && (
         <>
-          {t(
-            `agentConfig.toolExecutionLevel.${effectiveLevel.toLowerCase()}`,
-            effectiveLevel,
-          )}
+          {levelName}
           <ChevronDown size={12} />
         </>
       )}
