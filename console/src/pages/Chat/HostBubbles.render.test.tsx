@@ -18,6 +18,7 @@ import {
 } from "@agentscope-ai/chat";
 import {
   DeferredHistoryContent,
+  EagerHistoryContent,
   HostRequestCard,
   HostResponseCard,
 } from "./HostBubbles";
@@ -28,6 +29,7 @@ import styles from "./HostBubbles.module.less";
 import { TurnFilesScopeProvider } from "../../features/files-workspace/TurnFilesScope";
 import { SessionModelControlContext } from "../../features/thinking/sessionModelControl";
 import { turnFilesApi } from "../../api/modules/turnFiles";
+import { toolCallsApi } from "../../api/modules/toolCalls";
 import { getApiUrl } from "../../api/config";
 import { contentToRequestParts, type CopyableResponse } from "./utils";
 import * as assistantMarkdown from "./AssistantMarkdown";
@@ -305,6 +307,93 @@ it.each(["live", "history"])(
     expect(screen.queryByRole("region", { name: "starting" })).toBeNull();
   },
 );
+
+it("updates the speaking expert and reveals the coordinator summary in the same group turn", async () => {
+  const call = {
+    id: "request",
+    role: "assistant",
+    type: "plugin_call",
+    status: "completed",
+    content: [
+      {
+        type: "data",
+        data: {
+          name: "chat_with_agent",
+          call_id: "review",
+          arguments: JSON.stringify({
+            to_agent: "peer",
+            text: "Review the report",
+          }),
+        },
+      },
+    ],
+  };
+  const receipt = {
+    id: "receipt",
+    role: "tool",
+    type: "plugin_call_output",
+    status: "completed",
+    content: [
+      {
+        type: "data",
+        data: {
+          name: "chat_with_agent",
+          call_id: "review",
+          output: "[SESSION: child]\n\nReview complete.",
+        },
+      },
+    ],
+  };
+  const summaryText = "Coordinator conclusion. ".repeat(32).trim();
+  const summary = {
+    id: "summary",
+    role: "assistant",
+    type: "message",
+    status: "completed",
+    content: [{ type: "text", text: summaryText }],
+  };
+  const lookup = vi.spyOn(toolCallsApi, "getInfo").mockResolvedValue({
+    tool_call_id: "review",
+    tool_name: "chat_with_agent",
+    session_id: "group",
+    agent_id: "owner",
+    status: "running",
+    elapsed: 1,
+    offload_remaining: null,
+    kill_remaining: null,
+    extra: {
+      expert_speech: { agent_id: "peer", text: "Checking the figures." },
+    },
+  });
+  const card = (status: string, output: unknown[]) =>
+    provider(
+      <TurnFilesScopeProvider
+        value={{ kind: "session", agentId: "owner", sessionId: "group" }}
+      >
+        <ExpertGroupPresentation.Provider value="owner">
+          <HostResponseCard
+            id="group-turn"
+            data={{ id: "turn", status, output }}
+            isLast
+          />
+        </ExpertGroupPresentation.Provider>
+      </TurnFilesScopeProvider>,
+      "Owner",
+    );
+  try {
+    const view = render(card("in_progress", [call]));
+    const peer = within(screen.getByRole("region", { name: "peer" }));
+    expect(await peer.findByText("Checking the figures.")).toBeVisible();
+    expect(lookup).toHaveBeenCalledWith("group", "review");
+    view.rerender(card("in_progress", [call, receipt]));
+    expect(peer.getByText("Review complete.")).toBeVisible();
+    view.rerender(card("completed", [call, receipt, summary]));
+    expect(screen.getByText(summaryText)).toBeVisible();
+    expect(screen.queryByText("Checking the figures.")).toBeNull();
+  } finally {
+    lookup.mockRestore();
+  }
+});
 
 it("attributes only correlated expert replies and groups empty attempts with one targeted retry", async () => {
   const tool = (
@@ -911,6 +1000,141 @@ it("enlarges scoped images from the actual assistant response without opening th
     revoke.mockRestore();
     vi.unstubAllGlobals();
   }
+});
+
+describe("response rendering continuity", () => {
+  let callbacks: IntersectionObserverCallback[];
+  beforeEach(() => {
+    callbacks = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    vi.spyOn(assistantMarkdown, "AssistantMarkdown").mockImplementation(
+      ({ content }) => <span>{content}</span>,
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function response(history: boolean, status: string, steer = false) {
+    const output = [
+      {
+        id: "continuity-answer",
+        type: "message",
+        role: "assistant",
+        status,
+        content: [{ type: "text", text: "already rendered answer" }],
+        metadata: { qwenpaw_history: history, after_user_message_id: "u1" },
+      },
+    ];
+    if (steer)
+      output.unshift({
+        ...output[0],
+        id: "continuity-steer",
+        role: "user",
+        content: [{ type: "text", text: "steer instruction" }],
+      });
+    return {
+      id: "continuity-response",
+      status,
+      output,
+      metadata: {
+        turn_id: "continuity-turn",
+        steer_scope: "continuity-scope",
+        initial_user_message_id: "u1",
+        qwenpaw_history: history,
+        steer_receipts_loaded: true,
+      },
+    };
+  }
+
+  function card(data: ReturnType<typeof response>, id = "continuity-response") {
+    return provider(<HostResponseCard id={id} data={data as never} />);
+  }
+
+  it.each([
+    [false, "completed"],
+    [true, "completed"],
+    [false, "canceled"],
+    [true, "canceled"],
+  ] as const)(
+    "keeps rendered text at terminal (steer=%s, status=%s)",
+    (steer, status) => {
+      const view = render(card(response(false, "in_progress", steer)));
+      expect(screen.getByText("already rendered answer")).toBeInTheDocument();
+      view.rerender(card(response(true, status, steer)));
+      expect(screen.getByText("already rendered answer")).toBeInTheDocument();
+    },
+  );
+
+  it("renders an assistant-only historical fragment when generation resumes", () => {
+    const view = render(card(response(true, "completed")));
+    expect(screen.queryByText("already rendered answer")).toBeNull();
+    view.rerender(card(response(true, "in_progress")));
+    expect(screen.getByText("already rendered answer")).toBeInTheDocument();
+    view.rerender(card(response(true, "completed")));
+    expect(screen.getByText("already rendered answer")).toBeInTheDocument();
+  });
+
+  it.each(["message", "turn", "unmount"])(
+    "resets live rendering for a new %s identity",
+    (identity) => {
+      const view = render(card(response(false, "in_progress")));
+      expect(screen.getByText("already rendered answer")).toBeInTheDocument();
+      const saved = response(true, "completed");
+      if (identity === "turn") saved.metadata.turn_id = "another-turn";
+      if (identity === "unmount") view.rerender(provider(null));
+      view.rerender(
+        card(saved, identity === "message" ? "another-response" : undefined),
+      );
+      expect(screen.queryByText("already rendered answer")).toBeNull();
+      act(() =>
+        callbacks.forEach((callback) =>
+          callback(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            {} as IntersectionObserver,
+          ),
+        ),
+      );
+      expect(screen.getByText("already rendered answer")).toBeInTheDocument();
+    },
+  );
+
+  it.each([false, true])("keeps cold history deferred (steer=%s)", (steer) => {
+    render(card(response(true, "completed", steer)));
+    expect(screen.queryByText("already rendered answer")).toBeNull();
+    act(() =>
+      callbacks.forEach((callback) =>
+        callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        ),
+      ),
+    );
+    expect(screen.getByText("already rendered answer")).toBeInTheDocument();
+  });
+
+  it("inherits eager history rendering from its parent", () => {
+    render(
+      provider(
+        <EagerHistoryContent>
+          <HostResponseCard
+            id="continuity-response"
+            data={response(true, "completed") as never}
+          />
+        </EagerHistoryContent>,
+      ),
+    );
+    expect(screen.getByText("already rendered answer")).toBeInTheDocument();
+    expect(callbacks).toHaveLength(0);
+  });
 });
 
 describe("merged host bubbles behavior", () => {

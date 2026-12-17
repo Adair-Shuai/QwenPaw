@@ -3,11 +3,20 @@ const MAX_DELTA_BYTES = 64 * 1024;
 const isSequence = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
+/** The current direct transport only. Detaching never sends a server stop. */
+export interface LiveChatStreamActivity {
+  lastFrameAt: number;
+  revision: number;
+  detach?: () => void;
+}
+
 /** Coalesce text only; structural events retain their original ordering. */
 export function batchLiveChatDeltas(
   response: Response,
   signal?: AbortSignal,
   interval = RENDER_INTERVAL_MS,
+  activity?: LiveChatStreamActivity,
+  eagerFirstText = false,
 ): Response {
   if (!response.body || !response.ok) return response;
   const reader = response.body.getReader();
@@ -19,10 +28,11 @@ export function batchLiveChatDeltas(
   let bytes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
-  let abortError: unknown;
+  let failure: { reason: unknown } | undefined;
   let resume: (() => void) | undefined;
   let abort: () => void = () => undefined;
   const cleanup = () => {
+    if (activity) activity.detach = undefined;
     clearTimeout(timer);
     timer = undefined;
     pending = undefined;
@@ -55,6 +65,18 @@ export function batchLiveChatDeltas(
             // Malformed or non-JSON frames belong to the existing parser.
           }
         }
+        if (activity && event?.object && event.type !== "heartbeat") {
+          activity.lastFrameAt = performance.now();
+          activity.revision++;
+          if (
+            event.object === "response" &&
+            (event.status === "completed" ||
+              event.status === "failed" ||
+              event.status === "canceled" ||
+              event.status === "cancelled")
+          )
+            activity.detach = undefined;
+        }
         if (
           !event ||
           event.object !== "content" ||
@@ -63,6 +85,12 @@ export function batchLiveChatDeltas(
           typeof event.msg_id !== "string" ||
           typeof event.text !== "string"
         ) {
+          flush();
+          emit(frame);
+          return;
+        }
+        if (eagerFirstText && event.text.length > 0) {
+          eagerFirstText = false;
           flush();
           emit(frame);
           return;
@@ -95,9 +123,10 @@ export function batchLiveChatDeltas(
         bytes += size;
         timer ??= setTimeout(flush, interval);
       };
-      abort = () => {
+      const failAfterReceivedFrames = (reason: unknown) => {
         if (closed) return;
-        // Drain complete frames already received before backpressure paused us.
+        // Keep complete events even if the transport fails between paints.
+        // The unfinished tail has no SSE boundary and must not reach the SDK.
         let boundary: RegExpExecArray | null;
         while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
           const frame = buffer.slice(0, boundary.index).replace(/\r\n/g, "\n");
@@ -105,14 +134,31 @@ export function batchLiveChatDeltas(
           handle(frame);
         }
         flush();
-        abortError =
-          signal?.reason ?? new DOMException("Aborted", "AbortError");
+        failure = { reason };
         closed = true;
         cleanup();
-        // Error only after queued text has reached the consumer.
-        if ((controller.desiredSize ?? 0) > 0) controller.error(abortError);
+        // error() discards the stream queue. Wait for the SDK to drain it.
+        if ((controller.desiredSize ?? 0) > 0) controller.error(reason);
+      };
+      abort = () => {
+        failAfterReceivedFrames(
+          signal?.reason ?? new DOMException("Aborted", "AbortError"),
+        );
         void reader.cancel().catch(() => undefined);
       };
+      if (activity) {
+        activity.lastFrameAt = performance.now();
+        activity.detach = () => {
+          if (closed) return;
+          // A matching saved reply supersedes the partial live response.
+          // End this reader without manufacturing a successful terminal.
+          flush();
+          closed = true;
+          cleanup();
+          controller.close();
+          void reader.cancel().catch(() => undefined);
+        };
+      }
       signal?.addEventListener("abort", abort, { once: true });
       if (signal?.aborted) {
         abort();
@@ -146,10 +192,7 @@ export function batchLiveChatDeltas(
           closed = true;
           controller.close();
         } catch (error) {
-          if (!closed) {
-            closed = true;
-            controller.error(error);
-          }
+          failAfterReceivedFrames(error);
         } finally {
           cleanup();
           await reader.cancel().catch(() => undefined);
@@ -157,8 +200,8 @@ export function batchLiveChatDeltas(
       })();
     },
     pull(controller) {
-      if (abortError !== undefined) {
-        if ((controller.desiredSize ?? 0) > 0) controller.error(abortError);
+      if (failure) {
+        if ((controller.desiredSize ?? 0) > 0) controller.error(failure.reason);
         return;
       }
       resume?.();

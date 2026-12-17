@@ -263,6 +263,14 @@
   box-shadow: inset 3px 0 0 var(--ant-color-primary);
 }
 
+// In a short desktop window the three navigation buttons can extend all
+// the way to the composer. Give the return-to-latest button its own column.
+@media (min-width: 769px) and (max-height: 620px) {
+  .scrollToBottom {
+    right: 54px;
+  }
+}
+
 @media (max-width: 768px) {
   .navigation {
     display: none;

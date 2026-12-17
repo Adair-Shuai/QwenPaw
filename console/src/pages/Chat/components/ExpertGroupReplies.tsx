@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
 import { AgentAvatar } from "../../../components/AgentAvatar";
@@ -9,6 +9,59 @@ import type { ExpertReplies } from "../expertReplies";
 import { ExpertRetryContext } from "../expertRetry";
 import styles from "./ExpertGroupReplies.module.less";
 import { ChatModelRepairAction } from "./ChatModelRepairAction";
+import { toolCallsApi } from "../../../api/modules/toolCalls";
+import { useTurnFilesScope } from "../../../features/files-workspace/TurnFilesScope";
+import { resolveBackendSessionId } from "../../../utils/resolveBackendSessionId";
+
+function LiveExpertSpeech({
+  agentId,
+  callId,
+}: {
+  agentId: string;
+  callId: string;
+}) {
+  const scope = useTurnFilesScope();
+  const { t } = useTranslation();
+  const sessionId =
+    scope?.sessionId && resolveBackendSessionId(scope.sessionId);
+  const owner = scope?.agentId;
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (!sessionId || !owner) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const info = await toolCallsApi.getInfo(sessionId, callId);
+        const speech = info?.extra?.expert_speech as
+          | { agent_id?: string; text?: string }
+          | undefined;
+        if (
+          active &&
+          info?.tool_name === "chat_with_agent" &&
+          info.agent_id === owner &&
+          info.session_id === sessionId &&
+          info.tool_call_id === callId &&
+          speech?.agent_id === agentId &&
+          typeof speech.text === "string"
+        ) {
+          setText(speech.text);
+        }
+      } catch {
+        // A transient status lookup must not interrupt the parent chat stream.
+      }
+      if (active) timer = setTimeout(refresh, 1500);
+    };
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [agentId, callId, owner, sessionId]);
+  return (
+    <div className={styles.body}>{text || t("chat.execution.running")}</div>
+  );
+}
 
 function ReplyText({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -123,7 +176,16 @@ export function ExpertGroupReplies({
       {texts.map((text, index) => (
         <ReplyText key={index} text={text} />
       ))}
-      {latest.status !== "reply" && (
+      {expert.attempts
+        .filter((attempt) => attempt.status === "running")
+        .map((attempt) => (
+          <LiveExpertSpeech
+            key={attempt.callId}
+            agentId={expert.agentId}
+            callId={attempt.callId}
+          />
+        ))}
+      {latest.status !== "reply" && latest.status !== "running" && (
         <div className={styles.status}>
           <span>
             {latest.providerDisabled

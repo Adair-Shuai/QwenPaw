@@ -12,7 +12,14 @@ const MESSAGE_CONTROL_SELECTOR =
 const LINE_HEIGHT_PX = 16;
 const SCROLL_TOLERANCE_PX = 1;
 const BOTTOM_TOLERANCE_PX = 2;
-const SCROLL_TO_LATEST_EVENT = "qwenpaw:chat-scroll-to-latest";
+export const SCROLL_TO_LATEST_EVENT = "qwenpaw:chat-scroll-to-latest";
+
+export function scrollMessageListToLatest(scroller: HTMLElement) {
+  scroller.dispatchEvent(new Event(SCROLL_TO_LATEST_EVENT));
+  scroller.scrollTop = scroller.className.includes("bubble-list-order-desc")
+    ? 0
+    : scroller.scrollHeight;
+}
 
 function clampReverseScroll(scroller: HTMLElement, scrollTop: number): number {
   return Math.min(

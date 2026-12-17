@@ -1,3 +1,4 @@
+import { createRef } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +9,34 @@ import {
 
 describe("measured message window", () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it("mounts the newest screen first and can reveal any older message", () => {
+    const ids = Array.from({ length: 500 }, (_, i) => `history-${i}`);
+    const rows = vi.fn((i: number) => <article>{ids[i]}</article>);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, 640, 90),
+    );
+    const ref = createRef<MeasuredMessageWindow>();
+    const view = render(
+      <div data-history-message-window="true">
+        <MeasuredMessageWindow ids={ids} initialEnd ref={ref}>
+          {rows}
+        </MeasuredMessageWindow>
+      </div>,
+    );
+    expect(view.getByText("history-499")).toBeTruthy();
+    expect(view.getAllByRole("article")).toHaveLength(10);
+    expect(rows).toHaveBeenCalledTimes(10);
+    act(() => {
+      ref.current!.reveal("history-12");
+    });
+    expect(view.getByText("history-12")).toBeTruthy();
+    expect(view.queryByText("history-499")).toBeNull();
+    act(() => {
+      ref.current!.reveal("history-499");
+    });
+    expect(view.getByText("history-499")).toBeTruthy();
+  });
 
   it("keeps the position restored by the history window after measuring rows", () => {
     const scroller = document.createElement("div");

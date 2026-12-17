@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachBottomFollow, distanceFromBottom } from "./bottomFollow";
+import {
+  SCROLL_TO_LATEST_EVENT,
+  scrollMessageListToLatest,
+} from "./messageScroll";
 
 describe("Chat bottom following", () => {
   afterEach(() => {
@@ -93,6 +97,49 @@ describe("Chat bottom following", () => {
     s.grow();
     s.flush();
     expect(distanceFromBottom(s.scroll)).toBe(0);
+    s.control.dispose();
+  });
+
+  it("emits a single return event for each explicit jump to latest", () => {
+    const s = setup(true);
+    const returned = vi.fn();
+    s.scroll.addEventListener(SCROLL_TO_LATEST_EVENT, returned);
+    try {
+      s.manual(-140);
+      s.control.resume();
+      expect(returned).toHaveBeenCalledTimes(1);
+      expect(s.scroll.scrollTop).toBe(0);
+      s.manual(-260);
+      scrollMessageListToLatest(s.scroll);
+      expect(returned).toHaveBeenCalledTimes(2);
+      s.grow();
+      s.flush();
+      expect(distanceFromBottom(s.scroll)).toBe(0);
+    } finally {
+      s.control.dispose();
+    }
+  });
+
+  it("does not treat a composer pointer release as a manual return to latest", () => {
+    const s = setup(true);
+    s.manual(-200);
+    s.tick();
+    // The press belongs to the composer, outside the message scroller.
+    const composer = document.createElement("button");
+    document.body.append(composer);
+    composer.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    composer.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    // Clearing the composer can clamp the list before resize delivery.
+    s.scroll.scrollTop = 0;
+    s.scroll.dispatchEvent(new Event("scroll"));
+    s.grow();
+    s.flush();
+    expect(s.scroll.scrollTop).toBe(-200);
+    expect(s.report).toHaveBeenLastCalledWith(true);
+    s.control.resume();
+    s.grow();
+    s.flush();
+    expect(s.scroll.scrollTop).toBe(0);
     s.control.dispose();
   });
   it("lets keyboard scrolling leave the bottom while content grows", () => {

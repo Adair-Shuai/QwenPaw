@@ -28,6 +28,26 @@ function source(
 }
 
 describe("SDK session hydration boundary", () => {
+  it("keeps a newly created expert topic ready after returning to the normal session API", async () => {
+    const api = source();
+    const adapter = createSdkSessionAdapter(api);
+    const topic = session("expert-topic");
+    const allocate = vi.fn(async () => ({ session: topic, sessions: [topic] }));
+    const draft = adapter.withSessionCreator(allocate);
+    const pending = draft.createSession({ name: "First topic" });
+    expect(adapter.isCreating()).toBe(true);
+    expect(adapter.isReady(topic.id)).toBe(false);
+    await pending;
+    expect(adapter.isCreating()).toBe(false);
+    expect(adapter.isReady(topic.id)).toBe(true);
+    expect(api.getSession).not.toHaveBeenCalled();
+    expect(createSdkSessionAdapter(source()).isReady(topic.id)).toBe(false);
+    await adapter.api.createSession({ name: "Regular chat" });
+    expect(allocate).toHaveBeenCalledTimes(1);
+    expect(api.createSession).toHaveBeenCalledTimes(1);
+    expect(adapter.isReady("created")).toBe(true);
+  });
+
   it("keeps submission blocked until the existing SDK history request settles", async () => {
     const history = deferred<ReturnType<typeof session>>();
     const api = source(vi.fn(() => history.promise));
@@ -59,6 +79,7 @@ describe("SDK session hydration boundary", () => {
   it("does not let an older history load release a newer reload", async () => {
     const old = deferred<ReturnType<typeof session>>(),
       fresh = deferred<ReturnType<typeof session>>();
+    const transform = vi.fn((_id, value) => value);
     const adapter = createSdkSessionAdapter(
       source(
         vi
@@ -66,15 +87,19 @@ describe("SDK session hydration boundary", () => {
           .mockReturnValueOnce(old.promise)
           .mockReturnValueOnce(fresh.promise),
       ),
+      undefined,
+      transform,
     );
     const p1 = adapter.api.getSession("a"),
       p2 = adapter.api.getSession("a");
     old.resolve(session("a"));
     await p1;
     expect(adapter.isReady("a")).toBe(false);
+    expect(transform).not.toHaveBeenCalled();
     fresh.resolve(session("a"));
     await p2;
     expect(adapter.isReady("a")).toBe(true);
+    expect(transform).toHaveBeenCalledExactlyOnceWith("a", session("a"));
   });
   it("keeps failed loads blocked, supports retry, and isolates Agent epochs", async () => {
     const api = source(

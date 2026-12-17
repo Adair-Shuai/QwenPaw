@@ -31,7 +31,23 @@ def _register_api_mocks(page: Page) -> None:
     parsed_base = urlsplit(config.server.base_url)
     origin = f"{parsed_base.scheme}://{parsed_base.netloc}"
     api_pattern = re.compile(rf"^{re.escape(origin)}/api/")
-    page.route(api_pattern, lambda route: route.fulfill(json={}))
+    # The UGSci shell reads extension and app state before mounting Chat.
+    # An empty object is not a valid plugin list or app catalog.
+    shell = {
+        "/api/auth/verify": {"valid": True, "username": "admin"},
+        "/api/frontend_plugin": [],
+        "/api/pawapps": {"apps": [], "total": 0},
+        "/api/plugins/bundled/status": {"state": "ready", "loaded_count": 0},
+    }
+
+    def fallback(route):
+        path = urlsplit(route.request.url).path
+        if path in shell:
+            route.fulfill(json=shell[path])
+        else:
+            route.fulfill(status=404, json={"detail": f"No fixture for {path}"})
+
+    page.route(api_pattern, fallback)
     for mock in (
         auth,
         agents,
@@ -378,7 +394,9 @@ def test_session_switch_pending_feedback_and_cancel(page, running, compact):
     expect(composer).to_be_editable()
     composer.fill("Keep draft A")
     if compact:
-        page.get_by_role("button", name="Chat history", exact=True).click()
+        page.get_by_role(
+            "button", name="Expand conversation pane", exact=True
+        ).click()
     page.get_by_role("button", name="Switch target B", exact=True).click()
     page.wait_for_function("location.pathname.includes('88888888')")
     expect(
@@ -390,9 +408,11 @@ def test_session_switch_pending_feedback_and_cancel(page, running, compact):
     page.keyboard.press("Enter")
     page.locator(ChatPage.SEND_BTN).first.evaluate("el => el.click()")
     assert submissions == []
-    if compact:
-        page.get_by_role("button", name="Chat history", exact=True).click()
     source = page.locator('[role="button"][aria-label="Switch source A"]')
+    if compact and not source.is_visible():
+        page.get_by_role(
+            "button", name="Expand conversation pane", exact=True
+        ).click()
     expect(source).to_have_attribute("aria-current", "page")
     source.click()
     expect(composer).to_be_editable()
@@ -433,13 +453,18 @@ def test_session_switch_success_fallback_and_retry(page, failures, running):
     else:
         page.wait_for_function("window.__heldSwitchCount >= 1")
 
+    settled = False
+
     def recover(route):
         if failures == 2 and not page.evaluate(
             "Boolean(window.__switchRecover)"
         ):
             route.fulfill(status=500, json={"detail": "Mock failure"})
         else:
-            route.fulfill(json=history(SWITCH_B))
+            snapshot = history(SWITCH_B)
+            if settled:
+                snapshot["status"] = "idle"
+            route.fulfill(json=snapshot)
 
     if failures == 2:
         page.evaluate("""() => {
@@ -454,9 +479,10 @@ def test_session_switch_success_fallback_and_retry(page, failures, running):
     for route in held:
         route.fulfill(json=history(SWITCH_B))
     expect(page).to_have_url(re.compile(f"/chat/{SWITCH_B}$"))
-    expect(
-        page.get_by_text(f"History for {SWITCH_B}", exact=True)
-    ).to_be_visible()
+    visible_history = page.get_by_text(
+        f"History for {SWITCH_B}", exact=True
+    ).and_(page.locator(":visible"))
+    expect(visible_history).to_have_count(1)
     page.wait_for_function(
         "!document.querySelector('[class*=ChatSessionTransition] [inert]')"
     )
@@ -464,9 +490,18 @@ def test_session_switch_success_fallback_and_retry(page, failures, running):
     expect(page.get_by_role("alert")).to_have_count(0)
     composer.fill("Only send to B")
     with page.expect_request(
-        lambda req: "/api/console/chat" in req.url and req.method == "POST"
+        lambda req: "/api/console/chat" in req.url
+        and req.method == "POST"
+        and not req.post_data_json.get("reconnect")
     ) as sent:
         composer.press("Enter")
+        if running:
+            # A status poll can report idle before the transcript settles.
+            # Do not send the queued follow-up over the still-running turn.
+            expect(page.get_by_text("Message Queue", exact=True)).to_be_visible()
+            expect(page.get_by_text("Only send to B", exact=True)).to_be_visible()
+            assert submissions == []
+            settled = True
     assert sent.value.post_data_json["session_id"] == SWITCH_B
     assert all(item["session_id"] == SWITCH_B for item in submissions)
 
@@ -495,7 +530,7 @@ def test_message_list_scrolls_with_the_keyboard(
     )
     scroller.wait_for(state="visible")
     message = scroller.get_by_text("history message 1", exact=True)
-    expect(message).to_be_in_viewport()
+    expect(message).to_be_in_viewport(timeout=chat.timeout)
 
     composer.click()
     message.click()
@@ -564,9 +599,7 @@ def test_session_switch_abandoned_target_cannot_navigate(page, destination):
         page.get_by_role("button", name="New task", exact=True).first.click()
         expected = "/chat"
     else:
-        page.get_by_role("button", name="Settings", exact=True).click()
-        menu = page.get_by_role("dialog", name="Settings")
-        menu.get_by_role("button", name="Settings", exact=True).click()
+        page.get_by_role("button", name="Open settings", exact=True).click()
         expect(page.get_by_role("navigation", name="Settings")).to_be_visible()
         expected = "/settings/general"
     expect(page).to_have_url(re.compile(f"{expected}$"))
@@ -620,9 +653,12 @@ def test_session_switch_browser_back_releases_submission_lock(page: Page):
     )
     target.click()
     expect(page).to_have_url(re.compile(rf"/chat/{SWITCH_B}$"))
-    expect(
-        page.get_by_text(f"History for {SWITCH_B}", exact=True)
-    ).to_be_visible()
+    # The hidden live list retains a copy of the saved history.
+    history_window = page.locator('[data-history-message-window="true"]')
+    target_message = history_window.get_by_text(
+        f"History for {SWITCH_B}", exact=True
+    )
+    expect(target_message).to_be_visible()
     expect(composer).to_be_editable()
 
 
@@ -686,6 +722,167 @@ def test_arrow_up_leaves_live_list_bottom_during_updates(page: Page) -> None:
     expect(scroller).to_have_attribute(
         "data-test-command-up-prevented", "false",
     )
+
+
+@pytest.mark.ui_smoke
+@pytest.mark.chat
+@pytest.mark.parametrize("next_draft", ["Follow-up while sending", "Original question"])
+def test_acknowledgement_preserves_the_next_draft(page: Page, next_draft: str):
+    """A delayed POST may consume only the submitted composer revision."""
+    _switch_fixture(page)
+    page.add_init_script(
+        "localStorage.setItem('qwenpaw_auth_token', 'draft-smoke-token');"
+    )
+    pending = []
+
+    def hold_send(route):
+        pending.append(route)
+        page.evaluate("window.__draftRequestCount = (window.__draftRequestCount || 0) + 1")
+
+    page.route("**/api/console/chat**", hold_send)
+    page.goto(f"{config.server.base_url}/chat/{CHAT_ID}")
+    composer = page.locator(ChatPage.CHAT_INPUT).first
+    expect(composer).to_be_editable()
+    composer.fill("Original question")
+    composer.press("Enter")
+    page.wait_for_function("window.__draftRequestCount === 1")
+    assert pending[0].request.post_data_json["session_id"] == CHAT_ID
+    composer.fill("")
+    composer.fill(next_draft)
+    reply = {
+        "object": "response",
+        "id": "draft-ack",
+        "status": "completed",
+        "created_at": 1,
+        "output": [
+            {
+                "object": "message",
+                "id": "draft-reply",
+                "role": "assistant",
+                "type": "message",
+                "status": "completed",
+                "content": [{"type": "text", "text": "Received original question"}],
+            },
+        ],
+    }
+    pending[0].fulfill(
+        content_type="text/event-stream",
+        body=f"data: {json.dumps(reply)}\n\n",
+    )
+    expect(page.get_by_text("Received original question", exact=True)).to_be_visible()
+    assert len(pending) == 1
+    expect(page.locator("textarea.qwenpaw-sender-input").first).to_have_value(next_draft)
+    page.reload()
+    expect(page.locator("textarea.qwenpaw-sender-input").first).to_have_value(next_draft)
+    assert len(pending) == 1
+
+
+@pytest.mark.ui_smoke
+@pytest.mark.chat
+@pytest.mark.parametrize("keep_open", [False, True])
+def test_recover_partial_reply_by_receipt_without_resending(
+    page: Page, keep_open: bool
+):
+    """Both EOF and a silent connection must recover without a second POST."""
+    _switch_fixture(page)
+    page.add_init_script(
+        "localStorage.setItem('qwenpaw_auth_token', 'reply-smoke-token');"
+    )
+    if keep_open:
+        # Keep the actual response body open after forwarding its first frame.
+        page.add_init_script("""
+            const send = window.fetch;
+            window.fetch = async (...args) => {
+                const response = await send(...args);
+                if (!response.url.endsWith('/api/console/chat')) return response;
+                const partial = new Uint8Array(await response.arrayBuffer());
+                return new Response(new ReadableStream({
+                    start(controller) { controller.enqueue(partial); },
+                    cancel() { window.__quietReaderClosed = true; }
+                }), { headers: response.headers });
+            };
+        """)
+    posts = []
+    saved_receipt = "an-earlier-question"
+
+    def incomplete_reply(route):
+        posts.append(route.request.post_data_json)
+        response = {
+            "object": "response",
+            "id": "interrupted-run",
+            "status": "in_progress",
+            "created_at": 1,
+            "output": [
+                {
+                    "object": "message",
+                    "id": "partial-answer",
+                    "role": "assistant",
+                    "type": "message",
+                    "status": "in_progress",
+                    "content": [{"type": "text", "text": "Partial answer"}],
+                },
+            ],
+        }
+        route.fulfill(
+            content_type="text/event-stream",
+            body=f"data: {json.dumps(response)}\n\n",
+        )
+
+    def persisted(route):
+        if not posts:
+            route.fallback()
+            return
+        route.fulfill(json={
+            "status": "idle",
+            "messages": [
+                {
+                    "id": "saved-user",
+                    "role": "user",
+                    "type": "message",
+                    "content": "Look up my answer",
+                    "metadata": {
+                        "original_id": "saved-user",
+                        "metadata": {"qwenpaw_client_message_id": saved_receipt},
+                    },
+                },
+                {
+                    "id": "saved-reply",
+                    "role": "assistant",
+                    "type": "message",
+                    "status": "completed",
+                    "content": [
+                        {"type": "text", "text": "Answer from saved history"},
+                    ],
+                },
+            ],
+        })
+
+    page.route(re.compile(rf"/api/chats/{CHAT_ID}(?:\?|$)"), persisted)
+    page.route("**/api/console/chat**", incomplete_reply)
+    page.goto(f"{config.server.base_url}/chat/{CHAT_ID}")
+    composer = page.locator(ChatPage.CHAT_INPUT).first
+    expect(composer).to_be_editable()
+    composer.fill("Look up my answer")
+    composer.press("Enter")
+    partial = page.get_by_text("Partial answer", exact=True)
+    final = page.get_by_text("Answer from saved history", exact=True)
+    retry = page.get_by_role("button", name="Check this reply again")
+    expect(partial).to_be_visible()
+    if not keep_open:
+        expect(retry).to_be_visible(timeout=15000)
+    expect(final).to_have_count(0)
+    composer.fill("My next draft")
+    assert len(posts) == 1
+    saved_receipt = posts[0]["input"][-1]["metadata"]["qwenpaw_client_message_id"]
+    if not keep_open:
+        retry.click()
+    expect(final.and_(page.locator(":visible"))).to_have_count(1, timeout=25000)
+    if keep_open:
+        page.wait_for_function("window.__quietReaderClosed")
+    expect(partial).to_have_count(0)
+    expect(retry).to_have_count(0)
+    expect(page.locator("textarea.qwenpaw-sender-input").first).to_have_value("My next draft")
+    assert len(posts) == 1
 
 
 @pytest.mark.ui_smoke
@@ -974,11 +1171,25 @@ def test_end_in_nested_tool_output_keeps_chat_position(page: Page) -> None:
     expect(copy).to_be_focused()
     page.keyboard.press("Tab")
     expect(output).to_be_focused()
-    outer_top = scroller.evaluate("el => el.scrollTop")
     output_handle = output.element_handle()
 
     return_to_latest = page.get_by_role("button", name="Scroll to bottom")
     expect(return_to_latest).to_be_visible()
+    # Focusing the offscreen card scrolls and remeasures the outer list.
+    # Sample its position only after that layout has settled.
+    outer_top = page.wait_for_function(
+        """async el => {
+            await document.fonts.ready;
+            const top = el.scrollTop;
+            if (top >= -24) return false;
+            for (let i = 0; i < 3; i++) {
+                await new Promise(requestAnimationFrame);
+                if (el.scrollTop !== top) return false;
+            }
+            return top;
+        }""",
+        arg=element,
+    ).json_value()
     page.keyboard.press("End")
     page.wait_for_function(
         "el => el.scrollTop === el.scrollHeight - el.clientHeight",

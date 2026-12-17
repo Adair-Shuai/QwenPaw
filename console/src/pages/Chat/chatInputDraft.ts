@@ -226,7 +226,19 @@ export function parseDraft(raw: string | null): DraftState | null {
 
 /** A first send may be acknowledged before or after its draft changes keys. */
 export function consumeAcceptedDraft(key: string, submitted: string | null) {
-  if (!submitted || localStorage.getItem(key) !== submitted) return;
+  if (!submitted) return;
+  const current = localStorage.getItem(key);
+  if (current !== submitted) {
+    const accepted = parseDraft(submitted);
+    const saved = parseDraft(current);
+    // Cursor changes are persisted, but do not create a new message.
+    if (
+      !accepted?.revision ||
+      saved?.revision !== accepted.revision ||
+      saved.value !== accepted.value
+    )
+      return;
+  }
   localStorage.removeItem(key);
   window.dispatchEvent(
     new CustomEvent(DRAFT_ACCEPTED_EVENT, {
@@ -248,21 +260,78 @@ export function useChatInputDraft(
     storageKey: string;
     visit: number;
     handoffKey?: string;
+    lastSaved?: string | null;
   }>({ storageKey, visit: 0 });
   useLayoutEffect(() => {
     const previous = submitScope.current;
     if (previous.storageKey === storageKey) return;
     submitScope.current = {
       storageKey,
+      lastSaved:
+        previous.handoffKey === storageKey ? previous.lastSaved : undefined,
       // Allocating a session for the current draft is not a new visit.
       visit: previous.visit + (previous.handoffKey === storageKey ? 0 : 1),
     };
   }, [storageKey]);
   const getSubmitScope = useCallback(() => submitScope.current.visit, []);
+  // A different tab can write to the same session before the POST starts.
+  // Only the revision displayed by this composer belongs to its submission.
+  const readSubmissionDraft = useCallback(() => {
+    const scope = submitScope.current;
+    return scope.lastSaved === undefined
+      ? localStorage.getItem(scope.handoffKey ?? scope.storageKey)
+      : scope.lastSaved;
+  }, []);
+  const onDraftChange = useCallback(
+    (
+      value: string,
+      selectionStart = value.length,
+      selectionEnd = selectionStart,
+    ) => {
+      if (!active) return;
+      const scope = submitScope.current;
+      const key = scope.handoffKey ?? scope.storageKey;
+      const previous = parseDraft(scope.lastSaved ?? null);
+      // A caret notification from this tab must not overwrite a later
+      // edit saved by another tab while our POST was in flight.
+      if (
+        previous?.value === value &&
+        localStorage.getItem(key) !== scope.lastSaved
+      )
+        return previous;
+      const draft: DraftState = {
+        revision:
+          previous?.value === value && previous.revision
+            ? previous.revision
+            : createDraftId(),
+        value,
+        selectionStart,
+        selectionEnd,
+      };
+      const serialized = serializeDraft(draft);
+      scope.lastSaved = serialized;
+      if (serialized) localStorage.setItem(key, serialized);
+      else localStorage.removeItem(key);
+      return draft;
+    },
+    [active],
+  );
+  const onDraftConsumed = useCallback((originalContent: string) => {
+    // The SDK checks the visit, edits, clears and mentions before consuming.
+    const scope = submitScope.current;
+    const key = scope.handoffKey ?? scope.storageKey;
+    const saved = scope.lastSaved;
+    if (saved && parseDraft(saved)?.value === originalContent) {
+      if (localStorage.getItem(key) === saved) localStorage.removeItem(key);
+      scope.lastSaved = null;
+    }
+  }, []);
   const handoverComposerDraft = useCallback(
     (agentId: string, sessionId: string, fromKey?: string) => {
-      handoverDraftToSession(agentId, sessionId, fromKey);
-      submitScope.current.handoffKey = getDraftStorageKey(agentId, sessionId);
+      const key = fromKey ?? getDraftStorageKey(agentId);
+      handoverDraftToSession(agentId, sessionId, key);
+      if (submitScope.current.storageKey === key)
+        submitScope.current.handoffKey = getDraftStorageKey(agentId, sessionId);
     },
     [],
   );
@@ -305,27 +374,14 @@ export function useChatInputDraft(
 
     // Read before listening so a session switch cannot capture the previous
     // conversation's value. New SDK nodes re-read authoritative storage below.
-    const storedDraft = parseDraft(localStorage.getItem(storageKey));
+    const stored = localStorage.getItem(storageKey);
+    const storedDraft = parseDraft(stored);
     let restoring = false;
     let disposed = false;
     const restoredTextareas = new WeakSet<HTMLTextAreaElement>();
     const editedTextareas = new WeakSet<HTMLTextAreaElement>();
+    const displayedDrafts = new WeakMap<HTMLTextAreaElement, DraftState>();
     const selectionFrames = new Set<number>();
-
-    const saveDraft = (textarea: HTMLTextAreaElement) => {
-      const draft: DraftState = {
-        revision: createDraftId(),
-        value: textarea.value,
-        selectionStart: textarea.selectionStart,
-        selectionEnd: textarea.selectionEnd,
-      };
-      const serialized = serializeDraft(draft);
-      if (serialized) {
-        localStorage.setItem(storageKey, serialized);
-      } else {
-        localStorage.removeItem(storageKey);
-      }
-    };
 
     const handleInput = (e: Event) => {
       const target = e.target as HTMLElement;
@@ -337,7 +393,12 @@ export function useChatInputDraft(
         // Even an intentional empty edit wins over an older stored snapshot.
         restoredTextareas.add(textarea);
         editedTextareas.add(textarea);
-        saveDraft(textarea);
+        const draft = onDraftChange(
+          textarea.value,
+          textarea.selectionStart,
+          textarea.selectionEnd,
+        );
+        if (draft) displayedDrafts.set(textarea, draft);
       }
 
       // Minimal loop mode detection: sync indicator with availableModes
@@ -362,10 +423,13 @@ export function useChatInputDraft(
       if (!replacePreviousSession && textarea.value) return;
       // Admission can remove the persisted draft without dispatching input;
       // another window can also update it. Never resurrect a cached snapshot.
-      const draft = replacePreviousSession
-        ? storedDraft
-        : parseDraft(localStorage.getItem(storageKey));
+      const raw = replacePreviousSession
+        ? stored
+        : localStorage.getItem(storageKey);
+      const draft = replacePreviousSession ? storedDraft : parseDraft(raw);
+      submitScope.current.lastSaved = raw;
       if (!draft && (!replacePreviousSession || !textarea.value)) return;
+      if (draft) displayedDrafts.set(textarea, draft);
 
       // Sync SDK state through its real input event without re-saving the
       // temporary end-of-text cursor created by setTextareaValue.
@@ -404,11 +468,13 @@ export function useChatInputDraft(
       // A replacement SDK input may have restored the submitted draft while
       // the acceptance callback still belongs to the unmounted input.
       const textarea = getTextarea();
+      const accepted = parseDraft(submitted);
+      const displayed = textarea && displayedDrafts.get(textarea);
       if (
         textarea &&
-        !editedTextareas.has(textarea) &&
+        (!displayed || displayed.revision === accepted?.revision) &&
         textarea.value &&
-        textarea.value === parseDraft(submitted)?.value
+        textarea.value === accepted?.value
       )
         setTextareaValue(textarea, "");
     };
@@ -448,7 +514,14 @@ export function useChatInputDraft(
       // Input events already saved the draft. Cleanup must not overwrite it
       // with a cleared/remounted composer (including another browser tab).
     };
-  }, [active, agentId, storageKey]);
+  }, [active, agentId, storageKey, onDraftChange]);
 
-  return { getSubmitScope, handoverComposerDraft };
+  return {
+    getSubmitScope,
+    handoverComposerDraft,
+    storageKey,
+    onDraftChange,
+    onDraftConsumed,
+    readSubmissionDraft,
+  };
 }

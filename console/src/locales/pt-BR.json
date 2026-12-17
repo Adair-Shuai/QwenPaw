@@ -3855,6 +3855,10 @@
     "sidebarAppsError": "Não foi possível carregar os aplicativos."
   },
   "chat": {
+    "replyMissingFromHistory": "A transmissão foi interrompida. Esta resposta ainda não está no histórico. Vamos verificar novamente.",
+    "replyCheckUnavailable": "Não foi possível verificar esta resposta. A verificação será retomada quando a conexão voltar.",
+    "checkThisReply": "Verificar esta resposta novamente",
+    "recoveryExhausted": "A reconexão automática foi interrompida após várias falhas.",
     "fork": "Criar ramificação",
     "forkTitle": "Criar ramificação a partir deste turno?",
     "forkDescription": "Uma nova conversa independente incluirá este turno e todos os anteriores.",

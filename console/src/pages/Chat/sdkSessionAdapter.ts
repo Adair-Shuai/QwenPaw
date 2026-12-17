@@ -33,6 +33,25 @@ export function createSdkSessionAdapter(
     if (typeof realId === "string" && realId) ids.add(realId);
     return ids;
   };
+  // A topic draft has its own allocator. Its first send changes the route
+  // and drops that allocator, but the SDK has already seeded the new Chat
+  // and deliberately skips getSession. Keep readiness with the Agent.
+  const trackCreation =
+    (
+      create: IAgentScopeRuntimeWebUISessionAPI["createSession"],
+    ): IAgentScopeRuntimeWebUISessionAPI["createSession"] =>
+    async (draft) => {
+      creating++;
+      publish();
+      try {
+        const result = await create(draft);
+        if (!Array.isArray(result)) ready.add(result.session.id);
+        return result;
+      } finally {
+        creating--;
+        publish();
+      }
+    };
   const api: IAgentScopeRuntimeWebUISessionAPI = {
     getSessionList: () => source.getSessionList(),
     updateSession: (session) => source.updateSession(session),
@@ -54,6 +73,9 @@ export function createSdkSessionAdapter(
       publish();
       try {
         const loadedSession = await source.getSession(id);
+        // Transforming history mounts the host's message window. A superseded
+        // load must not change it, even if the SDK ignores the stale result.
+        if (pending.get(id) !== token) return loadedSession;
         const session = loadedSession
           ? transformSession?.(id, loadedSession) ?? loadedSession
           : loadedSession;
@@ -80,22 +102,16 @@ export function createSdkSessionAdapter(
         }
       }
     },
-    createSession: async (draft) => {
-      creating++;
-      publish();
-      try {
-        const result = await source.createSession(draft);
-        // The SDK seeds a newly allocated session without a history request.
-        if (!Array.isArray(result)) ready.add(result.session.id);
-        return result;
-      } finally {
-        creating--;
-        publish();
-      }
-    },
+    createSession: trackCreation((draft) => source.createSession(draft)),
   };
   return {
     api,
+    withSessionCreator: (
+      create: IAgentScopeRuntimeWebUISessionAPI["createSession"],
+    ) => ({
+      ...api,
+      createSession: trackCreation(create),
+    }),
     isCreating: () => creating > 0,
     isReady: (id?: string | null) =>
       !id || id === "new" || (ready.has(id) && !pending.has(id)),

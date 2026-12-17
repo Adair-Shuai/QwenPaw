@@ -1,5 +1,8 @@
 import { request } from "../../api/request";
-import { useMessageQueueStore } from "../../stores/messageQueueStore";
+import {
+  hasQueuedReceipts,
+  useMessageQueueStore,
+} from "../../stores/messageQueueStore";
 import type { ChatHistory } from "../../api/types/chat";
 import type { IAgentScopeRuntimeWebUIRunHandle } from "@agentscope-ai/chat";
 
@@ -58,7 +61,7 @@ function waitForPoll(signal: AbortSignal): Promise<void> {
   });
 }
 
-/** These scopes own only history GETs and polling delays, never the active
+/** These scopes own only readiness GETs and polling delays, never the active
  * SDK run or its POST. Steering may yield readiness waits to claim its queued
  * text while the backend continues producing the current answer. */
 const queueReadinessWaits = new Map<string, Set<AbortController>>();
@@ -84,30 +87,7 @@ export async function waitForChatIdle(
   waits.add(readiness);
   queueReadinessWaits.set(queueKey, waits);
   try {
-    while (!readiness.signal.aborted) {
-      try {
-        const chat = await awaitInChatScope(
-          request<ChatHistory>(`/chats/${encodeURIComponent(chatId)}`, {
-            headers: { "X-Agent-Id": agentId },
-            signal: readiness.signal,
-          }),
-          readiness.signal,
-        );
-        if (readiness.signal.aborted) return false;
-        useMessageQueueStore
-          .getState()
-          .reconcileHistory(queueKey, agentId, chat.messages || []);
-        if (chat.status === "idle") return true;
-        if (chat.status !== "running") {
-          throw new Error("Unable to confirm chat status");
-        }
-      } catch (error) {
-        if (readiness.signal.aborted) return false;
-        throw error;
-      }
-      await waitForPoll(readiness.signal);
-    }
-    return false;
+    return await waitForIdle(chatId, readiness.signal, agentId, queueKey);
   } finally {
     signal.removeEventListener("abort", abortReadiness);
     waits.delete(readiness);
@@ -118,19 +98,50 @@ export async function waitForChatIdle(
 }
 
 /** Poll only TaskTracker status when no history reconciliation is needed. */
-export async function waitForChatStatusIdle(
+export function waitForChatStatusIdle(
   chatId: string,
   signal: AbortSignal,
   agentId: string,
 ): Promise<boolean> {
+  return waitForIdle(chatId, signal, agentId);
+}
+
+async function waitForIdle(
+  chatId: string,
+  signal: AbortSignal,
+  agentId: string,
+  queueKey?: string,
+): Promise<boolean> {
+  const path = `/chats/${encodeURIComponent(chatId)}`;
+  const options = { headers: { "X-Agent-Id": agentId }, signal };
   while (!signal.aborted) {
     try {
-      const result = await request<{ status: "idle" | "running" }>(
-        `/chats/${encodeURIComponent(chatId)}/status`,
-        { headers: { "X-Agent-Id": agentId }, signal },
+      let { status } = await awaitInChatScope(
+        request<Pick<ChatHistory, "status">>(`${path}/status`, options),
+        signal,
       );
       if (signal.aborted) return false;
-      if (result.status === "idle") return true;
+      // The status endpoint never loads the transcript. Only read the full
+      // receipt history when the sender could actually advance the queue.
+      if (
+        status === "idle" &&
+        queueKey !== undefined &&
+        hasQueuedReceipts(queueKey, agentId)
+      ) {
+        const chat = await awaitInChatScope(
+          request<ChatHistory>(path, options),
+          signal,
+        );
+        if (signal.aborted) return false;
+        useMessageQueueStore
+          .getState()
+          .reconcileHistory(queueKey, agentId, chat.messages || []);
+        // Another sender can start between the two requests.
+        status = chat.status;
+      }
+      if (status === "idle") return true;
+      if (status !== "running")
+        throw new Error("Unable to confirm chat status");
     } catch (error) {
       if (signal.aborted) return false;
       throw error;

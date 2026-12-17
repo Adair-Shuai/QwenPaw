@@ -19,6 +19,29 @@
   overflow: auto;
   background: var(--app-surface);
 }
+.container:has(> .loadingApprovals:not([hidden]) [data-approval-id]) {
+  display: flex;
+  flex-direction: column;
+  > .surface {
+    flex: 1;
+  }
+  // A history retry needs its own space above the live approval buttons.
+  > .error {
+    position: static;
+    transform: none;
+    align-self: center;
+    order: -1;
+  }
+}
+.loadingApprovals:not([hidden]):has([data-approval-id]) {
+  flex: none;
+  width: min(100%, 840px);
+  align-self: center;
+  box-sizing: border-box;
+  padding: 4px 16px 12px;
+  max-height: 65%;
+  overflow: auto;
+}
 .status {
   position: absolute;
   top: 50%;

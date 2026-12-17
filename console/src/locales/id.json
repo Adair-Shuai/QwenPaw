@@ -1248,6 +1248,10 @@
     "acceptInvitation": "Bergabung melalui undangan"
   },
   "chat": {
+    "replyMissingFromHistory": "Koneksi terputus. Balasan ini belum ada di riwayat. Akan diperiksa lagi secara otomatis.",
+    "replyCheckUnavailable": "Balasan ini belum dapat diperiksa. Pemeriksaan akan dilanjutkan saat koneksi pulih.",
+    "checkThisReply": "Periksa lagi balasan ini",
+    "recoveryExhausted": "Koneksi ulang otomatis dihentikan setelah beberapa kegagalan.",
     "fork": "Buat cabang",
     "forkTitle": "Buat cabang dari giliran ini?",
     "forkDescription": "Percakapan mandiri yang baru akan mencakup giliran ini dan semua giliran sebelumnya.",

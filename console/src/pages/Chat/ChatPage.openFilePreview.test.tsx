@@ -226,7 +226,10 @@ vi.mock("@/stores/agentStore", () => {
     removeLastChatId: vi.fn(),
   });
   const useAgentStore = Object.assign(
-    vi.fn(() => state()),
+    vi.fn((select?: (value: ReturnType<typeof state>) => unknown) => {
+      const current = state();
+      return select ? select(current) : current;
+    }),
     {
       getState: state,
       setState: vi.fn(),

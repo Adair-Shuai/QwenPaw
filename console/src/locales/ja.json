@@ -3567,6 +3567,10 @@
     "sidebarAppsError": "アプリを読み込めませんでした。"
   },
   "chat": {
+    "replyMissingFromHistory": "接続が切れました。この返信はまだ履歴にありません。自動的に再確認します。",
+    "replyCheckUnavailable": "現在この返信を確認できません。接続が回復すると確認を再開します。",
+    "checkThisReply": "この返信を再確認",
+    "recoveryExhausted": "再接続に繰り返し失敗したため、自動再接続を停止しました。",
     "fork": "分岐",
     "forkTitle": "このターンから分岐しますか？",
     "forkDescription": "このターンとそれ以前のすべての会話を含む、独立した会話を作成します。",

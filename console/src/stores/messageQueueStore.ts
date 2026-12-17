@@ -649,6 +649,25 @@ interface MessageQueueStore {
 /** Maximum number of items allowed in a single session queue */
 export const MAX_QUEUE_SIZE = 50;
 
+function receiptQueue(sessionId: string, local?: QueueItem[]): QueueItem[] {
+  return preserveStoredSteering(
+    sessionId,
+    local ?? readQueueFromStorage(sessionId)?.items ?? [],
+  );
+}
+
+export function hasQueuedReceipts(sessionId: string, agentId: string): boolean {
+  return receiptQueue(
+    sessionId,
+    useMessageQueueStore.getState().queues[sessionId],
+  ).some(
+    (item) =>
+      item.status !== "steering" &&
+      (item.agentId || "default") === agentId &&
+      !!item.clientMessageId,
+  );
+}
+
 export const useMessageQueueStore = create<MessageQueueStore>((set, get) => ({
   queues: {},
   runStates: {},
@@ -1088,9 +1107,9 @@ export const useMessageQueueStore = create<MessageQueueStore>((set, get) => ({
     );
     if (received.size === 0) return;
     const saved = readQueueFromStorage(sessionId);
-    const current = preserveStoredSteering(
+    const current = receiptQueue(
       sessionId,
-      get().queues[sessionId] ?? saved?.items ?? [],
+      get().queues[sessionId] ?? saved?.items,
     );
     const items = current.filter(
       (item) =>

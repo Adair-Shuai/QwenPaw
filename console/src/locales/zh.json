@@ -4804,6 +4804,10 @@
     "system": "跟随系统"
   },
   "chat": {
+    "replyMissingFromHistory": "回复连接已中断，历史记录里暂未找到这条回复。将自动复查。",
+    "replyCheckUnavailable": "暂时无法核对这条回复。连接恢复后会自动复查。",
+    "checkThisReply": "重新读取这条回复",
+    "recoveryExhausted": "多次重连失败，已停止自动重连。",
     "webSearchSources": "搜索来源",
     "assignAgent": "选择指派智能体",
     "sessionSettings": {

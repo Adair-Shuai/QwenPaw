@@ -39,6 +39,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { StoppedRequestContext } from "./hooks/useMessageEditResend";
+import { ReplyRecoveryContext } from "./replyRecoveryContext";
 import { displayExpertRequest } from "./readOrchestrationPrompt";
 import { useContextSelector } from "use-context-selector";
 import { ChatAnywhereMessagesContext } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Context/ChatAnywhereMessagesContext";
@@ -191,12 +192,13 @@ export function DeferredHistoryContent({
     return () => observer.disconnect();
   }, [enabled, nearViewport]);
 
+  const showContent = !enabled || nearViewport;
   return (
     <div
       ref={rootRef}
-      className={nearViewport ? undefined : styles.deferredHistoryContent}
+      className={showContent ? undefined : styles.deferredHistoryContent}
     >
-      {nearViewport ? children : null}
+      {showContent ? children : null}
     </div>
   );
 }
@@ -498,9 +500,11 @@ function DefaultHostResponseCard({
     assistantDisplayPreference,
   );
   const expertGroup = React.useContext(ExpertGroupPresentation);
+  const generating = AgentScopeRuntimeResponseBuilder.maybeGenerating(data);
   const expertReplies = useMemo(
-    () => (expertGroup ? collectExpertReplies(data.output || []) : []),
-    [expertGroup, data.output],
+    () =>
+      expertGroup ? collectExpertReplies(data.output || [], generating) : [],
+    [expertGroup, data.output, generating],
   );
   const speaker = React.useContext(ExpertSpeaker) || expertGroup;
   const expertResultFirst =
@@ -521,7 +525,6 @@ function DefaultHostResponseCard({
       ? activeStepBlockIndex
       : findLastStepBlockIndex(messageBlocks);
 
-  const generating = AgentScopeRuntimeResponseBuilder.maybeGenerating(data);
   const replyAvatarId = speaker || (!generating && fileScope?.agentId);
   const toolRunning =
     generating &&
@@ -617,30 +620,6 @@ function DefaultHostResponseCard({
           }
           render={(block, index) => {
             if (block.kind === "message") {
-              if (
-                expertReplies.length &&
-                messageDisplayMode === "result-only" &&
-                block.message.type === AgentScopeRuntimeMessageType.MESSAGE &&
-                block.message.content.every(
-                  (content) =>
-                    "text" in content && typeof content.text === "string",
-                ) &&
-                block.message.content.reduce(
-                  (sum, content) =>
-                    sum + ("text" in content ? String(content.text).length : 0),
-                  0,
-                ) > 600 &&
-                !new URLSearchParams(window.location.search).has(
-                  "searchMessage",
-                )
-              ) {
-                return (
-                  <details className={styles.expertSummary}>
-                    <summary>{t("expertChat.readSummary")}</summary>
-                    {renderResponseMessage(block.message)}
-                  </details>
-                );
-              }
               return renderResponseMessage(block.message);
             }
 
@@ -1079,6 +1058,14 @@ function HostResponseCardContent(props: {
   data: ChatResponseData;
   isLast?: boolean;
 }) {
+  const deferHistoryContent = React.useContext(DeferHistoryContentContext);
+  const running = AgentScopeRuntimeResponseBuilder.maybeGenerating(
+    props.data as unknown as IAgentScopeRuntimeResponse,
+  );
+  // Terminal snapshots may remount the timeline body. Do not defer it again.
+  // The response/turn key below bounds this state to one rendered response.
+  const [renderedLive, setRenderedLive] = useState(running);
+  if (running && !renderedLive) setRenderedLive(true);
   const extScalar = useChatScalarSnapshot();
   const extLists = useChatListSnapshot();
 
@@ -1121,13 +1108,17 @@ function HostResponseCardContent(props: {
     );
 
   const fallback = () => (
-    <SteerResponseCard
-      data={props.data as unknown as IAgentScopeRuntimeResponse}
-      messageId={props.id}
-      isLast={props.isLast}
-      contentPrepend={contentPrepend}
-      contentAppend={contentAppend}
-    />
+    <DeferHistoryContentContext.Provider
+      value={deferHistoryContent && !renderedLive && !running}
+    >
+      <SteerResponseCard
+        data={props.data as unknown as IAgentScopeRuntimeResponse}
+        messageId={props.id}
+        isLast={props.isLast}
+        contentPrepend={contentPrepend}
+        contentAppend={contentAppend}
+      />
+    </DeferHistoryContentContext.Provider>
   );
 
   if (renderFn) {
@@ -1155,6 +1146,14 @@ export function HostResponseCard(props: {
   data: ChatResponseData;
   isLast?: boolean;
 }) {
+  const { t } = useTranslation();
+  const recovery = React.useContext(ReplyRecoveryContext);
+  const recovering =
+    recovery?.messageId === props.id &&
+    !props.data.error &&
+    AgentScopeRuntimeResponseBuilder.maybeGenerating(
+      props.data as unknown as IAgentScopeRuntimeResponse,
+    );
   // A transport/configuration error can arrive before the SDK finalizes its
   // provisional response. Error evidence is terminal for every host consumer.
   const error = props.data.error;
@@ -1167,6 +1166,7 @@ export function HostResponseCard(props: {
   );
   const parentMemory = React.useContext(MessageWindowStateContext);
   const localMemory = useRef(createMessageWindowState());
+  const turnId = (props.data as unknown as CopyableResponse).metadata?.turn_id;
   // Tool cards cannot tell a running call from one whose turn was interrupted
   // because both lack a result message. Wrapping the whole card publishes the
   // turn state without re-rendering its body: the memoized content bails out
@@ -1182,7 +1182,23 @@ export function HostResponseCard(props: {
           className={styles.responseCard}
           data-global-search-message={props.data.id || props.id}
         >
-          <MemoizedHostResponseCard {...props} data={data} />
+          {!recovering ||
+          (Array.isArray(data.output) && data.output.length > 0) ? (
+            <MemoizedHostResponseCard
+              key={JSON.stringify([props.id, turnId])}
+              {...props}
+              data={data}
+            />
+          ) : null}
+          {recovering && recovery && (
+            <div role="status" className={styles.completionWarning}>
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>{t(recovery.reason)}</span>
+              <Button type="link" size="small" onClick={recovery.retry}>
+                {t("chat.checkThisReply")}
+              </Button>
+            </div>
+          )}
         </div>
         <ForkBoundary data={data as unknown as CopyableResponse} />
       </ToolCallTurnBoundary>

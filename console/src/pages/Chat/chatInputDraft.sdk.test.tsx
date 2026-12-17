@@ -180,6 +180,10 @@ describe("persisted drafts with the installed SDK sender", () => {
       if (!send) throw new Error("The SDK send button is missing");
       await user.click(send);
       await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+      // A native input notification can persist a new caret position
+      // without changing the text while session creation is in flight.
+      composer().setSelectionRange(0, 0);
+      fireEvent.input(composer());
       handoverDraftToSession(agent, chat);
       view.rerender(tree({ mounted: false, sessionId: chat }));
       view.rerender(tree({ sessionId: chat }));
@@ -198,6 +202,9 @@ describe("persisted drafts with the installed SDK sender", () => {
         Boolean(localStorage.getItem(getDraftStorageKey(agent, chat))),
       ).toBe(retyped);
       expect(submitted).toHaveBeenCalledTimes(1);
+      view.unmount();
+      render(tree({ sessionId: chat }));
+      expect(composer()).toHaveValue(retyped ? text : "");
     },
   );
 
@@ -345,6 +352,19 @@ describe("persisted drafts with the installed SDK sender", () => {
       query.mockRestore();
       answer.remove();
     }
+  });
+
+  it("keeps another tab's draft when the visible sender only moves its cursor", async () => {
+    render(tree());
+    const input = await screen.findByPlaceholderText("Draft SDK composer");
+    fireEvent.input(input, { target: { value: "this tab" } });
+    const key = getDraftStorageKey(agent, chat);
+    const other = JSON.stringify({ value: "other tab", revision: "other" });
+    localStorage.setItem(key, other);
+    composer().setSelectionRange(2, 2);
+    fireEvent.input(input);
+    expect(localStorage.getItem(key)).toBe(other);
+    expect(input).toHaveValue("this tab");
   });
 
   it("uses the current stored revision for a replacement without rewriting the input still being edited", async () => {

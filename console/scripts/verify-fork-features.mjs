@@ -315,6 +315,18 @@ const suites = {
     "src/pages/Chat/components/agentMentionUtils.test.ts",
     "src/pages/Chat/components/ComposerTokenHighlights.test.tsx",
   ],
+  conversation: [
+    "src/pages/Chat/chatHistoryRefresh.test.ts",
+    "src/pages/Chat/MeasuredMessageWindow.test.tsx",
+    "src/pages/Chat/HistoryMessageWindow.test.ts",
+    "src/pages/Chat/liveDeltaBatch.test.ts",
+    "src/pages/Chat/messageScroll.test.ts",
+    "src/pages/Chat/bottomFollow.test.ts",
+    "src/pages/Chat/tests/replayFastForward.test.ts",
+    "src/pages/Chat/ChatUserMessageNavigation.test.tsx",
+    "src/pages/Chat/sdkSessionAdapter.test.ts",
+    "src/pages/Chat/sdkSessionLifecycle.integration.test.tsx",
+  ],
   submission: [
     "src/pages/Chat/answerQuotes.test.ts",
     "src/pages/Chat/components/AnswerQuoteComposer.test.tsx",
@@ -1602,6 +1614,7 @@ requireCases("src/pages/Chat/components/MessageQueuePanel.keyboard.test.tsx", [
 ]);
 
 requireCases("src/pages/Chat/chatInputDraft.sdk.test.tsx", [
+  "keeps another tab's draft when the visible sender only moves its cursor",
   "consumes only the accepted draft when the first send changes route and replaces the sender (retyped %s)",
   "avoids document scans during answer mutations and still restores a replaced real sender",
   "restores a typed draft and its selection after a complete remount with the real metadata toolbar before the sender",
@@ -2119,7 +2132,26 @@ requireCases("src/layouts/useSidebarSessionListData.test.ts", [
   "repairs an incomplete shared list even when the backend result matches the last poll",
   "keeps a genuinely empty backend history empty after recovery without a request loop",
 ]);
+requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "rechecks only the exhausted visit on explicit recovery without resending the question",
+  "does not reconnect over a direct send awaiting response headers",
+  "consumes the mounted expert topic draft after allocation and leaves the next pending composer alone",
+  "preserves replayed group replies on a compact completion frame",
+  "keeps scoped approvals interactive during hydration without unlocking stale chat or resetting submission",
+]);
+requireCases("src/pages/Chat/bottomFollow.test.ts", [
+  "emits a single return event for each explicit jump to latest",
+]);
+requireCases("src/pages/Chat/liveDeltaBatch.test.ts", [
+  "delivers the first live text before the batch timer and batches later text",
+]);
+requireCases("src/pages/Chat/chatHistoryRefresh.test.ts", [
+  "rejects ambiguous receipts and a previous visit to the same chat",
+  "backs off idle history checks and detaches only the exact silent transport with a saved reply",
+]);
 requireCases("src/pages/Chat/sdkSessionLifecycle.integration.test.tsx", [
+  "deduplicates restored text and preserves another tab's newer draft",
+  "clears a selected slash command and its prefix (first send=%s)",
   "restores the mounted sidebar history after an empty SDK reload without changing the selected agent",
   "reopens a first-turn assignment in the original chat (preloaded=%s)",
   "shows and sends one first message across rapid clicks and session creation",
@@ -2193,6 +2225,8 @@ requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
   "UGSci fork feature: mounted answer quote shortcut preserves code and reaches normal admission",
   "attaches an externally started run without remounting the chat",
   "keeps the new session guard after an old reconnect fails",
+  "keeps the new visit guard after an A-B-A reconnect fails",
+  "local run %s invalidates pending idle checks and only disconnect schedules reconciliation",
   "keeps a run that starts while external-run history is loading",
   "resizes the mounted conversation, remembers its width and restores the selected layout",
   "keeps classic chat as default and opens real expert conversation history without replacing the active sender",

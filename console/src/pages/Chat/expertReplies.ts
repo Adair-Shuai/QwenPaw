@@ -3,7 +3,7 @@ import type { IAgentScopeRuntimeMessage } from "@agentscope-ai/chat/lib/AgentSco
 interface ExpertAttempt {
   callId: string;
   task: string;
-  status: "reply" | "empty" | "failed" | "interrupted";
+  status: "running" | "reply" | "empty" | "failed" | "interrupted";
   text: string;
   /** The tool output carried its session envelope, so authorship is verified. */
   sourceVerified?: boolean;
@@ -47,6 +47,7 @@ function resultText(value: unknown): string | undefined {
  * Assistant prose, tool receipts and unbound outputs cannot establish authorship. */
 export function collectExpertReplies(
   messages: readonly IAgentScopeRuntimeMessage[],
+  running = false,
 ): ExpertReplies[] {
   const calls = new Map<string, { agentId: string; task: string }>();
   const outputs = new Map<string, Record<string, unknown>>();
@@ -98,11 +99,11 @@ export function collectExpertReplies(
   const experts = new Map<string, ExpertReplies>();
   for (const [callId, { agentId, task }] of calls) {
     const output = outputs.get(callId);
-    if (!output || ambiguous.has(callId)) continue;
-    const result = resultText(output.output);
+    if ((!output && !running) || ambiguous.has(callId)) continue;
+    const result = resultText(output?.output);
     const raw = result?.trim();
     const disabledProvider =
-      output.state === "error" && result
+      output?.state === "error" && result
         ? /^ERROR: MODEL_PROVIDER_DISABLED\r?\n\[SESSION: [^\r\n]+\](?:\r?\n\[PROVIDER: ([A-Za-z0-9_.-]{1,64})\])?$/.exec(
             result,
           )
@@ -110,7 +111,8 @@ export function collectExpertReplies(
     const header = raw?.match(/^\[SESSION: [^\r\n]+\](?:\r?\n|$)/);
     const body = header ? raw!.slice(header[0].length).trim() : raw ?? "";
     let status: ExpertAttempt["status"];
-    if (output.state === "interrupted") status = "interrupted";
+    if (!output) status = "running";
+    else if (output.state === "interrupted") status = "interrupted";
     else if (
       output.state === "error" ||
       output.state === "failed" ||

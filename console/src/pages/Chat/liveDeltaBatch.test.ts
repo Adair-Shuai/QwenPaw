@@ -14,7 +14,7 @@ const sequencedDelta = (text: string, sequence_number: unknown) => ({
   ...delta(text),
   sequence_number,
 });
-function fixture(signal?: AbortSignal) {
+function fixture(signal?: AbortSignal, eagerFirstText = false) {
   let source!: ReadableStreamDefaultController<Uint8Array>;
   const cancel = vi.fn();
   const response = new Response(
@@ -25,7 +25,13 @@ function fixture(signal?: AbortSignal) {
       cancel,
     }),
   );
-  const reader = batchLiveChatDeltas(response, signal).body!.getReader();
+  const reader = batchLiveChatDeltas(
+    response,
+    signal,
+    undefined,
+    undefined,
+    eagerFirstText,
+  ).body!.getReader();
   const raw = (text: string) => source.enqueue(new TextEncoder().encode(text));
   const emit = (...events: object[]) =>
     raw(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
@@ -38,6 +44,19 @@ function fixture(signal?: AbortSignal) {
 
 describe("live delta batching", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("delivers the first live text before the batch timer and batches later text", async () => {
+    vi.useFakeTimers();
+    const stream = fixture(undefined, true);
+    stream.emit(delta(""), sequencedDelta("首", 1));
+    expect(await stream.read()).toEqual(delta(""));
+    expect(await stream.read()).toEqual(sequencedDelta("首", 1));
+    stream.emit(sequencedDelta("段", 2), sequencedDelta("文字", 3));
+    const later = stream.read();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await later).toEqual(sequencedDelta("段文字", 3));
+    await stream.reader.cancel();
+  });
 
   it("combines contiguous text and keeps the last sequence", async () => {
     vi.useFakeTimers();
@@ -227,8 +246,27 @@ describe("live delta batching", () => {
 
   it("propagates upstream errors", async () => {
     const stream = fixture();
-    stream.emit(delta("received"));
     stream.source.error(new Error("transport failed"));
     await expect(stream.reader.read()).rejects.toThrow("transport failed");
   });
+
+  it.each([false, true])(
+    "delivers complete received text before a transport failure with backpressure=%s",
+    async (backpressure) => {
+      vi.useFakeTimers();
+      const stream = fixture();
+      const header = { object: "response", id: "r", status: "in_progress" };
+      const failure = new TypeError("connection lost");
+      if (backpressure) stream.emit(header);
+      stream.emit(sequencedDelta("已收", 1), sequencedDelta("到", 2));
+      stream.raw('data: {"text":"未收完整');
+      await vi.advanceTimersByTimeAsync(1);
+      if (backpressure) expect(await stream.read()).toEqual(header);
+      await vi.advanceTimersByTimeAsync(1);
+      stream.source.error(failure);
+      expect(await stream.read()).toEqual(sequencedDelta("已收到", 2));
+      await expect(stream.reader.read()).rejects.toBe(failure);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 });

@@ -1264,6 +1264,10 @@
     "runtimeRestartFailed": "Không thể khởi động lại môi trường"
   },
   "chat": {
+    "replyMissingFromHistory": "Kết nối bị gián đoạn. Phản hồi này chưa có trong lịch sử. Hệ thống sẽ tự động kiểm tra lại.",
+    "replyCheckUnavailable": "Không thể kiểm tra phản hồi này. Hệ thống sẽ kiểm tra lại khi có kết nối.",
+    "checkThisReply": "Kiểm tra lại phản hồi này",
+    "recoveryExhausted": "Đã dừng tự động kết nối lại sau nhiều lần thất bại.",
     "fork": "Tạo nhánh",
     "forkTitle": "Tạo nhánh từ lượt này?",
     "forkDescription": "Cuộc trò chuyện độc lập mới sẽ bao gồm lượt này và tất cả các lượt trước đó.",

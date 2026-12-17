@@ -256,6 +256,110 @@ describe("steering yields queue readiness without cancelling the active run", ()
 });
 
 describe("lightweight chat status polling", () => {
+  it.each([false, true])(
+    "reads history only for outstanding receipts after idle (queued=%s)",
+    async (queued) => {
+      vi.useFakeTimers();
+      try {
+        const head = queued ? sendingHead() : undefined;
+        const paths: string[] = [];
+        let observations = 0;
+        vi.mocked(request).mockImplementation(async (path) => {
+          paths.push(path);
+          const status = ++observations <= 3 ? "running" : "idle";
+          return path.endsWith("/status")
+            ? { status }
+            : {
+                status,
+                messages: head
+                  ? [
+                      {
+                        role: "user",
+                        metadata: {
+                          qwenpaw_client_message_id: head.clientMessageId,
+                        },
+                      },
+                    ]
+                  : [],
+              };
+        });
+        const waiting = waitForChatIdle(
+          key,
+          new AbortController().signal,
+          "agent-a",
+          key,
+        );
+        await vi.advanceTimersByTimeAsync(3000);
+        await expect(waiting).resolves.toBe(true);
+        expect(paths).toEqual([
+          ...Array(4).fill("/chats/chat-a/status"),
+          ...(queued ? ["/chats/chat-a"] : []),
+        ]);
+        expect(
+          useMessageQueueStore
+            .getState()
+            .getQueue(key)
+            .map((item) => item.text),
+        ).toEqual(queued ? ["second"] : []);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("does not release a sender for unknown state or a run that restarted during receipt lookup", async () => {
+    sendingHead();
+    const controller = new AbortController();
+    vi.mocked(request)
+      .mockResolvedValueOnce({ status: "idle" })
+      .mockResolvedValueOnce({ status: "running", messages: [] })
+      .mockResolvedValueOnce({ status: "unknown" });
+    vi.useFakeTimers();
+    try {
+      const waiting = waitForChatIdle(key, controller.signal, "agent-a", key);
+      const outcome = waiting.catch((error: Error) => error);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await outcome).toMatchObject({
+        message: "Unable to confirm chat status",
+      });
+      expect(vi.mocked(request).mock.calls.map(([path]) => path)).toEqual([
+        "/chats/chat-a/status",
+        "/chats/chat-a",
+        "/chats/chat-a/status",
+      ]);
+      expect(useMessageQueueStore.getState().getQueue(key)[0].status).toBe(
+        "sending",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checks receipts still on disk before the queue is hydrated", async () => {
+    const head = sendingHead();
+    useMessageQueueStore.setState({ queues: {} });
+    vi.mocked(request)
+      .mockResolvedValueOnce({ status: "idle" })
+      .mockResolvedValueOnce({
+        status: "idle",
+        messages: [
+          {
+            role: "user",
+            metadata: { qwenpaw_client_message_id: head.clientMessageId },
+          },
+        ],
+      });
+    await expect(
+      waitForChatIdle(key, new AbortController().signal, "agent-a"),
+    ).resolves.toBe(true);
+    expect(
+      useMessageQueueStore
+        .getState()
+        .getQueue(key)
+        .map((item) => item.text),
+    ).toEqual(["second"]);
+  });
+
   it("returns on idle without loading conversation history", async () => {
     const controller = new AbortController();
     vi.mocked(request).mockResolvedValue({ status: "idle" });

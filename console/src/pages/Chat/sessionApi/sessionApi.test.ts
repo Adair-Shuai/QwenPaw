@@ -10,6 +10,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 vi.mock("@agentscope-ai/chat", () => ({}));
 
 import sessionApi, { __test__ as T } from "./index";
+import {
+  captureLiveTurn,
+  captureResumedTurn,
+  hasPendingLiveTurn,
+  reconcileHistorySnapshot,
+  preserveLiveBubbleIds,
+  historyPagingId,
+} from "../chatHistoryRefresh";
+import { projectTurnTimeline } from "../steerTimeline";
 import api, { type ChatHistory, type ChatSpec } from "../../../api";
 import { chatApi } from "../../../api/modules/chat";
 import { createSdkSessionAdapter } from "../sdkSessionAdapter";
@@ -75,6 +84,20 @@ describe("running session discovery", () => {
       "runtime-new-account",
     );
     expect(sessionApi.getBackendSessionId("old-account")).toBe("old-account");
+  });
+
+  it("preserves a single SDK alias when another chat shares its runtime ID", async () => {
+    const first = createdChat("a");
+    const second = { ...createdChat("b"), session_id: first.session_id };
+    vi.spyOn(api, "listChats")
+      .mockResolvedValueOnce([first])
+      .mockResolvedValue([second, first]);
+    sessionApi.preferredChatId = first.session_id;
+    await sessionApi.getSessionList();
+    const rows = await sessionApi.getSessionList();
+    expect(rows.map((row) => row.id)).toEqual([first.session_id, "b"]);
+    expect((rows[0] as ExtendedSession).realId).toBe("a");
+    expect(await sessionApi.getSessionList()).toBe(rows);
   });
 
   it("drops a pending list when clearing storage removes the account token", async () => {
@@ -193,6 +216,59 @@ describe("createSession owner-epoch singleflight", () => {
     expect(useTurnUsageStore.getState().snapshot).toEqual(live);
     sessionApi.setVisibleSession(null);
     expect(useTurnUsageStore.getState().activeTurn).toBeNull();
+  });
+
+  it("starts only listed owner history before SDK adoption and reuses the same read", async () => {
+    const chat = createdChat("listed-chat");
+    vi.spyOn(api, "listChats").mockResolvedValue([chat]);
+    await sessionApi.getSessionList();
+    const read = deferred<ChatHistory>();
+    const early = vi.spyOn(chatApi, "getChat").mockReturnValue(read.promise);
+    const regular = vi.spyOn(api, "getChat");
+    const signal = new AbortController().signal;
+    sessionApi.prefetchListedHistory(chat.id, "B", signal);
+    sessionApi.prefetchListedHistory(chat.session_id, "A", signal);
+    sessionApi.prefetchListedHistory("unknown", "A", signal);
+    expect(early).not.toHaveBeenCalled();
+    sessionApi.prefetchListedHistory(chat.id, "A", signal);
+    expect(early).toHaveBeenCalledWith(
+      chat.id,
+      expect.objectContaining({
+        agentId: "A",
+        include_app_owned: false,
+      }),
+    );
+    const session = sessionApi.getSession(chat.id);
+    read.resolve({
+      messages: [msg({ id: "recent" })],
+      status: "idle",
+    } as ChatHistory);
+    expect((await session)?.messages.length).toBeGreaterThan(0);
+    expect(regular).not.toHaveBeenCalled();
+    sessionApi.prefetchListedHistory(chat.id, "A", signal);
+    expect(early).toHaveBeenCalledOnce();
+  });
+
+  it("discards a cancelled expert click even if the abandoned request completes", async () => {
+    const chat = createdChat("cancelled-chat");
+    vi.spyOn(api, "listChats").mockResolvedValue([chat]);
+    await sessionApi.getSessionList();
+    const read = deferred<ChatHistory>();
+    const early = vi.spyOn(chatApi, "getChat").mockReturnValue(read.promise);
+    const regular = vi.spyOn(api, "getChat").mockResolvedValue({
+      messages: [],
+      status: "idle",
+    } as ChatHistory);
+    const controller = new AbortController();
+    sessionApi.prefetchListedHistory(chat.id, "A", controller.signal);
+    controller.abort();
+    expect(early.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    read.resolve({
+      messages: [msg({ id: "late" })],
+      status: "idle",
+    } as ChatHistory);
+    expect((await sessionApi.getSession(chat.id))?.messages).toEqual([]);
+    expect(regular).toHaveBeenCalledOnce();
   });
 
   it("reuses cold-route history instead of requesting the Chat twice", async () => {
@@ -1076,6 +1152,120 @@ describe("durable transcript pagination", () => {
     );
   });
 
+  it("rejects a late older page after the reader has jumped to another anchor", async () => {
+    const chatId = "33333333-3333-4333-8333-333333333333";
+    vi.spyOn(api, "getChat").mockResolvedValue({
+      messages: [msg({ id: "latest" })],
+      status: "idle",
+      history: { has_more: true, next_before: "latest-cursor" },
+    });
+    const old = deferred<Awaited<ReturnType<typeof api.getChatMessages>>>();
+    const getMessages = vi
+      .spyOn(api, "getChatMessages")
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({
+        messages: [msg({ id: "selected" })],
+        has_more: true,
+        next_before: "selected-cursor",
+      })
+      .mockResolvedValueOnce({
+        messages: [msg({ id: "preceding" })],
+        has_more: false,
+      });
+    await sessionApi.getSession(chatId);
+    const pending = sessionApi.loadOlderHistory(chatId);
+    await sessionApi.loadHistoryAtAnchor(chatId, "selected-anchor", "selected");
+    old.resolve({ messages: [msg({ id: "stale" })], has_more: false });
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    const page = await sessionApi.loadOlderHistory(chatId);
+    expect(getMessages).toHaveBeenLastCalledWith(
+      chatId,
+      expect.objectContaining({ before: "selected-cursor" }),
+    );
+    expect(page.messages.map((item) => item.id)).toEqual([
+      "preceding",
+      "selected",
+    ]);
+    expect(
+      sessionApi.showLatestHistory(chatId)?.map((item) => item.id),
+    ).toEqual(["latest"]);
+  });
+
+  it("keeps the last selected anchor when anchor reads return out of order", async () => {
+    const chatId = "33333333-3333-4333-8333-333333333333";
+    vi.spyOn(api, "getChat").mockResolvedValue({
+      messages: [msg({ id: "latest" })],
+      status: "idle",
+      history: { has_more: true, next_before: "start" },
+    });
+    await sessionApi.getSession(chatId);
+    const old = deferred<Awaited<ReturnType<typeof api.getChatMessages>>>();
+    const getMessages = vi
+      .spyOn(api, "getChatMessages")
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({
+        messages: [msg({ id: "selected" })],
+        has_more: true,
+        next_before: "selected-before",
+      })
+      .mockResolvedValueOnce({
+        messages: [msg({ id: "preceding" })],
+        has_more: false,
+      });
+    const pending = sessionApi.loadHistoryAtAnchor(chatId, "old", "obsolete");
+    await sessionApi.loadHistoryAtAnchor(chatId, "new", "selected");
+    old.resolve({ messages: [msg({ id: "obsolete" })], has_more: false });
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(
+      (await sessionApi.loadOlderHistory(chatId)).messages.map(
+        (item) => item.id,
+      ),
+    ).toEqual(["preceding", "selected"]);
+    expect(getMessages).toHaveBeenLastCalledWith(
+      chatId,
+      expect.objectContaining({ before: "selected-before" }),
+    );
+  });
+
+  it("shares only the same history cursor and keeps the newer request when the old one finishes", async () => {
+    const chatId = "33333333-3333-4333-8333-333333333333";
+    vi.spyOn(api, "getChat").mockResolvedValue({
+      messages: [msg({ id: "latest" })],
+      status: "idle",
+      history: { has_more: true, next_before: "start" },
+    });
+    await sessionApi.getSession(chatId);
+    const old = deferred<Awaited<ReturnType<typeof api.getChatMessages>>>();
+    const next = deferred<Awaited<ReturnType<typeof api.getChatMessages>>>();
+    const getMessages = vi
+      .spyOn(api, "getChatMessages")
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(next.promise);
+    const pending = sessionApi.loadOlderHistory(
+      chatId,
+      undefined,
+      false,
+      "first",
+    );
+    const second = () =>
+      sessionApi.loadOlderHistory(chatId, undefined, false, "second");
+    const newer = second();
+    expect(getMessages).toHaveBeenCalledTimes(2);
+    expect(getMessages).toHaveBeenLastCalledWith(
+      chatId,
+      expect.objectContaining({ before_message_id: "second" }),
+    );
+    old.resolve({ messages: [msg({ id: "stale" })], has_more: false });
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    const same = second();
+    next.resolve({ messages: [msg({ id: "right-page" })], has_more: false });
+    expect((await newer).messages.map((item) => item.id)).toEqual([
+      "right-page",
+    ]);
+    expect(await same).toEqual(await newer);
+    expect(getMessages).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps only adjacent pages in the SDK history window", async () => {
     const chatId = "55555555-5555-4555-8555-555555555555";
     vi.spyOn(api, "getChat").mockResolvedValue({
@@ -1772,6 +1962,7 @@ describe("buildUserCard", () => {
       }) as never,
     );
     expect(card.id).toBe("fixed-id");
+    expect(card.cards?.[0].data.input[0].id).toBeUndefined();
     expect(card.role).toBe("user");
     expect(card.cards![0].code).toBe("AgentScopeRuntimeRequestCard");
     expect(card.cards![0].data.created_at).toBeGreaterThan(0);
@@ -1787,6 +1978,47 @@ describe("buildUserCard", () => {
 });
 
 describe("history bubble identity", () => {
+  it("renders one running reply after multipart transcript input and keeps adjacent turns distinct", () => {
+    const part = (id: string, turn: string, ordinal: number, role = "user") =>
+      msg({
+        id,
+        role,
+        metadata: {
+          original_id: "legacy-shared",
+          qwenpaw_turn_state: { status: "running" },
+          qwenpaw_transcript_position: {
+            turn_id: turn,
+            turn_seq: turn === "first" ? 1 : 2,
+            ordinal,
+          },
+        },
+      });
+    const history = T.convertMessages(
+      [
+        part("text", "first", 0),
+        part("image", "first", 1),
+        part("other", "second", 0),
+        part("steps", "second", 1, "assistant"),
+      ],
+      true,
+    );
+    expect(history.map(({ id }) => id)).toEqual([
+      "text",
+      "image",
+      "history-turn:first",
+      "other",
+      "history-turn:second",
+    ]);
+    const active = {
+      id: "history-turn:first",
+      role: "assistant" as const,
+      msgStatus: "generating" as const,
+      cards: [],
+    };
+    expect(T.mergeHistoryMessages(history, [active])[2].cards).toEqual(
+      history[2].cards,
+    );
+  });
   it("uses the stored message id as the boundary for migrated history", () => {
     const migratedUser = (id: string, ordinal: number) =>
       msg({
@@ -1809,6 +2041,9 @@ describe("history bubble identity", () => {
       "stored-user-1",
       "stored-user-2",
     ]);
+    expect(
+      messages.map((bubble) => bubble.cards?.[0].data.input[0].id),
+    ).toEqual(["stored-user-1", "stored-user-2"]);
     expect(T.mergeHistoryMessages(messages, nextPage)).toHaveLength(2);
   });
 
@@ -1952,8 +2187,12 @@ describe("resolveRealId", () => {
 });
 
 describe("normalizeOutputMessageContent", () => {
-  it("passes strings through", () => {
-    expect(T.normalizeOutputMessageContent("x")).toBe("x");
+  it("renders legacy plain assistant text as an SDK message and text part", () => {
+    const [reply] = T.convertMessages([{ role: "assistant", content: "x" }]);
+    expect(reply.cards?.[0].data.output[0]).toMatchObject({
+      type: "message",
+      content: [{ type: "text", text: "x" }],
+    });
   });
 
   it("normalizes primitive content for the response-card SDK", () => {
@@ -2363,3 +2602,201 @@ it.each(["running", "canceled", "failed", "completed"])(
     ).toEqual(["steer-2", "steer-3"]);
   },
 );
+
+describe("issue 9071 phase2: handoff identity regression", () => {
+  const raw = (id: string, role: string, turn = 1, extra = {}) => ({
+    id,
+    role,
+    content: [{ type: "text", text: "same text" }],
+    metadata: {
+      qwenpaw_transcript_position: {
+        turn_id: `client:r${turn}`,
+        turn_seq: turn,
+        ordinal: role === "user" ? 0 : 1,
+      },
+      qwenpaw_client_message_id: `r${turn}`,
+      ...extra,
+    },
+  });
+  const livePair = () => {
+    const pair = T.convertMessages([raw("u1", "user"), raw("a1", "assistant")]);
+    pair[0].id = "local-user";
+    pair[1].id = "local-reply";
+    return pair.map((m) => ({ ...m, history: false }));
+  };
+
+  it("keeps four bubbles without alignment; aligned live reply acquires history ownership", () => {
+    const live = livePair();
+    const saved = T.convertMessages(
+      [raw("u1", "user"), raw("a1", "assistant")],
+      true,
+    );
+    expect(T.mergeHistoryMessages(saved, live)).toHaveLength(4);
+    const aligned = preserveLiveBubbleIds(live, saved);
+    const merged = T.mergeHistoryMessages(aligned, live);
+    expect(merged).toHaveLength(2);
+    expect(merged[1]).toMatchObject({ id: "local-reply", history: true });
+    expect(
+      merged.filter((m) => !(m as { history?: boolean }).history),
+    ).not.toContainEqual(expect.objectContaining({ id: "local-reply" }));
+    expect(historyPagingId(aligned[0])).toBe("u1");
+    live[1].cards![0].data.status = "in_progress";
+    live[1].msgStatus = "generating";
+    captureResumedTurn(live, {});
+    const reconciled = reconcileHistorySnapshot(live, saved);
+    expect(reconciled).toHaveLength(2);
+    expect(reconciled[1]).toBe(live[1]);
+    expect(historyPagingId(reconciled[0])).toBe("u1");
+  });
+
+  it("projects one steer leaf twice under distinct response parents in assistant-only overlap", () => {
+    const steer = raw("steer-1", "user", 1, {
+      input_kind: "steer",
+      client_message_id: "s1",
+      qwenpaw_transcript_position: {
+        turn_id: "client:r1",
+        turn_seq: 1,
+        ordinal: 2,
+      },
+    });
+    const saved = T.convertMessages([raw("a1", "assistant"), steer], true);
+    const live = [{ ...saved[0], id: "local-reply", history: false }];
+    const aligned = preserveLiveBubbleIds(live, saved);
+    expect(aligned[0].id).toBe("local-reply");
+    const merged = T.mergeHistoryMessages(saved, live);
+    const receipt = {
+      turn_id: "client:r1",
+      client_message_id: "s1",
+      user_message_id: "steer-1",
+      content: [],
+      append_seq: 1,
+      revision: 2,
+      status: "applied",
+    };
+    const leaves = merged.flatMap((m) =>
+      projectTurnTimeline(m.cards![0].data.output, [receipt], "client:r1")
+        .filter((r) => r.kind === "user")
+        .map((r) => ({ parent: m.id, id: r.messageId })),
+    );
+    expect(leaves).toHaveLength(2); // Negative control: the old union duplicates parents.
+    live[0].cards![0].data.status = "in_progress";
+    live[0].msgStatus = "generating";
+    captureResumedTurn(live, {});
+    const reconciled = reconcileHistorySnapshot(live, saved);
+    expect(reconciled).toHaveLength(1);
+    expect(reconciled[0]).toBe(live[0]);
+    expect(
+      projectTurnTimeline(
+        reconciled[0].cards![0].data.output,
+        [receipt],
+        "client:r1",
+      ).filter((row) => row.kind === "user"),
+    ).toHaveLength(1);
+  });
+
+  it("keeps empty failed response beside its user in a complete snapshot", () => {
+    const saved = T.convertMessages(
+      [
+        raw("u1", "user", 1, { qwenpaw_turn_state: { status: "failed" } }),
+        raw("u2", "user", 2),
+        raw("a2", "assistant", 2),
+      ],
+      true,
+    );
+    expect(saved.map((m) => m.id)).toEqual([
+      "u1",
+      "history-turn:client:r1",
+      "u2",
+      "history-turn:client:r2",
+    ]);
+    expect(saved[1].cards![0].data.output).toEqual([]);
+    // A generic carry-over append would move the failed card after turn 2.
+    const pendingFailure = { ...saved[1], id: "local-failed", history: false };
+    const carried = T.mergeHistoryMessages(
+      saved.filter((_, i) => i !== 1),
+      [pendingFailure],
+    );
+    expect(carried.map((m) => m.id)).toEqual([
+      "u1",
+      "u2",
+      "history-turn:client:r2",
+      "local-failed",
+    ]);
+  });
+
+  it("full legacy snapshots replace cleanly but repeated fragment-style merge accumulates wire IDs", () => {
+    const snapshot = (version: number) =>
+      T.convertMessages(
+        [
+          {
+            id: `wire-u${version}`,
+            role: "user",
+            content: "same text",
+            metadata: { original_id: "old-user" },
+          },
+          {
+            id: `wire-a${version}`,
+            role: "assistant",
+            content: "same text",
+            metadata: { original_id: "old-reply" },
+          },
+        ],
+        true,
+      );
+    const first = snapshot(1),
+      second = snapshot(2),
+      third = snapshot(3);
+    expect(first.map((m) => m.id)).toEqual(second.map((m) => m.id));
+    expect(third[1].cards![0].data.output).toHaveLength(1);
+    const combined = T.mergeHistoryMessages(
+      T.mergeHistoryMessages(first, second),
+      third,
+    );
+    expect(combined[1].cards![0].data.output).toHaveLength(3);
+    const replaced = reconcileHistorySnapshot(
+      reconcileHistorySnapshot(first, second),
+      third,
+    );
+    expect(replaced[1].cards![0].data.output).toHaveLength(1);
+  });
+
+  it("latest complete snapshot is bounded while retaining all local terminal turns is not", () => {
+    const all = Array.from({ length: 12 }, (_, n) =>
+      T.convertMessages([
+        raw(`u${n + 1}`, "user", n + 1),
+        raw(`a${n + 1}`, "assistant", n + 1),
+      ]),
+    ).flat();
+    const latest = all.slice(-10);
+    expect(latest).toHaveLength(10);
+    expect(T.mergeHistoryMessages(latest, all)).toHaveLength(24);
+    expect(reconcileHistorySnapshot(all, latest)).toHaveLength(10);
+    let previous: typeof all = [];
+    for (let n = 1; n <= 100; n += 1) {
+      const pair = T.convertMessages([
+        raw(`u${n}`, "user", n),
+        raw(`a${n}`, "assistant", n),
+      ]);
+      const cards = pair[1].cards;
+      pair[1].cards = [];
+      pair[1].msgStatus = "generating";
+      captureLiveTurn(pair, pair[0].cards![0].data.input[0], `r${n}`, {});
+      pair[1].cards = cards;
+      pair[1].msgStatus = "finished";
+      previous.push(...pair);
+      const snapshot = T.convertMessages(
+        Array.from({ length: Math.min(n, 5) }, (_, i) => {
+          const turn = n - Math.min(n, 5) + i + 1;
+          return [
+            raw(`u${turn}`, "user", turn),
+            raw(`a${turn}`, "assistant", turn),
+          ];
+        }).flat(),
+        true,
+      );
+      previous = reconcileHistorySnapshot(previous, snapshot);
+      expect(hasPendingLiveTurn(previous)).toBe(false);
+      expect(previous).toHaveLength(Math.min(n, 5) * 2);
+    }
+  });
+});

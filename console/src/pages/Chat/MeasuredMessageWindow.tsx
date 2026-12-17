@@ -11,6 +11,9 @@ import { MessageWindowStateContext } from "./messageWindowState";
 
 export const MESSAGE_WINDOW_LIMIT = 32;
 export const RESPONSE_WINDOW_LIMIT = 128;
+// History opens at the newest turn. Start with one typical screen, then
+// expand from the measured viewport. Tool steps and tables keep their limits.
+const HISTORY_INITIAL_ROWS = 10;
 const SCROLLER =
   '[data-history-message-window="true"], [class*="chat-anywhere-message-list-bubble-scroll"]';
 const windows = new WeakMap<HTMLElement, MeasuredMessageWindow>();
@@ -54,12 +57,30 @@ export class MeasuredMessageWindow extends Component<
   private root: HTMLElement | null = null;
   private scroll: HTMLElement | null = null;
   private observer?: ResizeObserver;
+  private viewportObserver?: ResizeObserver;
   private heights = new Map<string, number>();
   private offsets: number[] = [];
   private start = 0;
   private end = 0;
   private frame = 0;
   private mounted = false;
+
+  private get minimum() {
+    return this.props.initialEnd ? HISTORY_INITIAL_ROWS : MESSAGE_WINDOW_LIMIT;
+  }
+
+  private updateOffsets() {
+    const { ids, gap = 0, estimate = 240 } = this.props;
+    const offsets = [0];
+    ids.forEach((id, i) =>
+      offsets.push(
+        offsets[i] +
+          (this.heights.get(id) ?? estimate) +
+          (i + 1 < ids.length ? gap : 0),
+      ),
+    );
+    this.offsets = offsets;
+  }
 
   private rows() {
     return Array.from(this.root?.children ?? []).filter(
@@ -98,7 +119,7 @@ export class MeasuredMessageWindow extends Component<
   }
 
   private measure = () => {
-    if (!this.mounted) return;
+    if (!this.mounted) return false;
     let changed = false;
     for (const row of this.rows()) {
       const height =
@@ -114,19 +135,23 @@ export class MeasuredMessageWindow extends Component<
         changed = true;
       }
     }
-    if (changed) {
-      // The update lifecycle restores its pre-commit anchor before it notifies
-      // the parent. A second restore here would overwrite the parent's jump.
-      this.forceUpdate(this.onScroll);
-    }
+    if (!changed) return false;
+    // Mounted rows already occupy their real height. Neither spacer includes
+    // them, so re-render only when the visible range actually changes.
+    this.updateOffsets();
+    this.onScroll();
+    this.notifyRendered();
+    return true;
   };
 
+  private notifyRendered() {
+    this.root?.dispatchEvent(
+      new Event("chat-message-window-rendered", { bubbles: true }),
+    );
+  }
+
   private updateRange = () => {
-    if (
-      !this.root ||
-      !this.scroll ||
-      this.props.ids.length <= MESSAGE_WINDOW_LIMIT
-    )
+    if (!this.root || !this.scroll || this.props.ids.length <= this.minimum)
       return;
     const viewport = this.scroll.getBoundingClientRect();
     const bounds = this.root.getBoundingClientRect();
@@ -143,10 +168,7 @@ export class MeasuredMessageWindow extends Component<
       if (this.offsets[middle + 1] <= relativeTop) low = middle + 1;
       else high = middle;
     }
-    const start = Math.min(
-      Math.max(0, low - 8),
-      Math.max(0, this.props.ids.length - MESSAGE_WINDOW_LIMIT),
-    );
+    const overscan = this.props.initialEnd ? 4 : 8;
     const relativeBottom = relativeTop + this.scroll.clientHeight;
     let visibleEnd = low;
     while (
@@ -157,12 +179,17 @@ export class MeasuredMessageWindow extends Component<
     }
     const count = Math.min(
       this.props.maxItems ?? MESSAGE_WINDOW_LIMIT,
-      Math.max(MESSAGE_WINDOW_LIMIT, visibleEnd + 8 - start),
+      Math.max(
+        this.minimum,
+        Math.min(this.props.ids.length, visibleEnd + overscan) -
+          Math.max(0, low - overscan),
+      ),
     );
-    if (
-      start !== this.start ||
-      count !== (this.state.count ?? MESSAGE_WINDOW_LIMIT)
-    )
+    const start = Math.min(
+      Math.max(0, low - overscan),
+      Math.max(0, this.props.ids.length - count),
+    );
+    if (start !== this.start || count !== (this.state.count ?? this.minimum))
       this.setState({ first: this.props.ids[start], count });
   };
 
@@ -179,9 +206,12 @@ export class MeasuredMessageWindow extends Component<
     if (typeof ResizeObserver !== "undefined") {
       this.observer = new ResizeObserver(this.measure);
       this.observe();
+      if (this.props.initialEnd && this.scroll) {
+        this.viewportObserver = new ResizeObserver(this.onScroll);
+        this.viewportObserver.observe(this.scroll);
+      }
     }
-    this.measure();
-    this.onScroll();
+    if (!this.measure()) this.onScroll();
   }
 
   private observe() {
@@ -196,11 +226,9 @@ export class MeasuredMessageWindow extends Component<
   componentDidUpdate(_previous: Props, _state: unknown, anchor: Anchor | null) {
     this.restore(anchor);
     this.observe();
-    this.measure();
+    if (this.measure()) return;
     if (_previous.ids !== this.props.ids) this.onScroll();
-    this.root?.dispatchEvent(
-      new Event("chat-message-window-rendered", { bubbles: true }),
-    );
+    this.notifyRendered();
   }
 
   componentWillUnmount() {
@@ -208,6 +236,7 @@ export class MeasuredMessageWindow extends Component<
     cancelAnimationFrame(this.frame);
     this.scroll?.removeEventListener("scroll", this.onScroll);
     this.observer?.disconnect();
+    this.viewportObserver?.disconnect();
     if (this.root) windows.delete(this.root);
   }
 
@@ -216,7 +245,7 @@ export class MeasuredMessageWindow extends Component<
     if (index < 0) return false;
     const start = Math.max(
       0,
-      Math.min(index - 4, this.props.ids.length - MESSAGE_WINDOW_LIMIT),
+      Math.min(index - 4, this.props.ids.length - this.minimum),
     );
     this.setState({ first: this.props.ids[start] }, ready);
     return true;
@@ -228,32 +257,19 @@ export class MeasuredMessageWindow extends Component<
       if (saved) this.heights = saved;
       else this.context.heights.set(this.props.cacheKey, this.heights);
     }
-    const { ids, gap = 0, estimate = 240 } = this.props;
+    const { ids, gap = 0 } = this.props;
+    const count = this.state.count ?? this.minimum;
     const previousFirst = this.state.first;
     const index = previousFirst ? ids.indexOf(previousFirst) : -1;
     this.start = Math.max(
       0,
       Math.min(
-        ids.length - MESSAGE_WINDOW_LIMIT,
-        index >= 0
-          ? index
-          : this.props.initialEnd
-          ? ids.length - MESSAGE_WINDOW_LIMIT
-          : 0,
+        ids.length - count,
+        index >= 0 ? index : this.props.initialEnd ? ids.length - count : 0,
       ),
     );
-    this.end = Math.min(
-      ids.length,
-      this.start + (this.state.count ?? MESSAGE_WINDOW_LIMIT),
-    );
-    this.offsets = [0];
-    ids.forEach((id, index) =>
-      this.offsets.push(
-        this.offsets[this.offsets.length - 1] +
-          (this.heights.get(id) ?? estimate) +
-          (index + 1 < ids.length ? gap : 0),
-      ),
-    );
+    this.end = Math.min(ids.length, this.start + count);
+    this.updateOffsets();
     const spacer = (height: number, key: string) =>
       this.props.tableColumns ? (
         <tr key={key} aria-hidden="true">

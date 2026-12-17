@@ -227,24 +227,29 @@ export const useAgentStore = create<AgentStore>()(
         // in memory before the first message is sent and should not be
         // restored on agent switch.
         if (isLocalTimestamp(chatId)) {
-          set((state) => {
-            const remainingChatIds = { ...state.lastChatIdByAgent };
-            delete remainingChatIds[agentId];
-            return { lastChatIdByAgent: remainingChatIds };
-          });
+          get().removeLastChatId(agentId);
           return;
         }
+        if (get().lastChatIdByAgent[agentId] === chatId) return;
         set((state) => ({
           lastChatIdByAgent: { ...state.lastChatIdByAgent, [agentId]: chatId },
         }));
       },
 
-      removeLastChatId: (agentId) =>
+      removeLastChatId: (agentId) => {
+        if (
+          !Object.prototype.hasOwnProperty.call(
+            get().lastChatIdByAgent,
+            agentId,
+          )
+        )
+          return;
         set((state) => {
           const remainingChatIds = { ...state.lastChatIdByAgent };
           delete remainingChatIds[agentId];
           return { lastChatIdByAgent: remainingChatIds };
-        }),
+        });
+      },
 
       getLastChatId: (agentId) => get().lastChatIdByAgent[agentId],
     }),
@@ -270,15 +275,25 @@ export const useAgentStore = create<AgentStore>()(
           }
         },
         setItem: (name, value) => {
+          let serialized: string;
+          try {
+            serialized = JSON.stringify(value);
+          } catch (error) {
+            console.error(
+              `Failed to serialize agent storage "${name}":`,
+              error,
+            );
+            return;
+          }
           try {
             // Per-tab state (includes selectedAgent)
-            sessionStorage.setItem(name, JSON.stringify(value));
+            sessionStorage.setItem(name, serialized);
           } catch {
             /* ignore */
           }
           try {
             // Shared state (agents list, lastChatIdByAgent)
-            localStorage.setItem(name, JSON.stringify(value));
+            localStorage.setItem(name, serialized);
           } catch (error) {
             console.error(`Failed to save agent storage "${name}":`, error);
           }

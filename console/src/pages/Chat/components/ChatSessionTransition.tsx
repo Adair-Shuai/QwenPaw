@@ -25,6 +25,8 @@ type Props = {
   submitting?: boolean;
   error?: unknown;
   onRetry?: () => void;
+  approvalHost?: HTMLDivElement;
+  approvalAnchor?: HTMLDivElement | null;
   children: ReactNode;
 };
 
@@ -34,7 +36,7 @@ export function ComposerSubmissionStatus() {
   const submitting = useContext(SubmittingContext);
   const { t } = useTranslation();
   return submitting ? (
-    <span className={styles.composerStatus} role="status">
+    <span className={styles.composerStatus} role="status" data-chat-submitting>
       {t("chat.steer.submitting")}
     </span>
   ) : null;
@@ -69,10 +71,25 @@ export function ChatSessionTransition(props: Props) {
   useLayoutEffect(() => {
     if (surface.current) surface.current.inert = !ready;
   }, [ready]);
+  // History can lag behind a verified route. Move the same portal host so a
+  // pending decision, its lock and the queue position survive SDK hydration.
+  const loadingApprovals = useRef<HTMLDivElement>(null);
+  const { approvalHost, approvalAnchor } = props;
+  useLayoutEffect(() => {
+    const target =
+      ready && approvalAnchor ? approvalAnchor : loadingApprovals.current;
+    if (!target || !approvalHost) return;
+    const focused = document.activeElement;
+    target.appendChild(approvalHost);
+    if (focused instanceof HTMLElement && approvalHost.contains(focused))
+      focused.focus({ preventScroll: true });
+  }, [ready, approvalHost, approvalAnchor]);
+  useLayoutEffect(() => () => approvalHost?.remove(), [approvalHost]);
   return (
-    <div className={styles.container} aria-busy={!ready && !failed}>
+    <div className={styles.container}>
       <div
         ref={surface}
+        aria-busy={!ready && !failed}
         className={`${styles.surface} ${unavailable ? styles.unavailable : ""}`}
         aria-hidden={unavailable || undefined}
       >
@@ -80,6 +97,15 @@ export function ChatSessionTransition(props: Props) {
           {props.children}
         </SubmittingContext.Provider>
       </div>
+      {approvalHost && (
+        <div
+          ref={loadingApprovals}
+          className={styles.loadingApprovals}
+          hidden={
+            !!intent || props.pending || !!props.error || !props.sessionId
+          }
+        />
+      )}
       {unavailable ? (
         <div className={styles.notFound} role="alert">
           <ChatRouteNotFoundState onNewChat={handleNewChat} onRetry={props.onRetry} />

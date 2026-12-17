@@ -4973,6 +4973,10 @@
     "system": "System"
   },
   "chat": {
+    "replyMissingFromHistory": "The stream ended early. This reply is not in the saved history yet. Checking again automatically.",
+    "replyCheckUnavailable": "This reply could not be checked. Checks will resume when the connection is available.",
+    "checkThisReply": "Check this reply again",
+    "recoveryExhausted": "Automatic reconnection stopped after repeated failures.",
     "webSearchSources": "Search sources",
     "assignAgent": "Assign Agent",
     "sessionSettings": {

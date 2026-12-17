@@ -25,7 +25,10 @@ import {
   extractLatestSnapshotFromCards,
   type TurnUsageSnapshot,
 } from "../turnUsage";
-import { takeChatHistoryPrefetch } from "../chatRoutePrefetch";
+import {
+  prefetchChatHistory,
+  takeChatHistoryPrefetch,
+} from "../chatRoutePrefetch";
 import {
   getApiToken,
   getApiUrl,
@@ -433,7 +436,7 @@ const extractTextFromContent = (content: unknown): string => {
 };
 
 function normalizeOutputMessageContent(content: unknown): unknown {
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return [{ type: "text", text: content }];
   if (!Array.isArray(content)) {
     if (content && typeof content === "object") {
       const item = content as Record<string, unknown>;
@@ -467,6 +470,7 @@ function normalizeOutputMessageContent(content: unknown): unknown {
  */
 const toOutputMessage = (msg: Message): OutputMessage => ({
   ...msg,
+  type: msg.type ?? "message",
   role:
     msg.type === TYPE_PLUGIN_CALL_OUTPUT && msg.role === "system"
       ? ROLE_TOOL
@@ -602,6 +606,7 @@ function buildUserCard(
             : {}),
           input: [
             {
+              ...(getTranscriptPosition(msg) && msg.id ? { id: msg.id } : {}),
               role: "user",
               type: "message",
               content: contentParts,
@@ -760,6 +765,7 @@ const convertMessages = (
     : messages;
   const result: IAgentScopeRuntimeWebUIMessage[] = [];
   const userParts = new Map<string, number>();
+  let continuedState: ReturnType<typeof getTurnState>;
   const len = sourceMessages.length;
   let i = 0;
 
@@ -792,7 +798,8 @@ const convertMessages = (
         if (part > 1) userId = `${userId}-part-${part}`;
       }
       userTimestamp = parseTimestamp(user);
-      terminal = getTurnState(user);
+      terminal = getTurnState(user) ?? continuedState;
+      continuedState = undefined;
       turnId = getTranscriptPosition(user)?.turn_id;
     }
     const startIdx = i;
@@ -824,6 +831,25 @@ const convertMessages = (
       i++;
     }
     if (user) result.push(buildUserCard(user, supplements, userId));
+    // A saved multimodal request may occupy several consecutive user rows.
+    // Its turn state belongs to the single reply following the final part.
+    const next = sourceMessages[i];
+    if (user && !outputMsgs.length && next?.role === ROLE_USER) {
+      const nextTurn = getTranscriptPosition(next)?.turn_id;
+      const original = (user.metadata as Record<string, unknown>)?.original_id;
+      const userTurn = getTranscriptPosition(user)?.turn_id;
+      const sameRequest =
+        userTurn && nextTurn
+          ? userTurn === nextTurn
+          : typeof original === "string" &&
+            original.length > 0 &&
+            original ===
+              (next.metadata as Record<string, unknown>)?.original_id;
+      if (sameRequest) {
+        continuedState = terminal;
+        continue;
+      }
+    }
     if (
       outputMsgs.length ||
       terminal?.status === "failed" ||
@@ -942,6 +968,9 @@ const mergeResponseMessages = (
 ): IAgentScopeRuntimeWebUIMessage => {
   const olderData = responseCardData(older);
   const newerData = responseCardData(newer);
+  if (olderData && !newer.cards?.length && newer.msgStatus === "generating") {
+    return { ...newer, cards: older.cards };
+  }
   if (!olderData || !newerData) return newer;
   const output = new Map<string, OutputMessage>();
   for (const message of [
@@ -1029,7 +1058,10 @@ const mergeResponseMessages = (
         : status === "canceled"
         ? "interrupted"
         : "finished",
-    history: olderHistory || newerHistory,
+    history:
+      newer.msgStatus === "generating"
+        ? newerHistory
+        : olderHistory || newerHistory,
   } as IAgentScopeRuntimeWebUIMessage & { history?: boolean };
 };
 
@@ -1306,8 +1338,18 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
   /** Coalesce repeated top-scroll events while one page is in flight. */
   private historyPageRequests = new Map<
     string,
-    Promise<{ messages: IAgentScopeRuntimeWebUIMessage[]; noMore: boolean }>
+    {
+      boundary: string;
+      accumulate: boolean;
+      signal?: AbortSignal;
+      promise: Promise<{
+        messages: IAgentScopeRuntimeWebUIMessage[];
+        noMore: boolean;
+      }>;
+    }
   >();
+  /** Only the most recently selected anchor may replace the reader's window. */
+  private historyAnchorRequests = new Map<string, symbol>();
 
   /** Loaded transcript pages, newest first. Only adjacent pages are exposed
    *  to the SDK so durable history can grow without growing the message DOM. */
@@ -1349,6 +1391,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     backendId: string,
     messages: IAgentScopeRuntimeWebUIMessage[],
   ): void {
+    this.historyPageRequests.delete(backendId);
     this.historyWindows.set(backendId, {
       pages: [messages],
       activeIndex: 0,
@@ -1371,6 +1414,8 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     sessionId: string,
   ): IAgentScopeRuntimeWebUIMessage[] | null {
     const backendId = this.getHistoryBackendId(sessionId);
+    this.historyPageRequests.delete(backendId);
+    this.historyAnchorRequests.delete(backendId);
     const state = this.historyWindows.get(backendId);
     if (!state) return null;
     if (state.latestBeforeAnchor) {
@@ -1455,6 +1500,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     if (preserveHistoryWindow) return;
     this.historyPages.delete(backendId);
     this.historyPageRequests.delete(backendId);
+    this.historyAnchorRequests.delete(backendId);
     this.historyWindows.delete(backendId);
   }
 
@@ -1468,6 +1514,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     messages: IAgentScopeRuntimeWebUIMessage[];
     noMore: boolean;
   }> {
+    signal?.throwIfAborted();
     const entry = this.findSession(sessionId) as ExtendedSession | undefined;
     const backendId = entry?.realId ?? sessionId;
     const window = this.historyWindows.get(backendId);
@@ -1476,6 +1523,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
       window &&
       window.activeIndex + 1 < window.pages.length
     ) {
+      this.historyPageRequests.delete(backendId);
       const olderIndex = window.activeIndex + 1;
       if (accumulate) {
         window.pages[window.activeIndex] = mergeCachedHistoryPages(
@@ -1497,8 +1545,16 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     if (!beforeMessageId && (!page?.has_more || !page.next_before)) {
       return { messages: [], noMore: true };
     }
+    const boundary = beforeMessageId
+      ? `message:${beforeMessageId}`
+      : `cursor:${page?.next_before}`;
     const existing = this.historyPageRequests.get(backendId);
-    if (existing) return existing;
+    if (
+      existing?.boundary === boundary &&
+      existing.accumulate === accumulate &&
+      existing.signal === signal
+    )
+      return existing.promise;
 
     const owner = this.getActiveOwner();
     const request = api
@@ -1510,11 +1566,15 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
         signal,
         include_app_owned: false,
       })
-      .then((result) => readHistoryPage(result, signal))
-      .then(({ page: result, messages }) => {
-        if (!this.isActiveOwner(owner)) {
-          throw new DOMException("Agent changed", "AbortError");
+      .then((result) => {
+        if (
+          this.historyPageRequests.get(backendId)?.promise !== request ||
+          this.historyWindows.get(backendId) !== window ||
+          !this.isActiveOwner(owner)
+        ) {
+          throw new DOMException("History view changed", "AbortError");
         }
+        const { messages } = readHistoryPage(result, signal);
         if (result.steer && result.steer_scope)
           useSteerStore
             .getState()
@@ -1557,11 +1617,16 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
         return { messages: visibleMessages, noMore: !result.has_more };
       })
       .finally(() => {
-        if (this.historyPageRequests.get(backendId) === request) {
+        if (this.historyPageRequests.get(backendId)?.promise === request) {
           this.historyPageRequests.delete(backendId);
         }
       });
-    this.historyPageRequests.set(backendId, request);
+    this.historyPageRequests.set(backendId, {
+      boundary,
+      accumulate,
+      signal,
+      promise: request,
+    });
     return request;
   }
 
@@ -1615,9 +1680,11 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     messages: IAgentScopeRuntimeWebUIMessage[];
     noMore: boolean;
   }> {
+    signal?.throwIfAborted();
     const backendId = this.getHistoryBackendId(sessionId);
     const owner = this.getActiveOwner();
-    const window = this.historyWindows.get(backendId) ?? {
+    const initialWindow = this.historyWindows.get(backendId);
+    const window = initialWindow ?? {
       pages: [[]],
       activeIndex: 0,
       forwardFragment: undefined as
@@ -1630,27 +1697,41 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
       window.forwardFragment.boundary === targetMessageId
         ? window.forwardFragment.before
         : undefined;
-    const result =
-      typeof anchor === "object"
-        ? await loadExactHistoryMessage(
-            backendId,
-            owner.agentId,
-            anchor.messageId,
-            signal,
-          )
-        : await api.getChatMessages(backendId, {
-            ...(continuation
-              ? { before: continuation }
-              : mode === "append-newer"
-              ? { after_message_id: targetMessageId }
-              : { before: anchor }),
-            limit: mode === "append-newer" ? 1 : HISTORY_PAGE_TURN_LIMIT,
-            signal,
-            include_app_owned: false,
-          });
-    signal?.throwIfAborted();
-    if (!this.isActiveOwner(owner))
-      throw new DOMException("Agent changed", "AbortError");
+    const attempt = Symbol();
+    this.historyAnchorRequests.set(backendId, attempt);
+    if (mode === "replace") this.historyPageRequests.delete(backendId);
+    let result: ChatMessagePage;
+    try {
+      result =
+        typeof anchor === "object"
+          ? await loadExactHistoryMessage(
+              backendId,
+              owner.agentId,
+              anchor.messageId,
+              signal,
+            )
+          : await api.getChatMessages(backendId, {
+              ...(continuation
+                ? { before: continuation }
+                : mode === "append-newer"
+                ? { after_message_id: targetMessageId }
+                : { before: anchor }),
+              limit: mode === "append-newer" ? 1 : HISTORY_PAGE_TURN_LIMIT,
+              signal,
+              include_app_owned: false,
+            });
+      signal?.throwIfAborted();
+      if (
+        this.historyAnchorRequests.get(backendId) !== attempt ||
+        !this.isActiveOwner(owner) ||
+        (mode === "append-newer" &&
+          initialWindow !== this.historyWindows.get(backendId))
+      )
+        throw new DOMException("History view changed", "AbortError");
+    } finally {
+      if (this.historyAnchorRequests.get(backendId) === attempt)
+        this.historyAnchorRequests.delete(backendId);
+    }
     const { messages } = readHistoryPage(result, signal);
     if (mode === "append-newer") {
       this.historyWindows.set(backendId, window);
@@ -1928,6 +2009,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     this.forkTurnRequests.clear();
     this.historyPages.clear();
     this.historyPageRequests.clear();
+    this.historyAnchorRequests.clear();
     this.historyWindows.clear();
     // Reset the session list and its comparison state as well: the next
     // agent's chats can share a session_id (channel:user_id) with the old
@@ -1954,7 +2036,9 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
   }
 
   /** Bind SDK callbacks to their mounted Agent, including late effect calls. */
-  bindToOwner(allocateChat?: () => Promise<ChatSpec>): IAgentScopeRuntimeWebUISessionAPI {
+  bindToOwner(
+    allocateChat?: () => Promise<ChatSpec>,
+  ): IAgentScopeRuntimeWebUISessionAPI {
     const owner = this.getActiveOwner();
     return {
       getSessionList: async () =>
@@ -2049,6 +2133,7 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     this.forkTurnRequests.clear();
     this.historyPages.clear();
     this.historyPageRequests.clear();
+    this.historyAnchorRequests.clear();
     this.historyWindows.clear();
     this.sessionList = [];
     this._prevReturnedList = null;
@@ -2269,28 +2354,45 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
     // sessions sharing the same sessionId (channel:user_id) don't all
     // resolve to the same existing entry — the root cause of #3843.
     const matchedExistingIds = new Set<string>();
+    // Polls normally match every row by UUID. Index the old order once, and
+    // build the runtime fallback only when a new/aliased row needs it.
+    const previous = this.sessionList as ExtendedSession[];
+    type Candidates = Map<string, ExtendedSession[]>;
+    const byId: Candidates = new Map();
+    let byRuntime: Candidates | undefined;
+    const add = (index: Candidates, key: string, item: ExtendedSession) => {
+      const bucket = index.get(key);
+      if (bucket) bucket.push(item);
+      else index.set(key, [item]);
+    };
+    const take = (bucket?: ExtendedSession[]) => {
+      while (bucket?.length) {
+        const item = bucket.pop()!;
+        if (!matchedExistingIds.has(item.id)) return item;
+      }
+    };
+    const runtimeKey = (item: ExtendedSession) =>
+      JSON.stringify([item.sessionId, item.userId, item.channel]);
+    // Pop from the end to preserve the first-unmatched behavior for aliases.
+    for (let i = previous.length - 1; i >= 0; i--) {
+      const item = previous[i];
+      add(byId, item.id, item);
+      if (item.realId != null && item.realId !== item.id)
+        add(byId, item.realId, item);
+    }
 
     this.sessionList = newList.map((s) => {
       const sExt = s as ExtendedSession;
-
-      // 1) Exact match by backend UUID: s.id matches existing.id or existing.realId
-      let existing = this.sessionList.find((e) => {
-        if (matchedExistingIds.has(e.id)) return false;
-        const eExt = e as ExtendedSession;
-        return e.id === s.id || (eExt.realId != null && eExt.realId === s.id);
-      }) as ExtendedSession | undefined;
-
-      // 2) Fallback: match by sessionId, but only claim the first unmatched one
-      if (!existing) {
-        existing = this.sessionList.find((e) => {
-          if (matchedExistingIds.has(e.id)) return false;
-          const eExt = e as ExtendedSession;
-          return (
-            eExt.sessionId === sExt.sessionId &&
-            eExt.userId === sExt.userId &&
-            eExt.channel === sExt.channel
-          );
-        }) as ExtendedSession | undefined;
+      let existing = take(byId.get(s.id));
+      if (!existing && previous.length) {
+        if (!byRuntime) {
+          byRuntime = new Map();
+          for (let i = previous.length - 1; i >= 0; i--) {
+            const item = previous[i];
+            add(byRuntime, runtimeKey(item), item);
+          }
+        }
+        existing = take(byRuntime.get(runtimeKey(sExt)));
       }
 
       if (!existing) return s;
@@ -2495,6 +2597,28 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
    * either its displayId or realId (issue #4557).
    */
   private lastSelectedIds: Set<string> = new Set();
+
+  // Start only the raw read on a click. The SDK still owns adoption, queue
+  // reconciliation and rendering. Opaque aliases need route resolution first.
+  prefetchListedHistory = (
+    id: string,
+    agentId: string,
+    signal: AbortSignal,
+  ) => {
+    if (
+      !id ||
+      signal.aborted ||
+      agentId !== this.getActiveOwner().agentId ||
+      this.isRouteRemoved(id) ||
+      this.sessionRequests.has(id) ||
+      this.sessionResultCache.has(id) ||
+      this.convertedSessionCache.has(id)
+    )
+      return;
+    const identity = this.getSessionIdentity(id);
+    if (identity.chatId !== id || !identity.sessionId) return;
+    void prefetchChatHistory(id, agentId, signal).catch(() => undefined);
+  };
 
   /** Refresh after another sender has owned this Chat, without selecting it. */
   async refreshSession(sessionId: string, signal?: AbortSignal) {
@@ -2918,13 +3042,15 @@ class SessionApi implements IAgentScopeRuntimeWebUISessionAPI {
           // Resolve the backend UUID before the first turn. Only this shared
           // operation publishes the session and fires the creation callback.
           const placeholderName = session.name?.slice(0, 10) || "Media Message";
-          const chat = allocateChat ? await allocateChat() : await api.createChat({
-            session_id: runtimeSessionId,
-            user_id: DEFAULT_USER_ID,
-            channel: DEFAULT_CHANNEL,
-            name: placeholderName,
-            meta: { console_placeholder_name: placeholderName },
-          });
+          const chat = allocateChat
+            ? await allocateChat()
+            : await api.createChat({
+                session_id: runtimeSessionId,
+                user_id: DEFAULT_USER_ID,
+                channel: DEFAULT_CHANNEL,
+                name: placeholderName,
+                meta: { console_placeholder_name: placeholderName },
+              });
           if (!this.isActiveOwner(owner) || visit !== this.creationVisit) {
             throw new DOMException("Session creation superseded", "AbortError");
           }

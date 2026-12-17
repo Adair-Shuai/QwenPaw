@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemoizedFn } from "ahooks";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { chatApi } from "../../../api/modules/chat";
@@ -109,14 +117,46 @@ export function captureExpertGroupMentionContext(
   return withExpertGroupDispatch(explicit, originalText, memberIds, prefix);
 }
 
-export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
-  const { selectedAgent, agents: storedAgents } = useAgentStore();
+export function useExpertChatWorkspace(
+  enabled: boolean,
+  chatId?: string,
+  prefetchHistory?: (id: string, agent: string, signal: AbortSignal) => void,
+) {
+  const selectedAgent = useAgentStore((state) => state.selectedAgent);
+  const storedAgents = useAgentStore((state) => state.agents);
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { search, state } = useLocation();
-  const draft = enabled && !chatId && state?.expertTopic?.owner === selectedAgent
-    ? state.expertTopic as { owner: string; title: string; group?: ExpertGroup; storageKey: string }
-    : undefined;
+  // BrowserRouter updates the address before it commits the new Chat. Keep
+  // the old composer and its approvals inert during that render as well.
+  const [navigating, startNavigation] = useTransition();
+  const { search, state, key: locationKey } = useLocation();
+  const reading = useRef<{
+    id: string;
+    agent: string;
+    controller: AbortController;
+  }>();
+  const cancelRead = useCallback(() => {
+    reading.current?.controller.abort();
+    reading.current = undefined;
+  }, []);
+  useEffect(() => cancelRead, [cancelRead]);
+  useEffect(() => {
+    const pending = reading.current;
+    if (
+      pending &&
+      (!enabled || pending.agent !== selectedAgent || pending.id !== chatId)
+    )
+      cancelRead();
+  }, [enabled, selectedAgent, chatId, locationKey, cancelRead]);
+  const draft =
+    enabled && !chatId && state?.expertTopic?.owner === selectedAgent
+      ? (state.expertTopic as {
+          owner: string;
+          title: string;
+          group?: ExpertGroup;
+          storageKey: string;
+        })
+      : undefined;
   const { message } = useAppMessage();
   const allocateTopic = useMemo(() => {
     if (!draft) return undefined;
@@ -248,9 +288,14 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
     };
   }, [enabled, onRetry]);
 
+  const ownerNames = useMemo(
+    () =>
+      new Map(agents.map((agent) => [agent.id, getAgentDisplayName(agent, t)])),
+    [agents, t],
+  );
   const toEntry = useCallback(
     (chat: ChatSpec, agentId: string): WorkspaceEntry => {
-      const owner = agents.find((agent) => agent.id === agentId);
+      const ownerName = ownerNames.get(agentId);
       // Existing channel and automated tasks stay accessible in History.
       // Opening a contact resumes only that expert's Console conversations.
       const consoleChat =
@@ -302,11 +347,11 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
           : "chat:" + chat.id,
         conversationTitle:
           group?.name ||
-          (ordinary && owner ? getAgentDisplayName(owner, t) : chat.name),
+          (ordinary && ownerName !== undefined ? ownerName : chat.name),
         kind: group ? "group" : "direct",
       };
     },
-    [agents, t],
+    [ownerNames, t],
   );
 
   useEffect(() => {
@@ -368,14 +413,22 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
     };
   }, [ownerKey, enabled, version, focusRevision]);
 
+  // Each owner arrives independently. Reuse the unchanged immutable batches
+  // until a locale/name change, and let navigation sort the combined list once.
+  const entriesForOwner = useMemo(() => {
+    const batches = new WeakMap<ChatSpec[], WorkspaceEntry[]>();
+    return (agentId: string, chats?: ChatSpec[]) => {
+      if (!chats?.length) return [];
+      const previous = batches.get(chats);
+      if (previous?.[0]?.agentId === agentId) return previous;
+      const entries = chats.map((chat) => toEntry(chat, agentId));
+      batches.set(chats, entries);
+      return entries;
+    };
+  }, [toEntry]);
   const sessions = useMemo(
-    () =>
-      agents
-        .flatMap((agent) =>
-          (catalog.get(agent.id) || []).map((chat) => toEntry(chat, agent.id)),
-        )
-        .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || "")),
-    [catalog, agents, toEntry],
+    () => agents.flatMap(({ id }) => entriesForOwner(id, catalog.get(id))),
+    [catalog, agents, entriesForOwner],
   );
   const canonicalId = registered?.realId || registered?.id || chatId;
   const active = sessions.find(
@@ -454,7 +507,25 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
       params.set("previewLayout", "experts");
     }
     if (entry.messageId) params.set("searchMessage", entry.messageId);
-    navigate(buildChatPath(entry.id) + "?" + params.toString());
+    if (
+      reading.current?.id !== entry.id ||
+      reading.current.agent !== entry.agentId
+    ) {
+      cancelRead();
+      if (
+        prefetchHistory &&
+        entry.id !== chatId &&
+        entry.agentId === selectedAgent &&
+        !entry.messageId
+      ) {
+        const controller = new AbortController();
+        reading.current = { id: entry.id, agent: selectedAgent, controller };
+        prefetchHistory(entry.id, selectedAgent, controller.signal);
+      }
+    }
+    startNavigation(() => {
+      navigate(buildChatPath(entry.id) + "?" + params.toString());
+    });
   };
 
   const create = async (
@@ -601,13 +672,25 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
       ++selection.current;
       rotatePendingComposer(entry.agentId);
       const params = new URLSearchParams({ agent: entry.agentId });
-      if (import.meta.env.DEV && new URLSearchParams(search).get("previewLayout") === "experts")
+      if (
+        import.meta.env.DEV &&
+        new URLSearchParams(search).get("previewLayout") === "experts"
+      )
         params.set("previewLayout", "experts");
-      navigate({ pathname: CHAT_BASE_PATH, search: params.toString() }, {
-        state: { expertTopic: {
-          owner: entry.agentId, title, group: entry.group,
-          storageKey: getDraftStorageKey(entry.agentId),
-        } },
+      startNavigation(() => {
+        navigate(
+          { pathname: CHAT_BASE_PATH, search: params.toString() },
+          {
+            state: {
+              expertTopic: {
+                owner: entry.agentId,
+                title,
+                group: entry.group,
+                storageKey: getDraftStorageKey(entry.agentId),
+              },
+            },
+          },
+        );
       });
       if (entry.agentId !== selectedAgent) useAgentStore.getState().setSelectedAgent(entry.agentId);
       return Promise.resolve();
@@ -620,14 +703,28 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
       );
     return create(selectedAgent, title, group);
   };
-  const currentExpert = agents.find((agent) => agent.id === selectedAgent);
+  // Keep navigation independent of token updates in the active conversation.
+  // Actions must still read the latest directory, draft and selection.
+  const openSession = useMemoizedFn(onOpenSession);
+  const openContact = useMemoizedFn(onOpenContact);
+  const createGroup = useMemoizedFn(onCreateGroup);
+  const newTopic = useMemoizedFn(onNewTopic);
+  const retryDirectory = useMemoizedFn(() => {
+    onRetry();
+    if (unavailable.length)
+      void useAgentStore
+        .getState()
+        .refreshAgents({ force: true })
+        .catch(() => undefined);
+  });
   return {
     draft,
     allocateTopic,
+    navigating,
     activeConversationTitle:
       (active?.historyKind && active.title) ||
       group?.name ||
-      (currentExpert ? getAgentDisplayName(currentExpert, t) : undefined),
+      ownerNames.get(selectedAgent),
     activeHistoryKind: active?.historyKind,
     ready,
     activeGroupMemberIds: continuing
@@ -647,18 +744,11 @@ export function useExpertChatWorkspace(enabled: boolean, chatId?: string) {
       ready: ready && !unavailable.length,
       loading: loading && !catalog.size,
       loadError,
-      onRetry: () => {
-        onRetry();
-        if (unavailable.length)
-          void useAgentStore
-            .getState()
-            .refreshAgents({ force: true })
-            .catch(() => undefined);
-      },
-      onOpenSession,
-      onOpenContact,
-      onCreateGroup,
-      onNewTopic,
+      onRetry: retryDirectory,
+      onOpenSession: openSession,
+      onOpenContact: openContact,
+      onCreateGroup: createGroup,
+      onNewTopic: newTopic,
     },
   };
 }

@@ -1,3 +1,5 @@
+import { SCROLL_TO_LATEST_EVENT } from "./messageScroll";
+
 export const BOTTOM_THRESHOLD_PX = 24;
 const KEY_SCROLL_LINE_PX = 40;
 
@@ -54,12 +56,15 @@ export function attachBottomFollow(
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(reconcile);
   };
-  const resume = () => {
+  const followLatest = () => {
     following = true;
     manualUntil = 0;
+    // resume() already notified the viewport anchor. Dispatching again
+    // from this listener would synchronously re-enter it.
     bottom();
     schedule();
   };
+  const resume = () => scroll.dispatchEvent(new Event(SCROLL_TO_LATEST_EVENT));
   const input = () => {
     manualUntil = performance.now() + 250;
     // Pause before the browser applies the gesture. Its scroll event decides
@@ -143,6 +148,7 @@ export function attachBottomFollow(
     input();
   };
   const pointerEnd = () => {
+    if (!pointerDown) return;
     pointerDown = false;
     manualUntil = performance.now() + 250;
   };
@@ -176,6 +182,7 @@ export function attachBottomFollow(
   document.addEventListener("pointercancel", pointerEnd);
   scroll.addEventListener("keydown", keydown);
   scroll.addEventListener("chat-history-navigated", navigate);
+  scroll.addEventListener(SCROLL_TO_LATEST_EVENT, followLatest);
   observeChildren();
   bottom();
   return {
@@ -193,6 +200,7 @@ export function attachBottomFollow(
       document.removeEventListener("pointercancel", pointerEnd);
       scroll.removeEventListener("keydown", keydown);
       scroll.removeEventListener("chat-history-navigated", navigate);
+      scroll.removeEventListener(SCROLL_TO_LATEST_EVENT, followLatest);
     },
   };
 }

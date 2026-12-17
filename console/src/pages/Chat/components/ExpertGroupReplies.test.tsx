@@ -22,6 +22,11 @@ vi.mock("../../../components/AgentAvatar", () => ({
   AgentAvatar: () => <span data-testid="expert-avatar" />,
 }));
 
+vi.mock("../../../api/modules/toolCalls", () => ({ toolCallsApi: {} }));
+vi.mock("../../../utils/resolveBackendSessionId", () => ({
+  resolveBackendSessionId: (id: string) => id,
+}));
+
 vi.mock("../../../stores/agentStore", () => ({
   useAgentStore: (selector: (state: unknown) => unknown) =>
     selector({ agents: [{ id: "qa", name: "QA" }] }),
