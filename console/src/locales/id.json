@@ -1,5 +1,14 @@
 {
   "workspaceFix": {
+    "folderRoot": "Folder akar",
+    "largePreview": "Pratinjau baca saja · {{size}} MiB",
+    "prevPart": "Bagian sebelumnya",
+    "nextPart": "Bagian berikut",
+    "openFull": "Buka seluruh berkas",
+    "pickFolder": "Folder tujuan",
+    "useFolder": "Gunakan folder ini",
+    "noSubfolders": "Tidak ada subfolder",
+    "recentImports": "Impor terbaru",
     "recreate": "Buat kembali berkas",
     "changedAgain": "Berkas berubah lagi. Periksa versi terbaru.",
     "fileMissing": "Berkas dihapus dari disk. Anda dapat membuatnya kembali dari draf.",
@@ -4496,6 +4505,8 @@
     }
   },
   "files": {
+    "saveArtifactDescription": "Pilih folder yang ada atau masukkan jalur relatif. Nama yang sama akan diubah otomatis.",
+    "savePath": "Jalur penyimpanan",
     "title": "File",
     "navigator": "Navigator file",
     "source": "Sumber",

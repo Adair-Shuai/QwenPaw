@@ -172,16 +172,21 @@ def check_upload_size(data: bytes) -> None:
     Reads ``UPLOAD_MAX_SIZE_MB`` from ``constant.py``; when ``None``
     (the default), no check is performed.
     """
+    check_upload_length(len(data))
+
+
+def check_upload_length(size: int) -> None:
+    """Apply the upload limit without requiring a full in-memory copy."""
     from ..constant import UPLOAD_MAX_SIZE_MB
 
     if UPLOAD_MAX_SIZE_MB is None:
         return
     max_bytes = UPLOAD_MAX_SIZE_MB * 1024 * 1024
-    if len(data) > max_bytes:
+    if size > max_bytes:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"File too large ({len(data) // (1024 * 1024)} MB). "
+                f"File too large ({size // (1024 * 1024)} MB). "
                 f"Maximum is {UPLOAD_MAX_SIZE_MB} MB."
             ),
         )

@@ -17,6 +17,8 @@ import { updateArtifactPreview } from "./openFilePreview";
 
 const api = vi.hoisted(() => ({
   metadata: vi.fn(),
+  chunk: vi.fn(),
+  list: vi.fn(),
   text: vi.fn(),
   upload: vi.fn(),
   save: vi.fn(),
@@ -49,6 +51,8 @@ vi.mock("../../api/modules/workspace", () => ({
   workspaceApi: {
     getFileMetadata: api.metadata,
     loadFileText: api.text,
+    loadFileChunk: api.chunk,
+    listDirectory: api.list,
     uploadFiles: api.upload,
     saveFileContent: api.save,
   },
@@ -134,6 +138,8 @@ describe("FilesWorkspace native editor integration", () => {
       etag: "v1",
     }));
     api.upload.mockReset();
+    api.chunk.mockReset();
+    api.list.mockReset();
     api.deliveries.mockReset().mockResolvedValue({ turns: [] });
   });
 
@@ -579,6 +585,186 @@ describe("FilesWorkspace native editor integration", () => {
       content: "unsaved buffer",
       dirty: true,
     });
+  });
+
+  it("loads restored files on first selection without reading every inactive tab", async () => {
+    const restored = Array.from({ length: 16 }, (_, i) => ({
+      path: "file-" + i + ".txt",
+      displayPath: "file-" + i + ".txt",
+      content: "",
+      dirty: false,
+      source: "workspace" as const,
+      previewKind: "text" as const,
+    }));
+    useCodingTabsStore.setState({
+      tabsByAgent: { [key]: restored },
+      activeTabByAgent: { [key]: "file-0.txt" },
+    });
+    render(<FilesWorkspace scope={scope} />);
+    await waitFor(() => expect(activeTab()?.content).toBe("disk:file-0.txt"));
+    expect(api.text.mock.calls.map((args) => args[0])).toEqual(["file-0.txt"]);
+    fireEvent.click(screen.getByRole("tab", { name: /file-1\.txt/ }));
+    await waitFor(() => expect(activeTab()?.content).toBe("disk:file-1.txt"));
+    expect(api.text.mock.calls.map((args) => args[0])).toEqual([
+      "file-0.txt",
+      "file-1.txt",
+    ]);
+    expect(currentTabs()).toHaveLength(16);
+  });
+
+  it("pages large CSV without an editable partial buffer until the user requests the full file", async () => {
+    api.metadata.mockResolvedValue({
+      preview_kind: "csv",
+      size: 32 * 1024 * 1024,
+      etag: "v1",
+    });
+    api.chunk.mockImplementation(async (_p: string, offset: number) => ({
+      content: offset === 0 ? "first page" : "next page",
+      etag: "one",
+      next_offset: offset + 131072,
+      eof: offset !== 0,
+    }));
+    const root = "project:D:/sim";
+    render(
+      <FilesWorkspace
+        scope={scope}
+        initialTarget={{ source: "workspace", root, path: "case/data.csv" }}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("first page")).toBeInTheDocument();
+    expect(api.chunk).toHaveBeenCalledWith(
+      "case/data.csv",
+      0,
+      131072,
+      "chat-a",
+      root,
+      undefined,
+    );
+    expect(currentTabs()).toHaveLength(0);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "workspaceFix.nextPart" }),
+    );
+    await within(dialog).findByText("next page");
+    expect(within(dialog).queryByText("first page")).toBeNull();
+    expect(api.chunk).toHaveBeenLastCalledWith(
+      "case/data.csv",
+      131072,
+      131072,
+      "chat-a",
+      root,
+      undefined,
+    );
+    expect(api.text).not.toHaveBeenCalled();
+    expect(api.save).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "workspaceFix.openFull" }),
+    );
+    await waitFor(() =>
+      expect(activeTab()?.content).toEqual("disk:case/data.csv"),
+    );
+    expect(api.text).toHaveBeenCalledOnce();
+    expect(activeTab()?.workspaceRoot).toBe(root);
+    expect(activeTab()?.readOnly).toBe(false);
+  });
+
+  it("rechecks the original large file after a version change without mixing preview pages", async () => {
+    api.metadata.mockResolvedValue({
+      preview_kind: "text",
+      size: 8 * 1024 * 1024,
+      etag: "v1",
+    });
+    api.chunk
+      .mockResolvedValueOnce({
+        content: "older",
+        etag: "one",
+        next_offset: 10,
+        eof: false,
+      })
+      .mockResolvedValueOnce({
+        content: "wrong tail",
+        etag: "two",
+        next_offset: 55,
+        eof: true,
+      })
+      .mockResolvedValueOnce({
+        content: "updated",
+        etag: "two",
+        next_offset: 20,
+        eof: true,
+      });
+    render(
+      <FilesWorkspace
+        scope={scope}
+        initialTarget={{ source: "workspace", path: "run.log" }}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("older");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "workspaceFix.nextPart" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "workspaceFix.changedAgain",
+    );
+    expect(screen.queryByText("wrong tail")).toBeNull();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "common.retry" }),
+    );
+    await within(dialog).findByText("updated");
+    expect(api.chunk.mock.calls.map((call) => call[1])).toEqual([0, 10, 0]);
+    expect(api.text).not.toHaveBeenCalled();
+    expect(currentTabs()).toHaveLength(0);
+  });
+
+  it("browses a bound directory when saving a generated answer without typing a path", async () => {
+    api.list.mockImplementation(async (path: string) => ({
+      entries: path
+        ? []
+        : [{ kind: "directory", name: "exports", path: "exports" }],
+      has_more: false,
+      next_cursor: null,
+    }));
+    api.upload.mockResolvedValueOnce({
+      files: [{ path: "exports/reply (1).md", status: "uploaded" }],
+    });
+    render(
+      <FilesWorkspace
+        scope={scope}
+        initialTarget={{
+          ...artifact("browse", "result"),
+          root: "project:D:/sim",
+        }}
+      />,
+    );
+    const dialog = await openSave();
+    expect(api.list).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /workspaceFix.pickFolder/ }),
+    );
+    const folders = await screen.findByRole("region", {
+      name: "workspaceFix.pickFolder",
+    });
+    fireEvent.click(
+      await within(folders).findByRole("button", { name: "exports" }),
+    );
+    await within(folders).findByText("workspaceFix.noSubfolders");
+    fireEvent.click(
+      within(folders).getByRole("button", { name: "workspaceFix.useFolder" }),
+    );
+    expect(within(dialog).getByRole("textbox")).toHaveValue("exports/reply.md");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "common.save" }),
+    );
+    await waitFor(() =>
+      expect(activeTab()?.displayPath).toBe("exports/reply (1).md"),
+    );
+    expect(api.upload.mock.calls[0].slice(1, 5)).toEqual([
+      "exports",
+      "rename",
+      "chat-a",
+      "project:D:/sim",
+    ]);
   });
 
   it("saves actual artifact bytes with session and root scope and opens the returned conflict-renamed path", async () => {

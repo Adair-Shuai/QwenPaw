@@ -1,5 +1,14 @@
 {
   "workspaceFix": {
+    "folderRoot": "ルートフォルダー",
+    "largePreview": "読み取り専用プレビュー · {{size}} MiB",
+    "prevPart": "前の部分",
+    "nextPart": "次の部分",
+    "openFull": "ファイル全体を開く",
+    "pickFolder": "保存先フォルダー",
+    "useFolder": "このフォルダーを使う",
+    "noSubfolders": "サブフォルダーなし",
+    "recentImports": "最近のインポート",
     "recreate": "ファイルを再作成",
     "changedAgain": "再度変更されました。最新の内容を確認してください。",
     "fileMissing": "ディスク上のファイルは削除されました。下書きから再作成できます。",
@@ -2471,6 +2480,8 @@
     }
   },
   "files": {
+    "saveArtifactDescription": "既存フォルダーを選択するか相対パスを入力します。同名のファイルは自動的に名前が変更されます。",
+    "savePath": "保存先パス",
     "title": "ファイル",
     "navigator": "ファイルナビゲーター",
     "source": "ソース",

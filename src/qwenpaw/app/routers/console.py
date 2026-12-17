@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import re
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass
@@ -51,7 +52,7 @@ from ..chats.title_generator import generate_and_update_title
 from ..replay_snapshot import ReplayPrefix
 from ..task_tracker import REPLAY_END_SSE, RunUnavailableError
 from ..notification_store import snapshot as notification_snapshot
-from ..utils import check_upload_size
+from ..utils import check_upload_length
 
 logger = logging.getLogger(__name__)
 
@@ -837,11 +838,52 @@ async def post_console_upload(
             status_code=503,
             detail="Channel Console not found",
         )
-    media_dir = console_channel.media_dir
-    media_dir.mkdir(parents=True, exist_ok=True)
-    data = await file.read()
-    check_upload_size(data)
+    return await run_sync_io(
+        _store_console_upload,
+        file,
+        console_channel.media_dir,
+    )
+
+
+def _store_console_upload(file: UploadFile, media_dir: Path) -> dict:
+    """Publish a verified attachment without copying it all into RAM."""
+    if file.size is not None:
+        check_upload_length(file.size)
     safe_name = _safe_filename(file.filename or "file")
+    media_dir.mkdir(parents=True, exist_ok=True)
+    path = media_dir / f"{uuid.uuid4().hex}_{safe_name}"
+    size = 0
+    # The multipart parser has already spooled the input. Read bounded
+    # chunks and check actual bytes even when the declared size is missing.
+    output = tempfile.NamedTemporaryFile(
+        dir=media_dir,
+        prefix=".upload-",
+        delete=False,
+    )
+    temporary = Path(output.name)
+    try:
+        with output:
+            while chunk := file.file.read(256 * 1024):
+                size += len(chunk)
+                check_upload_length(size)
+                output.write(chunk)
+        _verify_console_image(temporary, file, safe_name)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "url": _normalize_resolved_path(path.resolve()),
+        "file_name": safe_name,
+        "size": size,
+    }
+
+
+def _verify_console_image(
+    path: Path,
+    file: UploadFile,
+    safe_name: str,
+) -> None:
+    """Preserve the console image check on the completed temporary file."""
     if file.content_type in {
         "image/png",
         "image/jpeg",
@@ -860,11 +902,10 @@ async def post_console_upload(
         ".bmp",
         ".tiff",
     }:
-        from io import BytesIO
         from PIL import Image
 
         try:
-            with Image.open(BytesIO(data)) as image:
+            with Image.open(path) as image:
                 image.verify()
         except (OSError, SyntaxError, ValueError) as exc:
             raise HTTPException(
@@ -874,15 +915,6 @@ async def post_console_upload(
                     "Please upload it again."
                 ),
             ) from exc
-    stored_name = f"{uuid.uuid4().hex}_{safe_name}"
-
-    path = (media_dir / stored_name).resolve()
-    path.write_bytes(data)
-    return {
-        "url": _normalize_resolved_path(path),
-        "file_name": safe_name,
-        "size": len(data),
-    }
 
 
 @router.get(

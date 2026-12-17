@@ -1,5 +1,14 @@
 {
   "workspaceFix": {
+    "folderRoot": "Pasta raiz",
+    "largePreview": "Prévia somente leitura · {{size}} MiB",
+    "prevPart": "Parte anterior",
+    "nextPart": "Próxima parte",
+    "openFull": "Abrir arquivo completo",
+    "pickFolder": "Pasta de destino",
+    "useFolder": "Usar esta pasta",
+    "noSubfolders": "Sem subpastas",
+    "recentImports": "Importações recentes",
     "recreate": "Recriar arquivo",
     "changedAgain": "O arquivo mudou novamente. Confira a nova versão.",
     "fileMissing": "O arquivo foi removido. É possível recriá-lo a partir do rascunho.",
@@ -2748,6 +2757,8 @@
     }
   },
   "files": {
+    "saveArtifactDescription": "Escolha uma pasta existente ou digite um caminho relativo. Nomes repetidos serão alterados automaticamente.",
+    "savePath": "Caminho para salvar",
     "title": "Arquivos",
     "navigator": "Navegador de arquivos",
     "source": "Fonte",

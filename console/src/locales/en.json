@@ -1,5 +1,14 @@
 {
   "workspaceFix": {
+    "folderRoot": "Root folder",
+    "largePreview": "Read-only preview · {{size}} MiB",
+    "prevPart": "Previous part",
+    "nextPart": "Next part",
+    "openFull": "Open full file",
+    "pickFolder": "Destination folder",
+    "useFolder": "Use this folder",
+    "noSubfolders": "No subfolders",
+    "recentImports": "Recent imports",
     "recreate": "Recreate file",
     "changedAgain": "The file changed again. Review the new disk version.",
     "fileMissing": "The disk file was removed. Your draft is available to recreate it.",
@@ -3814,6 +3823,10 @@
     }
   },
   "files": {
+    "saveArtifactDescription": "Choose an existing folder or enter a relative path. Duplicate names are renamed automatically.",
+    "saveToWorkspace": "Save to workspace",
+    "savePath": "Save path",
+    "saveFailed": "Could not save here. Check the folder and write access, then retry.",
     "fileTab": "Files",
     "selectSource": "Choose file source",
     "showNavigator": "Show file navigator",

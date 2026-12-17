@@ -58,6 +58,80 @@ describe("live delta batching", () => {
     await stream.reader.cancel();
   });
 
+  it("publishes a single live batch per animation frame and cancels the fallback deadline", async () => {
+    vi.useFakeTimers();
+    let draw: FrameRequestCallback | undefined;
+    const cancel = vi.fn();
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((callback: FrameRequestCallback) => {
+        draw = callback;
+        return 7;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", cancel);
+    const stream = fixture(undefined, true);
+    try {
+      stream.emit(sequencedDelta("first", 1));
+      expect(await stream.read()).toEqual(sequencedDelta("first", 1));
+      stream.emit(sequencedDelta("a", 2), sequencedDelta("b", 3));
+      const batch = stream.read();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(requestAnimationFrame).toHaveBeenCalledOnce();
+      expect(draw).toBeTypeOf("function");
+      draw?.(17);
+      expect(await batch).toEqual(sequencedDelta("ab", 3));
+      expect(cancel).toHaveBeenCalledWith(7);
+      expect(vi.getTimerCount()).toBe(0);
+      stream.emit(sequencedDelta("last", 4));
+      const delayed = stream.read();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await delayed).toEqual(sequencedDelta("last", 4));
+      expect(cancel).toHaveBeenCalledTimes(2);
+    } finally {
+      await stream.reader.cancel();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("backs off late animation frames and resumes live updates without dropping text", async () => {
+    vi.useFakeTimers();
+    let draw: FrameRequestCallback | undefined;
+    const paint = vi.fn((callback: FrameRequestCallback) => {
+      draw = callback;
+      return 3;
+    });
+    vi.stubGlobal("requestAnimationFrame", paint);
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const stream = fixture(undefined, true);
+    try {
+      stream.emit(delta("first"));
+      await stream.read();
+      stream.emit(delta("second"));
+      const batch = stream.read();
+      await vi.advanceTimersByTimeAsync(35);
+      draw?.(35);
+      stream.emit(delta(" third"));
+      await vi.advanceTimersByTimeAsync(15);
+      expect(await batch).toEqual(delta("second third"));
+      stream.emit(delta("next"));
+      const next = stream.read();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await next).toEqual(delta("next"));
+      expect(paint).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1200);
+      stream.emit(delta("again"));
+      const again = stream.read();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(paint).toHaveBeenCalledTimes(2);
+      draw?.(1300);
+      expect(await again).toEqual(delta("again"));
+    } finally {
+      await stream.reader.cancel();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("combines contiguous text and keeps the last sequence", async () => {
     vi.useFakeTimers();
     const stream = fixture();

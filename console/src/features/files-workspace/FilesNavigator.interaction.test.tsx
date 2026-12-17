@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   listMemoryFiles: vi.fn(),
   setSystemPromptFiles: vi.fn(),
   fileGlyphRender: vi.fn(),
+  reveal: vi.fn(),
   uploadFiles: vi.fn(),
 }));
 
@@ -50,6 +51,7 @@ vi.mock("../../api/modules/workspace", async (importOriginal) => ({
   UploadConflictError: class extends Error {},
   workspaceApi: {
     uploadFiles: mocks.uploadFiles,
+    revealInFileManager: mocks.reveal,
     getSystemPromptFiles: mocks.getSystemPromptFiles,
     listDirectory: mocks.listDirectory,
     listFiles: mocks.listFiles,
@@ -157,6 +159,7 @@ describe("FilesNavigator interactions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.listDirectory.mockReset();
+    mocks.uploadFiles.mockReset();
     mocks.getProjectDirectory.mockResolvedValue({
       path: "/project",
       workspace_dir: "/workspace",
@@ -171,6 +174,136 @@ describe("FilesNavigator interactions", () => {
     mocks.getSystemPromptFiles.mockResolvedValue([]);
     mocks.setSystemPromptFiles.mockImplementation(async (files) => files);
     mocks.fileGlyphRender.mockClear();
+  });
+
+  it("imports into a browsed subfolder and reopens only the server-renamed file in this scope", async () => {
+    sessionStorage.clear();
+    mocks.listDirectory.mockImplementation(async (path: string) =>
+      path ? page([]) : page([entry("reports", "directory")]),
+    );
+    mocks.uploadFiles.mockResolvedValueOnce({
+      files: [
+        { status: "skipped", path: "reports/old.csv" },
+        { status: "uploaded", path: "reports/run (1).csv" },
+      ],
+    });
+    const onSelect = vi.fn();
+    const view = renderNavigator({ onSelect });
+    await screen.findByRole("treeitem", { name: /reports/ });
+    await screen.findByText("project");
+    expect(mocks.listDirectory).toHaveBeenCalledTimes(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: /workspaceFix.pickFolder/ }),
+    );
+    const chooser = await screen.findByRole("region", {
+      name: "workspaceFix.pickFolder",
+    });
+    fireEvent.click(
+      await within(chooser).findByRole("button", { name: "reports" }),
+    );
+    await within(chooser).findByText("workspaceFix.noSubfolders");
+    fireEvent.click(
+      within(chooser).getByRole("button", { name: "workspaceFix.useFolder" }),
+    );
+    const file = new File(["data"], "run.csv");
+    fireEvent.change(view.container.querySelector("input[type=file]")!, {
+      target: { files: [file] },
+    });
+    const imported = await screen.findByRole("button", {
+      name: "reports/run (1).csv",
+    });
+    expect(mocks.uploadFiles.mock.calls[0].slice(0, 5)).toEqual([
+      [file],
+      "reports",
+      undefined,
+      undefined,
+      "project",
+    ]);
+    expect(screen.queryByText("reports/old.csv")).toBeNull();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(imported);
+    expect(onSelect).toHaveBeenCalledWith({
+      source: "workspace",
+      path: "reports/run (1).csv",
+      root: "project",
+    });
+    view.unmount();
+    const reopened = renderNavigator();
+    await screen.findByRole("button", { name: "reports/run (1).csv" });
+    reopened.unmount();
+    mocks.getProjectDirectory.mockResolvedValueOnce({
+      path: "/other",
+      workspace_dir: "/workspace",
+    });
+    renderNavigator();
+    await screen.findByText("other");
+    expect(
+      screen.queryByRole("button", { name: "reports/run (1).csv" }),
+    ).toBeNull();
+    sessionStorage.clear();
+  });
+
+  it("keeps the compact import button scoped to its current root", async () => {
+    mocks.uploadFiles.mockResolvedValueOnce({
+      files: [{ status: "uploaded", path: "data.txt" }],
+    });
+    const onSelect = vi.fn();
+    const view = render(
+      <FilesNavigator
+        compact
+        onSelect={onSelect}
+        selectedPath=""
+        activeMemoryGraphRoot={null}
+        onShowMemoryGraph={vi.fn()}
+        onShowFiles={vi.fn()}
+        scope={{ kind: "agent", agentId: "import-agent" }}
+      />,
+    );
+    await screen.findByText("project");
+    const input =
+      view.container.querySelector<HTMLInputElement>("input[type=file]")!;
+    const open = vi.spyOn(input, "click");
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    expect(open).toHaveBeenCalledOnce();
+    fireEvent.change(input, {
+      target: { files: [new File(["x"], "data.txt")] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "data.txt" }));
+    expect(onSelect).toHaveBeenCalledWith({
+      source: "workspace",
+      path: "data.txt",
+      root: "project",
+    });
+    sessionStorage.clear();
+  });
+
+  it("opens the selected folder through the scoped reveal API and retries only that location", async () => {
+    mocks.listDirectory.mockImplementation(async (path) =>
+      path ? page([]) : page([entry("exports", "directory")]),
+    );
+    mocks.reveal
+      .mockRejectedValueOnce(new Error("File manager unavailable"))
+      .mockResolvedValue({ ok: true });
+    renderNavigator();
+    await screen.findByText("project");
+    const reveal = () =>
+      screen.getByRole("button", { name: "workspace.revealInFileManager" });
+    fireEvent.click(reveal());
+    const warning = await screen.findByRole("alert");
+    expect(warning).toHaveTextContent("/project");
+    fireEvent.click(
+      within(warning).getByRole("button", { name: "common.retry" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    fireEvent.click(await screen.findByRole("treeitem", { name: /exports/ }));
+    fireEvent.click(reveal());
+    await waitFor(() => expect(mocks.reveal).toHaveBeenCalledTimes(3));
+    expect(mocks.reveal.mock.calls).toEqual([
+      ["/project", undefined, "project", undefined, "default"],
+      ["/project", undefined, "project", undefined, "default"],
+      ["exports", undefined, "project", undefined, "default"],
+    ]);
+    expect(mocks.uploadFiles).not.toHaveBeenCalled();
   });
 
   it("retries a failed drop in its original subdirectory", async () => {

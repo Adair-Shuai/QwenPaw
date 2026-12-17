@@ -26,15 +26,27 @@ export function batchLiveChatDeltas(
   let pending: Record<string, unknown> | undefined;
   let identity: string | undefined;
   let bytes = 0;
+  // Direct sends can publish once per paint. A deadline still drains
+  // background tabs, and replay keeps its coarser batching interval.
+  const paintLive =
+    eagerFirstText && typeof requestAnimationFrame === "function";
+  let frameId: number | undefined;
+  let nextPaintAt = 0;
+  let previousPaint: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let failure: { reason: unknown } | undefined;
   let resume: (() => void) | undefined;
   let abort: () => void = () => undefined;
-  const cleanup = () => {
-    if (activity) activity.detach = undefined;
+  const cancelFlush = () => {
+    if (frameId !== undefined) cancelAnimationFrame(frameId);
+    frameId = undefined;
     clearTimeout(timer);
     timer = undefined;
+  };
+  const cleanup = () => {
+    if (activity) activity.detach = undefined;
+    cancelFlush();
     pending = undefined;
     signal?.removeEventListener("abort", abort);
     resume?.();
@@ -46,8 +58,7 @@ export function batchLiveChatDeltas(
         if (!closed) controller.enqueue(encoder.encode(`${frame}\n\n`));
       };
       const flush = () => {
-        clearTimeout(timer);
-        timer = undefined;
+        cancelFlush();
         if (pending && !closed) emit(`data: ${JSON.stringify(pending)}`);
         pending = undefined;
         identity = undefined;
@@ -121,7 +132,26 @@ export function batchLiveChatDeltas(
         } else pending = { ...event };
         identity = key;
         bytes += size;
-        timer ??= setTimeout(flush, interval);
+        if (timer === undefined) {
+          timer = setTimeout(flush, interval);
+          if (paintLive && performance.now() >= nextPaintAt) {
+            const queuedAt = performance.now();
+            frameId = requestAnimationFrame(() => {
+              const now = performance.now();
+              // Under pressure a render can consume several frames. Leave
+              // the deadline in charge while the main thread catches up.
+              const gap = previousPaint === undefined ? 0 : now - previousPaint;
+              if (now - queuedAt > 24 || (gap > 32 && gap < 250)) {
+                nextPaintAt = now + 1200;
+                previousPaint = undefined;
+                frameId = undefined;
+                return;
+              }
+              previousPaint = now;
+              flush();
+            });
+          }
+        }
       };
       const failAfterReceivedFrames = (reason: unknown) => {
         if (closed) return;

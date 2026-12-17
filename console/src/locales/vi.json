@@ -1,5 +1,14 @@
 {
   "workspaceFix": {
+    "folderRoot": "Thư mục gốc",
+    "largePreview": "Xem trước chỉ đọc · {{size}} MiB",
+    "prevPart": "Phần trước",
+    "nextPart": "Phần sau",
+    "openFull": "Mở toàn bộ tệp",
+    "pickFolder": "Thư mục đích",
+    "useFolder": "Dùng thư mục này",
+    "noSubfolders": "Không có thư mục con",
+    "recentImports": "Đã nhập gần đây",
     "recreate": "Tạo lại tệp",
     "changedAgain": "Tệp lại thay đổi. Hãy kiểm tra phiên bản mới.",
     "fileMissing": "Tệp đã bị xóa. Bạn có thể tạo lại từ bản nháp.",
@@ -2712,6 +2721,8 @@
     "openDirHiddenFolders": "Thư mục ẩn"
   },
   "files": {
+    "saveArtifactDescription": "Chọn thư mục có sẵn hoặc nhập đường dẫn tương đối. Tên trùng sẽ được tự động thay đổi.",
+    "savePath": "Đường dẫn lưu",
     "title": "Tệp",
     "navigator": "Trình duyệt tệp",
     "source": "Nguồn",

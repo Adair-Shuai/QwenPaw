@@ -1,5 +1,14 @@
 {
   "workspaceFix": {
+    "folderRoot": "根目录",
+    "largePreview": "只读分段预览 · {{size}} MiB",
+    "prevPart": "上一段",
+    "nextPart": "下一段",
+    "openFull": "打开完整文件",
+    "pickFolder": "目标文件夹",
+    "useFolder": "使用此文件夹",
+    "noSubfolders": "没有子文件夹",
+    "recentImports": "最近导入",
     "recreate": "重新创建文件",
     "changedAgain": "文件又有改动，请核对最新的磁盘版本。",
     "fileMissing": "磁盘文件已被移除，可用当前草稿重新创建。",
@@ -3647,6 +3656,10 @@
     }
   },
   "files": {
+    "saveArtifactDescription": "选择已有文件夹或输入相对路径。同名文件会自动另取名称。",
+    "saveToWorkspace": "保存到工作区",
+    "savePath": "保存路径",
+    "saveFailed": "无法保存到此文件夹，请确认位置和写入权限后重试。",
     "fileTab": "文件",
     "selectSource": "选择文件来源",
     "showNavigator": "显示文件导航器",

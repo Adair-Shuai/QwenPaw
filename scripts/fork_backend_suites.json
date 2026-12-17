@@ -3,6 +3,7 @@
     "workspaceFileSafety": [
       "tests/unit/utils/test_http.py",
       "tests/unit/services/test_unified_workspace_files.py",
+      "tests/unit/app/routers/test_console_upload.py",
       "tests/unit/app/routers/test_workspace_files_router.py",
       "tests/unit/app/routers/test_config_router.py"
     ],
@@ -392,6 +393,12 @@
     ],
     "tests/unit/services/test_unified_workspace_files.py": [
       "test_non_utf8_tail_remains_read_only"
+    ],
+    "tests/unit/app/routers/test_console_upload.py": [
+      "test_console_upload_reads_bounded_chunks",
+      "test_console_upload_rejection_leaves_no_files",
+      "test_console_upload_preserves_verified_image",
+      "test_interrupted_console_upload_removes_partial_file"
     ],
     "tests/unit/app/routers/test_workspace_files_router.py": [
       "test_save_uses_if_match_conflict_detection"

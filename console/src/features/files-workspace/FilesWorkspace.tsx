@@ -44,6 +44,7 @@ import FilesNavigator, { type FileDropTarget } from "./FilesNavigator";
 import ArtifactsWorkspace from "./ArtifactsWorkspace";
 import { useSessionDeliverables } from "./useSessionDeliverables";
 import MemoryGraphView from "./MemoryGraphView";
+import LargeTextPreview, { LARGE_TEXT_BYTES } from "./LargeTextPreview";
 import WorkspaceArtifactSaveDialog from "./WorkspaceArtifactSaveDialog";
 import { isInlineGeneratedTab } from "./workspaceSavePath";
 import { withDefaultFileView } from "./fileOpenModes";
@@ -284,6 +285,12 @@ export default function FilesWorkspace({
     }
   }, [tabs, scopeKey]);
   const navigatorDrop = useRef<FileDropTarget>(null);
+  const [largePreview, setLargePreview] = useState<{
+    scope: string;
+    target: FileTarget;
+    size: number;
+    sequence: number;
+  }>();
   const [loadError, setLoadError] = useState("");
   const [memoryGraphRoot, setMemoryGraphRoot] =
     useState<MemoryGraphRoot | null>(null);
@@ -309,6 +316,8 @@ export default function FilesWorkspace({
     scopeKey: string;
     path: string;
     root: WorkspaceRoot;
+    rootLabel?: string;
+    rootPath?: string;
     content: string;
     resolve: () => void;
     reject: (error: Error) => void;
@@ -339,6 +348,7 @@ export default function FilesWorkspace({
 
   useEffect(() => {
     setArtifactSave(null);
+    setLargePreview(undefined);
     setConflict(null);
     return () => {
       conflictRef.current?.reject(
@@ -354,7 +364,9 @@ export default function FilesWorkspace({
     () =>
       listenForProjectDirectoryChanges((changedScopeKey, options) => {
         if (changedScopeKey === scopeKey) {
+          setLargePreview(undefined);
           if (!options.preserveTabs) {
+            openTargetSequence.current += 1;
             clearProjectTabs(scopeKey);
             setEditorRevision((current) => current + 1);
             setDirectoryRevision((current) => current + 1);
@@ -457,7 +469,7 @@ export default function FilesWorkspace({
   );
 
   const loadTarget = useCallback(
-    async (target: FileTarget) => {
+    async (target: FileTarget, knownMetadata?: FileMetadata) => {
       if (target.artifact?.textContent !== undefined) {
         return {
           content: target.artifact.textContent,
@@ -498,12 +510,14 @@ export default function FilesWorkspace({
         };
       }
       if (target.source === "workspace") {
-        const metadata = await workspaceApi.getFileMetadata(
-          target.path,
-          chatId,
-          target.root,
-          projectDirOverride,
-        );
+        const metadata =
+          knownMetadata ??
+          (await workspaceApi.getFileMetadata(
+            target.path,
+            chatId,
+            target.root,
+            projectDirOverride,
+          ));
         const isText =
           metadata.preview_kind === "text" || metadata.preview_kind === "csv";
         const loaded = isText
@@ -670,13 +684,17 @@ export default function FilesWorkspace({
       setActiveTab(scopeKey, tabPath);
       onFileActivated?.(tabPath);
       setMobilePane("document");
-      void revalidateTab(tabPath);
+      // A restored, empty tab gets its first fetch from the hydration
+      // effect. A second request here would load the same file twice.
+      if (getLiveTab(tabPath)?.content || hydratedTabs.current.has(tabPath))
+        void revalidateTab(tabPath);
     },
-    [onFileActivated, revalidateTab, scopeKey, setActiveTab],
+    [getLiveTab, onFileActivated, revalidateTab, scopeKey, setActiveTab],
   );
 
   const openTarget = useCallback(
-    async (target: FileTarget) => {
+    async (target: FileTarget, openFull = false) => {
+      setLargePreview(undefined);
       const requestSequence = ++openTargetSequence.current;
       try {
         const resolvedTarget = withDefaultFileView(
@@ -751,8 +769,47 @@ export default function FilesWorkspace({
             onOpenBrowser?.(tabPath);
           return;
         }
+        // Ordinary text opens can be paged. Preserve explicit navigation,
+        // visualizations and any in-progress editor or review buffer.
+        const metadata =
+          resolvedTarget.source === "workspace" &&
+          resolvedTarget.artifact?.textContent === undefined
+            ? await workspaceApi.getFileMetadata(
+                resolvedTarget.path,
+                chatId,
+                resolvedTarget.root,
+                projectDirOverride,
+              )
+            : undefined;
+        if (
+          !mountedRef.current ||
+          scopeKeyRef.current !== scopeKey ||
+          requestSequence !== openTargetSequence.current
+        )
+          return;
+        if (
+          !openFull &&
+          metadata &&
+          metadata.size > LARGE_TEXT_BYTES &&
+          (metadata.preview_kind === "text" ||
+            metadata.preview_kind === "csv") &&
+          !resolvedTarget.citation &&
+          !resolvedTarget.line &&
+          (!resolvedTarget.preferredView ||
+            resolvedTarget.preferredView === "text") &&
+          !useCodingTabsStore.getState().diffsByAgent[scopeKey]?.[tabPath]
+        ) {
+          setLoadError("");
+          setLargePreview({
+            scope: scopeKey,
+            target: resolvedTarget,
+            size: metadata.size,
+            sequence: requestSequence,
+          });
+          return;
+        }
         targetsByTab.current.set(tabPath, resolvedTarget);
-        const loaded = await loadTarget(resolvedTarget);
+        const loaded = await loadTarget(resolvedTarget, metadata);
         if (
           !mountedRef.current ||
           scopeKeyRef.current !== scopeKey ||
@@ -795,6 +852,8 @@ export default function FilesWorkspace({
     },
     [
       activateTab,
+      chatId,
+      projectDirOverride,
       getMemoryConfig,
       loadTarget,
       openTab,
@@ -833,6 +892,17 @@ export default function FilesWorkspace({
 
   useEffect(() => {
     tabs.forEach((tab) => {
+      // Inactive text buffers can be large. Keep refreshing non-text
+      // metadata, visible editors and pending reviews on restore.
+      const kind =
+        tab.previewKind ?? inferPreviewKind(tab.displayPath ?? tab.path);
+      if (
+        (kind === "text" || kind === "csv") &&
+        tab.path !== activeTabPath &&
+        tab.path !== secondaryFile?.path &&
+        !diffsByAgent?.[scopeKey]?.[tab.path]
+      )
+        return;
       if (tab.content || tab.dirty || hydratedTabs.current.has(tab.path)) {
         return;
       }
@@ -857,7 +927,18 @@ export default function FilesWorkspace({
           setLoadError(t("files.loadFailed"));
         });
     });
-  }, [closeTab, isTabSnapshotCurrent, loadTab, refreshTab, scopeKey, t, tabs]);
+  }, [
+    activeTabPath,
+    secondaryFile?.path,
+    diffsByAgent,
+    closeTab,
+    isTabSnapshotCurrent,
+    loadTab,
+    refreshTab,
+    scopeKey,
+    t,
+    tabs,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -930,10 +1011,21 @@ export default function FilesWorkspace({
         throw new Error("An artifact save is already open");
       }
       return new Promise<void>((resolve, reject) => {
+        const selected = navigatorDrop.current?.destination?.();
+        // A file tied to a different root keeps its own scope. For an
+        // unbound answer, offer the directory the user is looking at.
+        const root = tab?.workspaceRoot ?? selected?.root ?? "project";
+        const location = selected?.root === root ? selected : undefined;
+        const name = tab?.displayPath ?? "reply.md";
         const request = {
           scopeKey,
-          path: tab?.displayPath ?? "reply.md",
-          root: tab?.workspaceRoot ?? ("project" as const),
+          path:
+            location?.path && !/[\\/]/.test(name)
+              ? location.path + "/" + name
+              : name,
+          root,
+          rootLabel: location?.label,
+          rootPath: location?.rootPath,
           content,
           resolve,
           reject,
@@ -1552,6 +1644,24 @@ export default function FilesWorkspace({
           </footer>
         )}
       </main>
+      {largePreview?.scope === scopeKey &&
+        largePreview.sequence === openTargetSequence.current && (
+          <LargeTextPreview
+            key={largePreview.sequence}
+            target={largePreview.target}
+            size={largePreview.size}
+            chatId={chatId}
+            projectDirOverride={projectDirOverride}
+            onClose={() => setLargePreview(undefined)}
+            onOpen={() => {
+              if (
+                scopeKeyRef.current === largePreview.scope &&
+                openTargetSequence.current === largePreview.sequence
+              )
+                void openTarget(largePreview.target, true);
+            }}
+          />
+        )}
       {conflict?.scope === scopeKey && getLiveTab(conflict.path) && (
         <Modal
           open
@@ -1624,6 +1734,12 @@ export default function FilesWorkspace({
       {artifactSave && artifactSave.scopeKey === scopeKey && (
         <WorkspaceArtifactSaveDialog
           suggestedPath={artifactSave.path}
+          scopeKey={scopeKey}
+          root={artifactSave.root}
+          rootLabel={artifactSave.rootLabel}
+          rootPath={artifactSave.rootPath}
+          chatId={chatId}
+          projectDirOverride={projectDirOverride}
           onCancel={() => {
             artifactSave.reject(new Error("Save cancelled"));
             artifactSaveRef.current = null;

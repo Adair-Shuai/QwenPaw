@@ -1,20 +1,39 @@
 import { Alert, Input, Modal } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { WorkspaceRoot } from "./types";
+import { projectRootPath } from "./directorySources";
+import WorkspaceDestination from "./WorkspaceDestination";
+import styles from "./WorkspaceDestination.module.less";
 import { sanitizeWorkspaceSavePath } from "./workspaceSavePath";
 
 /** Save-as UI only; the workspace owns the request scope and file lifecycle. */
 export default function WorkspaceArtifactSaveDialog({
   suggestedPath,
+  scopeKey,
+  root,
+  rootLabel,
+  rootPath,
+  chatId,
+  projectDirOverride,
   onSave,
   onCancel,
 }: {
   suggestedPath: string;
+  scopeKey: string;
+  root: WorkspaceRoot;
+  rootLabel?: string;
+  rootPath?: string;
+  chatId?: string;
+  projectDirOverride?: string;
   onSave: (path: string) => Promise<void>;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const [path, setPath] = useState(suggestedPath);
+  const normalizedPath = sanitizeWorkspaceSavePath(path);
+  const directory = normalizedPath?.split("/").slice(0, -1).join("/") ?? "";
+  const source = projectRootPath(root);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const save = async () => {
@@ -51,9 +70,36 @@ export default function WorkspaceArtifactSaveDialog({
       <p>
         {t(
           "files.saveArtifactDescription",
-          "保存到当前文件所属目录；没有关联目录时使用会话的主目录。可填写已有文件夹中的相对路径。同名文件会自动另取名称。",
+          "选择已有文件夹或输入相对路径。同名文件会自动另取名称。",
         )}
       </p>
+      <div className={styles.save}>
+        <span>{t("workspaceFix.pickFolder")}</span>
+        <WorkspaceDestination
+          scopeKey={scopeKey}
+          root={root}
+          rootLabel={
+            rootLabel ||
+            source?.split(/[\\/]/).pop() ||
+            t(
+              root === "workspace"
+                ? "files.workspaceDirectory"
+                : "files.primaryRoot",
+            )
+          }
+          rootPath={rootPath || source || projectDirOverride}
+          chatId={chatId}
+          projectDirOverride={projectDirOverride}
+          value={directory}
+          disabled={saving}
+          onChange={(folder) => {
+            const filename =
+              path.replace(/\\/g, "/").split("/").pop() || "reply.md";
+            setPath(folder ? folder + "/" + filename : filename);
+            setError("");
+          }}
+        />
+      </div>
       <Input
         autoFocus
         aria-label={t("files.savePath", "保存路径")}

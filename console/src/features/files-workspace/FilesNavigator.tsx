@@ -15,6 +15,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { Dropdown, Modal, Switch, type MenuProps } from "antd";
 import {
+  ArrowUpToLine,
   Check,
   ChevronDown,
   ChevronRight,
@@ -78,6 +79,10 @@ import type {
   WorkspaceRoot,
 } from "./types";
 import styles from "./FilesWorkspace.module.less";
+import WorkspaceDestination from "./WorkspaceDestination";
+import destinationStyles from "./WorkspaceDestination.module.less";
+import { RecentImports } from "./RecentImports";
+import { useRecentImports } from "./useRecentImports";
 
 interface DirectoryNodeProps {
   entry: DirectoryEntry;
@@ -500,8 +505,73 @@ function MemoryDirectoryNode({
   );
 }
 
+function RevealDestination({
+  path,
+  agentId,
+  chatId,
+  root,
+  projectDirOverride,
+}: {
+  path: string;
+  agentId: string;
+  chatId?: string;
+  root: WorkspaceRoot;
+  projectDirOverride?: string;
+}) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<"ready" | "opening" | "failed">("ready");
+  const reveal = async () => {
+    if (state === "opening") return;
+    setState("opening");
+    try {
+      const result = await workspaceApi.revealInFileManager(
+        path,
+        chatId,
+        root,
+        projectDirOverride,
+        agentId,
+      );
+      setState(result?.ok ? "ready" : "failed");
+    } catch {
+      setState("failed");
+    }
+  };
+  const label = t("workspace.revealInFileManager");
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.iconButton}
+        aria-label={label}
+        title={label + " · " + path}
+        disabled={state === "opening"}
+        onClick={() => void reveal()}
+      >
+        {state === "opening" ? (
+          <LoaderCircle className={styles.spin} size={15} />
+        ) : (
+          <FolderOpen size={15} />
+        )}
+      </button>
+      {state === "failed" && (
+        <div role="alert" className={destinationStyles.problem}>
+          <span>
+            {t("delivery.revealFailed")} · {path}
+          </span>
+          <button type="button" onClick={() => void reveal()}>
+            {t("common.retry")}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 export interface FileDropTarget {
   upload: (files: File[]) => void;
+  destination: () =>
+    | { root: WorkspaceRoot; path: string; label: string; rootPath: string }
+    | undefined;
 }
 interface FilesNavigatorProps {
   dropRef?: Ref<FileDropTarget>;
@@ -622,7 +692,6 @@ export default function FilesNavigator({
     hasMore,
     loading: rootLoading,
     failed: rootFailed,
-    reload: loadRoot,
     retry: retryRoot,
     loadMore: loadMoreRoot,
   } = useDirectoryListing(
@@ -774,6 +843,20 @@ export default function FilesNavigator({
   );
 
   const activeRoot = describeRoot(workspaceRoot);
+  const recent = useRecentImports(
+    JSON.stringify([directoryIdentity, activeRoot.path]),
+  );
+  const chooseFolder = (path: string) => {
+    setDestination({ identity: directoryIdentity, path });
+    if (!path) return;
+    setExpansion((current) => {
+      const expanded = new Set(current[directoryIdentity]);
+      const segments = path.split("/");
+      for (let i = 1; i <= segments.length; i++)
+        expanded.add(segments.slice(0, i).join("/"));
+      return { ...current, [directoryIdentity]: expanded };
+    });
+  };
 
   const rootMenuItems = useMemo<MenuProps["items"]>(() => {
     const items: NonNullable<MenuProps["items"]> = [];
@@ -987,7 +1070,7 @@ export default function FilesNavigator({
     setPercent(0);
     setUploadProblem("");
     try {
-      await workspaceApi.uploadFiles(
+      const result = await workspaceApi.uploadFiles(
         files,
         path,
         conflict,
@@ -999,8 +1082,13 @@ export default function FilesNavigator({
       if (controller.signal.aborted) return;
       setPendingUploads(null);
       setConflictingNames([]);
+      recent.record(
+        result.files
+          .filter((file) => file.status === "uploaded")
+          .map((file) => file.path),
+      );
+      // The revision reloads the root and each open folder once.
       setDirectoryRevision((value) => value + 1);
-      await loadRoot();
     } catch (error) {
       if (controller.signal.aborted) return;
       setPendingUploads(files);
@@ -1030,6 +1118,15 @@ export default function FilesNavigator({
   };
   useImperativeHandle(dropRef, () => ({
     upload: (files) => void runUpload(files),
+    destination: () =>
+      activeSource === "workspace" && !activeRoot.missing
+        ? {
+            root: workspaceRoot,
+            path: selectedDirectory,
+            label: activeRoot.name,
+            rootPath: activeRoot.path,
+          }
+        : undefined,
   }));
   const toggleProfileFile = async (filename: string) => {
     const next = enabledFiles.includes(filename)
@@ -1339,7 +1436,10 @@ export default function FilesNavigator({
                   className={styles.iconButton}
                   onClick={() => uploadRef.current?.click()}
                   aria-label={t("files.upload")}
-                  disabled={uploading}
+                  title={t("workspaceFix.destination", {
+                    path: selectedDirectory || activeRoot.name,
+                  })}
+                  disabled={uploading || activeRoot.missing}
                 >
                   {uploading ? (
                     <LoaderCircle className={styles.spin} size={15} />
@@ -1397,16 +1497,74 @@ export default function FilesNavigator({
         </div>
       )}
       {memoryTagsActive && memoryTagsPanel}
-      {activeSource === "workspace" && selectedDirectory && (
-        <button
-          type="button"
-          onClick={() =>
-            setDestination({ identity: directoryIdentity, path: "" })
-          }
-        >
-          {t("workspaceFix.destination", { path: selectedDirectory })} ·{" "}
-          {t("workspaceFix.root")}
-        </button>
+      {activeSource === "workspace" && (
+        <>
+          <div className={destinationStyles.bar}>
+            {selectedDirectory && (
+              <button
+                type="button"
+                title={t("workspaceFix.root")}
+                aria-label={t("workspaceFix.root")}
+                className={styles.iconButton}
+                onClick={() => chooseFolder("")}
+                disabled={uploading}
+              >
+                <ArrowUpToLine size={15} />
+              </button>
+            )}
+            <WorkspaceDestination
+              compact
+              key={directoryIdentity}
+              scopeKey={scopeKey}
+              chatId={chatId}
+              root={workspaceRoot}
+              rootLabel={activeRoot.name}
+              rootPath={activeRoot.path}
+              projectDirOverride={projectDirOverride}
+              value={selectedDirectory}
+              disabled={uploading || activeRoot.missing}
+              onChange={chooseFolder}
+            />
+            {activeRoot.path && !activeRoot.missing && (
+              <RevealDestination
+                key={JSON.stringify([
+                  directoryIdentity,
+                  activeRoot.path,
+                  selectedDirectory,
+                ])}
+                path={selectedDirectory || activeRoot.path}
+                chatId={chatId}
+                root={workspaceRoot}
+                projectDirOverride={projectDirOverride}
+                agentId={agentId}
+              />
+            )}
+            {compact && (
+              <button
+                type="button"
+                className={styles.iconButton}
+                title={t("workspaceFix.destination", {
+                  path: selectedDirectory || activeRoot.name,
+                })}
+                aria-label={t("files.upload")}
+                disabled={uploading || activeRoot.missing}
+                onClick={() => uploadRef.current?.click()}
+              >
+                <Upload size={15} />
+              </button>
+            )}
+          </div>
+          <RecentImports
+            paths={recent.paths}
+            onOpen={(path) =>
+              selectWorkspaceFile({
+                source: "workspace",
+                root: workspaceRoot,
+                path,
+              })
+            }
+          />
+        </>
       )}
       {uploading && (
         <div role="status">

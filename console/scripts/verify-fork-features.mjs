@@ -422,6 +422,9 @@ const suites = {
     "src/features/terminal/TerminalWorkbench.integration.test.tsx",
     "src/features/files-workspace/FilesWorkspace.test.tsx",
     "src/features/files-workspace/FilesWorkspace.integration.test.tsx",
+    "src/features/files-workspace/FilesNavigator.interaction.test.tsx",
+    "src/features/files-workspace/useDirectoryListing.test.tsx",
+    "src/features/files-workspace/workspaceSavePath.test.ts",
     "src/features/files-workspace/FilesWorkspace.pending-diff.test.tsx",
     "src/features/files-workspace/FilesWorkspace.revalidation.test.tsx",
     "src/pages/Coding/FilePreview.test.tsx",
@@ -2142,7 +2145,26 @@ requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
 requireCases("src/pages/Chat/bottomFollow.test.ts", [
   "emits a single return event for each explicit jump to latest",
 ]);
+requireCases(
+  "src/features/files-workspace/FilesNavigator.interaction.test.tsx",
+  [
+    "imports into a browsed subfolder and reopens only the server-renamed file in this scope",
+    "keeps the compact import button scoped to its current root",
+    "opens the selected folder through the scoped reveal API and retries only that location",
+  ],
+);
+requireCases(
+  "src/features/files-workspace/FilesWorkspace.integration.test.tsx",
+  [
+    "loads restored files on first selection without reading every inactive tab",
+    "pages large CSV without an editable partial buffer until the user requests the full file",
+    "rechecks the original large file after a version change without mixing preview pages",
+    "browses a bound directory when saving a generated answer without typing a path",
+  ],
+);
 requireCases("src/pages/Chat/liveDeltaBatch.test.ts", [
+  "backs off late animation frames and resumes live updates without dropping text",
+  "publishes a single live batch per animation frame and cancels the fallback deadline",
   "delivers the first live text before the batch timer and batches later text",
 ]);
 requireCases("src/pages/Chat/chatHistoryRefresh.test.ts", [
