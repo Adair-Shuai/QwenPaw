@@ -634,6 +634,8 @@ def _edit_client(*, description: str):
             "import_script_asset",
             "delegate_to_agent",
             "request_workgraph_execution",
+            "replica_orchestrate",
+            "analyze_persons",
         }
         # The role prompt and static Pydantic schema form one stable system
         # prompt.
@@ -1846,6 +1848,15 @@ def test_intervention_completion_queues_mainline_resume(
         runs = driver.runs.list(PROJECT_ID)
         events = services.sessions.list_events(PROJECT_ID, SESSION_ID)
         await driver.stop()
+        # Recovery must find the same journal even when the run ID and
+        # decision hash together take the path beyond Windows MAX_PATH.
+        journals, errors = services.reviews._discover_decision_journals(
+            PROJECT_ID,
+        )
+        assert not errors
+        assert journals
+        for store, journal in journals:
+            assert store.read() == journal
         return resume, resume_count, runs, events
 
     resume, resume_count, runs, events = asyncio.run(scenario())

@@ -10,6 +10,7 @@ FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS console-builder
 WORKDIR /app
 COPY console /app/console
 COPY src/qwenpaw/plugins/frontend /app/src/qwenpaw/plugins/frontend
+COPY plugins/bundle/computer-use/frontend/src/locale.ts /app/plugins/bundle/computer-use/frontend/src/locale.ts
 COPY plugins/bundle/qwenpaw-run-center/ui /app/run-center-ui
 COPY plugins/bundle/qwenpaw-openui /app/plugins/bundle/qwenpaw-openui
 # The console tests/build resolve shared UGSci sources through aliases and

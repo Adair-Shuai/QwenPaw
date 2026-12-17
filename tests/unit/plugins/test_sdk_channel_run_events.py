@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+# pylint: disable=protected-access,unused-argument
+
 """Native worker boundary checks for real Runtime and channel scenarios."""
 
 import asyncio
@@ -54,6 +56,7 @@ class Observer(Driver):
 
 
 @pytest.mark.parametrize("cancel_request", [False, True])
+# pylint: disable-next=too-many-statements
 async def test_pending_end_has_total_deadline_and_retains_cleanup(
     tmp_path,
     monkeypatch,
@@ -454,7 +457,7 @@ async def test_real_workers_keep_concurrent_workspace_and_user_events_separate(
             )
             await host.start_channel(
                 key,
-                {"manual": True},
+                {"manual": True, "signal_run_end": True},
                 workspace_id=workspace,
             )
             stores[workspace] = workspace_store(root, key, workspace)
@@ -477,6 +480,14 @@ async def test_real_workers_keep_concurrent_workspace_and_user_events_separate(
                 )
                 for workspace, user in owners
             ),
+        )
+        # On Windows an open reader can block runs.json replacement.
+        await eventually(
+            lambda: all(
+                (store / "run-events.done").exists()
+                for store in stores.values()
+            ),
+            timeout=15,
         )
         run_ids, pids = set(), []
         for workspace, user in owners:

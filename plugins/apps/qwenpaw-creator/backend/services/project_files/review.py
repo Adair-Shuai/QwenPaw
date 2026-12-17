@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 import logging
+import os
 from pathlib import Path
 import secrets
 from typing import Any, Literal, Mapping
@@ -52,6 +53,24 @@ from .serialization import project_etag
 from .review_bookkeeping import is_human_review_change
 
 logger = logging.getLogger("qwenpaw.creator.project_files.review")
+
+
+def _decision_transactions_dir(review_root: Path) -> Path:
+    """Use Windows extended paths only for private decision journal I/O.
+
+    The run ID, hashed decision key and atomic staging suffix together can
+    exceed MAX_PATH. Keep the layout and link checks identical on recovery.
+    """
+    root = review_root / "decision-transactions"
+    if os.name != "nt":
+        return root
+    absolute = os.path.abspath(root)
+    if absolute.startswith(("\\\\?\\", "\\\\.\\")):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
 
 ReviewDecisionValue = Literal["ACCEPT", "REJECT"]
 
@@ -1107,7 +1126,7 @@ class ProjectReviewService:
                     ),
                 )
                 continue
-            transactions_root = review_root / "decision-transactions"
+            transactions_root = _decision_transactions_dir(review_root)
             if not transactions_root.exists() and not is_link_path(
                 transactions_root,
             ):
@@ -1461,8 +1480,8 @@ class ProjectReviewService:
         review_id: str,
         decision_id: str,
     ) -> None:
-        transactions_root = (
-            runtime_root / "reviews" / review_id / "decision-transactions"
+        transactions_root = _decision_transactions_dir(
+            runtime_root / "reviews" / review_id,
         )
         if not transactions_root.exists() and not is_link_path(
             transactions_root,
@@ -2281,10 +2300,7 @@ class ProjectReviewService:
     ) -> AtomicJsonRecordStore[ReviewDecisionJournal]:
         decision_key = hashed_runtime_segment("decision", decision_id)
         return AtomicJsonRecordStore(
-            runtime_root
-            / "reviews"
-            / review_id
-            / "decision-transactions"
+            _decision_transactions_dir(runtime_root / "reviews" / review_id)
             / decision_key
             / "journal.json",
             ReviewDecisionJournal,

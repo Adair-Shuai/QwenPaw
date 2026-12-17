@@ -1890,6 +1890,8 @@
     "groupPolicyTooltip": "Control who can interact with the bot in group chats. Open: everyone; Allowlist: authorized users only",
     "requireMention": "Require @Mention",
     "requireMentionTooltip": "When enabled, bot only responds in group chats when explicitly @mentioned",
+    "ignoreMentionAll": "Ignorar @todos",
+    "ignoreMentionAllTooltip": "Quando ativado, ignora mensagens de grupo que mencionam todos os participantes, exceto quando também mencionam o bot diretamente.",
     "policyOpen": "Abrir",
     "policyAllowlist": "Allowlist",
     "allowFrom": "Allowlist Users",
@@ -3871,6 +3873,8 @@
     },
     "historyLoadFailed": "Não foi possível carregar a conversa. Tente novamente.",
     "routeNotFound": "Esta conversa não está disponível ou foi excluída.",
+    "routeNotFoundTitle": "Conversa não encontrada ou excluída",
+    "routeNotFoundDescription": "Você pode iniciar uma nova tarefa ou escolher outra conversa na barra lateral.",
     "routeAmbiguous": "Este link corresponde a mais de uma conversa. Abra uma conversa na barra lateral.",
     "newTask": "Nova tarefa",
     "newChat": "Novo chat",
@@ -6107,6 +6111,17 @@
     "useSourceVersion": "Usar versão de origem"
   },
   "platformAccess": {
+    "reconnect": "Reconectar agora",
+    "connecting": "Conectando",
+    "reconnecting": "Reconectando",
+    "authorization_required": "Autorização necessária",
+    "errors": {
+      "authorization": "A plataforma recusou as credenciais do nó. Verifique o vínculo na sua conta.",
+      "network": "Verifique a rede e as configurações de proxy.",
+      "closed": "A conexão com o relay foi encerrada.",
+      "service": "A plataforma não conseguiu concluir o pedido de conexão.",
+      "unknown": "Falha na conexão com o relay."
+    },
     "account": "Conta da Platform",
     "bind": "Conectar à Platform",
     "signIn": "Entrar na Platform",

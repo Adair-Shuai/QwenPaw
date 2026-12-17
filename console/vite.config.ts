@@ -7,6 +7,10 @@ import {
   chatScrollPolicyOptimizer,
   chatScrollPolicyPlugin,
 } from "./scripts/chat-scroll-policy-plugin";
+import {
+  chatSubmitGuardOptimizer,
+  chatSubmitGuardPlugin,
+} from "./scripts/chat-submit-guard-plugin";
 import { normalizeConsoleBasename } from "./src/utils/consoleBasename";
 
 // Vitest-only plugin: transforms .css imports inside node_modules to empty
@@ -67,6 +71,7 @@ export default defineConfig(({ command, mode }) => {
         },
       } satisfies Plugin,
       chatScrollPolicyPlugin,
+      chatSubmitGuardPlugin,
       ...(desktop
         ? [
             {
@@ -143,6 +148,7 @@ export default defineConfig(({ command, mode }) => {
       include: [
         "src/**/*.{test,spec}.{ts,tsx}",
         "scripts/dev-api-proxy.test.ts",
+        "scripts/chat-submit-guard-plugin.test.ts",
         "scripts/initial-bundle.test.ts",
         "vite.config.test.ts",
       ],
@@ -240,7 +246,9 @@ export default defineConfig(({ command, mode }) => {
     optimizeDeps: {
       entries: ["index.html", "tauri.html"],
       include: ["diff"],
-      esbuildOptions: { plugins: [chatScrollPolicyOptimizer] },
+      esbuildOptions: {
+        plugins: [chatScrollPolicyOptimizer, chatSubmitGuardOptimizer],
+      },
     },
     build: {
       ...(desktop ? { outDir: "dist-tauri" } : {}),

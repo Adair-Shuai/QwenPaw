@@ -118,7 +118,6 @@ import { preserveLiveBubbleIds } from "./chatHistoryRefresh";
 import {
   consumeAcceptedDraft,
   getDraftStorageKey,
-  handoverDraftToSession,
   rotatePendingComposer,
   useChatInputDraft,
 } from "./chatInputDraft";
@@ -2962,7 +2961,7 @@ export default function ChatPage() {
     location.pathname === CHAT_BASE_PATH
       ? new URLSearchParams(location.search).get("q")
       : null;
-  useChatInputDraft(
+  const { getSubmitScope, handoverComposerDraft } = useChatInputDraft(
     isChatActivePage && linkedDraft === null,
     selectedAgent,
     routeChatId,
@@ -4073,7 +4072,7 @@ export default function ChatPage() {
       migrateSessionResources(agentId, tempId, realId);
       // The first send stays on /chat until this id exists. Move the
       // follow-up typed there onto the new session before the route changes.
-      handoverDraftToSession(agentId, realId);
+      handoverComposerDraft(agentId, realId);
       lastSessionIdRef.current = realId;
       sessionApi.trackNavigatedSession(
         realId,
@@ -4257,7 +4256,7 @@ export default function ChatPage() {
         removeLastChatIdRef.current(selectedAgentRef.current);
       } else {
         setLastChatIdRef.current(selectedAgentRef.current, sessionId);
-        handoverDraftToSession(agentId, sessionId, locationRef.current.state?.expertTopic?.storageKey);
+        handoverComposerDraft(agentId, sessionId, locationRef.current.state?.expertTopic?.storageKey);
       }
       navigateRef.current(
         isLocalTimestampId(sessionId)
@@ -4273,7 +4272,7 @@ export default function ChatPage() {
       sessionApi.onSessionSelected = null;
       sessionApi.onSessionCreated = null;
     };
-  }, []);
+  }, [handoverComposerDraft]);
 
   // Setup multimodal capabilities tracking via custom hook
 
@@ -6276,6 +6275,7 @@ export default function ChatPage() {
         components: { input: LongTextPasteInput },
         beforeSubmit: handleBeforeSubmit,
         actionAffix: <ComposerSubmissionStatus />,
+        getSubmitScope,
         queue:
           usesQwenPawBackend && !MESSAGE_QUEUE_ENABLED && Boolean(chatLoading)
             ? {
@@ -6963,6 +6963,7 @@ export default function ChatPage() {
     forkResponse,
     submitSteer,
     hasPendingSteer,
+    getSubmitScope,
     chatLoading,
     handleFileUpload,
     t,

@@ -17,6 +17,7 @@ Covers:
 
 # pylint: disable=protected-access,unused-argument
 
+import asyncio
 from contextlib import suppress
 import os
 import shlex
@@ -785,7 +786,6 @@ class TestIsDangerousSelfKill:
 )
 async def test_execute_posix_host_captures_regular_file_output(tmp_path):
     """POSIX host execution waits on the shell and reads temp files."""
-    import asyncio
 
     proc = MagicMock()
     proc.wait = AsyncMock(return_value=0)
@@ -859,7 +859,6 @@ async def test_execute_posix_host_bounds_continuously_growing_output(
     monkeypatch,
 ):
     """A background writer cannot make snapshot collection chase EOF."""
-    import asyncio
     import time
 
     max_bytes = 4096
@@ -926,7 +925,6 @@ async def test_execute_posix_host_slow_temp_io_does_not_block_loop(
     tmp_path,
 ):
     """Slow create/unlink operations must run outside the event loop."""
-    import asyncio
     import time
 
     real_mkstemp = tempfile.mkstemp
@@ -983,11 +981,74 @@ async def test_execute_posix_host_slow_temp_io_does_not_block_loop(
     sys.platform == "win32",
     reason="POSIX host subprocess path under test",
 )
+@pytest.mark.parametrize("phase", ["spawn", "watch"])
+async def test_execute_posix_host_cancel_during_startup_cleans_up(
+    tmp_path,
+    monkeypatch,
+    phase,
+):
+    """Stop must reap a child even before the process wait begins."""
+    started = asyncio.Event()
+    release = asyncio.Event()
+    processes = []
+    real_spawn = asyncio.create_subprocess_exec
+
+    async def spawn(*args, **kwargs):
+        process = await real_spawn(*args, **kwargs)
+        processes.append(process)
+        if phase == "spawn":
+            started.set()
+            await release.wait()
+        return process
+
+    async def watch(*args, **kwargs):
+        started.set()
+        await release.wait()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(
+        "qwenpaw.agents.tools.shell.watch_shell_process_async",
+        watch,
+    )
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    task = asyncio.create_task(
+        _execute_posix_host(
+            "sleep 30",
+            str(tmp_path),
+            40,
+            os.environ.copy(),
+            "/bin/sh",
+        ),
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        task.cancel()
+        await asyncio.sleep(0)
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=3)
+        assert len(processes) == 1
+        assert processes[0].returncode is not None
+        assert not list(tmp_path.glob("qwenpaw_*"))
+    finally:
+        release.set()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        for process in processes:
+            if process.returncode is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                await process.wait()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="POSIX host subprocess path under test",
+)
 async def test_execute_posix_host_cancel_during_snapshot_cleans_up(
     tmp_path,
 ):
     """Cancellation waits for bounded I/O, then removes temporary files."""
-    import asyncio
     import threading
 
     read_started = threading.Event()
@@ -1045,7 +1106,6 @@ async def test_execute_posix_host_context_cancel_during_snapshot(
     tmp_path,
 ):
     """Context cancellation is observed during bounded output collection."""
-    import asyncio
     import threading
 
     from qwenpaw.tool_calls import reset_call_context, set_call_context
@@ -1169,7 +1229,6 @@ async def test_execute_posix_host_snapshot_drain_has_grace_timeout(
     monkeypatch,
 ):
     """Hung snapshot I/O is detached after the bounded drain window."""
-    import asyncio
     import threading
     import time
 
@@ -1552,7 +1611,6 @@ class TestExecuteShellCommand:
 @pytest.mark.asyncio
 async def test_sandbox_under_ctx_does_not_freeze_original_timeout(tmp_path):
     """With ToolCallContext, sandbox wait must not freeze the tool timeout."""
-    import asyncio
 
     from qwenpaw.tool_calls import (
         COORDINATOR_OWNED_EXEC_TIMEOUT_SECS,
@@ -1608,7 +1666,6 @@ async def test_sandbox_under_ctx_does_not_freeze_original_timeout(tmp_path):
 @pytest.mark.asyncio
 async def test_sandbox_extend_kill_survives_then_cancel_stops(tmp_path):
     """Extending the real process deadline survives; cancel reaps its tree."""
-    import asyncio
     import json
     from dataclasses import dataclass, field
     from typing import Any
@@ -1737,7 +1794,6 @@ async def _collect_sandbox_events(iterator):
 @pytest.mark.asyncio
 async def test_none_sandbox_execute_cancel_calls_stop(tmp_path):
     """Cancelling a real execution must reap both shell and descendants."""
-    import asyncio
     import json
 
     import psutil
@@ -1806,8 +1862,6 @@ def _sandbox_process_tree_command(tmp_path):
 
 
 async def _assert_test_processes_stopped(processes):
-    import asyncio
-
     import psutil
 
     def live(process):
@@ -1836,7 +1890,6 @@ async def test_sandbox_setup_preserves_offload_remaining_and_arms_kill(
     so kill stays strictly later — without rewriting offload to the full
     command timeout.
     """
-    import asyncio
 
     from qwenpaw.tool_calls import (
         OFFLOAD_TIMEOUT_RATIO,
@@ -1908,7 +1961,6 @@ async def test_sandbox_setup_extension_does_not_leave_kill_armed_early(
     tmp_path,
 ):
     """kill_deadline must be unset during setup and only armed for execute."""
-    import asyncio
 
     from qwenpaw.tool_calls import reset_call_context, set_call_context
     from qwenpaw.tool_calls._context import ToolCallContext
@@ -1975,7 +2027,6 @@ async def test_sandbox_setup_extension_does_not_leave_kill_armed_early(
 @pytest.mark.asyncio
 async def test_sandbox_slow_setup_does_not_consume_offload_budget(tmp_path):
     """A long first-time sandbox setup must not shrink offload remaining."""
-    import asyncio
 
     from qwenpaw.tool_calls import reset_call_context, set_call_context
     from qwenpaw.tool_calls._context import ToolCallContext
@@ -2035,8 +2086,6 @@ async def test_sandbox_slow_setup_does_not_consume_offload_budget(tmp_path):
 
 
 def test_cancel_stderr_message_distinguishes_timeout_and_user():
-    import asyncio
-
     from qwenpaw.tool_calls import reset_call_context, set_call_context
     from qwenpaw.tool_calls._context import CancelReason, ToolCallContext
 
@@ -2072,7 +2121,6 @@ def test_cancel_stderr_message_distinguishes_timeout_and_user():
 )
 async def test_unix_shell_cancellederror_uses_timeout_stderr():
     """kill_deadline CancelledError must surface TimeoutError text on Unix."""
-    import asyncio
 
     # pylint: disable-next=W0404,W0621
     from qwenpaw.agents.tools.shell import execute_shell_command
@@ -2147,8 +2195,6 @@ async def test_unix_shell_cancellederror_uses_timeout_stderr():
     reason="Unix non-sandbox subprocess path under test",
 )
 async def test_unix_shell_cancellederror_uses_user_cancel_stderr():
-    import asyncio
-
     # pylint: disable-next=W0404,W0621
     from qwenpaw.agents.tools.shell import execute_shell_command
     from qwenpaw.tool_calls import reset_call_context, set_call_context
@@ -2351,8 +2397,6 @@ def test_execute_subprocess_sync_reaps_after_fallback_kill(tmp_path):
 
 @pytest.mark.asyncio
 async def test_windows_host_arms_kill_deadline():
-    import asyncio
-
     from qwenpaw.tool_calls import reset_call_context, set_call_context
     from qwenpaw.tool_calls._context import ToolCallContext
 
@@ -2395,7 +2439,6 @@ async def test_windows_host_arms_kill_deadline():
 
 @pytest.mark.asyncio
 async def test_windows_host_cancel_bridges_stop_event():
-    import asyncio
     import time
 
     from qwenpaw.tool_calls import reset_call_context, set_call_context
@@ -2469,7 +2512,6 @@ async def test_windows_host_cancel_bridges_stop_event():
 @pytest.mark.asyncio
 async def test_windows_host_ctx_passes_no_sync_timeout():
     """Under ToolCallContext, sync must not get a frozen command timeout."""
-    import asyncio
     import time
 
     from qwenpaw.tool_calls import reset_call_context, set_call_context
@@ -2531,7 +2573,6 @@ async def test_windows_host_ctx_passes_no_sync_timeout():
 @pytest.mark.asyncio
 async def test_windows_host_extend_kill_and_no_deadline_ignore_sync_timeout():
     """extend_kill / no_deadline must not be overridden by sync timeout."""
-    import asyncio
     import time
 
     from qwenpaw.tool_calls import reset_call_context, set_call_context
@@ -2645,7 +2686,6 @@ async def test_windows_host_without_ctx_keeps_sync_timeout():
 @pytest.mark.asyncio
 async def test_windows_host_task_cancel_still_sets_stop_event():
     """force/task cancel without relying on bridge must still stop sync."""
-    import asyncio
     import time
 
     from qwenpaw.tool_calls import reset_call_context, set_call_context

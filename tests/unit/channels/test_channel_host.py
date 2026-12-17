@@ -20,7 +20,6 @@ import threading
 import psutil
 import pytest
 import pytest_asyncio
-import psutil
 
 from tests.fs_alias_support import directory_alias
 
@@ -155,7 +154,9 @@ from .main import event
 event('sending-imported')
 
 def send_message(call):
-    return ToolResult.text(VERSION + ':' + call.config.get('custom', 'default'))
+    return ToolResult.text(
+        VERSION + ':' + call.config.get('custom', 'default')
+    )
 """,
         encoding="utf-8",
     )
@@ -211,6 +212,7 @@ def static_channel_guard(host, monkeypatch):
     "installed_version,host_only",
     [(None, False), ("0.9", False), ("1.0", False), ("1.0", True)],
 )
+# pylint: disable-next=too-many-statements
 async def test_named_channel_dependencies_keep_public_registration_light(
     host,
     monkeypatch,
@@ -218,7 +220,7 @@ async def test_named_channel_dependencies_keep_public_registration_light(
     installed_version,
     host_only,
 ):
-    """Static discovery imports nothing; registration leaves the driver cold."""
+    """Discovery skips imports and registration leaves drivers cold."""
     import zipfile
     from qwenpaw.app.channels.catalog import get_configurable_channel_catalog
     from qwenpaw.plugins.architecture import PluginManifest
@@ -463,7 +465,6 @@ def test_official_discovery_and_descriptor_snapshot_are_static(
     monkeypatch,
     static_channel_guard,
 ):
-    from dataclasses import replace
     from qwenpaw.app.channels.catalog import get_configurable_channel_catalog
 
     official = get_configurable_channel_catalog()
@@ -620,13 +621,13 @@ async def test_channel_update_catalog_is_passive(
     )
     loop_thread = threading.get_ident()
     reads = []
-    read_text = Path.read_text
+    original = SimpleNamespace(read_text=Path.read_text)
 
     def observe_read(path, *args, **kwargs):
         if path == manifest_path:
             reads.append(threading.get_ident())
             assert reads[-1] != loop_thread
-        return read_text(path, *args, **kwargs)
+        return original.read_text(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", observe_read)
     catalog = await get_configurable_channel_catalog_async()
@@ -659,7 +660,6 @@ async def test_channel_update_keeps_disabled_intent(
     transport,
 ):
     from contextlib import asynccontextmanager
-    from types import SimpleNamespace
     from qwenpaw.app.routers.plugins import install_plugin_source
     from qwenpaw.config.utils import load_config
     from qwenpaw.plugins.settings import persist_plugin_settings
@@ -724,6 +724,7 @@ async def test_channel_update_keeps_disabled_intent(
     [(False, "selected"), (True, None), (True, "unselected")],
 )
 @pytest.mark.parametrize("public_entry", [False, True])
+# pylint: disable-next=too-many-statements
 async def test_channel_catalog_admission_preserves_config_without_runtime(
     host,
     monkeypatch,
@@ -732,7 +733,6 @@ async def test_channel_catalog_admission_preserves_config_without_runtime(
     runtime,
     public_entry,
 ):
-    from dataclasses import replace
     from qwenpaw.plugins.settings import persist_plugin_settings
     from qwenpaw.plugins.channel_adapter import (
         ChannelRuntimeNotIntegratedError,
@@ -757,7 +757,8 @@ async def test_channel_catalog_admission_preserves_config_without_runtime(
         manifest["cli"] = [{"id": "status", "path": ["channel-status"]}]
         path.write_text(json.dumps(manifest), encoding="utf-8")
         (source / "main.py").write_text(
-            "raise RuntimeError('channel discovery executed the public entry')\n",
+            "raise RuntimeError('channel discovery executed "
+            "the public entry')\n",
             encoding="utf-8",
         )
     shutil.copytree(source, host.installed)
@@ -969,8 +970,6 @@ async def test_channel_worker_checks_declared_dependency_closure(
     mode,
     scenario,
 ):
-    import logging
-    from dataclasses import replace
     from qwenpaw.__version__ import __version__
     from qwenpaw.app.channels.process_supervisor import ChannelProcess
     from qwenpaw.plugins.architecture import PluginManifest
@@ -1105,8 +1104,6 @@ async def test_execution_preparation_yields_and_consumes_session_snapshot(
     monkeypatch,
     mode,
 ):
-    import threading
-    from dataclasses import replace
     from qwenpaw.__version__ import __version__
     from qwenpaw.app.channels.process_supervisor import ChannelProcess
     from qwenpaw.plugins.architecture import PluginManifest
@@ -1290,7 +1287,6 @@ async def test_preparation_cancellation_retains_custody_and_rejects_changed_sour
     host,
     monkeypatch,
 ):
-    import threading
     from qwenpaw.__version__ import __version__
     from qwenpaw.app.channels.process_supervisor import ChannelProcess
     from qwenpaw.plugins.architecture import PluginManifest
@@ -1685,7 +1681,8 @@ async def test_channel_worker_forwards_sdk_and_plugin_logs(
             assert f"omitted " not in output()
     finally:
         logger.removeHandler(handler)
-        logging.getLogger(f"apscheduler").removeHandler(handler)
+        for name in ("apscheduler", "agentscope", "as"):
+            logging.getLogger(name).removeHandler(handler)
         handler.close()
 
 
@@ -1887,7 +1884,6 @@ async def test_workspace_messages_sessions_reply_targets_and_acl_are_isolated(
         KEY,
         "blocked",
     )
-    import threading
     from qwenpaw.app.channels.access_control import AccessControlStore
 
     loop_thread = threading.get_ident()
@@ -2282,8 +2278,6 @@ async def test_connection_failure_logs_actual_state_without_changing_refusal(
     caplog,
     failure,
 ):
-    import logging
-
     caplog.set_level(logging.INFO, logger="qwenpaw.plugins.startup")
     host.registry.channel_runtime = replace(
         host.registry.channel_runtime,
@@ -2698,7 +2692,6 @@ async def test_real_approval_card_and_inbound_operator_decision(
 
 @pytest.fixture
 def legacy_start(request, host, tmp_path, monkeypatch):
-    from dataclasses import replace
     from qwenpaw.app.channels.manager import ChannelManager
     from qwenpaw.plugins.architecture import PluginManifest
     from qwenpaw.plugins.channel_adapter import describe_channel
@@ -2789,8 +2782,6 @@ async def test_legacy_start_preparation_yields_and_keeps_authorization(
     legacy_start,
     monkeypatch,
 ):
-    import threading
-
     case = legacy_start
     loop_thread = threading.get_ident()
     calls, reserve_threads = [], []
@@ -2858,8 +2849,6 @@ async def test_legacy_preparation_does_not_publish_stale_start(
     monkeypatch,
     action,
 ):
-    import threading
-
     case = legacy_start
     entered, release = threading.Event(), threading.Event()
     original = getattr(case.reader, case.reader_name)
@@ -2939,8 +2928,6 @@ async def test_qr_session_rechecks_source_after_scope_read(
     monkeypatch,
     action,
 ):
-    import threading
-    from dataclasses import replace
     from qwenpaw.app.channels import qrcode_sessions as qr
     from qwenpaw.app.channels.management import (
         ChannelManagementService,

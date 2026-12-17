@@ -34,6 +34,7 @@ import { LongTextPasteInput } from "./LongTextPaste";
 import { chatExtensions } from "@/plugins/registry/chatExtensions";
 import { composer } from "@/plugins/hostSdk/composer";
 import { ApiError } from "@/api/request";
+import i18n from "../../i18n";
 import type { ChatSpec } from "@/api";
 import type {
   IAgentScopeRuntimeWebUIMessage,
@@ -1009,6 +1010,51 @@ describe("ChatPage coverage", () => {
       "default",
       target,
     );
+  });
+
+  it("offers missing-route recovery without retrying or creating a Chat", async () => {
+    const target = "missing-chat";
+    mockUnknownRoutes.add(target);
+    mockResolveChat.mockRejectedValue(new ApiError(404, "Chat not found"));
+    renderWithProviders(<RouteHarness />, {
+      initialEntries: [`/chat/${target}`],
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByRole("heading", {
+        name: i18n.t("chat.routeNotFoundTitle"),
+      }),
+    ).toBeVisible();
+    expect(alert).toHaveTextContent(i18n.t("chat.routeNotFoundDescription"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: i18n.t("common.retry") }),
+    ).toBeVisible();
+    expect(screen.getByTestId("chat-ui")).not.toBeVisible();
+    expect(screen.getByTestId("chat-ui")).toBeInTheDocument();
+    expect(capturedOptions!.session.currentSessionId).toBeUndefined();
+    expect(screen.getByTestId("chat-path")).toHaveTextContent(
+      `/chat/${target}`,
+    );
+    expect(mockSdkHistoryLoad).not.toHaveBeenCalled();
+
+    const createChat = vi.spyOn(capturedOptions!.session.api, "createSession");
+    const newChatIntent = vi.fn();
+    window.addEventListener("qwenpaw:sidebar-new-chat", newChatIntent);
+    try {
+      // 初始化器在此宿主测试中被隔离，这里只验证交给它的恢复意图。
+      fireEvent.click(
+        within(alert).getByRole("button", { name: i18n.t("chat.newTask") }),
+      );
+      expect(newChatIntent).toHaveBeenCalledOnce();
+      expect(createChat).not.toHaveBeenCalled();
+      expect(mockResolveChat).toHaveBeenCalledOnce();
+      expect(mockSdkHistoryLoad).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("qwenpaw:sidebar-new-chat", newChatIntent);
+      createChat.mockRestore();
+    }
   });
 
   it("keeps a missing route visible and retries resolution without creating a Chat", async () => {

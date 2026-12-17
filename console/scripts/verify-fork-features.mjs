@@ -204,6 +204,9 @@ const suites = {
     "src/stores/sessionAttentionStore.test.ts",
     "src/stores/agentStore.test.ts",
     "src/pages/Chat/ChatRouteGate.test.tsx",
+    "scripts/chat-submit-guard-plugin.test.ts",
+    "src/features/files-workspace/MemoryTagsNavigator.test.tsx",
+    "src/pages/Agent/Config/components/ReMeLightMemoryCard.test.tsx",
     "src/pages/Chat/chatRoutePrefetch.test.ts",
     "src/features/project-directory/loadSessionProjectDirs.test.ts",
     "src/stores/sessionListStore.test.ts",
@@ -455,6 +458,11 @@ const suites = {
   ],
 };
 const files = [...new Set(Object.values(suites).flat())];
+requireCases("src/features/files-workspace/MemoryTagsNavigator.test.tsx", [
+  "keeps a pending tag repair scoped to its agent across a switch",
+  "explains an unhealthy tag index and offers the rebuild path",
+  "shows a localized rebuild failure instead of a raw backend error",
+]);
 requireCases("src/pages/SettingsCenter/index.test.tsx", [
   "focuses settings search from the keyboard and opens the first matching field",
 ]);
@@ -907,7 +915,11 @@ for (const [file, titles] of [
   ],
   [
     "src/pages/Chat/sdkHostIntegration.test.tsx",
-    ["enqueues an uploaded attachment with empty text on busy Enter"],
+    [
+      "enqueues an uploaded attachment with empty text on busy Enter",
+      "keeps a missing route visible and retries resolution without creating a Chat",
+      "offers missing-route recovery without retrying or creating a Chat",
+    ],
   ],
   [
     "src/components/Workspace/renderers/__tests__/OfficeDocRenderer.test.tsx",
@@ -2110,6 +2122,9 @@ requireCases("src/layouts/useSidebarSessionListData.test.ts", [
 requireCases("src/pages/Chat/sdkSessionLifecycle.integration.test.tsx", [
   "restores the mounted sidebar history after an empty SDK reload without changing the selected agent",
   "reopens a first-turn assignment in the original chat (preloaded=%s)",
+  "shows and sends one first message across rapid clicks and session creation",
+  "submits an identical draft after switching to another conversation",
+  "allows retrying the same draft after its request fails",
 ]);
 
 requireCases("src/notifications/DesktopWindowFrame.test.tsx", [

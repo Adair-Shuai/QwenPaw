@@ -536,6 +536,33 @@ fn packaged_path(
     if let Some(existing) = std::env::var_os(path_env_key()) {
         paths.extend(std::env::split_paths(&existing));
     }
+
+    // Desktop launchers can omit package manager directories. Inherited tools take priority.
+    let fallbacks = [
+        #[cfg(target_os = "macos")]
+        Some(PathBuf::from("/opt/homebrew/bin")),
+        #[cfg(unix)]
+        Some(PathBuf::from("/usr/local/bin")),
+        #[cfg(windows)]
+        std::env::var_os("ProgramFiles").map(|root| PathBuf::from(root).join(r"WinGet\Links")),
+        #[cfg(windows)]
+        dirs::data_local_dir().map(|root| root.join(r"Microsoft\WinGet\Links")),
+    ];
+    for dir in fallbacks.into_iter().flatten() {
+        // An optional directory must be representable as one absolute PATH entry.
+        let Some(value) = dir.to_str() else { continue };
+        if !dir.is_absolute() || value.contains(if cfg!(windows) { ';' } else { ':' }) {
+            continue;
+        }
+        let present = paths.iter().any(|path| {
+            path == &dir
+                || (cfg!(windows) && path.as_os_str().eq_ignore_ascii_case(dir.as_os_str()))
+        });
+        if !present && dir.is_dir() {
+            paths.push(dir);
+        }
+    }
+
     std::env::join_paths(paths)
         .map_err(|err| format!("failed to join packaged PATH entries: {err}"))?
         .into_string()

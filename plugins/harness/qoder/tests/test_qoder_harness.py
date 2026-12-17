@@ -758,3 +758,49 @@ async def test_mcp_tool_scope_reaches_real_cli_configuration(
         settings = json.loads(command[command.index("--settings") + 1])
         for name, effect in policies.items():
             assert f"mcp__docs__{name}" in settings["permissions"][effect]
+
+
+@pytest.mark.parametrize("channel", ["console", ""])
+async def test_migrated_session_continues_same_native_thread(
+    runtime,
+    legacy_backend_continuation,
+    channel,
+):
+    def verify(native):
+        assert runtime.transports[-1].options.resume == native
+
+    def seed_native(root, native):
+        project = _get_project_dir(str(root.resolve()))
+        project.mkdir(parents=True, exist_ok=True)
+        rows = [
+            {
+                "type": "user",
+                "uuid": "old-user",
+                "parentUuid": None,
+                "sessionId": native,
+                "message": {"role": "user", "content": "Old prompt"},
+            },
+            {
+                "type": "assistant",
+                "uuid": "old-answer",
+                "parentUuid": "old-user",
+                "sessionId": native,
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": "Old answer"},
+                    ],
+                    "stop_reason": "end_turn",
+                },
+            },
+        ]
+        (project / f"{native}.jsonl").write_text(
+            "\n".join(json.dumps(row) for row in rows) + "\n",
+        )
+
+    await legacy_backend_continuation(
+        "qoder",
+        channel,
+        verify,
+        seed_native,
+    )
