@@ -211,13 +211,11 @@ export default function ToolsPage({ embedded = false }: ToolsPageProps = {}) {
     )}`
       .toLowerCase()
       .includes(query.trim().toLowerCase());
-  const [configModalVisible, setConfigModalVisible] = useState(false);
   const [configAgentId, setConfigAgentId] = useState("default");
   const [currentTool, setCurrentTool] = useState<ToolInfo | null>(null);
 
   useEffect(() => {
     if (configAgentId !== (selectedAgent || "default")) {
-      setConfigModalVisible(false);
       setCurrentTool(null);
     }
   }, [selectedAgent, configAgentId]);
@@ -225,7 +223,10 @@ export default function ToolsPage({ embedded = false }: ToolsPageProps = {}) {
   const handleConfigure = (tool: ToolInfo) => {
     setConfigAgentId(useAgentStore.getState().selectedAgent || "default");
     setCurrentTool(tool);
-    setConfigModalVisible(true);
+  };
+
+  const handleCloseConfig = () => {
+    setCurrentTool((active) => (active === currentTool ? null : active));
   };
 
   const handleSaveConfig = async (values: Record<string, unknown>) => {
@@ -623,8 +624,8 @@ export default function ToolsPage({ embedded = false }: ToolsPageProps = {}) {
         <WebSearchConfigModal
           key={`${configAgentId}:${currentTool.name}`}
           tool={currentTool}
-          visible={configModalVisible}
-          onClose={() => setConfigModalVisible(false)}
+          visible
+          onClose={handleCloseConfig}
           onSave={handleSaveConfig}
         />
       ) : (
@@ -632,8 +633,8 @@ export default function ToolsPage({ embedded = false }: ToolsPageProps = {}) {
           <ToolConfigModal
             key={`${configAgentId}:${currentTool.name}`}
             tool={currentTool}
-            visible={configModalVisible}
-            onClose={() => setConfigModalVisible(false)}
+            visible
+            onClose={handleCloseConfig}
             onSave={handleSaveConfig}
           />
         )
