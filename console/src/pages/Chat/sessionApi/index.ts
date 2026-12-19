@@ -682,6 +682,8 @@ const buildResponseCard = (
             turn_id: turnId,
             steer_scope: steerScope,
             qwenpaw_history: history,
+            // Display IDs generated for older transcripts are not archive keys.
+            synthetic_response_id: !terminal?.response_id,
             can_fork: canFork,
             steer_receipts: steerReceipts,
             steer_receipts_loaded: steerReceipts !== undefined,

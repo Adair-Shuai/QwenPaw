@@ -82,6 +82,12 @@ requireCases("src/features/files-workspace/DeliveryFileActions.test.tsx", [
   "opens the full card context menu by keyboard, copies its path and restores focus on Escape",
   "opens floating preview from the card and copies the exact image target",
 ]);
+requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "shows one file card only after a steered reply completes and restores it from history",
+]);
+requireCases("src/features/files-workspace/TurnFileSummary.test.tsx", [
+  "keeps file hints when multiple attempts share a historical client ID",
+]);
 requireCases("src/features/files-workspace/TurnFileSummary.test.tsx", [
   "switches archived files in the compact comparison dropdown and discards the old pending diff",
 ]);

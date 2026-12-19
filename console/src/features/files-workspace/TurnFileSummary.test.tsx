@@ -770,6 +770,21 @@ describe("TurnFileSummary", () => {
     expect(screen.queryByRole("region")).not.toBeInTheDocument();
   });
 
+  it("keeps file hints when multiple attempts share a historical client ID", async () => {
+    mocks.list.mockResolvedValue({
+      turns: [manifest(), manifest({ id: "other", response_id: "another" })],
+    });
+    renderSummary({ responseId: undefined });
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith(
+        scope,
+        expect.objectContaining({ clientMessageId: "client-a" }),
+      ),
+    );
+    expect(screen.getByText("legacy file hints")).toBeInTheDocument();
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+  });
+
   it("uses a client message identity for old history with a synthesized response ID", async () => {
     renderSummary({ responseId: "response_1730000000000-abc123" });
     expect(

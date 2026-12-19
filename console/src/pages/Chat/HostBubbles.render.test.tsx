@@ -773,7 +773,7 @@ it("opens a file citation from the actual assistant response with its original s
   }
 });
 
-it("mounts the persisted turn file summary in the real response and opens an immutable scoped version", async () => {
+function mockArchivedFiles() {
   const scope = {
     kind: "session" as const,
     agentId: "agent",
@@ -785,6 +785,7 @@ it("mounts the persisted turn file summary in the real response and opens an imm
       {
         id: "turn",
         response_id: "response_archive",
+        client_message_id: "client",
         session_id: "session",
         agent_id: "agent",
         started_at: "2026-10-30T00:00:00Z",
@@ -824,6 +825,11 @@ it("mounts the persisted turn file summary in the real response and opens an imm
       },
     ],
   });
+  return { scope, list };
+}
+
+it("mounts the persisted turn file summary in the real response and opens an immutable scoped version", async () => {
+  const { scope, list } = mockArchivedFiles();
   const open = vi.fn();
   window.addEventListener("qwenpaw:open-file-preview", open);
   try {
@@ -1870,8 +1876,70 @@ it("does not attribute legacy ambient files or snapshot warnings to a saved gree
     expect(screen.queryByText("turnFiles.incomplete")).toBeNull();
   } finally {
     window.removeEventListener("qwenpaw:turn-files-updated", updated);
+    list.mockRestore();
   }
 });
+
+it("shows one file card only after a steered reply completes and restores it from history", async () => {
+  const { scope, list } = mockArchivedFiles();
+  const output = [
+    {
+      id: "a1",
+      role: "assistant",
+      content: [{ type: "text", text: "before steer" }],
+      metadata: { after_user_message_id: "u1" },
+    },
+    {
+      id: "s1",
+      role: "user",
+      content: [{ type: "text", text: "change direction" }],
+      metadata: {
+        input_kind: "steer",
+        client_message_id: "c1",
+        timestamp: "2026-11-27T06:37:14.385Z",
+      },
+    },
+    {
+      id: "a2",
+      role: "assistant",
+      content: [{ type: "text", text: "after steer" }],
+      metadata: { after_user_message_id: "s1" },
+    },
+  ].map((m) => ({ ...m, type: "message", status: "completed" }));
+  const card = (status: string, history = false) =>
+    provider(
+      <TurnFilesScopeProvider value={scope}>
+        <HostResponseCard
+          id="host"
+          data={{
+            id: history ? "history-response:turn" : "response_archive",
+            status,
+            output,
+            client_message_id: "client",
+            metadata: { synthetic_response_id: history, qwenpaw_history: history },
+          } as never}
+          isLast
+        />
+      </TurnFilesScopeProvider>,
+    );
+  try {
+    const view = render(card("in_progress"));
+    expect(list).not.toHaveBeenCalled();
+    view.rerender(card("completed"));
+    const report = { name: "turnFiles.openArchive report.txt" };
+    expect(await screen.findAllByRole("button", report)).toHaveLength(1);
+    expect(list).toHaveBeenCalledTimes(1);
+    view.rerender(card("completed", true));
+    expect(await screen.findAllByRole("button", report)).toHaveLength(1);
+    expect(list).toHaveBeenLastCalledWith(
+      scope,
+      expect.objectContaining({ clientMessageId: "client" }),
+    );
+  } finally {
+    list.mockRestore();
+  }
+});
+
 it("renders a committed steer as a separate user row between assistant segments", () => {
   vi.spyOn(assistantMarkdown, "AssistantMarkdown").mockImplementation(
     ({ content }) => <span>{content}</span>,

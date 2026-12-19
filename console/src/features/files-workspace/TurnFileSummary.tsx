@@ -100,9 +100,11 @@ function matchTurn(
   // Never fall back from a real response ID to another regeneration attempt.
   const legacyId =
     !responseId || /^response_\d{13}-[a-z0-9]+$/i.test(responseId);
-  return legacyId && clientMessageId
-    ? turns.find((turn) => turn.client_message_id === clientMessageId)
-    : undefined;
+  if (!legacyId || !clientMessageId) return undefined;
+  const candidates = turns.filter(
+    (turn) => turn.client_message_id === clientMessageId,
+  );
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 function canCompare(file: TurnFileEntry): boolean {
@@ -809,17 +811,19 @@ export default function TurnFileSummary({
     const poll = async () => {
       let failed = false;
       try {
+        const initial = attempt === 0 && revision === 0;
+        const shared = initial && !(legacyId && clientMessageId);
         const result = await turnFilesApi.list(
           requestScope,
-          attempt === 0 && revision === 0
-            ? {}
-            : { refresh: true, ...identityFilter },
+          shared ? {} : { ...identityFilter, refresh: !initial },
         );
         if (!active) return;
+        // A truncated recent page cannot prove that a client ID is unique.
+        if (legacyId && clientMessageId && result.has_more) return;
         let turn = find(result.turns);
         // Recent results are shared by all cards. Older turns need an exact
         // query because the history can exceed the server's recent-page limit.
-        if (!turn && attempt === 0) {
+        if (!turn && shared) {
           const historical = await turnFilesApi.list(
             requestScope,
             identityFilter,

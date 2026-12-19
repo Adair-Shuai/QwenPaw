@@ -442,6 +442,32 @@ function EmptyResponseFork({ data }: { data: IAgentScopeRuntimeResponse }) {
   ) : null;
 }
 
+// File ownership belongs to the complete response, never an individual
+// timeline segment (which may be marked completed while the turn still runs).
+function ResponseFiles({ data }: { data: IAgentScopeRuntimeResponse }) {
+  const scope = useTurnFilesScope();
+  if (!AgentScopeRuntimeResponseBuilder.maybeDone(data)) return null;
+  const fallback = <ResponseArtifactList messages={data.output} scope={scope} />;
+  if (!scope) return fallback;
+  const { client_message_id, metadata } = data as unknown as {
+    client_message_id?: string;
+    metadata?: { synthetic_response_id?: boolean };
+  };
+  return (
+    <TurnFileSummary
+      key={data.id}
+      scope={scope}
+      responseId={metadata?.synthetic_response_id ? undefined : data.id}
+      clientMessageId={client_message_id}
+      completed
+      includeObservedChanges={data.output.some((message) =>
+        isToolLikeResponseMessageType(message.type),
+      )}
+      fallback={fallback}
+    />
+  );
+}
+
 function DefaultHostResponseCard({
   data,
   messageId,
@@ -731,30 +757,7 @@ function DefaultHostResponseCard({
         />
       ) : null}
       {contentAppend}
-      {AgentScopeRuntimeResponseBuilder.maybeDone(data) ? (
-        fileScope ? (
-          <TurnFileSummary
-            scope={fileScope}
-            responseId={data.id}
-            clientMessageId={
-              (
-                data as IAgentScopeRuntimeResponse & {
-                  client_message_id?: string;
-                }
-              ).client_message_id
-            }
-            completed
-            includeObservedChanges={mergedMessages.some((message) =>
-              isToolLikeResponseMessageType(message.type),
-            )}
-            fallback={
-              <ResponseArtifactList messages={messages} scope={fileScope} />
-            }
-          />
-        ) : (
-          <ResponseArtifactList messages={messages} />
-        )
-      ) : null}
+      {!hideActions && <ResponseFiles data={data} />}
       {!hideActions ? (
         canceledWithoutReply ||
         (data.status === "completed" && !data.output?.length && !data.error) ? (
@@ -954,6 +957,7 @@ function SteerResponseCard(
               {index === actionSegment ? (
                 <>
                   {props.contentAppend}
+                  <ResponseFiles data={props.data} />
                   <ResponseActions
                     data={props.data}
                     messageId={props.messageId}
@@ -976,7 +980,12 @@ function SteerResponseCard(
           ) : null}
         </React.Fragment>
       ))}
-      {actionSegment < 0 ? props.contentAppend : null}
+      {actionSegment < 0 && (
+        <>
+          {props.contentAppend}
+          <ResponseFiles data={props.data} />
+        </>
+      )}
     </div>
   );
 }
