@@ -5370,6 +5370,7 @@
       "closeSearch": "Close search",
       "searchConversations": "Search conversations…",
       "noConversations": "No conversations yet",
+      "retryGroups": "Retry loading groups",
       "noMatchingConversations": "No matching conversations",
       "groupBy": "Group by",
       "groupByTime": "By time",

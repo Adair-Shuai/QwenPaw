@@ -838,6 +838,23 @@ describe("SidebarSessionList", () => {
     expect(screen.queryByTestId("group-header-default")).toBeNull();
   });
 
+  it("shows loaded conversations before source groups are ready and restores grouping in place", async () => {
+    localStorage.setItem("qwenpaw_session_group_mode", "source");
+    mockData([sessionA, sessionB]);
+    const ready = mockChatGroups();
+    const refreshGroups = vi.fn().mockResolvedValue(undefined);
+    mockChatGroups.mockReturnValue({ ...ready, groups: [], loading: false, refreshGroups });
+    const view = renderWithProviders(<SidebarSessionList />);
+    expect(await screen.findByTestId("session-item-sess-a")).toBeTruthy();
+    expect(screen.getByTestId("session-item-sess-b")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Retry loading groups|retryGroups/ }));
+    expect(refreshGroups).toHaveBeenCalledTimes(1);
+    mockChatGroups.mockReturnValue(ready);
+    view.rerender(<SidebarSessionList />);
+    expect(await screen.findByTestId("group-header-default")).toBeTruthy();
+    expect(screen.getAllByTestId("session-item-sess-a")).toHaveLength(1);
+  });
+
   it("renders group sections in source mode", async () => {
     localStorage.setItem("qwenpaw_session_group_mode", "source");
     mockData([sessionA, sessionB]);

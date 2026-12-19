@@ -332,6 +332,8 @@ export default function SidebarSessionList({
     useCollapsedDateGroups();
   const {
     groups: chatGroups,
+    loading: groupsLoading,
+    refreshGroups,
     createGroup,
     renameGroup,
     pinGroup,
@@ -632,7 +634,8 @@ export default function SidebarSessionList({
         })
         .filter((section): section is ListSection => section !== null);
     }
-    if (groupMode === "none") {
+    // Never hide loaded history while group metadata is unavailable.
+    if (groupMode === "none" || !groups?.length) {
       const ordered = groupChatsByDate(sortedSessions).flatMap(
         (dateGroup) => dateGroup.sessions,
       );
@@ -646,7 +649,6 @@ export default function SidebarSessionList({
         },
       ];
     }
-    if (!groups) return [];
     // Source mode lists every group, empty ones included: an empty
     // group is still a drop target and a place to move conversations.
     return groups.map(({ group, sessions }) => {
@@ -1108,6 +1110,25 @@ export default function SidebarSessionList({
           </div>
         )}
       </div>
+
+      {!historyCollapsed &&
+        groupMode === "source" &&
+        !groupsLoading &&
+        !chatGroups.length &&
+        sortedSessions.length > 0 &&
+        !searchQuery.trim() && (
+          <button
+            type="button"
+            className={styles.retryGroups}
+            onClick={() =>
+              void refreshGroups().catch((error: unknown) => {
+                console.error("Failed to load chat groups:", error);
+              })
+            }
+          >
+            {t("chat.sessionPanel.retryGroups", "Retry loading groups")}
+          </button>
+        )}
 
       {/* Session list */}
       {!historyCollapsed && (

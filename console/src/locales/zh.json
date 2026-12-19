@@ -5199,6 +5199,7 @@
       "closeSearch": "关闭搜索",
       "searchConversations": "搜索对话…",
       "noConversations": "暂无对话",
+      "retryGroups": "重新加载对话分组",
       "noMatchingConversations": "无匹配对话",
       "groupBy": "分组方式",
       "groupByTime": "按时间",

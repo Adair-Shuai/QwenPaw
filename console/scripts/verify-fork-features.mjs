@@ -402,6 +402,7 @@ const suites = {
     "src/utils/openExternalLink.test.ts",
     "src/utils/openHtmlFile.test.ts",
     "src/layouts/SidebarSessionList.test.tsx",
+    "src/hooks/useChatGroups.test.ts",
     "src/layouts/useSidebarSessionListData.test.ts",
     "src/components/SessionItem/SessionItem.test.tsx",
     "src/pages/Chat/HostBubbles.render.test.tsx",
@@ -1274,7 +1275,12 @@ requireCases("src/pages/Chat/LazyAccordion.test.tsx", [
 requireCases("src/layouts/SidebarSettingsPanel.test.tsx", [
   "selects %s layout from Page style without changing the theme",
 ]);
+requireCases("src/hooks/useChatGroups.test.ts", [
+  "recovers empty and rejected startup group reads without switching agents",
+  "bounds retries and cancels the previous agent's pending retry",
+]);
 requireCases("src/layouts/SidebarSessionList.test.tsx", [
+  "shows loaded conversations before source groups are ready and restores grouping in place",
   "opens minimal navigation search and preserves filtering when its presentation changes",
   "replaces the primary history header with focused search and restores it on Escape",
   "opens header search from collapsed history without losing its input across layouts",

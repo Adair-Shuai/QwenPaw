@@ -26,6 +26,7 @@ export function useChatGroups(active = true): ChatGroupsState {
   const currentScope = useRef(scope);
   currentScope.current = scope;
   const revision = useRef(0);
+  const [attempt, setAttempt] = useState(0);
   const isCurrent = useCallback(
     () => scope.live && scope.active && currentScope.current === scope,
     [scope],
@@ -46,6 +47,7 @@ export function useChatGroups(active = true): ChatGroupsState {
 
   useEffect(() => {
     scope.live = true;
+    setAttempt(0);
     if (active) {
       setGroups([]);
       void refreshGroups().catch((error: unknown) => {
@@ -57,6 +59,24 @@ export function useChatGroups(active = true): ChatGroupsState {
       revision.current += 1;
     };
   }, [active, scope, refreshGroups]);
+
+  // The desktop service can accept chat reads before its groups are ready.
+  // Group requests are not part of the normal session polling loop.
+  useEffect(() => {
+    if (!active || loading) return;
+    if (groups.length) {
+      setAttempt(0);
+      return;
+    }
+    if (attempt >= 3) return;
+    const timer = window.setTimeout(() => {
+      setAttempt(attempt + 1);
+      void refreshGroups().catch((error: unknown) => {
+        console.error("Failed to load chat groups:", error);
+      });
+    }, 1000 * 2 ** attempt);
+    return () => window.clearTimeout(timer);
+  }, [active, attempt, groups, loading, refreshGroups]);
 
   const createGroup = useCallback(
     async (name: string) => {

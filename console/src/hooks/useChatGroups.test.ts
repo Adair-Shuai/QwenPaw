@@ -52,6 +52,52 @@ afterEach(() => {
 });
 
 describe("useChatGroups initial load", () => {
+  it("recovers empty and rejected startup group reads without switching agents", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      h.listGroups.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("starting"));
+      const { result, unmount } = renderHook(() => useChatGroups());
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(result.current.groups).toEqual(GROUPS);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      expect(h.listGroups).toHaveBeenCalledTimes(3);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds retries and cancels the previous agent's pending retry", async () => {
+    vi.useFakeTimers();
+    const original = h.selectedAgent;
+    try {
+      h.listGroups.mockResolvedValue([]);
+      const { rerender, unmount } = renderHook(() => useChatGroups());
+      const advance = async (ms: number) => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      };
+      await advance(500);
+      h.selectedAgent = "another-agent";
+      rerender();
+      await advance(500);
+      expect(h.listGroups).toHaveBeenCalledTimes(2);
+      await advance(500);
+      await advance(2000);
+      await advance(4000);
+      await advance(60000);
+      expect(h.listGroups).toHaveBeenCalledTimes(5);
+      unmount();
+    } finally {
+      h.selectedAgent = original;
+      vi.useRealTimers();
+    }
+  });
+
   it("starts in the loading state and then exposes the fetched groups", async () => {
     const { result } = renderHook(() => useChatGroups());
     expect(result.current.loading).toBe(true);
