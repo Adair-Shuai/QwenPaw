@@ -1,4 +1,6 @@
-import React, {
+import { VoiceMeter } from "../VoiceMeter";
+import { punctuate } from "../dictation";
+import {
   useCallback,
   useEffect,
   useRef,
@@ -28,67 +30,6 @@ interface WhisperSpeechButtonProps {
   provider?: string;
   onTranscription: (text: string) => void;
 }
-
-// Original recording icon animation from @agentscope-ai/chat
-const SIZE = 1000;
-const COUNT = 4;
-const RECT_WIDTH = 140;
-const RECT_RADIUS = RECT_WIDTH / 2;
-const RECT_HEIGHT_MIN = 250;
-const RECT_HEIGHT_MAX = 500;
-const DURATION = 0.8;
-
-const RecordingIcon: React.FC<{ className?: string }> = ({ className }) => (
-  <svg
-    viewBox={`0 0 ${SIZE} ${SIZE}`}
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-    style={{
-      color: "var(--app-accent-text)",
-      height: "1.2em",
-      width: "1.2em",
-      verticalAlign: "top",
-    }}
-  >
-    <title>Speech Recording</title>
-    {Array.from({ length: COUNT }).map((_, index) => {
-      const dest = (SIZE - RECT_WIDTH * COUNT) / (COUNT - 1);
-      const x = index * (dest + RECT_WIDTH);
-      const yMin = SIZE / 2 - RECT_HEIGHT_MIN / 2;
-      const yMax = SIZE / 2 - RECT_HEIGHT_MAX / 2;
-
-      return (
-        <rect
-          fill="currentColor"
-          rx={RECT_RADIUS}
-          ry={RECT_RADIUS}
-          height={RECT_HEIGHT_MIN}
-          width={RECT_WIDTH}
-          x={x}
-          y={yMin}
-          key={index}
-        >
-          <animate
-            attributeName="height"
-            values={`${RECT_HEIGHT_MIN}; ${RECT_HEIGHT_MAX}; ${RECT_HEIGHT_MIN}`}
-            keyTimes="0; 0.5; 1"
-            dur={`${DURATION}s`}
-            begin={`${(DURATION / COUNT) * index}s`}
-            repeatCount="indefinite"
-          />
-          <animate
-            attributeName="y"
-            values={`${yMin}; ${yMax}; ${yMin}`}
-            keyTimes="0; 0.5; 1"
-            dur={`${DURATION}s`}
-            begin={`${(DURATION / COUNT) * index}s`}
-            repeatCount="indefinite"
-          />
-        </rect>
-      );
-    })}
-  </svg>
-);
 
 const WhisperSpeechButton = forwardRef<
   WhisperSpeechButtonRef,
@@ -132,7 +73,7 @@ const WhisperSpeechButton = forwardRef<
         const result = await agentApi.transcribeAudio(file ?? blob, provider);
         if (!mounted.current) return;
         setRetryFile(null);
-        if (result.text) onTranscription(result.text);
+        if (result.text) onTranscription(punctuate(result.text));
         else if (provider === "deepseek_asr")
           message.info(t("voiceTranscription.deepseekNoSpeech"));
       } catch (err) {
@@ -312,7 +253,7 @@ const WhisperSpeechButton = forwardRef<
             loading ? (
               <LoadingOutlined size="1em" style={{ fontSize: "1.2em" }} />
             ) : recording ? (
-              <RecordingIcon />
+              <VoiceMeter stream={mediaRecorderRef.current?.stream} />
             ) : (
               <SparkMicLine size="1em" />
             )

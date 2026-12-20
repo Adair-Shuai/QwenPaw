@@ -3298,7 +3298,9 @@ export default function ChatPage() {
     );
     if (textarea) {
       const currentValue = textarea.value || "";
-      const newValue = currentValue ? `${currentValue} ${text}` : text;
+      const separator =
+        !currentValue || /[\s。！？，；：]$/.test(currentValue) ? "" : " ";
+      const newValue = currentValue + separator + text;
       setTextareaValue(textarea, newValue);
       textarea.focus();
     }

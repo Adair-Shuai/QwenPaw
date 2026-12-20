@@ -1067,6 +1067,8 @@ requireCases("src/pages/Coding/TabbedEditor.test.tsx", [
   "applies a pending file reference after the destination tab becomes active",
 ]);
 requireCases("src/pages/Chat/components/BrowserSpeechButton.test.tsx", [
+  "punctuates Chinese final phrases without duplicating punctuation",
+  "moves the voice meter with microphone levels and releases it on stop",
   "keeps dictation active across phrases and browser pauses until the user stops",
   "cancels the reconnect and discards late speech when leaving the conversation",
   "shows microphone access errors and waits for an explicit retry",

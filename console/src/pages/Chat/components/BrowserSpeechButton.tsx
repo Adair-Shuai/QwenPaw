@@ -1,3 +1,5 @@
+import { VoiceMeter } from "./VoiceMeter";
+import { punctuate } from "./dictation";
 import {
   forwardRef,
   useCallback,
@@ -8,7 +10,7 @@ import {
 } from "react";
 import { IconButton } from "@agentscope-ai/design";
 import { Button, Tooltip, message } from "antd";
-import { LoaderCircle, Mic, Square } from "lucide-react";
+import { LoaderCircle, Mic } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { WhisperSpeechButtonRef } from "./WhisperSpeechButton";
 
@@ -139,7 +141,13 @@ const BrowserSpeechButton = forwardRef<
         const phrase = result?.isFinal && result[0]?.transcript.trim();
         if (phrase) phrases.push(phrase);
       }
-      if (phrases.length) onTranscription(phrases.join(" "));
+      if (phrases.length)
+        onTranscription(
+          phrases
+            .map(punctuate)
+            .join(" ")
+            .replace(/([。！？]) (?=\p{Script=Han})/gu, "$1"),
+        );
     };
     recognition.onerror = ({ error }) => {
       if (active.current !== dictation || error === "no-speech") return;
@@ -231,8 +239,7 @@ const BrowserSpeechButton = forwardRef<
       ? "chat.speech.stopRecording"
       : "chat.speech.startRecording",
   );
-  const Icon =
-    phase === "finishing" ? LoaderCircle : phase === "listening" ? Square : Mic;
+  const Icon = phase === "finishing" ? LoaderCircle : Mic;
 
   return (
     <span data-composer-voice>
@@ -241,7 +248,7 @@ const BrowserSpeechButton = forwardRef<
           aria-label={label}
           aria-pressed={phase === "listening"}
           bordered={false}
-          icon={<Icon size="1em" />}
+          icon={phase === "listening" ? <VoiceMeter /> : <Icon size="1em" />}
           onClick={toggleRecording}
           disabled={phase === "finishing"}
           style={{

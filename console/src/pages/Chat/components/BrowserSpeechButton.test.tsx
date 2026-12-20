@@ -192,3 +192,51 @@ it.each([
     );
   },
 );
+
+it("punctuates Chinese final phrases without duplicating punctuation", () => {
+  const receive = vi.fn();
+  render(<BrowserSpeechButton onTranscription={receive} />);
+  start();
+  act(() =>
+    RecognitionMock.current.deliver(["你好", "准备好了吗", "开始吧！"]),
+  );
+  expect(receive).toHaveBeenCalledWith("你好。准备好了吗？开始吧！");
+});
+
+it("moves the voice meter with microphone levels and releases it on stop", async () => {
+  const release = vi.fn();
+  const close = vi.fn(async () => {});
+  let volume = 0;
+  vi.stubGlobal("navigator", {
+    language: "zh-CN",
+    mediaDevices: {
+      getUserMedia: async () => ({ getTracks: () => [{ stop: release }] }),
+    },
+  });
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      close = close;
+      createMediaStreamSource = () => ({ connect: vi.fn() });
+      createAnalyser = () => ({
+        getFloatTimeDomainData: (samples: Float32Array) => samples.fill(volume),
+      });
+    },
+  );
+  const { container } = render(
+    <BrowserSpeechButton onTranscription={vi.fn()} />,
+  );
+  await act(async () => {
+    start();
+  });
+  const height = () =>
+    Number(container.querySelector("rect")?.getAttribute("height"));
+  act(() => vi.advanceTimersByTime(100));
+  expect(height()).toBe(4);
+  volume = 0.1;
+  act(() => vi.advanceTimersByTime(100));
+  expect(height()).toBeGreaterThan(4);
+  stop();
+  expect(release).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
