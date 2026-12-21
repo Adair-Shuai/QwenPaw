@@ -270,7 +270,10 @@ const suites = {
     "src/features/global-search/GlobalSearch.test.tsx",
     "src/features/global-search/messageSearchIndex.test.ts",
   ],
-  expertDirectory: ["src/pages/Chat/components/ExpertChatNavigation.test.tsx"],
+  expertDirectory: [
+    "src/pages/Chat/components/ExpertChatNavigation.test.tsx",
+    "src/pages/Chat/hooks/useExpertChatWorkspace.test.tsx",
+  ],
   deploymentConfiguration: ["vite.config.test.ts"],
   skillImport: ["src/pages/Agent/Skills/useSkills.paths.test.ts"],
   turnFileDelivery: [
@@ -2316,7 +2319,11 @@ requireCases("src/stores/agentStore.test.ts", [
   "reuses the startup directory for the selector and refreshes on explicit requests",
   "discards a late directory and reads fresh agents after the account changes",
 ]);
+requireCases("src/pages/Chat/hooks/useExpertChatWorkspace.test.tsx", [
+  "keeps healthy conversations visible during a partial directory retry",
+]);
 requireCases("src/pages/Chat/components/ExpertChatNavigation.test.tsx", [
+  "clears a filter on Escape without interrupting composition",
   "renders group member avatars, contact presence and the group action",
   "creates a group from selected collaborators and a suggested name",
   "filters the collaborator picker without losing the selected coordinator",

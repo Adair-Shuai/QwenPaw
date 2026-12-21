@@ -710,7 +710,10 @@ export function useExpertChatWorkspace(
   const createGroup = useMemoizedFn(onCreateGroup);
   const newTopic = useMemoizedFn(onNewTopic);
   const retryDirectory = useMemoizedFn(() => {
-    onRetry();
+    // Reconcile in place like a window refocus. Account changes still clear
+    // the entire directory synchronously through onRetry.
+    activeDirectory.current?.abort();
+    setFocusRevision((previous) => previous + 1);
     if (unavailable.length)
       void useAgentStore
         .getState()

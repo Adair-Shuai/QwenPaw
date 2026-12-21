@@ -45,6 +45,18 @@ import {
 import ExpertConclusions from "./ExpertConclusions";
 import styles from "./ExpertChatNavigation.module.less";
 
+function clearFilterOnEscape(event: React.KeyboardEvent<HTMLInputElement>) {
+  if (
+    event.key !== "Escape" ||
+    event.nativeEvent.isComposing ||
+    event.nativeEvent.keyCode === 229 ||
+    !event.currentTarget.value
+  ) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
+
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -639,6 +651,12 @@ export default function ExpertChatNavigation({
               : t("expertChat.searchChats", "Search chats")
           }
           value={query}
+          onKeyDown={(event) => {
+            if (clearFilterOnEscape(event)) {
+              setQuery("");
+              resetSearch();
+            }
+          }}
           onPressEnter={(event) => {
             if (!event.nativeEvent.isComposing && tab === "history" && term)
               void searchMessages();
@@ -1130,6 +1148,9 @@ export default function ExpertChatNavigation({
                 aria-label={t("expertChat.searchMembers", "Search experts")}
                 placeholder={t("expertChat.searchMembers", "Search experts")}
                 value={memberQuery}
+                onKeyDown={(event) => {
+                  if (clearFilterOnEscape(event)) setMemberQuery("");
+                }}
                 onChange={(e) => setMemberQuery(e.target.value)}
               />
               <div className={styles.memberGrid}>

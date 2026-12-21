@@ -10,6 +10,7 @@ const script = `
     { command: "serve", mode: "development" }, "vite.config.ts",
   );
   process.stdout.write(JSON.stringify({
+    hmr: loaded?.config.server?.hmr,
     proxy: loaded?.config.server?.proxy?.["/api"],
     definedBase: loaded?.config.define?.VITE_API_BASE_URL,
   }));
@@ -33,6 +34,7 @@ describe("development API proxy", () => {
       },
     );
     const loaded = JSON.parse(stdout);
+    expect(loaded.hmr).toBeUndefined();
     expect(loaded.proxy).toMatchObject({
       target,
       changeOrigin: false,

@@ -148,6 +148,18 @@ function renderNavigation(
 }
 
 describe("ExpertChatNavigation", () => {
+  it("clears a filter on Escape without interrupting composition", () => {
+    renderNavigation();
+    const input = screen.getByRole("textbox");
+    input.focus();
+    fireEvent.change(input, { target: { value: "Peer" } });
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(input).toHaveValue("Peer");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+  });
+
   it.each(sessions)("starts a topic in the clicked conversation $id", async (entry) => {
     const onNewTopic = vi.fn().mockResolvedValue(undefined);
     const { onOpenSession } = renderNavigation({ onNewTopic });
@@ -218,5 +230,9 @@ describe("ExpertChatNavigation", () => {
     expect(
       document.querySelector(".ant-select-selection-item"),
     ).toHaveTextContent("Default");
+    fireEvent.keyDown(dialog.getByRole("textbox", { name: "Search experts" }), {
+      key: "Escape",
+    });
+    expect(dialog.getByRole("checkbox", { name: /Peer/ })).toBeInTheDocument();
   });
 });
