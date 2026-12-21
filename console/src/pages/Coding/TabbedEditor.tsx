@@ -21,6 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import "../../monacoSetup";
+import { guardMarkdownClick } from "./markdownPointer";
 import Editor, {
   DiffEditor,
   type Monaco,
@@ -419,6 +420,7 @@ export default function TabbedEditor({
   const activeDisplayPath = activeTab
     ? activeTab.displayPath ?? visibleEditorPath(activeTab.path)
     : "";
+  const markdown = getEditorLanguage(activeDisplayPath) === "markdown";
   const activeWatchRoot =
     activeTab?.workspaceRoot ??
     (activeTab?.source === "profile" ? "workspace" : "project");
@@ -534,6 +536,7 @@ export default function TabbedEditor({
   const handleMount = useCallback(
     (editor: MonacoEditor.IStandaloneCodeEditor) => {
       editorRef.current = editor;
+      guardMarkdownClick(editor);
       revealNavigation(editor);
 
       editor.onDidChangeCursorSelection((e) => {
@@ -1698,7 +1701,10 @@ export default function TabbedEditor({
                 scrollBeyondLastLine: false,
                 wordWrap: "off",
                 tabSize: 2,
-                renderLineHighlight: "line",
+                selectOnLineNumbers: !markdown,
+                occurrencesHighlight: markdown ? "off" : "singleFile",
+                selectionHighlight: !markdown,
+                renderLineHighlight: markdown ? "none" : "line",
                 suggestOnTriggerCharacters: true,
                 acceptSuggestionOnCommitCharacter: true,
                 quickSuggestions: true,

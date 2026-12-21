@@ -23,6 +23,16 @@ const navigationMocks = vi.hoisted(() => ({
   reveal: vi.fn(),
 }));
 
+const pointer = {
+  onMouseDown: vi.fn(),
+  onMouseMove: vi.fn(),
+  onMouseUp: vi.fn(),
+  setPosition: vi.fn(),
+  getSelections: () => [
+    { isEmpty: () => false, getSelectionStart: () => ({ equals: () => true }) },
+  ],
+};
+
 const clipboardMocks = vi.hoisted(() => ({
   copyText: vi.fn().mockResolvedValue(undefined),
   error: vi.fn(),
@@ -47,6 +57,7 @@ vi.mock("@monaco-editor/react", () => ({
             getLineCount: () => 80,
             getLineMaxColumn: () => 40,
           }),
+          ...pointer,
           setSelection: navigationMocks.setSelection,
           revealLinesInCenter: navigationMocks.reveal,
           focus: vi.fn(),
@@ -55,6 +66,8 @@ vi.mock("@monaco-editor/react", () => ({
     }, []);
     if (!navigationMocks.enabled)
       onMount?.({
+        ...pointer,
+        getModel: () => ({ getLanguageId: () => "markdown" }),
         getValue: () => "",
         onDidChangeCursorSelection: () => ({ dispose: vi.fn() }),
       });
@@ -644,5 +657,23 @@ describe("TabbedEditor hosted preview controls", () => {
 
     fireEvent.click(edit);
     expect(screen.getByTestId("editor-value")).toHaveTextContent("# Hello");
+    const element = document.createElement("div");
+    element.className = "view-lines";
+    const position = { lineNumber: 1, column: 3 };
+    const mouse = (posx: number, detail = 1) => ({
+      target: { element, position },
+      event: { leftButton: true, detail, posx, posy: 10 },
+    });
+    const down = pointer.onMouseDown.mock.calls.slice(-1)[0][0];
+    const up = pointer.onMouseUp.mock.calls.slice(-1)[0][0];
+    pointer.setPosition.mockClear();
+    down(mouse(10));
+    up(mouse(12));
+    expect(pointer.setPosition).toHaveBeenCalledWith(position);
+    down(mouse(10, 2));
+    up(mouse(10, 2));
+    down(mouse(10));
+    up(mouse(40));
+    expect(pointer.setPosition).toHaveBeenCalledTimes(1);
   });
 });
