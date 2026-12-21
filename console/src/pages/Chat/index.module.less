@@ -1443,6 +1443,36 @@
   }
 }
 
+// Two-column summaries share this viewport with file lists. Bound the
+// result column even when Markdown requests right alignment.
+:global(.x-markdown) [data-chat-file-table-viewport] {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+
+  > table[data-chat-scroll-table] {
+    display: table !important;
+    width: 100%;
+    table-layout: fixed;
+  }
+
+  > table > :is(thead, tbody) > tr > :is(th, td) {
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+
+    &:first-child {
+      width: 34%;
+    }
+
+    code:not(pre code) {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+}
+
 // Use the rendered local file link so ordinary tables and web links keep their
 // current layout. Measure the message, which can shrink independently of the window.
 :global(.x-markdown)
