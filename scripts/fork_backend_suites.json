@@ -229,6 +229,7 @@
       "tests/unit/channels/test_matrix_state.py",
       "tests/unit/plugins/test_channel_dependency_roots.py",
       "tests/unit/plugins/test_dependency_source_sync.py",
+      "tests/unit/app/channels/test_outbound_error_classification.py",
       "tests/unit/channels/test_channel_host.py",
       "tests/unit/channels/test_isolated_channel_checkpoint.py"
     ],
@@ -1629,6 +1630,11 @@
       "test_reviewed_manifest_protects_backup_and_recovery",
       "test_source_backup_and_restore_flush_exact_bytes_and_modes",
       "test_source_sync_failure_preserves_original_read_only_mode"
+    ],
+    "tests/unit/app/channels/test_outbound_error_classification.py": [
+      "test_builtin_drivers_classify_invalid_target_via_real_rpc",
+      "test_describe_passes_through_unknown_archived_and_terminal_handles",
+      "test_streaming_start_and_before_consume_delivery_error_detail"
     ],
     "tests/unit/channels/test_channel_host.py": [
       "test_legacy_python_channel_migration_preserves_lifecycle",
