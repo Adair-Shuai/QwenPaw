@@ -207,6 +207,9 @@ const suites = {
     "src/plugins/pawapp-sdk/sessionRouting.test.ts",
     "src/plugins/usePluginLoader.test.ts",
     "src/plugins/hostUiDependencies.test.ts",
+    "src/plugins/hostSdk/install.test.ts",
+    "src/plugins/registry/pluginSdk.test.ts",
+    "src/plugins/themeTokens.test.ts",
     "src/stores/sessionAttentionStore.test.ts",
     "src/stores/agentStore.test.ts",
     "src/pages/Chat/ChatRouteGate.test.tsx",
@@ -1664,6 +1667,17 @@ requireCases(
     "offers cached shared-dependency review when catalog discovery fails",
   ],
 );
+requireCases("src/plugins/hostSdk/install.test.ts", [
+  "theme.overrideTokens accepts the semantic colour roles",
+  "rejects an extended role when the plugin declares no SDK at all",
+  "keeps the original six roles usable without any declaration",
+]);
+requireCases("src/plugins/registry/pluginSdk.test.ts", [
+  "clears declarations that a later listing no longer reports",
+]);
+requireCases("src/plugins/themeTokens.test.ts", [
+  "emits the extended semantic roles into their own scheme block",
+]);
 requireCases("src/plugins/usePluginLoader.test.ts", [
   "cleans partial registrations after evaluation failure without executing fallback",
   "serializes startup and deduplicates concurrent forced reloads",

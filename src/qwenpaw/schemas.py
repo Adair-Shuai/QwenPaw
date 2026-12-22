@@ -273,6 +273,9 @@ class AgentRequest(BaseModel):
     )
     _channel_actor_unknown: bool = PrivateAttr(default=False)
     _conversation_workspace: Any = PrivateAttr(default=None)
+    # In-process only: the message tag the runtime stamps on request input.
+    # Never read from JSON — the validator below strips it from any body.
+    _trusted_tag: Optional[str] = PrivateAttr(default=None)
 
     @model_validator(mode="before")
     @classmethod
@@ -281,11 +284,13 @@ class AgentRequest(BaseModel):
             "_channel_control_state" in value
             or "_channel_actor_unknown" in value
             or "_conversation_workspace" in value
+            or "_trusted_tag" in value
         ):
             value = dict(value)
             value.pop("_channel_control_state", None)
             value.pop("_channel_actor_unknown", None)
             value.pop("_conversation_workspace", None)
+            value.pop("_trusted_tag", None)
         return value
 
 

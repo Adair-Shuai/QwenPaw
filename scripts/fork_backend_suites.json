@@ -247,6 +247,11 @@
       "tests/unit/runtime/test_turn_file_lifecycle.py"
     ],
     "upstream_merge_compatibility": [
+      "tests/unit/utils/test_io_utils.py",
+      "tests/unit/app/test_task_store.py",
+      "tests/unit/app/test_task_notification_delivery.py",
+      "tests/unit/app/test_task_artifacts.py",
+      "tests/unit/app/routers/test_console_chat_task_views.py",
       "tests/unit/config/test_agent_config_persistence.py",
       "tests/unit/agents/tools/test_shell_resources.py",
       "tests/unit/agents/tools/test_shell.py",
@@ -388,6 +393,22 @@
     ]
   },
   "required_cases": {
+    "tests/unit/utils/test_io_utils.py": [
+      "test_write_text_atomic_retries_transient_windows_lock",
+      "test_json_atomic_windows_retry_is_configurable"
+    ],
+    "tests/unit/app/test_task_store.py": [
+      "test_save_requests_windows_replace_retry",
+      "test_reconcile_running_marks_only_orphans"
+    ],
+    "tests/unit/app/test_task_notification_delivery.py": [
+      "test_preempted_claim_is_delivered_on_a_later_sweep",
+      "test_preempted_cancelled_wake_does_not_stop_replacement_run"
+    ],
+    "tests/unit/app/routers/test_console_chat_task_views.py": [
+      "test_submit_persists_explicit_caller_identity",
+      "test_cancel_is_owned_terminal_first_and_idempotent"
+    ],
     "tests/unit/utils/test_http.py": [
       "test_proxy_mode_round_trip_preserves_original_bypass"
     ],
