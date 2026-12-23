@@ -447,7 +447,9 @@ function EmptyResponseFork({ data }: { data: IAgentScopeRuntimeResponse }) {
 function ResponseFiles({ data }: { data: IAgentScopeRuntimeResponse }) {
   const scope = useTurnFilesScope();
   if (!AgentScopeRuntimeResponseBuilder.maybeDone(data)) return null;
-  const fallback = <ResponseArtifactList messages={data.output} scope={scope} />;
+  const fallback = (
+    <ResponseArtifactList messages={data.output} scope={scope} />
+  );
   if (!scope) return fallback;
   const { client_message_id, metadata } = data as unknown as {
     client_message_id?: string;

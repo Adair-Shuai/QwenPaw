@@ -268,9 +268,16 @@ describe("compact answer quote composer", () => {
             role: "user",
             type: "message",
             content: [
-              { type: "text", text: formatAgentOrchestrationPrompt("My question", "", [
-                { agentId: "review", mention: "@review", task: "Review the input" },
-              ]) },
+              {
+                type: "text",
+                text: formatAgentOrchestrationPrompt("My question", "", [
+                  {
+                    agentId: "review",
+                    mention: "@review",
+                    task: "Review the input",
+                  },
+                ]),
+              },
               { type: "text", text: manualMarkdown },
               { type: "file", file_url: "/file.csv", file_name: "file.csv" },
             ],
@@ -296,7 +303,9 @@ describe("compact answer quote composer", () => {
                     list: [
                       {
                         render: ({ data }) => (
-                          <button onClick={() => action(data)}>Original action</button>
+                          <button onClick={() => action(data)}>
+                            Original action
+                          </button>
                         ),
                       },
                     ],
@@ -341,7 +350,9 @@ describe("compact answer quote composer", () => {
       </I18nextProvider>,
     );
     expect(screen.getByText("My question")).toBeVisible();
-    const details = screen.getByText(/指派详情|Assignment details/).closest("details");
+    const details = screen
+      .getByText(/指派详情|Assignment details/)
+      .closest("details");
     expect(details).not.toHaveAttribute("open");
     expect(details).toHaveTextContent("Review the input");
     expect(screen.queryByText(/必须使用 chat_with_agent/)).toBeNull();
@@ -371,8 +382,12 @@ describe("compact answer quote composer", () => {
     fireEvent.click(screen.getByText("Original action"));
     expect(action).toHaveBeenCalledOnce();
     const displayed = action.mock.calls[0][0];
-    expect(displayed.input.map(extractUserMessageText).join("\n")).toBe("My question\n" + manualMarkdown);
-    expect(getRequestEditSnapshot(displayed)?.text).toBe("My question\n" + manualMarkdown);
+    expect(displayed.input.map(extractUserMessageText).join("\n")).toBe(
+      "My question\n" + manualMarkdown,
+    );
+    expect(getRequestEditSnapshot(displayed)?.text).toBe(
+      "My question\n" + manualMarkdown,
+    );
   });
 
   it("preserves multiline user text and ignores ordinary mentions of the dispatch marker", () => {
@@ -389,7 +404,8 @@ describe("compact answer quote composer", () => {
     ]);
     expect(readOrchestrationPrompt(next)).toEqual({
       text: quoted,
-      details: "1. @actual（agent_id: actual）\n   分工：结合原始请求完成对应专业任务",
+      details:
+        "1. @actual（agent_id: actual）\n   分工：结合原始请求完成对应专业任务",
     });
   });
 });

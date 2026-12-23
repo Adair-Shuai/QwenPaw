@@ -3179,7 +3179,9 @@ async function exerciseSelectionPage(linked = false, paste = false) {
   });
   renderWithProviders(<Page />);
   await user.click(await screen.findByRole("button", { name: /02 选商论证/ }));
-  expect(await screen.findByLabelText("本次论证预算（万元）")).toHaveTextContent("【45】");
+  expect(
+    await screen.findByLabelText("本次论证预算（万元）"),
+  ).toHaveTextContent("【45】");
   expect(screen.getByLabelText("单位3")).toHaveValue("论证第三家");
   if (linked) {
     await user.click(screen.getByRole("tab", { name: "候选单位" }));
@@ -3227,7 +3229,9 @@ async function exerciseSelectionPage(linked = false, paste = false) {
   await user.type(unit, "自填单位");
   await user.clear(within(memberTable).getByLabelText("成员1姓名"));
   await user.click(screen.getByRole("tab", { name: "非招标方案" }));
-  expect(screen.getByRole("link", { name: "本次论证预算（万元）" })).toHaveClass("df-reference-box");
+  expect(
+    screen.getByRole("link", { name: "本次论证预算（万元）" }),
+  ).toHaveClass("df-reference-box");
   const planType = screen.getByRole("combobox", { name: "依托计划类型" });
   expect(
     within(planType)
@@ -3824,55 +3828,108 @@ it("shows approved invited units as references and opens their source stage", as
   const user = userEvent.setup();
   let Page: React.ComponentType = () => null;
   const project = {
-    id: "linked-project", name: "引用名单项目", code: "", owner: "", revision: 1,
-    single_form: true, form_id: "linked-case", fields: [], forms: [],
+    id: "linked-project",
+    name: "引用名单项目",
+    code: "",
+    owner: "",
+    revision: 1,
+    single_form: true,
+    form_id: "linked-case",
+    fields: [],
+    forms: [],
     stages: stageIds.map((id, i) => ({
-      id, title: stageNames[i], status: id === "selection" ? "completed" : "pending",
-      materials: [], upstream_changed: [], missing_required: [],
+      id,
+      title: stageNames[i],
+      status: id === "selection" ? "completed" : "pending",
+      materials: [],
+      upstream_changed: [],
+      missing_required: [],
     })),
   };
   const draft = {
-    id: "linked-case", name: project.name, revision: 1,
-    fields: [], templates: [], generations: [], rules: [],
+    id: "linked-case",
+    name: project.name,
+    revision: 1,
+    fields: [],
+    templates: [],
+    generations: [],
+    rules: [],
   };
   const negotiation = {
-    ...draft, stage_id: "negotiation", recipient_source: "selection",
+    ...draft,
+    stage_id: "negotiation",
+    recipient_source: "selection",
     recipients: [{ name: "已通过的甲单位", start: "", end: "" }],
   };
   const hostFetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/document-forms/projects") return reply([project]);
-    if (url === "/document-forms/projects/linked-project") return reply(project);
+    if (url === "/document-forms/projects/linked-project")
+      return reply(project);
     if (url.endsWith("/assistant")) return reply({ messages: [] });
     if (url.endsWith("/form")) {
       const stage = JSON.parse(String(init?.body)).stage_id;
-      if (stage === "selection") return reply({
-        ...draft, stage_id: stage, recipients: [],
-        fields: [
-          { key: "selection.date", label: "论证日期", group: "论证安排", kind: "date", value: "" },
-          { key: "selection.partner1_name", label: "单位1", group: "候选单位 1", kind: "text", value: "已通过的甲单位" },
-        ],
-      });
+      if (stage === "selection")
+        return reply({
+          ...draft,
+          stage_id: stage,
+          recipients: [],
+          fields: [
+            {
+              key: "selection.date",
+              label: "论证日期",
+              group: "论证安排",
+              kind: "date",
+              value: "",
+            },
+            {
+              key: "selection.partner1_name",
+              label: "单位1",
+              group: "候选单位 1",
+              kind: "text",
+              value: "已通过的甲单位",
+            },
+          ],
+        });
       return reply(negotiation);
     }
     if (url.endsWith("/validate")) return reply({ issues: [] });
-    if (url.endsWith("/generate")) return reply({
-      ...negotiation,
-      post_meeting: JSON.parse(String(init?.body)).post_meeting,
-      generations: [{ id: "meeting-batch", stage_id: "negotiation", kind: "post_meeting", revision: 1, files: [] }],
-    });
+    if (url.endsWith("/generate"))
+      return reply({
+        ...negotiation,
+        post_meeting: JSON.parse(String(init?.body)).post_meeting,
+        generations: [
+          {
+            id: "meeting-batch",
+            stage_id: "negotiation",
+            kind: "post_meeting",
+            revision: 1,
+            files: [],
+          },
+        ],
+      });
     if (init?.method === "PUT" && url.endsWith("/cases/linked-case"))
-      return reply({ ...negotiation, revision: 2, post_meeting_draft: JSON.parse(String(init.body)).post_meeting_draft });
+      return reply({
+        ...negotiation,
+        revision: 2,
+        post_meeting_draft: JSON.parse(String(init.body)).post_meeting_draft,
+      });
     throw new Error("Unexpected linked recipient request: " + url);
   });
   Object.defineProperty(window, "QwenPaw", {
     configurable: true,
     value: {
       host: {
-        React, ReactDOM, fetch: hostFetch,
-        useTheme: () => "light", getSelectedAgentId: () => "default",
+        React,
+        ReactDOM,
+        fetch: hostFetch,
+        useTheme: () => "light",
+        getSelectedAgentId: () => "default",
       },
       workspace: {},
-      registerRoutes: (_id: string, routes: Array<{ component: React.ComponentType }>) => {
+      registerRoutes: (
+        _id: string,
+        routes: Array<{ component: React.ComponentType }>,
+      ) => {
         Page = routes[0].component;
       },
     },
@@ -3880,41 +3937,79 @@ it("shows approved invited units as references and opens their source stage", as
   await act(async () => registerPackedDocumentForms(window, URL));
   renderWithProviders(<Page />);
   await user.click(await screen.findByRole("button", { name: /03 商务谈判/ }));
-  await user.click(await screen.findByRole("tab", { name: "受邀单位与资格要求" }));
-  expect(screen.getByLabelText("第1家单位名称")).toHaveTextContent("【已通过的甲单位】");
-  expect(screen.queryByRole("textbox", { name: "第1家单位名称" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "＋ 添加单位" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "移除第1家单位" })).not.toBeInTheDocument();
+  await user.click(
+    await screen.findByRole("tab", { name: "受邀单位与资格要求" }),
+  );
+  expect(screen.getByLabelText("第1家单位名称")).toHaveTextContent(
+    "【已通过的甲单位】",
+  );
+  expect(
+    screen.queryByRole("textbox", { name: "第1家单位名称" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "＋ 添加单位" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "移除第1家单位" }),
+  ).not.toBeInTheDocument();
   expect(screen.getByLabelText("第1家领取开始时间")).toBeEnabled();
   expect(screen.queryByText("引用自")).not.toBeInTheDocument();
   const reference = screen.getByRole("link", { name: "第1家单位名称" });
   expect(reference).toHaveClass("df-reference-box");
   await user.click(reference);
-  await waitFor(() => expect(hostFetch).toHaveBeenCalledWith(
-    "/document-forms/projects/linked-project/form",
-    expect.objectContaining({ body: JSON.stringify({ revision: 1, stage_id: "selection" }) }),
-  ));
-  expect(await screen.findByRole("tab", { name: "候选单位" })).toHaveAttribute("aria-selected", "true");
+  await waitFor(() =>
+    expect(hostFetch).toHaveBeenCalledWith(
+      "/document-forms/projects/linked-project/form",
+      expect.objectContaining({
+        body: JSON.stringify({ revision: 1, stage_id: "selection" }),
+      }),
+    ),
+  );
+  expect(await screen.findByRole("tab", { name: "候选单位" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   expect(screen.getByLabelText("单位1")).toHaveFocus();
 
   await user.click(screen.getByRole("button", { name: /03 商务谈判/ }));
   await user.click(await screen.findByRole("tab", { name: "文件生成" }));
-  expect(screen.queryByRole("region", { name: "会后材料填报" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "会后材料填报" }),
+  ).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "会后材料" }));
   expect(screen.getByRole("tabpanel", { name: "会后材料" })).toBeVisible();
-  fireEvent.change(screen.getByLabelText("实际谈判日期"), { target: { value: "2026-11-24" } });
+  fireEvent.change(screen.getByLabelText("实际谈判日期"), {
+    target: { value: "2026-11-24" },
+  });
   await user.click(screen.getByRole("button", { name: "保存草稿" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled(),
+  );
   expect(screen.getByLabelText("实际谈判日期")).toHaveValue("2026-11-24");
-  fireEvent.change(screen.getByLabelText("实际谈判地点"), { target: { value: "会议室" } });
-  fireEvent.change(screen.getByLabelText("谈判组成员"), { target: { value: "经办人" } });
-  fireEvent.change(screen.getByLabelText("已通过的甲单位一次报价"), { target: { value: "17.8" } });
-  await user.selectOptions(screen.getByLabelText("拟签约单位"), "已通过的甲单位");
-  await user.click(screen.getByRole("button", { name: "生成谈判纪要和非招标方案报表" }));
-  await waitFor(() => expect(hostFetch).toHaveBeenCalledWith(
-    "/document-forms/cases/linked-case/generate",
-    expect.objectContaining({ body: expect.stringContaining('"first_quote":"17.8"') }),
-  ));
+  fireEvent.change(screen.getByLabelText("实际谈判地点"), {
+    target: { value: "会议室" },
+  });
+  fireEvent.change(screen.getByLabelText("谈判组成员"), {
+    target: { value: "经办人" },
+  });
+  fireEvent.change(screen.getByLabelText("已通过的甲单位一次报价"), {
+    target: { value: "17.8" },
+  });
+  await user.selectOptions(
+    screen.getByLabelText("拟签约单位"),
+    "已通过的甲单位",
+  );
+  await user.click(
+    screen.getByRole("button", { name: "生成谈判纪要和非招标方案报表" }),
+  );
+  await waitFor(() =>
+    expect(hostFetch).toHaveBeenCalledWith(
+      "/document-forms/cases/linked-case/generate",
+      expect.objectContaining({
+        body: expect.stringContaining('"first_quote":"17.8"'),
+      }),
+    ),
+  );
 });
 
 it("keeps five negotiation groups and edits the shared timeline without losing drafts or issue navigation", async () => {

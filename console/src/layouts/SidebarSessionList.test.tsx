@@ -658,14 +658,19 @@ describe("SidebarSessionList", () => {
   it("remembers folded history after remount and temporarily reveals results during search", async () => {
     mockData([sessionA]);
     const view = renderWithProviders(<SidebarSessionList minimal />);
-    const toggle = () => screen.getByRole("button", { name: "Conversation History" });
+    const toggle = () =>
+      screen.getByRole("button", { name: "Conversation History" });
     fireEvent.click(toggle());
     view.unmount();
     renderWithProviders(<SidebarSessionList minimal />);
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(screen.getByRole("button", { name: "Search conversations" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Search conversations" }),
+    );
     expect(await screen.findByTestId("session-item-sess-a")).toBeVisible();
-    fireEvent.keyDown(screen.getByPlaceholderText("Search…"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByPlaceholderText("Search…"), {
+      key: "Escape",
+    });
     expect(screen.queryByTestId("virtual-list")).toBeNull();
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
   });
@@ -858,11 +863,18 @@ describe("SidebarSessionList", () => {
     mockData([sessionA, sessionB]);
     const ready = mockChatGroups();
     const refreshGroups = vi.fn().mockResolvedValue(undefined);
-    mockChatGroups.mockReturnValue({ ...ready, groups: [], loading: false, refreshGroups });
+    mockChatGroups.mockReturnValue({
+      ...ready,
+      groups: [],
+      loading: false,
+      refreshGroups,
+    });
     const view = renderWithProviders(<SidebarSessionList />);
     expect(await screen.findByTestId("session-item-sess-a")).toBeTruthy();
     expect(screen.getByTestId("session-item-sess-b")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Retry loading groups|retryGroups/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Retry loading groups|retryGroups/ }),
+    );
     expect(refreshGroups).toHaveBeenCalledTimes(1);
     mockChatGroups.mockReturnValue(ready);
     view.rerender(<SidebarSessionList />);

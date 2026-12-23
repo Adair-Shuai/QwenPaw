@@ -8,7 +8,9 @@ from pathlib import Path
 from scripts.sync_ugsci_bundle import (
     _generated_bundle_targets,
     find_drift,
+    find_generated_bundle_drift,
     sync,
+    sync_generated_bundle,
 )
 
 
@@ -24,6 +26,24 @@ def test_generated_bundle_targets_exclude_repository_runtime_dirs(
         not any(part.startswith(".qwenpaw") for part in target.parts)
         for target in relative_targets
     )
+
+
+def test_viewer_is_synced_beside_every_ui_entry(tmp_path: Path) -> None:
+    source = tmp_path / "plugins" / "bundle" / "ugsci"
+    dist = source / "ui" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.js").write_bytes(b"import('./viewer-runtime.js')")
+    (dist / "viewer-runtime.js").write_bytes(b"viewer")
+
+    sync_generated_bundle(tmp_path, source)
+    assert not find_generated_bundle_drift(tmp_path, source)
+    for entry in _generated_bundle_targets(tmp_path):
+        viewer = entry.with_name("viewer-runtime.js")
+        assert viewer.read_bytes() == b"viewer"
+        viewer.write_bytes(b"stale")
+        assert find_generated_bundle_drift(tmp_path, source)
+        assert sync_generated_bundle(tmp_path, source) == 1
+        assert viewer.read_bytes() == b"viewer"
 
 
 def test_mirror_reports_and_removes_obsolete_files(tmp_path: Path) -> None:

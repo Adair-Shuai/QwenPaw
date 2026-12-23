@@ -266,7 +266,6 @@ describe("ChatRouteGate", () => {
     );
   });
 
-
   it.each([
     new ApiError(404, "Chat not found"),
     new ApiError(403, "Forbidden"),

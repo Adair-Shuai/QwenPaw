@@ -3,7 +3,9 @@
   --workspace-header-height: max(56px, calc(48px * var(--app-font-scale, 1)));
   --workspace-toggle-size: var(--app-icon-button, 32px);
   --workspace-toggle-inset: 12px;
-  --workspace-toggle-space: calc(var(--workspace-toggle-inset) + var(--workspace-toggle-size) + 8px);
+  --workspace-toggle-space: calc(
+    var(--workspace-toggle-inset) + var(--workspace-toggle-size) + 8px
+  );
 
   height: 100%;
   width: 100%;
@@ -146,7 +148,9 @@
   display: flex;
   align-items: center;
   pointer-events: none;
-  > button { pointer-events: auto; }
+  > button {
+    pointer-events: auto;
+  }
 }
 
 .chatPageRoot {
@@ -154,7 +158,8 @@
     box-sizing: border-box;
     height: var(--workspace-header-height);
   }
-  &:not(.filesPreviewOpen):not(.filesWorkspaceOpen) :global(.qwenpaw-chat-anywhere-layout-right-header) {
+  &:not(.filesPreviewOpen):not(.filesWorkspaceOpen)
+    :global(.qwenpaw-chat-anywhere-layout-right-header) {
     padding-inline-end: var(--workspace-toggle-space);
   }
   > [data-presentation="docked"] [data-workbench-tabbar] {

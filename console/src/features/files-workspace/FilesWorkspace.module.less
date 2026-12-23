@@ -36,7 +36,8 @@
   cursor: pointer;
   -webkit-app-region: no-drag;
 
-  &:hover, &[aria-expanded="true"] {
+  &:hover,
+  &[aria-expanded="true"] {
     background: var(--app-surface-subtle);
     color: var(--app-text);
   }
@@ -2705,7 +2706,8 @@
   font: inherit;
   cursor: pointer;
 
-  strong, span {
+  strong,
+  span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2716,8 +2718,11 @@
     color: var(--files-ink);
     font-weight: 500;
   }
-  svg { flex-shrink: 0; }
-  &:hover, &[aria-expanded="true"] {
+  svg {
+    flex-shrink: 0;
+  }
+  &:hover,
+  &[aria-expanded="true"] {
     background: var(--files-accent-soft);
   }
   &:focus-visible {

@@ -150,16 +150,10 @@ def _generated_bundle_targets(root: Path) -> list[Path]:
 
 
 def _generated_viewer_targets(root: Path) -> list[Path]:
-    """Return package/runtime copies of the lazy UGSci Viewer bundle."""
+    """Each generated UI entry loads the viewer from its own directory."""
     return [
-        root
-        / "src"
-        / "qwenpaw"
-        / "plugins_bundle"
-        / "ugsci"
-        / "ui"
-        / "dist"
-        / "viewer-runtime.js",
+        entry.with_name("viewer-runtime.js")
+        for entry in _generated_bundle_targets(root)
     ]
 
 

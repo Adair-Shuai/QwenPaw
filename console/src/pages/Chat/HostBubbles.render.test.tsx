@@ -1911,13 +1911,18 @@ it("shows one file card only after a steered reply completes and restores it fro
       <TurnFilesScopeProvider value={scope}>
         <HostResponseCard
           id="host"
-          data={{
-            id: history ? "history-response:turn" : "response_archive",
-            status,
-            output,
-            client_message_id: "client",
-            metadata: { synthetic_response_id: history, qwenpaw_history: history },
-          } as never}
+          data={
+            {
+              id: history ? "history-response:turn" : "response_archive",
+              status,
+              output,
+              client_message_id: "client",
+              metadata: {
+                synthetic_response_id: history,
+                qwenpaw_history: history,
+              },
+            } as never
+          }
           isLast
         />
       </TurnFilesScopeProvider>,

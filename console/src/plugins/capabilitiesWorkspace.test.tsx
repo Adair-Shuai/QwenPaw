@@ -164,7 +164,9 @@ describe.each([
             </div>
           ),
       );
-    const { result } = renderHook(() => antd.App.useApp(), { wrapper: antd.App });
+    const { result } = renderHook(() => antd.App.useApp(), {
+      wrapper: antd.App,
+    });
     Object.defineProperty(window, "QwenPaw", {
       configurable: true,
       value: {

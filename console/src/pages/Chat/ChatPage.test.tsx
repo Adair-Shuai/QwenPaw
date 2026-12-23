@@ -676,7 +676,13 @@ describe("ChatPage", () => {
   it("keeps browser speech enabled when transcription provider is disabled", async () => {
     renderVoiceControls = true;
     const start = vi.fn();
-    vi.stubGlobal("webkitSpeechRecognition", class { start = start; abort = vi.fn(); });
+    vi.stubGlobal(
+      "webkitSpeechRecognition",
+      class {
+        start = start;
+        abort = vi.fn();
+      },
+    );
     mockGetTranscriptionProviderType.mockResolvedValue({
       transcription_provider_type: "disabled",
     });
@@ -685,10 +691,16 @@ describe("ChatPage", () => {
     await screen.findByTestId("chat-ui");
 
     await waitFor(() => {
-      expect(document.querySelector("[data-composer-voice] button")).toBeTruthy();
+      expect(
+        document.querySelector("[data-composer-voice] button"),
+      ).toBeTruthy();
     });
     expect(capturedOptions!.sender.allowSpeech).toBe(false);
-    act(() => document.querySelector<HTMLButtonElement>("[data-composer-voice] button")!.click());
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>("[data-composer-voice] button")!
+        .click(),
+    );
     expect(start).toHaveBeenCalledOnce();
   });
 

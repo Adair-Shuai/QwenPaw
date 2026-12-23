@@ -224,7 +224,13 @@ describe("TabbedEditor preview activity", () => {
     useCodingTabsStore.setState({
       tabsByAgent: {
         [SCOPE_KEY]: [
-          { path, content: "# Report", dirty: true, source: "workspace", etag: "v1" },
+          {
+            path,
+            content: "# Report",
+            dirty: true,
+            source: "workspace",
+            etag: "v1",
+          },
         ],
       },
       activeTabByAgent: { [SCOPE_KEY]: path },
@@ -234,14 +240,28 @@ describe("TabbedEditor preview activity", () => {
     vi.useFakeTimers();
     const view = render(<Harness onSaveFile={save} />);
     try {
-      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
       expect(save).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("checkbox", { name: /Autosave|自动保存/ }));
-      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
-      act(() => useCodingTabsStore.getState().setTabContent(SCOPE_KEY, path, "# Latest"));
-      await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: /Autosave|自动保存/ }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1200);
+      });
+      act(() =>
+        useCodingTabsStore
+          .getState()
+          .setTabContent(SCOPE_KEY, path, "# Latest"),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(900);
+      });
       expect(save).not.toHaveBeenCalled();
-      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
       expect(save).toHaveBeenCalledTimes(1);
       expect(save).toHaveBeenCalledWith(path, "# Latest");
       save.mockRejectedValueOnce(new Error("disk unavailable"));
@@ -249,10 +269,16 @@ describe("TabbedEditor preview activity", () => {
         useCodingTabsStore.getState().setTabContent(SCOPE_KEY, path, "# Draft");
         useCodingTabsStore.getState().setTabDirty(SCOPE_KEY, path, true);
       });
-      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000);
+      });
       expect(save).toHaveBeenCalledTimes(2);
-      expect(useCodingTabsStore.getState().tabsByAgent[SCOPE_KEY][0]).toMatchObject({
+      expect(
+        useCodingTabsStore.getState().tabsByAgent[SCOPE_KEY][0],
+      ).toMatchObject({
         dirty: true,
         content: "# Draft",
       });

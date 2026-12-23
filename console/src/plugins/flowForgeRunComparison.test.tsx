@@ -44,13 +44,18 @@ const code = execFileSync(
 );
 type FixtureApi = (path: string, options?: RequestInit) => Promise<unknown>;
 type Panel = React.ComponentType<Record<string, unknown>>;
-const module = { exports: {} as {
-  RunHistory: Panel;
-  RunMonitor: Panel;
-  RunComparison: Panel;
-  valueDifferences: (left: unknown, right: unknown) => { path: string }[];
-  useWorkflowIdentity: (api: FixtureApi) => { identity?: string; error?: string };
-} };
+const module = {
+  exports: {} as {
+    RunHistory: Panel;
+    RunMonitor: Panel;
+    RunComparison: Panel;
+    valueDifferences: (left: unknown, right: unknown) => { path: string }[];
+    useWorkflowIdentity: (api: FixtureApi) => {
+      identity?: string;
+      error?: string;
+    };
+  },
+};
 new Function("require", "module", "exports", code)(
   (name: string) => {
     if (name === "react") return React;

@@ -13,13 +13,19 @@ import {
 
 const MENTION_CONTEXT_KEY = "qwenpaw_agent_mention_dispatch";
 
-export function attachExpertRetryTarget<T extends Record<string, unknown>>(message: T, dispatch?: SubmittedAgentMention) {
+export function attachExpertRetryTarget<T extends Record<string, unknown>>(
+  message: T,
+  dispatch?: SubmittedAgentMention,
+) {
   if (!dispatch?.retryAgentId) return message;
-  return { ...message, metadata: {
-    ...(message.metadata as Record<string, unknown> | undefined),
-    qwenpaw_expert_retry_agent_id: dispatch.retryAgentId,
-    qwenpaw_expert_retry_task: dispatch.retryTask,
-  } };
+  return {
+    ...message,
+    metadata: {
+      ...(message.metadata as Record<string, unknown> | undefined),
+      qwenpaw_expert_retry_agent_id: dispatch.retryAgentId,
+      qwenpaw_expert_retry_task: dispatch.retryTask,
+    },
+  };
 }
 
 interface SubmittedAgentMention extends AgentMentionDispatch {

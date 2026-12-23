@@ -12,7 +12,10 @@ function lastText(messages: Message[]) {
     if (item.role === "assistant" || item.role === "user") {
       const text = textContent(item.content).trim();
       if (text) {
-        const preview = item.role === "user" ? readOrchestrationPrompt(text)?.text ?? text : text;
+        const preview =
+          item.role === "user"
+            ? readOrchestrationPrompt(text)?.text ?? text
+            : text;
         return preview.replace(/\s+/g, " ").slice(0, 160);
       }
     }
@@ -104,7 +107,10 @@ export class ExpertPreviewCache {
             }
           }
           if (this.route.paged === false && !signal.aborted) {
-            const history = await chatApi.getChat(entry.id, { ...options, priority: "low" });
+            const history = await chatApi.getChat(entry.id, {
+              ...options,
+              priority: "low",
+            });
             text = lastText(history.messages);
           }
         } catch {

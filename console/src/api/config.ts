@@ -65,10 +65,14 @@ export function isAuthStorageChange(
   event: StorageEvent,
   observedToken: string | undefined,
 ): boolean {
-  if (event.storageArea && event.storageArea !== window.localStorage) return false;
+  if (event.storageArea && event.storageArea !== window.localStorage)
+    return false;
   if (event.key === AUTH_TOKEN_KEY) return true;
   if (event.key !== null) return false;
-  return isPlatformWebApp || (observedToken !== undefined && observedToken !== getApiToken());
+  return (
+    isPlatformWebApp ||
+    (observedToken !== undefined && observedToken !== getApiToken())
+  );
 }
 
 /**

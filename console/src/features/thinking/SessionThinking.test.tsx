@@ -1,5 +1,8 @@
 import { createRef, type ReactNode } from "react";
-import { SessionModelControlContext, type SessionModelControl } from "./sessionModelControl";
+import {
+  SessionModelControlContext,
+  type SessionModelControl,
+} from "./sessionModelControl";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/common_setup";
@@ -185,23 +188,34 @@ vi.mock("../../pages/Chat/ModelSelector/ModelPickerPopover", () => ({
 }));
 
 it("opens the current session model picker without saving or accepting another chat's failure", async () => {
-  const scope = {agentId: "owner", sessionId: "runtime", chatId: "chat"};
+  const scope = { agentId: "owner", sessionId: "runtime", chatId: "chat" };
   const controls = createRef<SessionModelControl>();
-  vi.mocked(sessionThinkingApi.get).mockResolvedValue({...effortView, model_source: "session"});
+  vi.mocked(sessionThinkingApi.get).mockResolvedValue({
+    ...effortView,
+    model_source: "session",
+  });
   renderWithProviders(
     <SessionModelControlContext.Provider value={controls}>
       <SessionThinking {...scope} />
     </SessionModelControlContext.Provider>,
   );
-  const trigger = screen.getByRole("button", {name: /thinkingControl\.title/});
+  const trigger = screen.getByRole("button", {
+    name: /thinkingControl\.title/,
+  });
   await waitFor(() => expect(trigger).toHaveTextContent("Reasoning model"));
-  expect(trigger).toHaveAccessibleName("Reasoning model · thinkingControl.title");
-  for (const wrong of [{agentId:"mentioned-peer"},{sessionId:"stale"},{chatId:"other"}]) {
-    act(() => controls.current!.open({...scope, ...wrong}));
-    expect(trigger).toHaveAttribute("aria-expanded","false");
+  expect(trigger).toHaveAccessibleName(
+    "Reasoning model · thinkingControl.title",
+  );
+  for (const wrong of [
+    { agentId: "mentioned-peer" },
+    { sessionId: "stale" },
+    { chatId: "other" },
+  ]) {
+    act(() => controls.current!.open({ ...scope, ...wrong }));
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   }
   act(() => controls.current!.open(scope));
-  expect(trigger).toHaveAttribute("aria-expanded","true");
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByText("thinkingControl.modelSource.session")).toBeVisible();
   expect(sessionThinkingApi.set).not.toHaveBeenCalled();
   expect(resetSessionModel).not.toHaveBeenCalled();
@@ -478,8 +492,12 @@ it("explains chat-only edits even when the effective model comes from the agent"
     ...effortView,
     model_source: "agent",
   });
-  renderWithProviders(<SessionThinking agentId="qa" sessionId="s" chatId="c" />);
-  expect(await screen.findByText("thinkingControl.modelSource.agent")).toBeVisible();
+  renderWithProviders(
+    <SessionThinking agentId="qa" sessionId="s" chatId="c" />,
+  );
+  expect(
+    await screen.findByText("thinkingControl.modelSource.agent"),
+  ).toBeVisible();
   expect(screen.getByText("thinkingControl.sessionScope")).toBeVisible();
 });
 

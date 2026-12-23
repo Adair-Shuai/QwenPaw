@@ -444,7 +444,9 @@ export default function TabbedEditor({
   const activeRenderedContent =
     activeDiff?.modified ?? activeTab?.content ?? "";
 
-  const deferredTab = useDeferredValue(splitPath === activeTabPath ? activeTab : null);
+  const deferredTab = useDeferredValue(
+    splitPath === activeTabPath ? activeTab : null,
+  );
   const handleCopy = useCallback(async () => {
     try {
       await copyText(activeRenderedContent);
@@ -723,7 +725,11 @@ export default function TabbedEditor({
     if (activeTab?.readOnly && !isGeneratedArtifact) {
       return;
     }
-    if (isGeneratedArtifact && document.fullscreenElement === surface.current && surface.current)
+    if (
+      isGeneratedArtifact &&
+      document.fullscreenElement === surface.current &&
+      surface.current
+    )
       void document.exitFullscreen();
     setSaving(true);
     setSaveFailed(undefined);
@@ -1160,10 +1166,16 @@ export default function TabbedEditor({
   const activeCanCopy =
     Boolean(activeTab) &&
     !["image", "pdf", "binary"].includes(activeTab?.previewKind ?? "text");
-  const documentMode = markdown && /\.(md|mdx|markdown)$/i.test(activeDisplayPath) && !activeDiff;
+  const documentMode =
+    markdown && /\.(md|mdx|markdown)$/i.test(activeDisplayPath) && !activeDiff;
   const split = documentMode && !activeInPreview && splitPath === activeTabPath;
   const editorSurface = (
-    <div ref={surface} className={styles.wrap} data-document={documentMode || undefined} onKeyDown={handleKeyDown}>
+    <div
+      ref={surface}
+      className={styles.wrap}
+      data-document={documentMode || undefined}
+      onKeyDown={handleKeyDown}
+    >
       {/* ── Tab bar ────────────────────────────────────────────────────── */}
       {!hideTabBar && (
         <div className={styles.tabBar}>
@@ -1586,7 +1598,13 @@ export default function TabbedEditor({
             if (activeInPreview) togglePreview(activeTab.path);
             setSplitPath(split ? undefined : activeTab.path);
           }}
-          canAutoSave={Boolean(activeTab.source === "workspace" && activeTab.etag && onSaveFile && activeCanEdit && !isGeneratedArtifact)}
+          canAutoSave={Boolean(
+            activeTab.source === "workspace" &&
+              activeTab.etag &&
+              onSaveFile &&
+              activeCanEdit &&
+              !isGeneratedArtifact,
+          )}
           dirty={activeTab.dirty}
           saving={saving}
           failed={saveFailed === activeTab.path}
@@ -1600,66 +1618,74 @@ export default function TabbedEditor({
           isPreviewable(activeDisplayPath) ||
           activeTab.previewKind === "binary" ? (
             previewActive && (
-              <div className={styles.readPane} data-md-reader={documentMode || undefined}>
-              <FilePreview
-                key={`${activeTab.path}:${previewRevision}:${
-                  citationNavigation?.path === activeTab.path
-                    ? citationNavigation.sequence
-                    : ""
-                }`}
-                filePath={activeDisplayPath}
-                content={split && deferredTab?.path === activeTab.path ? deferredTab.content : activeRenderedContent}
-                chatId={chatId}
-                binaryUrl={activeTab.artifactUrl}
-                root={activeTarget?.root}
-                projectDirOverride={projectDirOverride}
-                workspaceBacked={activeTarget?.source === "workspace"}
-                onOpenHtmlInBrowser={
-                  onOpenHtmlInBrowser && activeTarget
-                    ? () =>
-                        onOpenHtmlInBrowser({
-                          ...activeTarget,
-                          preferredView: "browser",
-                        })
-                    : undefined
-                }
-                onOpenWorkspaceFile={
-                  onOpenFile &&
-                  activeTarget?.source === "workspace" &&
-                  !activeTab.artifactUrl
-                    ? (path) =>
-                        onOpenFile({
-                          source: "workspace",
-                          path,
-                          root: activeTarget.root,
-                        })
-                    : undefined
-                }
-                artifact={activeTab.artifact}
-                citation={
-                  citationNavigation?.path === activeTab.path
-                    ? citationNavigation.location
-                    : undefined
-                }
-                listenForArtifactUpdates={!previewManagedUpdates}
-                onMemoryTagClick={
-                  !activeTab.artifactUrl &&
-                  (activeTab.source === "memory" ||
-                    activeTab.source === "daily" ||
-                    activeTab.source === "digest" ||
-                    (activeTab.source === "workspace" &&
-                      activeTab.workspaceRoot === "workspace"))
-                    ? onMemoryTagClick
-                    : undefined
-                }
-              />
+              <div
+                className={styles.readPane}
+                data-md-reader={documentMode || undefined}
+              >
+                <FilePreview
+                  key={`${activeTab.path}:${previewRevision}:${
+                    citationNavigation?.path === activeTab.path
+                      ? citationNavigation.sequence
+                      : ""
+                  }`}
+                  filePath={activeDisplayPath}
+                  content={
+                    split && deferredTab?.path === activeTab.path
+                      ? deferredTab.content
+                      : activeRenderedContent
+                  }
+                  chatId={chatId}
+                  binaryUrl={activeTab.artifactUrl}
+                  root={activeTarget?.root}
+                  projectDirOverride={projectDirOverride}
+                  workspaceBacked={activeTarget?.source === "workspace"}
+                  onOpenHtmlInBrowser={
+                    onOpenHtmlInBrowser && activeTarget
+                      ? () =>
+                          onOpenHtmlInBrowser({
+                            ...activeTarget,
+                            preferredView: "browser",
+                          })
+                      : undefined
+                  }
+                  onOpenWorkspaceFile={
+                    onOpenFile &&
+                    activeTarget?.source === "workspace" &&
+                    !activeTab.artifactUrl
+                      ? (path) =>
+                          onOpenFile({
+                            source: "workspace",
+                            path,
+                            root: activeTarget.root,
+                          })
+                      : undefined
+                  }
+                  artifact={activeTab.artifact}
+                  citation={
+                    citationNavigation?.path === activeTab.path
+                      ? citationNavigation.location
+                      : undefined
+                  }
+                  listenForArtifactUpdates={!previewManagedUpdates}
+                  onMemoryTagClick={
+                    !activeTab.artifactUrl &&
+                    (activeTab.source === "memory" ||
+                      activeTab.source === "daily" ||
+                      activeTab.source === "digest" ||
+                      (activeTab.source === "workspace" &&
+                        activeTab.workspaceRoot === "workspace"))
+                      ? onMemoryTagClick
+                      : undefined
+                  }
+                />
               </div>
             )
           ) : (
             <pre className={styles.textPreview}>{activeRenderedContent}</pre>
           )
         ) : null}
-        {!activeInPreview && activeTab &&
+        {!activeInPreview &&
+          activeTab &&
           (activeDiff ? (
             /* ── Inline diff view (VS Code "Copilot Edits" style) ─────── */
             <div className={styles.diffWrap}>

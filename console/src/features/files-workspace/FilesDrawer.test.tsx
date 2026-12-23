@@ -199,12 +199,19 @@ describe("FilesDrawer", () => {
       useFilesSurfaceStore.getState().dispatchSession(scopeKey, event);
     const Transcript = vi.fn(() => <textarea aria-label="Message draft" />);
     renderWithProviders(
-      <ChatFilesLayout scope={scope} scopeKey={scopeKey} transitioning={false} dispatch={dispatch}>
+      <ChatFilesLayout
+        scope={scope}
+        scopeKey={scopeKey}
+        transitioning={false}
+        dispatch={dispatch}
+      >
         <Transcript />
       </ChatFilesLayout>,
     );
     const renders = Transcript.mock.calls.length;
-    const trigger = screen.getByRole("button", { name: i18n.t("files.openWorkspace") });
+    const trigger = screen.getByRole("button", {
+      name: i18n.t("files.openWorkspace"),
+    });
     const draft = screen.getByRole("textbox", { name: "Message draft" });
     fireEvent.change(draft, { target: { value: "keep my draft" } });
     fireEvent.click(trigger);
@@ -213,7 +220,9 @@ describe("FilesDrawer", () => {
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(
-      screen.queryByRole("region", { name: i18n.t("workbench.tabs.workspace") }),
+      screen.queryByRole("region", {
+        name: i18n.t("workbench.tabs.workspace"),
+      }),
     ).toBeNull();
     expect(screen.getByRole("textbox", { name: "Message draft" })).toBe(draft);
     expect(draft).toHaveValue("keep my draft");
@@ -285,7 +294,9 @@ describe("FilesDrawer", () => {
       expect(root).not.toHaveClass(chatStyles.filesDockedOverlay);
       expect(resizeHandle()).toBeInTheDocument();
       expect(
-        screen.getByRole("region", { name: i18n.t("workbench.tabs.workspace") }),
+        screen.getByRole("region", {
+          name: i18n.t("workbench.tabs.workspace"),
+        }),
       ).toBe(drawer);
       expect(drawer).toHaveStyle({ width: "600px", maxWidth: "680px" });
       unmount();
@@ -505,7 +516,9 @@ describe("FilesDrawer", () => {
       { name: /selected.txt/ },
       { timeout: 10000 },
     );
-    fireEvent.click(await screen.findByRole("button", { name: i18n.t("delivery.fileMenu") }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: i18n.t("delivery.fileMenu") }),
+    );
     fireEvent.click(
       await screen.findByRole("menuitem", {
         name: /backToPreview|返回预览|Back to Preview/i,

@@ -2115,7 +2115,11 @@ function concurrentAssistantApi(document = twoNodes()) {
 
 describe("FlowForge persistent assistant", () => {
   it("restores messages and unsent text after remount and keeps chatting after apply", async () => {
-    const chat: FixtureChat = { id: "chat-one", title: "持续会话", messages: [] };
+    const chat: FixtureChat = {
+      id: "chat-one",
+      title: "持续会话",
+      messages: [],
+    };
     let saved = structuredClone(flow);
     const requests: (AuthoringRequest & { chat_id?: string })[] = [];
     let otherConversationIsNewer = false;
@@ -2224,7 +2228,11 @@ describe("FlowForge persistent assistant", () => {
   });
 
   it("checks each restored proposal against its own canvas and expert", async () => {
-    const chat: FixtureChat = { id: "chat-baselines", title: "逐轮校验", messages: [] };
+    const chat: FixtureChat = {
+      id: "chat-baselines",
+      title: "逐轮校验",
+      messages: [],
+    };
     const baseApi = apiFor();
     const api = vi.fn(async (url: string, options?: RequestInit) => {
       if (url.endsWith("/conversations"))
@@ -2324,7 +2332,11 @@ describe("FlowForge persistent assistant", () => {
       language = locale;
       const text = (zh: string, en: string) => (locale === "zh" ? zh : en);
       Object.assign(window.QwenPaw.host, { ReactMarkdown, remarkGfm });
-      const chat: FixtureChat = { id: "quoted-chat", title: "节点讨论", messages: [] };
+      const chat: FixtureChat = {
+        id: "quoted-chat",
+        title: "节点讨论",
+        messages: [],
+      };
       const other = { id: "other-chat", title: "另一段对话", messages: [] };
       const requests: (AuthoringRequest & { chat_id?: string })[] = [];
       const baseApi = apiFor(twoNodes());

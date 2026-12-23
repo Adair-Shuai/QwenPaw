@@ -10,13 +10,20 @@ export function registerConsoleTranslations(instance: i18n) {
   const registered = new Set<string>();
   const registerLoadedTranslations = () => {
     for (const language of instance.languages) {
-      const resource = resourcesByLanguage[language === "pt" ? "pt-BR" : language];
+      const resource =
+        resourcesByLanguage[language === "pt" ? "pt-BR" : language];
       if (
         resource &&
         !registered.has(language) &&
         instance.hasResourceBundle(language, "translation")
       ) {
-        instance.addResourceBundle(language, "translation", resource, true, true);
+        instance.addResourceBundle(
+          language,
+          "translation",
+          resource,
+          true,
+          true,
+        );
         registered.add(language);
       }
     }

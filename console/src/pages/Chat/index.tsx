@@ -1537,11 +1537,15 @@ export default function ChatPage() {
   const { message } = useAppMessage();
   const saveExpertTopic = () => {
     if (!allocateTopic || isSessionTransition) return;
-    void sdkSessionApi.createSession({}).then(result => {
-      if (!Array.isArray(result)) sessionApi.activateCreatedSession(result.session.id);
-    }).catch(error => {
-      if (error?.name !== "AbortError") message.error(String(error));
-    });
+    void sdkSessionApi
+      .createSession({})
+      .then((result) => {
+        if (!Array.isArray(result))
+          sessionApi.activateCreatedSession(result.session.id);
+      })
+      .catch((error) => {
+        if (error?.name !== "AbortError") message.error(String(error));
+      });
   };
 
   useEffect(() => {
@@ -1620,16 +1624,18 @@ export default function ChatPage() {
     selectedAgentInfo ?? { id: selectedAgent, name: "" },
     t,
   );
-  const expertHeaderTitle = topicDraft ? expertHeading || selectedAgentDisplayName :
-    routeChatId === "new" ||
-    (!routeChatId && location.state?.draftView === "new-task")
-      ? t("chat.newTask")
-      : !routeChatId
-      ? t("sidebar.dualSidebar.home", "Home")
-      : isSessionTransition || expertInputPending
-      ? t("chat.openingConversationShort")
-      : expertHeading || selectedAgentDisplayName;
-  const expertHeaderContext = !chatId && !topicDraft ? selectedAgentDisplayName : undefined;
+  const expertHeaderTitle = topicDraft
+    ? expertHeading || selectedAgentDisplayName
+    : routeChatId === "new" ||
+      (!routeChatId && location.state?.draftView === "new-task")
+    ? t("chat.newTask")
+    : !routeChatId
+    ? t("sidebar.dualSidebar.home", "Home")
+    : isSessionTransition || expertInputPending
+    ? t("chat.openingConversationShort")
+    : expertHeading || selectedAgentDisplayName;
+  const expertHeaderContext =
+    !chatId && !topicDraft ? selectedAgentDisplayName : undefined;
   const selectedAgentBackend = selectedAgentInfo?.backend ?? "qwenpaw";
   const backendCapabilities = useBackendCapabilities(selectedAgentInfo);
   const usesQwenPawBackend = requiresQwenPawModel(selectedAgentBackend);
@@ -1745,13 +1751,20 @@ export default function ChatPage() {
   // A -> new -> A is a new visit even when its queue key is identical. Late
   // async completions from the first visit must not replace the new timer.
   const queueVisit = useMemo(
-    () => ({ key: queueKey, agentId: selectedAgent, sessionId: queueSessionId }),
+    () => ({
+      key: queueKey,
+      agentId: selectedAgent,
+      sessionId: queueSessionId,
+    }),
     [queueKey, selectedAgent, queueSessionId],
   );
   const queueVisitRef = useRef(queueVisit);
   queueVisitRef.current = queueVisit;
-  const { begin: beginAdmission, isPending: isAdmissionPending, inputKey } =
-    useSubmissionAdmission();
+  const {
+    begin: beginAdmission,
+    isPending: isAdmissionPending,
+    inputKey,
+  } = useSubmissionAdmission();
   const queueExecutionScopeRef = useRef(new AbortController());
   useEffect(() => {
     const controller = new AbortController();
@@ -3293,9 +3306,10 @@ export default function ChatPage() {
   }, [selectedAgent]);
 
   const handleSpeechTranscription = useCallback((text: string) => {
-    const textarea = chatMessagesAreaRef.current?.querySelector<HTMLTextAreaElement>(
-      ".qwenpaw-sender textarea",
-    );
+    const textarea =
+      chatMessagesAreaRef.current?.querySelector<HTMLTextAreaElement>(
+        ".qwenpaw-sender textarea",
+      );
     if (textarea) {
       const currentValue = textarea.value || "";
       const separator =
@@ -4380,9 +4394,10 @@ export default function ChatPage() {
   const safeLastStored = isLocalTimestampId(getLastChatId(selectedAgent))
     ? null
     : getLastChatId(selectedAgent);
-  const effectiveChatId = isSessionTransition || topicDraft
-    ? undefined
-    : chatId || safeLastActive || safeLastStored;
+  const effectiveChatId =
+    isSessionTransition || topicDraft
+      ? undefined
+      : chatId || safeLastActive || safeLastStored;
   if (effectiveChatId && sessionApi.preferredChatId !== effectiveChatId) {
     sessionApi.preferredChatId = effectiveChatId;
   }
@@ -4622,7 +4637,11 @@ export default function ChatPage() {
         removeLastChatIdRef.current(selectedAgentRef.current);
       } else {
         setLastChatIdRef.current(selectedAgentRef.current, sessionId);
-        handoverComposerDraft(agentId, sessionId, locationRef.current.state?.expertTopic?.storageKey);
+        handoverComposerDraft(
+          agentId,
+          sessionId,
+          locationRef.current.state?.expertTopic?.storageKey,
+        );
       }
       navigateRef.current(
         isLocalTimestampId(sessionId)
@@ -4714,9 +4733,11 @@ export default function ChatPage() {
       }
       if (import.meta.env.DEV && sourceQuery.get("previewLayout") === "experts")
         nextQuery.set("previewLayout", "experts");
-      const expertDraftState = !targetChatId &&
+      const expertDraftState =
+        !targetChatId &&
         locationRef.current.state?.expertTopic?.owner === selectedAgent
-        ? locationRef.current.state : undefined;
+          ? locationRef.current.state
+          : undefined;
       if (expertDraftState) nextQuery.set("agent", selectedAgent);
       navigateRef.current(
         {
@@ -5137,11 +5158,11 @@ export default function ChatPage() {
               : resolveBackendChatId(fallbackLocalChatId || undefined),
         };
         const check = submission?.modelCheck;
-        const activeModels = await (
-          check && check.agentId === requestAgentId && check.chatId === modelScope.chatId
-            ? check.result
-            : loadSessionModel(requestAgentId, modelScope).catch(() => null)
-        );
+        const activeModels = await (check &&
+        check.agentId === requestAgentId &&
+        check.chatId === modelScope.chatId
+          ? check.result
+          : loadSessionModel(requestAgentId, modelScope).catch(() => null));
         assertCurrentSubmission();
         if (
           !activeModels?.active_llm?.provider_id ||
@@ -5389,8 +5410,8 @@ export default function ChatPage() {
 
   const customFetch = useCallback(
     async (data: Parameters<typeof sendChatRequest>[0]) => {
-      const { [DIRECT_SUBMISSION]: take, ...context } =
-        (data.context ?? {}) as DirectSubmissionContext;
+      const { [DIRECT_SUBMISSION]: take, ...context } = (data.context ??
+        {}) as DirectSubmissionContext;
       const submission = take?.();
       const finish = submission?.onTransportStart?.(data.chatSessionId);
       try {
@@ -7644,14 +7665,25 @@ export default function ChatPage() {
         runtimeSessionId={bgBackendSessionId}
         dispatch={dispatchFilesDrawer}
         onClickCapture={handleInternalFileLink}
-        onClick={topicDraft ? event => {
-          const target = event.target;
-          if (target instanceof Element && event.currentTarget.contains(target) &&
-              !target.closest("nav[data-expanded]") &&
-              !target.closest(".qwenpaw-sender-actions-btn, .ant-sender-actions-btn") &&
-              target.closest('button:not(:disabled), [role="menuitem"], [role="option"]'))
-            saveExpertTopic();
-        } : undefined}
+        onClick={
+          topicDraft
+            ? (event) => {
+                const target = event.target;
+                if (
+                  target instanceof Element &&
+                  event.currentTarget.contains(target) &&
+                  !target.closest("nav[data-expanded]") &&
+                  !target.closest(
+                    ".qwenpaw-sender-actions-btn, .ant-sender-actions-btn",
+                  ) &&
+                  target.closest(
+                    'button:not(:disabled), [role="menuitem"], [role="option"]',
+                  )
+                )
+                  saveExpertTopic();
+              }
+            : undefined
+        }
       >
         {expertSidebarTarget
           ? createPortal(expertNavigation, expertSidebarTarget)
@@ -7688,10 +7720,18 @@ export default function ChatPage() {
             )}
           <div
             ref={chatMessagesAreaRef}
-            onChangeCapture={topicDraft ? event => {
-              if (event.target instanceof HTMLInputElement && event.target.type === "file" && event.target.files?.length)
-                saveExpertTopic();
-            } : undefined}
+            onChangeCapture={
+              topicDraft
+                ? (event) => {
+                    if (
+                      event.target instanceof HTMLInputElement &&
+                      event.target.type === "file" &&
+                      event.target.files?.length
+                    )
+                      saveExpertTopic();
+                  }
+                : undefined
+            }
             data-chat-wide={isWideMode ? "true" : "false"}
             onClick={focusMessageScrollerOnClick}
             onScrollCapture={handleHistoryScroll}

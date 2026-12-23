@@ -30,7 +30,12 @@ import {
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
 import { isAgentAvailableInChat } from "../../../utils/agentVisibility";
 import { createClientMessageId } from "../../../utils/clientMessageId";
-import { rotatePendingComposer, getDraftStorageKey, handoverDraftToSession, parseDraft } from "../chatInputDraft";
+import {
+  rotatePendingComposer,
+  getDraftStorageKey,
+  handoverDraftToSession,
+  parseDraft,
+} from "../chatInputDraft";
 import { useAppMessage } from "../../../hooks/useAppMessage";
 import { CHAT_BASE_PATH, buildChatPath } from "../../../utils/sessionRoute";
 import {
@@ -46,7 +51,8 @@ import { readOrchestrationPrompt } from "../readOrchestrationPrompt";
 function expertRequestStatus(error: unknown) {
   if (error instanceof ApiError) return error.status;
   // The shared request layer handles sign-in before parsing API error bodies.
-  if (error instanceof Error && error.message === "Not authenticated") return 401;
+  if (error instanceof Error && error.message === "Not authenticated")
+    return 401;
   return 0;
 }
 
@@ -188,34 +194,46 @@ export function useExpertChatWorkspace(
     if (!draft) return undefined;
     const token = getApiToken();
     const api = getApiUrl("/chats");
-    const sameAccount = () => token === getApiToken() && api === getApiUrl("/chats");
+    const sameAccount = () =>
+      token === getApiToken() && api === getApiUrl("/chats");
     let pending: Promise<ChatSpec> | undefined;
     return () => {
-      if (!sameAccount()) return Promise.reject(new DOMException("Account changed", "AbortError"));
+      if (!sameAccount())
+        return Promise.reject(
+          new DOMException("Account changed", "AbortError"),
+        );
       const previousChat = useAgentStore.getState().getLastChatId(draft.owner);
-      pending ??= chatApi.createChat({
-        session_id: createClientMessageId(),
-        user_id: "default",
-        channel: "console",
-        name: draft.title,
-        meta: draft.group ? { ugsci_expert_group: draft.group } : {},
-      }, draft.owner).then(chat => {
-        if (!sameAccount()) throw new DOMException("Account changed", "AbortError");
-        // The user may have left before the server returned the durable ID.
-        if (localStorage.getItem(draft.storageKey)) {
-          handoverDraftToSession(draft.owner, chat.id, draft.storageKey);
-          const store = useAgentStore.getState();
-          if (store.getLastChatId(draft.owner) === previousChat)
-            store.setLastChatId(draft.owner, chat.id);
-        }
-        document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT));
-        return chat;
-      }).catch(error => {
-        pending = undefined;
-        if (error?.name === "AbortError") throw error;
-        if (!sameAccount()) throw new DOMException("Account changed", "AbortError");
-        throw createError(draft.owner, error);
-      });
+      pending ??= chatApi
+        .createChat(
+          {
+            session_id: createClientMessageId(),
+            user_id: "default",
+            channel: "console",
+            name: draft.title,
+            meta: draft.group ? { ugsci_expert_group: draft.group } : {},
+          },
+          draft.owner,
+        )
+        .then((chat) => {
+          if (!sameAccount())
+            throw new DOMException("Account changed", "AbortError");
+          // The user may have left before the server returned the durable ID.
+          if (localStorage.getItem(draft.storageKey)) {
+            handoverDraftToSession(draft.owner, chat.id, draft.storageKey);
+            const store = useAgentStore.getState();
+            if (store.getLastChatId(draft.owner) === previousChat)
+              store.setLastChatId(draft.owner, chat.id);
+          }
+          document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT));
+          return chat;
+        })
+        .catch((error) => {
+          pending = undefined;
+          if (error?.name === "AbortError") throw error;
+          if (!sameAccount())
+            throw new DOMException("Account changed", "AbortError");
+          throw createError(draft.owner, error);
+        });
       return pending;
     };
   }, [draft, createError]);
@@ -223,7 +241,7 @@ export function useExpertChatWorkspace(
     if (!draft || !allocateTopic) return;
     return () => {
       if (parseDraft(localStorage.getItem(draft.storageKey))?.value.trim()) {
-        void allocateTopic().catch(error => {
+        void allocateTopic().catch((error) => {
           if (error?.name !== "AbortError") message.error(error.message);
         });
       }
@@ -477,7 +495,8 @@ export function useExpertChatWorkspace(
   const active = sessions.find(
     (entry) => entry.agentId === selectedAgent && entry.id === canonicalId,
   );
-  const group = draft?.group ?? (active ? active.group : getGroup(registered?.meta));
+  const group =
+    draft?.group ?? (active ? active.group : getGroup(registered?.meta));
   const activeGroupMemberIds = group?.members || NO_MEMBERS;
   const unavailable = activeGroupMemberIds.filter(
     (id) =>
@@ -516,10 +535,8 @@ export function useExpertChatWorkspace(
         );
         if (status === 503)
           return t("expertChat.directoryUnavailable", { names });
-        if (status === 403)
-          return t("expertChat.directoryDenied", { names });
-        if (status === 401)
-          return t("expertChat.directorySignIn", { names });
+        if (status === 403) return t("expertChat.directoryDenied", { names });
+        if (status === 401) return t("expertChat.directorySignIn", { names });
         return t("expertChat.listFailed", { names });
       }).join(" ")
     : undefined;
@@ -629,7 +646,8 @@ export function useExpertChatWorkspace(
       if (currentVisit.current === visit && selection.current === intent)
         onOpenSession(toEntry(chat, owner));
     } catch (error) {
-      if (currentVisit.current !== visit || selection.current !== intent) return;
+      if (currentVisit.current !== visit || selection.current !== intent)
+        return;
       // Avoid automatically replaying a write after an uncertain result.
       throw createError(owner, error);
     }
@@ -720,7 +738,9 @@ export function useExpertChatWorkspace(
       if (missingMembers?.length)
         return Promise.reject(
           new Error(
-            t("expertChat.missingMembers", { names: describeOwners(missingMembers) }),
+            t("expertChat.missingMembers", {
+              names: describeOwners(missingMembers),
+            }),
           ),
         );
       ++selection.current;
@@ -746,7 +766,8 @@ export function useExpertChatWorkspace(
           },
         );
       });
-      if (entry.agentId !== selectedAgent) useAgentStore.getState().setSelectedAgent(entry.agentId);
+      if (entry.agentId !== selectedAgent)
+        useAgentStore.getState().setSelectedAgent(entry.agentId);
       return Promise.resolve();
     }
     if (!ready || unavailable.length)
@@ -777,7 +798,11 @@ export function useExpertChatWorkspace(
       if (!read) return;
       // Reuse this directory's abort signal and keep healthy rows mounted.
       const pending = [...failed.keys()];
-      for (let i = 0; i < pending.length && read === directory.current; i += 4) {
+      for (
+        let i = 0;
+        i < pending.length && read === directory.current;
+        i += 4
+      ) {
         await Promise.allSettled(pending.slice(i, i + 4).map((id) => read(id)));
       }
     } catch {

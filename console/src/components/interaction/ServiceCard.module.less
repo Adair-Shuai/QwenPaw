@@ -164,7 +164,10 @@
 :global([data-settings-page="mcp"]) .card,
 :global([data-acp-list]) .card {
   display: grid;
-  grid-template-columns: var(--settings-service-columns, minmax(105px, 1fr) minmax(100px, 1fr) auto);
+  grid-template-columns: var(
+    --settings-service-columns,
+    minmax(105px, 1fr) minmax(100px, 1fr) auto
+  );
   align-items: center;
   gap: 8px 16px;
   padding: 10px 14px;

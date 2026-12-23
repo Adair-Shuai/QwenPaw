@@ -26,7 +26,9 @@ it("recalls the original group question from a historical coordination request",
   const envelope = formatAgentOrchestrationPrompt(original, "", [
     { mention: "@研究", agentId: "researcher", task: "内部调度" },
   ]);
-  expect(getInputHistoryTexts([user("group", envelope)], null)).toEqual([original]);
+  expect(getInputHistoryTexts([user("group", envelope)], null)).toEqual([
+    original,
+  ]);
 });
 
 it("unwraps the host history card and merges live inputs without duplicates", () => {

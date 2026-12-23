@@ -255,7 +255,8 @@ export function useChatInputDraft(
 ) {
   const blank = isBlankDraftSession(sessionId);
   const [, bumpPendingComposer] = useState(0);
-  const storageKey = (blank && pendingKey) || getDraftStorageKey(agentId, sessionId);
+  const storageKey =
+    (blank && pendingKey) || getDraftStorageKey(agentId, sessionId);
   const submitScope = useRef<{
     storageKey: string;
     visit: number;

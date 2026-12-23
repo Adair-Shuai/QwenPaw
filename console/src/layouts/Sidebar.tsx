@@ -649,23 +649,31 @@ export default function Sidebar({
    * ChatSessionInitializer opens a blank composer. From another page,
    * navigate to /chat without a session id. The first send creates the session.
    */
-  const openBlankComposer = useCallback((view: "home" | "new-task") => {
-    cancelSidebarSwitch();
-    if (sessionApi.isSessionSwitching) {
-      sessionApi.finishSessionSwitch();
-      window.dispatchEvent(new CustomEvent("qwenpaw:sidebar-switch-done"));
-    }
-    const onChatPage = location.pathname.startsWith("/chat");
-    if (onChatPage) {
-      window.dispatchEvent(new CustomEvent("qwenpaw:sidebar-new-chat", {
-        detail: { view },
-      }));
-    } else {
-      sessionStorage.setItem("qwenpaw_pending_new_chat", view);
-      navigate("/chat");
-    }
-  }, [location.pathname, navigate, cancelSidebarSwitch]);
-  const handleNewChat = useCallback(() => openBlankComposer("new-task"), [openBlankComposer]);
+  const openBlankComposer = useCallback(
+    (view: "home" | "new-task") => {
+      cancelSidebarSwitch();
+      if (sessionApi.isSessionSwitching) {
+        sessionApi.finishSessionSwitch();
+        window.dispatchEvent(new CustomEvent("qwenpaw:sidebar-switch-done"));
+      }
+      const onChatPage = location.pathname.startsWith("/chat");
+      if (onChatPage) {
+        window.dispatchEvent(
+          new CustomEvent("qwenpaw:sidebar-new-chat", {
+            detail: { view },
+          }),
+        );
+      } else {
+        sessionStorage.setItem("qwenpaw_pending_new_chat", view);
+        navigate("/chat");
+      }
+    },
+    [location.pathname, navigate, cancelSidebarSwitch],
+  );
+  const handleNewChat = useCallback(
+    () => openBlankComposer("new-task"),
+    [openBlankComposer],
+  );
 
   const handleOpenSettings = useCallback(() => {
     const state = location.state as SettingsNavigationState | null;
@@ -1279,7 +1287,9 @@ export default function Sidebar({
                               <span className={styles.collapsedAgentName}>
                                 {getAgentDisplayName(agent, t)}
                               </span>
-                              {agent.id === selectedAgent && <Check size={16} />}
+                              {agent.id === selectedAgent && (
+                                <Check size={16} />
+                              )}
                             </button>
                           ))}
                         </div>
@@ -1387,7 +1397,10 @@ export default function Sidebar({
                     aria-label={
                       showAgentSelector
                         ? t("sidebar.tools", "Agent and shortcuts")
-                        : t("sidebar.dualSidebar.navigation", "Feature navigation")
+                        : t(
+                            "sidebar.dualSidebar.navigation",
+                            "Feature navigation",
+                          )
                     }
                   >
                     <div className={skin.toolHeader}>
@@ -1406,7 +1419,10 @@ export default function Sidebar({
                         </div>
                       ) : (
                         <span>
-                          {t("sidebar.dualSidebar.navigation", "Feature navigation")}
+                          {t(
+                            "sidebar.dualSidebar.navigation",
+                            "Feature navigation",
+                          )}
                         </span>
                       )}
                       <button

@@ -69,12 +69,15 @@ export function useChatGroups(active = true): ChatGroupsState {
       return;
     }
     if (attempt >= 3) return;
-    const timer = window.setTimeout(() => {
-      setAttempt(attempt + 1);
-      void refreshGroups().catch((error: unknown) => {
-        console.error("Failed to load chat groups:", error);
-      });
-    }, 1000 * 2 ** attempt);
+    const timer = window.setTimeout(
+      () => {
+        setAttempt(attempt + 1);
+        void refreshGroups().catch((error: unknown) => {
+          console.error("Failed to load chat groups:", error);
+        });
+      },
+      1000 * 2 ** attempt,
+    );
     return () => window.clearTimeout(timer);
   }, [active, attempt, groups, loading, refreshGroups]);
 

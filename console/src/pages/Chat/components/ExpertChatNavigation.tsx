@@ -52,7 +52,8 @@ function clearFilterOnEscape(event: React.KeyboardEvent<HTMLInputElement>) {
     event.nativeEvent.isComposing ||
     event.nativeEvent.keyCode === 229 ||
     !event.currentTarget.value
-  ) return false;
+  )
+    return false;
   event.preventDefault();
   event.stopPropagation();
   return true;
@@ -269,8 +270,10 @@ export default function ExpertChatNavigation({
   const scan = useRef<AbortController>();
   const [messageIndex] = useState(() => new MessageSearchIndex());
   const contacts = useMemo(
-    () => agents.filter((a) => a.enabled && isAgentAvailableInChat(a))
-      .map((a) => ({...a, description: getAgentDescription(a, t)})),
+    () =>
+      agents
+        .filter((a) => a.enabled && isAgentAvailableInChat(a))
+        .map((a) => ({ ...a, description: getAgentDescription(a, t) })),
     [agents, t],
   );
   const searchScope = useMemo(
@@ -314,9 +317,10 @@ export default function ExpertChatNavigation({
         hasTerm(s.title, s.conversationTitle, contactName(s.agentId)),
       )
     : rows;
-  const visibleContacts = tab === "contacts" && term
-    ? contacts.filter((a) => hasTerm(contactName(a.id), a.description, a.id))
-    : contacts;
+  const visibleContacts =
+    tab === "contacts" && term
+      ? contacts.filter((a) => hasTerm(contactName(a.id), a.description, a.id))
+      : contacts;
   const selectedEntry = sessions.find(
     (s) => s.id === currentSessionId && s.agentId === currentAgentId,
   );
@@ -354,11 +358,14 @@ export default function ExpertChatNavigation({
 
   const buckets = new Map<string, ExpertChatEntry[]>();
   const pinnedConversations = useMemo(
-    () => new Set(
-      tab === "chats"
-        ? ordered.filter((item) => item.pinned && !item.archived).map(conversationKey)
-        : [],
-    ),
+    () =>
+      new Set(
+        tab === "chats"
+          ? ordered
+              .filter((item) => item.pinned && !item.archived)
+              .map(conversationKey)
+          : [],
+      ),
     [ordered, tab],
   );
   const today = new Date();
@@ -856,7 +863,9 @@ export default function ExpertChatNavigation({
                                     {tab === "history" ? item.title : owner}
                                   </strong>
                                   {Number.isFinite(stamp) && (
-                                    <time dateTime={item.updatedAt || undefined}>
+                                    <time
+                                      dateTime={item.updatedAt || undefined}
+                                    >
                                       {stamp >= +today
                                         ? clock.format(stamp)
                                         : calendar.format(stamp)}
@@ -887,7 +896,10 @@ export default function ExpertChatNavigation({
                                   setSaving(true);
                                   openRow(async () => {
                                     try {
-                                      await onNewTopic(t("chat.newChat", "New chat"), item);
+                                      await onNewTopic(
+                                        t("chat.newChat", "New chat"),
+                                        item,
+                                      );
                                     } finally {
                                       sending.current = false;
                                       setSaving(false);

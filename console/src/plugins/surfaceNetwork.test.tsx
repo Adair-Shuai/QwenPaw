@@ -66,7 +66,9 @@ it("inspects linked pipes and reverses flow with the selected operating case", (
 
 it("switches to expanded 3D layout while the drawing keeps its original ENU properties", () => {
   openInstalledApplication();
-  fireEvent.click(screen.getByLabelText("北一井", { selector: '[role="button"]' }));
+  fireEvent.click(
+    screen.getByLabelText("北一井", { selector: '[role="button"]' }),
+  );
   const properties = within(
     screen.getByLabelText("对象属性", { selector: "aside" }),
   );
@@ -120,7 +122,9 @@ function projectNavigationButton(name: string) {
 }
 
 function drawingTool(name: string) {
-  return within(screen.getByLabelText("画布工具")).getByRole("button", { name });
+  return within(screen.getByLabelText("画布工具")).getByRole("button", {
+    name,
+  });
 }
 
 function editableDiagram() {
@@ -160,7 +164,9 @@ it("builds a blank station model from the palette with explicit ports and bends 
   const canvas = editableDiagram();
   expect(canvas.querySelector("[data-sn-node]")).toBeNull();
   fireEvent.click(screen.getByLabelText("网格吸附"));
-  fireEvent.click(screen.getByLabelText("放置离心压缩机", { selector: "button" }));
+  fireEvent.click(
+    screen.getByLabelText("放置离心压缩机", { selector: "button" }),
+  );
   fireEvent.click(canvas, { clientX: 75, clientY: 50 });
   expect(
     within(canvas).getByRole("button", { name: "离心压缩机" }),
@@ -229,31 +235,41 @@ it("builds a blank station model from the palette with explicit ports and bends 
   expect(screen.getByText("N-02 · 1")).toBeTruthy();
   expect(screen.getByText("N-02 → N-01")).toBeTruthy();
   fireEvent.click(projectNavigationButton("井场集输"));
-  expect(screen.getByLabelText("北一井", { selector: '[role="button"]' })).toBeTruthy();
+  expect(
+    screen.getByLabelText("北一井", { selector: '[role="button"]' }),
+  ).toBeTruthy();
 });
 
 it("retains a conflicted drawing as an exportable draft and retries only that drawing", () => {
   openInstalledApplication();
   const key = "surface-network.drawings.v1.default/field";
   localStorage.setItem(key, "external revision");
-  fireEvent.click(screen.getByLabelText("北一井", { selector: '[role="button"]' }));
+  fireEvent.click(
+    screen.getByLabelText("北一井", { selector: '[role="button"]' }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "编辑参数" }));
-  fireEvent.change(screen.getByLabelText("节点绝压 (MPa(a))"), {target: {value: "7.31"}});
+  fireEvent.change(screen.getByLabelText("节点绝压 (MPa(a))"), {
+    target: { value: "7.31" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "应用参数" }));
   expect(screen.getByRole("alert")).toHaveTextContent("尚未保存");
   fireEvent.click(projectNavigationButton("站内工艺"));
-  expect(screen.getByRole("button", {name: "导出草稿"})).toBeVisible();
-  fireEvent.click(screen.getByRole("button", {name: "重试保存"}));
+  expect(screen.getByRole("button", { name: "导出草稿" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "重试保存" }));
   expect(localStorage.getItem(key)).toBe("external revision");
   localStorage.removeItem(key);
-  fireEvent.click(screen.getByRole("button", {name: "重试保存"}));
+  fireEvent.click(screen.getByRole("button", { name: "重试保存" }));
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(JSON.parse(localStorage.getItem(key)!).model.cases[0].pressureMPa["W01"]).toBe(7.31);
+  expect(
+    JSON.parse(localStorage.getItem(key)!).model.cases[0].pressureMPa["W01"],
+  ).toBe(7.31);
 });
 
 it("validates spatial properties and applies pressure to just the active case with undo", () => {
   openInstalledApplication();
-  fireEvent.click(screen.getByLabelText("北一井", { selector: '[role="button"]' }));
+  fireEvent.click(
+    screen.getByLabelText("北一井", { selector: '[role="button"]' }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "编辑参数" }));
   fireEvent.change(screen.getByLabelText("北向 N"), { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "应用参数" }));
@@ -305,7 +321,9 @@ it("drags a well with its pipe and measurement, keeps edits per drawing, and und
   fireEvent.click(projectNavigationButton("站内工艺"));
   fireEvent.click(projectNavigationButton("井场集输"));
   const position = () =>
-    screen.getByLabelText("北一井", { selector: '[role="button"]' }).getAttribute("transform");
+    screen
+      .getByLabelText("北一井", { selector: '[role="button"]' })
+      .getAttribute("transform");
   expect(position()).toBe("translate(130 120)");
   fireEvent.click(screen.getByRole("button", { name: "撤销" }));
   expect(position()).toBe("translate(100 80)");
@@ -420,7 +438,9 @@ it("places equipment, deletes linked data with confirmation, and round-trips the
     within(canvas).queryByRole("button", { name: "测点 PT-101" }),
   ).toBeNull();
 
-  const createObjectURL = vi.fn<(blob: Blob) => string>(() => "blob:edited-pipe-network");
+  const createObjectURL = vi.fn<(blob: Blob) => string>(
+    () => "blob:edited-pipe-network",
+  );
   vi.stubGlobal(
     "URL",
     Object.assign(class extends URL {}, {
@@ -478,7 +498,9 @@ it("places equipment, deletes linked data with confirmation, and round-trips the
 it("opens the station compressor in the shared equipment register and filters its symbols", () => {
   openInstalledApplication();
   fireEvent.click(projectNavigationButton("站内工艺"));
-  fireEvent.click(screen.getByLabelText("注气压缩", { selector: '[role="button"]' }));
+  fireEvent.click(
+    screen.getByLabelText("注气压缩", { selector: '[role="button"]' }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "查看设备图例" }));
   const register = within(screen.getByRole("region", { name: "设备图册" }));
   expect(register.getByRole("heading", { name: "离心压缩机" })).toBeTruthy();
@@ -682,7 +704,9 @@ it("links sensor tags to measured and modeled values and excludes boundary flows
       .getByRole("button", { name: "测点 PT-101" })
       .getAttribute("aria-pressed"),
   ).toBe("true");
-  fireEvent.click(screen.getByLabelText("测点 FT-201", { selector: '[role="button"]' }));
+  fireEvent.click(
+    screen.getByLabelText("测点 FT-201", { selector: '[role="button"]' }),
+  );
   expect(properties.getByText("边界量")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("运行工况"), {
     target: { value: "1" },

@@ -642,7 +642,8 @@ export default function SettingsCenter({
     const view = nav.getBoundingClientRect();
     const row = selected.getBoundingClientRect();
     if (row.top < view.top) nav.scrollTop += row.top - view.top;
-    else if (row.bottom > view.bottom) nav.scrollTop += row.bottom - view.bottom;
+    else if (row.bottom > view.bottom)
+      nav.scrollTop += row.bottom - view.bottom;
   }, [activePage?.key, query]);
 
   const contentRef = useRef<HTMLElement>(null);
@@ -991,7 +992,11 @@ export default function SettingsCenter({
               }
             }}
           />
-          <nav ref={directory} className={styles.navigation} aria-label={t("nav.settings")}>
+          <nav
+            ref={directory}
+            className={styles.navigation}
+            aria-label={t("nav.settings")}
+          >
             <LayoutGroup id="settings-navigation">
               {visibleGroups.map((group) => (
                 <section key={group.key} className={styles.navGroup}>
@@ -1093,7 +1098,10 @@ export default function SettingsCenter({
                   <span className={styles.scopeLabel}>
                     <Monitor size={13} aria-hidden="true" />
                     {activePage?.key === "general"
-                      ? t("settingsCenter.localPreferences", "Local preferences")
+                      ? t(
+                          "settingsCenter.localPreferences",
+                          "Local preferences",
+                        )
                       : t(activeGroup.labelKey, activeGroup.fallback)}
                   </span>
                 )

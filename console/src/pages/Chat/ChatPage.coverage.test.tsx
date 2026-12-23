@@ -2538,7 +2538,9 @@ describe("ChatPage coverage", () => {
         document.querySelector("[data-agent-mention-popup]"),
       ).toHaveTextContent("Research Helper"),
     );
-    const popup = document.querySelector<HTMLElement>("[data-agent-mention-popup]")!;
+    const popup = document.querySelector<HTMLElement>(
+      "[data-agent-mention-popup]",
+    )!;
     expect(popup.style.bottom).toBe("150px");
     bounds.mockReturnValue(new DOMRect(0, window.innerHeight - 240, 300, 240));
     fireEvent(window, new Event("resize"));

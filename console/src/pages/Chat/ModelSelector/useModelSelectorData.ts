@@ -84,13 +84,7 @@ export function useModelSelectorData({
         }
       }
     },
-    [
-      agentId,
-      sessionScope,
-      applyActiveModels,
-      loadProviders,
-      loadForPicker,
-    ],
+    [agentId, sessionScope, applyActiveModels, loadProviders, loadForPicker],
   );
 
   const refreshActiveModels = useCallback(async () => {

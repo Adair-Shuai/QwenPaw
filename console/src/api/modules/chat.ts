@@ -225,7 +225,7 @@ export const chatApi = {
       `/chats/${encodeURIComponent(chatId)}${query ? `?${query}` : ""}`,
       {
         signal: options?.signal,
-        ...(options?.priority && {priority: options.priority}),
+        ...(options?.priority && { priority: options.priority }),
         headers: options?.agentId
           ? { "X-Agent-Id": options.agentId }
           : undefined,

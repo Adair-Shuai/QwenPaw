@@ -71,7 +71,10 @@ describe("Agent mention submission snapshots", () => {
       {
         role: "user",
         content: [
-          { type: "text", text: getSubmittedAgentMention(context)?.requestText },
+          {
+            type: "text",
+            text: getSubmittedAgentMention(context)?.requestText,
+          },
           image,
         ],
       },

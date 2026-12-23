@@ -298,22 +298,26 @@ export default function SessionProjectDirectory({
     ],
   );
 
-  const refreshDirectoryView = useCallback((preserveEdits = false) => {
-    const loading = refresh(preserveEdits);
-    const seq = refreshSeq.current;
-    setReadError(null);
-    void loading.catch((error: unknown) => {
-      if (seq === refreshSeq.current) {
-        setReadError(error instanceof Error ? error.message : String(error));
-      }
-    });
-  }, [refresh]);
+  const refreshDirectoryView = useCallback(
+    (preserveEdits = false) => {
+      const loading = refresh(preserveEdits);
+      const seq = refreshSeq.current;
+      setReadError(null);
+      void loading.catch((error: unknown) => {
+        if (seq === refreshSeq.current) {
+          setReadError(error instanceof Error ? error.message : String(error));
+        }
+      });
+    },
+    [refresh],
+  );
 
   useEffect(() => {
     const sequence = refreshSeq;
     const unsubscribe = listenForProjectDirectoryChanges(
       (changedScopeKey, options) => {
-        if (changedScopeKey === scopeKey) refreshDirectoryView(options.preserveTabs);
+        if (changedScopeKey === scopeKey)
+          refreshDirectoryView(options.preserveTabs);
       },
     );
     refreshDirectoryView();

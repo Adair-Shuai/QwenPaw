@@ -531,9 +531,13 @@ describe("Sidebar", () => {
     expect(screen.getByTestId("tool-header-toggle")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     await screen.findByRole("button", { name: "Expand sidebar" });
-    expect(screen.queryByRole("button", { name: "agent.selectAgent" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "agent.selectAgent" }),
+    ).toBeNull();
     view.rerender(<Sidebar selectedKey="core.chat" />);
-    expect(screen.getByRole("button", { name: "agent.selectAgent" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "agent.selectAgent" }),
+    ).toBeVisible();
   });
 
   it("keeps the mounted feature navigation and account stable across docking and titlebar collapse", async () => {
@@ -799,11 +803,15 @@ describe("Sidebar", () => {
       ["flowforge.editor", "/flowforge", "Workflows"],
     ]) {
       mocks.routes.push({ id, path });
-      mocks.menuItems.push({ id, label, route: id, location: "primary.agentScoped" });
+      mocks.menuItems.push({
+        id,
+        label,
+        route: id,
+        location: "primary.agentScoped",
+      });
     }
-    const rail = () => within(
-      screen.getByRole("navigation", { name: "Feature navigation" }),
-    );
+    const rail = () =>
+      within(screen.getByRole("navigation", { name: "Feature navigation" }));
     const openMore = async () => {
       fireEvent.click(rail().getByRole("button", { name: "More" }));
       return within(await screen.findByRole("dialog", { name: "More" }));
@@ -817,7 +825,9 @@ describe("Sidebar", () => {
     renderSidebar({ selectedKey: "core.chat" });
     expect(rail().queryByRole("button", { name: "Runs" })).toBeNull();
     const restored = await openMore();
-    expect(restored.getByRole("switch", { name: "Simplify navigation" })).toBeChecked();
+    expect(
+      restored.getByRole("switch", { name: "Simplify navigation" }),
+    ).toBeChecked();
     const user = userEvent.setup();
     for (const [label, path] of [
       ["Scheduled tasks", "/cron-jobs"],
@@ -829,12 +839,15 @@ describe("Sidebar", () => {
       await user.click(within(panel).getByRole("button", { name: label }));
       expect(screen.getByTestId("probe-path")).toHaveTextContent(path);
       expect(rail().getByRole("button", { name: "More" })).toHaveAttribute(
-        "aria-expanded", "false",
+        "aria-expanded",
+        "false",
       );
       await openMore();
     }
     const reopened = within(screen.getByRole("dialog", { name: "More" }));
-    fireEvent.click(reopened.getByRole("switch", { name: "Simplify navigation" }));
+    fireEvent.click(
+      reopened.getByRole("switch", { name: "Simplify navigation" }),
+    );
     expect(rail().getByRole("button", { name: "Runs" })).toBeVisible();
   });
 

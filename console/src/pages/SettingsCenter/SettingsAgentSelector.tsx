@@ -15,7 +15,10 @@ function StatusAvatar({ agent, size }: { agent: AgentSummary; size: number }) {
   return (
     <span className={styles.settingsAgentAvatar}>
       <AgentAvatar id={agent.id} agent={agent} size={size} />
-      <AgentStatusIndicator status={agent.startup_status} enabled={agent.enabled} />
+      <AgentStatusIndicator
+        status={agent.startup_status}
+        enabled={agent.enabled}
+      />
     </span>
   );
 }
@@ -72,7 +75,9 @@ export default function SettingsAgentSelector() {
                 <span className={styles.settingsAgentName}>{label}</span>
                 {agent?.backend && <small>{agent.backend}</small>}
               </span>
-              {value === selectedAgent && <Check size={15} aria-hidden="true" />}
+              {value === selectedAgent && (
+                <Check size={15} aria-hidden="true" />
+              )}
             </span>
           );
         }}

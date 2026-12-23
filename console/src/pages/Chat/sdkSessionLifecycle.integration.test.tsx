@@ -1972,7 +1972,9 @@ describe("late first-send creation with the published SDK", () => {
       return transport(data);
     });
     const beforeSubmit = vi.fn().mockResolvedValue(true);
-    const host = mountHost(fixture, gate, true, false, true, false, { beforeSubmit });
+    const host = mountHost(fixture, gate, true, false, true, false, {
+      beforeSubmit,
+    });
     await waitFor(() => expect(host.loaded.length).toBeGreaterThan(0));
     await act(() => host.current().newChat());
     const input = screen.getByRole("textbox");

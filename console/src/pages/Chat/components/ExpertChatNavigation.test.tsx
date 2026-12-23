@@ -8,7 +8,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { chatApi } from "../../../api/modules/chat";
-import { ExpertMessagePreview, ExpertPreviewCache } from "./ExpertMessagePreview";
+import {
+  ExpertMessagePreview,
+  ExpertPreviewCache,
+} from "./ExpertMessagePreview";
 import type { AgentSummary } from "../../../api/types";
 import ExpertChatNavigation, {
   type ExpertChatEntry,
@@ -162,14 +165,23 @@ describe("ExpertChatNavigation", () => {
     expect(input).toHaveFocus();
   });
 
-  it.each(sessions)("starts a topic in the clicked conversation $id", async (entry) => {
-    const onNewTopic = vi.fn().mockResolvedValue(undefined);
-    const { onOpenSession } = renderNavigation({ onNewTopic });
-    const row = screen.getByTitle(entry.title);
-    fireEvent.click(within(row.parentElement!).getByRole("button", { name: /^New topic ·/ }));
-    await waitFor(() => expect(onNewTopic).toHaveBeenCalledWith("New chat", entry));
-    expect(onOpenSession).not.toHaveBeenCalled();
-  });
+  it.each(sessions)(
+    "starts a topic in the clicked conversation $id",
+    async (entry) => {
+      const onNewTopic = vi.fn().mockResolvedValue(undefined);
+      const { onOpenSession } = renderNavigation({ onNewTopic });
+      const row = screen.getByTitle(entry.title);
+      fireEvent.click(
+        within(row.parentElement!).getByRole("button", {
+          name: /^New topic ·/,
+        }),
+      );
+      await waitFor(() =>
+        expect(onNewTopic).toHaveBeenCalledWith("New chat", entry),
+      );
+      expect(onOpenSession).not.toHaveBeenCalled();
+    },
+  );
   it("renders group member avatars, contact presence and the group action", () => {
     renderNavigation();
     const nav = within(
@@ -242,21 +254,35 @@ describe("ExpertChatNavigation", () => {
 it("releases queued preview rows and cancels offscreen reads until visible again", async () => {
   let observe!: (entries: { isIntersecting: boolean }[]) => void;
   const disconnect = vi.fn();
-  vi.stubGlobal("IntersectionObserver", class {
-    constructor(callback: typeof observe) { observe = callback; }
-    observe() {}
-    disconnect = disconnect;
-  });
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: typeof observe) {
+        observe = callback;
+      }
+      observe() {}
+      disconnect = disconnect;
+    },
+  );
   const cache = new ExpertPreviewCache({});
   type Page = Awaited<ReturnType<typeof chatApi.getChatMessages>>;
-  const page = (content: string) => ({
-    messages: [{ role: "assistant", content }],
-  } as Page);
+  const page = (content: string) =>
+    ({
+      messages: [{ role: "assistant", content }],
+    }) as Page;
   let release!: (value: Page) => void;
-  const read = vi.spyOn(chatApi, "getChatMessages")
-    .mockImplementationOnce(() => new Promise<Page>((resolve) => { release = resolve; }))
+  const read = vi
+    .spyOn(chatApi, "getChatMessages")
+    .mockImplementationOnce(
+      () =>
+        new Promise<Page>((resolve) => {
+          release = resolve;
+        }),
+    )
     .mockResolvedValueOnce(page("Fresh preview"));
-  const view = render(<ExpertMessagePreview cache={cache} entry={sessions[0]} />);
+  const view = render(
+    <ExpertMessagePreview cache={cache} entry={sessions[0]} />,
+  );
   try {
     expect(read).not.toHaveBeenCalled();
     observe([{ isIntersecting: true }]);

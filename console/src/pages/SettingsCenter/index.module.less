@@ -135,7 +135,8 @@
     background: var(--settings-paper);
     box-shadow: none;
   }
-  &&:is(:hover, :has([aria-expanded="true"])) :is(:global(.ant-select-selector), :global(.qwenpaw-select-selector)) {
+  &&:is(:hover, :has([aria-expanded="true"]))
+    :is(:global(.ant-select-selector), :global(.qwenpaw-select-selector)) {
     background: var(--settings-subtle);
   }
   &:has(input:focus-visible):not(:has([aria-expanded="true"])) {
@@ -148,10 +149,16 @@
     color: var(--settings-muted);
     pointer-events: none;
   }
-  &:has([aria-expanded="true"]) :is(:global(.ant-select-arrow), :global(.qwenpaw-select-arrow)) svg {
+  &:has([aria-expanded="true"])
+    :is(:global(.ant-select-arrow), :global(.qwenpaw-select-arrow))
+    svg {
     transform: rotate(180deg);
   }
-  && :is(:global(.ant-select-selection-item), :global(.qwenpaw-select-selection-item)) {
+  &&
+    :is(
+      :global(.ant-select-selection-item),
+      :global(.qwenpaw-select-selection-item)
+    ) {
     display: flex;
     align-items: center;
     padding-inline-end: 0;
@@ -171,10 +178,16 @@
     border-radius: 6px;
     color: var(--settings-ink);
   }
-  :is(:global(.ant-select-item-option-active), :global(.qwenpaw-select-item-option-active)) {
+  :is(
+      :global(.ant-select-item-option-active),
+      :global(.qwenpaw-select-item-option-active)
+    ) {
     background: var(--settings-subtle);
   }
-  :is(:global(.ant-select-item-option-selected), :global(.qwenpaw-select-item-option-selected)) {
+  :is(
+      :global(.ant-select-item-option-selected),
+      :global(.qwenpaw-select-item-option-selected)
+    ) {
     background: var(--settings-selected);
     color: var(--settings-ink);
   }

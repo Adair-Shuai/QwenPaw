@@ -471,7 +471,9 @@ describe("GenUiTreeView — Unknown Nodes", () => {
       children: [],
     };
     const { container } = render(React.createElement(GenUiTreeView, { node }));
-    expect(container.querySelector("summary")).toHaveTextContent("暂不支持此组件");
+    expect(container.querySelector("summary")).toHaveTextContent(
+      "暂不支持此组件",
+    );
     expect(container.textContent).toContain(
       "Unknown component: NonExistentKind",
     );

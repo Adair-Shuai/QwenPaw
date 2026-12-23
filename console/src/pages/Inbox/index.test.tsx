@@ -147,18 +147,22 @@ vi.mock("./components", () => ({
   ),
 }));
 
-vi.mock("../../components/ApprovalCard/ApprovalCard", async (importOriginal) => {
-  const { ApprovalCard } =
-    await importOriginal<typeof import("../../components/ApprovalCard/ApprovalCard")>();
-  return {
-    ApprovalCard: (props: React.ComponentProps<typeof ApprovalCard>) =>
-      mocks.renderApprovalCard ? (
-        <ApprovalCard {...props} />
-      ) : (
-        <div data-testid={`approval-card-${props.requestId}`} />
-      ),
-  };
-});
+vi.mock(
+  "../../components/ApprovalCard/ApprovalCard",
+  async (importOriginal) => {
+    const { ApprovalCard } = await importOriginal<
+      typeof import("../../components/ApprovalCard/ApprovalCard")
+    >();
+    return {
+      ApprovalCard: (props: React.ComponentProps<typeof ApprovalCard>) =>
+        mocks.renderApprovalCard ? (
+          <ApprovalCard {...props} />
+        ) : (
+          <div data-testid={`approval-card-${props.requestId}`} />
+        ),
+    };
+  },
+);
 
 vi.mock("../../contexts/ApprovalContext", () => ({
   useApprovalContext: () => {
@@ -821,38 +825,50 @@ describe("InboxPage", () => {
   it("shows the compact file approval with both experts and submits the exact inbox request", async () => {
     makeInboxData([]);
     mocks.renderApprovalCard = true;
-    mocks.approvals = [{
-      request_id: "read-report",
-      root_session_id: "owner-session",
-      session_id: "child-session",
-      owner_agent_id: "owner-expert",
-      agent_id: "executing-expert",
-      tool_name: "read_file",
-      tool_display_name: "View report",
-      severity: "low",
-      findings_count: 0,
-      findings_summary: "",
-      tool_params: { path: "report.md" },
-      exact_target: "report.md",
-      similar_target: "*.md",
-      is_generalized: true,
-      approval_behavior: "session_rule",
-      created_at: Date.now() / 1000,
-      timeout_seconds: 300,
-    }];
+    mocks.approvals = [
+      {
+        request_id: "read-report",
+        root_session_id: "owner-session",
+        session_id: "child-session",
+        owner_agent_id: "owner-expert",
+        agent_id: "executing-expert",
+        tool_name: "read_file",
+        tool_display_name: "View report",
+        severity: "low",
+        findings_count: 0,
+        findings_summary: "",
+        tool_params: { path: "report.md" },
+        exact_target: "report.md",
+        similar_target: "*.md",
+        is_generalized: true,
+        approval_behavior: "session_rule",
+        created_at: Date.now() / 1000,
+        timeout_seconds: 300,
+      },
+    ];
     renderWithProviders(<InboxPage />);
     fireEvent.click(screen.getByTestId("inbox-tab-approvals"));
-    const heading = await screen.findByRole("heading", { name: "approval.compactFileTitle" });
+    const heading = await screen.findByRole("heading", {
+      name: "approval.compactFileTitle",
+    });
     const card = heading.closest("[data-compact-approval]")!;
     expect(card).not.toHaveAttribute("data-approval-blocks-composer");
     const context = screen.getByText(/owner-expert.*executing-expert/);
     expect(context).toBeVisible();
     expect(context.closest("details")).toBeNull();
     expect(screen.getByText("report.md")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "approval.compactAllowFile" }));
-    await waitFor(() => expect(mocks.sendApprovalCommand).toHaveBeenCalledWith(
-      "approve", "read-report", "owner-session", undefined, "exact",
-    ));
+    fireEvent.click(
+      screen.getByRole("button", { name: "approval.compactAllowFile" }),
+    );
+    await waitFor(() =>
+      expect(mocks.sendApprovalCommand).toHaveBeenCalledWith(
+        "approve",
+        "read-report",
+        "owner-session",
+        undefined,
+        "exact",
+      ),
+    );
     expect(screen.queryByText("approval.compactFileTitle")).toBeNull();
   });
 

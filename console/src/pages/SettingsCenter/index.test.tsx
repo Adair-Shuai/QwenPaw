@@ -128,7 +128,9 @@ describe("SettingsCenter", () => {
       initialEntries: ["/settings/agent-config"],
     });
     const header = within(screen.getByRole("banner"));
-    expect(header.getByRole("combobox", { name: "Select Agent" })).toBeInTheDocument();
+    expect(
+      header.getByRole("combobox", { name: "Select Agent" }),
+    ).toBeInTheDocument();
     expect(header.getByText("qwenpaw target")).toBeVisible();
     const search = screen.getByPlaceholderText("Search settings");
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -142,9 +144,7 @@ describe("SettingsCenter", () => {
     );
     expect(screen.getByText("Model settings")).toBeVisible();
     expect(header.queryByRole("combobox")).toBeNull();
-    expect(
-      screen.queryByRole("combobox", { name: "Select Agent" }),
-    ).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Select Agent" })).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("Choose an item");
   });
 

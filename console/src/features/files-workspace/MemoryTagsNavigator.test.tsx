@@ -392,17 +392,27 @@ describe("MemoryTagsNavigator", () => {
   });
 
   it("keeps a pending tag repair scoped to its agent across a switch", async () => {
-    const detail = { code: "tag_index_unavailable", rebuild: { scopes: ["tag"] } };
-    const unavailable = new Error(`unavailable - ${JSON.stringify({ detail })}`);
+    const detail = {
+      code: "tag_index_unavailable",
+      rebuild: { scopes: ["tag"] },
+    };
+    const unavailable = new Error(
+      `unavailable - ${JSON.stringify({ detail })}`,
+    );
     vi.mocked(agentsApi.getMemoryTags)
       .mockRejectedValueOnce(unavailable)
       .mockRejectedValueOnce(unavailable);
     let fail!: (reason: Error) => void;
     vi.mocked(agentsApi.rebuildMemoryIndex)
-      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+      )
       .mockResolvedValueOnce({ status: "completed", scope: "tag" });
     const view = render(<MemoryTagsNavigator key="bot" {...props()} />);
-    const button = () => screen.findByRole("button", { name: "files.memoryTagsRebuild" });
+    const button = () =>
+      screen.findByRole("button", { name: "files.memoryTagsRebuild" });
     const repair = await button();
     fireEvent.click(repair);
     expect(repair).toBeDisabled();
@@ -410,14 +420,23 @@ describe("MemoryTagsNavigator", () => {
     expect(agentsApi.rebuildMemoryIndex).toHaveBeenCalledTimes(1);
     expect(agentsApi.rebuildMemoryIndex).toHaveBeenCalledWith("bot", "tag");
 
-    view.rerender(<MemoryTagsNavigator key="other" {...props()} agentId="other" />);
+    view.rerender(
+      <MemoryTagsNavigator key="other" {...props()} agentId="other" />,
+    );
     const other = await button();
     await act(async () => fail(new Error("late failure")));
     expect(screen.queryByText("files.memoryTagsRebuildFailed")).toBeNull();
     fireEvent.click(other);
     await screen.findByRole("button", { name: /赵六.*7/ });
-    expect(agentsApi.rebuildMemoryIndex).toHaveBeenLastCalledWith("other", "tag");
-    expect(agentsApi.getMemoryTags).toHaveBeenLastCalledWith("other", 1, expect.any(AbortSignal));
+    expect(agentsApi.rebuildMemoryIndex).toHaveBeenLastCalledWith(
+      "other",
+      "tag",
+    );
+    expect(agentsApi.getMemoryTags).toHaveBeenLastCalledWith(
+      "other",
+      1,
+      expect.any(AbortSignal),
+    );
   });
 
   it("discards a late response after the selected agent or tag changes", async () => {

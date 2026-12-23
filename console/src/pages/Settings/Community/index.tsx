@@ -154,7 +154,12 @@ export default function CommunitySettings() {
   return (
     <div className={styles.page}>
       <PageHeader parent={t("nav.settings")} current={t("community.title")} />
-      <Space direction="vertical" size="large" data-settings-body className={styles.content}>
+      <Space
+        direction="vertical"
+        size="large"
+        data-settings-body
+        className={styles.content}
+      >
         {error && (
           <Alert
             type="error"

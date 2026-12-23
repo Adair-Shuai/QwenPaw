@@ -26,7 +26,11 @@ export interface SessionProjectDirsSnapshot {
 const pendingReads = new Map<string, Promise<SessionProjectDirsSnapshot>>();
 
 function currentDirectoryAccount() {
-  return JSON.stringify([getApiUrl("/chats"), getApiToken(), consoleHost?.account.id]);
+  return JSON.stringify([
+    getApiUrl("/chats"),
+    getApiToken(),
+    consoleHost?.account.id,
+  ]);
 }
 
 /** A directory the client picked but the server has not confirmed yet. */

@@ -36,7 +36,9 @@ const code = execFileSync(
   ],
   { cwd: process.cwd(), encoding: "utf8" },
 );
-const module = { exports: {} as { RunMonitor: React.ComponentType<Record<string, unknown>> } };
+const module = {
+  exports: {} as { RunMonitor: React.ComponentType<Record<string, unknown>> },
+};
 new Function("require", "module", "exports", code)(
   (name: string) => {
     if (name === "react") return React;
@@ -533,12 +535,14 @@ describe("FlowForge mounted run analytics and result views", () => {
     run.node_details.model.outputs = [
       [{ 名称: "English row", zero: 0, enabled: false }],
     ];
-    Object.assign(run.node_details, { artifact: {
-      id: "artifact",
-      label: "Artifact file",
-      outputs: [{ path: "/tmp/artifact.pdf" }],
-      status: "success",
-    } });
+    Object.assign(run.node_details, {
+      artifact: {
+        id: "artifact",
+        label: "Artifact file",
+        outputs: [{ path: "/tmp/artifact.pdf" }],
+        status: "success",
+      },
+    });
     Object.assign(run.node_statuses, { artifact: "success" });
     mount(run);
     await screen.findByRole("region", { name: "节点详情 中文 English 模型" });

@@ -78,8 +78,9 @@ export function verifyBrandAssets({
         const origin = new URL("https://console.invalid/");
         const baseHref = html.match(/<base\b[^>]*\bhref="([^"]+)"/i)?.[1];
         const base = new URL(baseHref ?? "/", origin);
-        const links = [...html.matchAll(/<link\b[^>]*\bhref="([^"]+)"/gi)]
-          .map(([, href]) => new URL(href, base).href);
+        const links = [...html.matchAll(/<link\b[^>]*\bhref="([^"]+)"/gi)].map(
+          ([, href]) => new URL(href, base).href,
+        );
         for (const favicon of favicons) {
           const expected = new URL(favicon.slice(1), base).href;
           if (base.origin !== origin.origin || !links.includes(expected)) {

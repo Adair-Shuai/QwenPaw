@@ -110,7 +110,8 @@ export default function ChatHome({
     >
       <div className={styles.intro}>
         <div className={styles.avatar}>
-          {typeof welcome.avatar === "string" && welcome.avatar.endsWith("ugsci-mono/avatars/assistant-256.png") ? (
+          {typeof welcome.avatar === "string" &&
+          welcome.avatar.endsWith("ugsci-mono/avatars/assistant-256.png") ? (
             <AgentAvatar id={agentId} size={36} />
           ) : typeof welcome.avatar === "string" ? (
             <img src={welcome.avatar} alt="" />

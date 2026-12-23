@@ -170,8 +170,14 @@ describe("SessionApi converted-cache staleness on updated_at change (#6131)", ()
   it("isolates pending history and the SDK preload when accounts share a chat ID", async () => {
     const id = "77777777-7777-4777-8777-777777777777";
     let finish!: (history: ChatHistory) => void;
-    const history = vi.spyOn(api, "getChat")
-      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+    const history = vi
+      .spyOn(api, "getChat")
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
       .mockResolvedValue(makeHistory([]));
     const old = sessionApi.getSession(id);
     window.dispatchEvent(new Event("qwenpaw:auth-changed"));

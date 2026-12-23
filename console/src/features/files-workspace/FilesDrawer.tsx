@@ -1,7 +1,4 @@
-import {
-  PanelRight,
-  MessageSquarePlus,
-} from "lucide-react";
+import { PanelRight, MessageSquarePlus } from "lucide-react";
 import { Tooltip } from "antd";
 import {
   useCallback,

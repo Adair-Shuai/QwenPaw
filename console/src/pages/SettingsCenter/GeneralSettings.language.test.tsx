@@ -43,7 +43,9 @@ describe("GeneralSettings language persistence", () => {
     expect(container.querySelectorAll(".ant-segmented-vertical")).toHaveLength(
       3,
     );
-    fireEvent.click(screen.getByRole("tab", { name: "settingsCenter.chatAndSidebar" }));
+    fireEvent.click(
+      screen.getByRole("tab", { name: "settingsCenter.chatAndSidebar" }),
+    );
     for (const label of [
       "settingsCenter.chatNavigation",
       "settingsCenter.sidebarDensity",

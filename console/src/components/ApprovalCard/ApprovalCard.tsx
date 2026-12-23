@@ -409,7 +409,9 @@ export function ApprovalCard({
         className={styles.compactCard}
         data-compact-approval
         data-approval-blocks-composer={
-          !showInboxAgentContext && (needsDecision || loading !== null) ? "" : undefined
+          !showInboxAgentContext && (needsDecision || loading !== null)
+            ? ""
+            : undefined
         }
       >
         <div className={styles.compactHeader}>
@@ -441,7 +443,10 @@ export function ApprovalCard({
             <p className={styles.compactReason}>
               {t("approval.ownerAgent")}: {ownerAgentDisplayName}
               {shouldShowExecutionAgent && (
-                <> · {t("approval.executingAgent")}: {executionAgentDisplayName}</>
+                <>
+                  {" "}
+                  · {t("approval.executingAgent")}: {executionAgentDisplayName}
+                </>
               )}
             </p>
           )}

@@ -89,7 +89,8 @@
   margin-bottom: 12px;
 }
 .clientList[data-acp-list] {
-  --settings-service-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(190px, max-content);
+  --settings-service-columns: minmax(0, 1fr) minmax(0, 1fr)
+    minmax(190px, max-content);
   display: grid;
   container-type: inline-size;
   grid-template-columns: minmax(0, 1fr);
@@ -127,10 +128,14 @@
   color: var(--app-text-secondary);
   background: var(--app-fill-faint);
   font-size: var(--app-font-secondary);
-  > :last-child { text-align: end; }
+  > :last-child {
+    text-align: end;
+  }
 }
 @container (max-width: 640px) {
-  .columnLabels { display: none; }
+  .columnLabels {
+    display: none;
+  }
 }
 .runtimeSection {
   margin-top: 24px;

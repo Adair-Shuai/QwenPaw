@@ -213,7 +213,11 @@ export function WorkbenchBrowserPanel({
       }`}
       aria-hidden={!active}
     >
-      <form className={styles.browserToolbar} data-file-toolbar onSubmit={submit}>
+      <form
+        className={styles.browserToolbar}
+        data-file-toolbar
+        onSubmit={submit}
+      >
         <button
           type="button"
           aria-label={t("common.back", "后退")}

@@ -40,7 +40,8 @@ function invalidateRefresh() {
 if (typeof window !== "undefined") {
   window.addEventListener("qwenpaw:auth-changed", invalidateRefresh);
   window.addEventListener("storage", (event) => {
-    if (isAuthStorageChange(event, agentRefresh?.token ?? lastRead?.token)) invalidateRefresh();
+    if (isAuthStorageChange(event, agentRefresh?.token ?? lastRead?.token))
+      invalidateRefresh();
   });
 }
 

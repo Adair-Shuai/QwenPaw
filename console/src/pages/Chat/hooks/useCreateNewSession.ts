@@ -18,22 +18,25 @@ export type ChatDraftView = "home" | "new-task";
 export function useCreateNewSession(): (view?: ChatDraftView) => Promise<void> {
   const navigate = useNavigate();
   const { setCurrentSessionId } = useChatAnywhereSessionsState();
-  return useCallback(async (view: ChatDraftView = "new-task") => {
-    rotatePendingComposer(useAgentStore.getState().selectedAgent);
-    sessionApi.invalidateSessionCreation();
-    sessionApi.finishSessionSwitch();
-    sessionApi.lastActiveChatId = null;
-    sessionApi.preferredChatId = null;
-    const agents = useAgentStore.getState();
-    clearPendingModel(agents.selectedAgent, "new");
-    clearPendingThinking(agents.selectedAgent, "new");
-    agents.removeLastChatId(agents.selectedAgent);
-    setCurrentSessionId(undefined);
-    navigate(CHAT_BASE_PATH, { replace: true, state: { draftView: view } });
-    dispatchSessionModelChanged({
-      agentId: agents.selectedAgent,
-      sessionId: "new",
-      chatId: null,
-    });
-  }, [navigate, setCurrentSessionId]);
+  return useCallback(
+    async (view: ChatDraftView = "new-task") => {
+      rotatePendingComposer(useAgentStore.getState().selectedAgent);
+      sessionApi.invalidateSessionCreation();
+      sessionApi.finishSessionSwitch();
+      sessionApi.lastActiveChatId = null;
+      sessionApi.preferredChatId = null;
+      const agents = useAgentStore.getState();
+      clearPendingModel(agents.selectedAgent, "new");
+      clearPendingThinking(agents.selectedAgent, "new");
+      agents.removeLastChatId(agents.selectedAgent);
+      setCurrentSessionId(undefined);
+      navigate(CHAT_BASE_PATH, { replace: true, state: { draftView: view } });
+      dispatchSessionModelChanged({
+        agentId: agents.selectedAgent,
+        sessionId: "new",
+        chatId: null,
+      });
+    },
+    [navigate, setCurrentSessionId],
+  );
 }

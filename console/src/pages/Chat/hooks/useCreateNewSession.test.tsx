@@ -52,7 +52,8 @@ describe("useCreateNewSession", () => {
     });
 
     expect(mocks.navigate).toHaveBeenCalledWith("/chat", {
-      replace: true, state: { draftView: "new-task" },
+      replace: true,
+      state: { draftView: "new-task" },
     });
     expect(mocks.setCurrentSessionId).toHaveBeenCalledWith(undefined);
     expect(mocks.createSession).not.toHaveBeenCalled();
@@ -73,15 +74,19 @@ describe("useCreateNewSession", () => {
     expect(mocks.createSession).not.toHaveBeenCalled();
     expect(mocks.setCurrentSessionId).toHaveBeenCalledTimes(3);
     expect(mocks.navigate).toHaveBeenLastCalledWith("/chat", {
-      replace: true, state: { draftView: "new-task" },
+      replace: true,
+      state: { draftView: "new-task" },
     });
   });
 
   it("keeps the home entry distinct from an explicitly created task", async () => {
     const { result } = renderHook(() => useCreateNewSession());
-    await act(async () => { await result.current("home"); });
+    await act(async () => {
+      await result.current("home");
+    });
     expect(mocks.navigate).toHaveBeenLastCalledWith("/chat", {
-      replace: true, state: { draftView: "home" },
+      replace: true,
+      state: { draftView: "home" },
     });
     expect(mocks.createSession).not.toHaveBeenCalled();
   });

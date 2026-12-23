@@ -64,7 +64,10 @@ it("keeps the composer visible and reports submission while the first chat is al
   let reject!: (error: Error) => void;
   const adapter = createSdkSessionAdapter({
     ...draftAdapter().api,
-    createSession: () => new Promise((_, fail) => { reject = fail; }),
+    createSession: () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
   });
   render(
     <ChatSessionTransition adapter={adapter}>
@@ -157,7 +160,9 @@ it("offers an inline empty state without a dialog after navigating to a missing 
     expect(alert.querySelector("svg")).toHaveClass("lucide-message-square");
     expect(within(alert).getAllByRole("button")).toHaveLength(2);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByRole("button", { name: "common.retry" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "common.retry" }),
+    ).toBeVisible();
     expect(screen.getByText("SDK surface").parentElement).toHaveAttribute(
       "aria-hidden",
       "true",

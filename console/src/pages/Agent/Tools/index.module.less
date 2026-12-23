@@ -353,13 +353,35 @@
     background: transparent;
     box-shadow: none;
   }
-  .cardHeader { min-height: 30px; gap: 8px; }
-  .description, .cardFooter, .extraActions { margin: 0; }
-  .cardFooter, .extraActions { grid-column: 1 / -1; }
-  .description { display: block; overflow: visible; }
-  .toolIcon { width: 26px; height: 26px; }
+  .cardHeader {
+    min-height: 30px;
+    gap: 8px;
+  }
+  .description,
+  .cardFooter,
+  .extraActions {
+    margin: 0;
+  }
+  .cardFooter,
+  .extraActions {
+    grid-column: 1 / -1;
+  }
+  .description {
+    display: block;
+    overflow: visible;
+  }
+  .toolIcon {
+    width: 26px;
+    height: 26px;
+  }
   @container (max-width: 540px) {
-    .toolCard { grid-template-columns: minmax(0, 1fr); }
-    .toolName, .cardFooter, .extraActions { min-width: 0; }
+    .toolCard {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .toolName,
+    .cardFooter,
+    .extraActions {
+      min-width: 0;
+    }
   }
 }

@@ -31,7 +31,9 @@ it("keeps right-aligned summaries in the two-column viewport", () => {
   const result = "29.34 / 13.8 MPa";
   const view = render(
     <XMarkdown
-      content={`| Item | Result |\n| --- | ---: |\n| Pressure | ${result} |\n| Note | ${"A".repeat(150)} |`}
+      content={`| Item | Result |\n| --- | ---: |\n| Pressure | ${result} |\n| Note | ${"A".repeat(
+        150,
+      )} |`}
       components={{ table: WindowedMarkdownTable }}
     />,
   );

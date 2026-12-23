@@ -154,7 +154,12 @@ export default function AppearanceNavigation({
                 >
                   <span>
                     {t("sidebar.simplifyRail", "Simplify navigation")}
-                    <small>{t("sidebar.simplifyHint", "Move Workflows, Scheduled tasks and Runs into More")}</small>
+                    <small>
+                      {t(
+                        "sidebar.simplifyHint",
+                        "Move Workflows, Scheduled tasks and Runs into More",
+                      )}
+                    </small>
                   </span>
                   <span aria-hidden="true" />
                 </button>
@@ -163,8 +168,13 @@ export default function AppearanceNavigation({
                     className={styles.group}
                     aria-label={t("sidebar.railTools", "Tools")}
                   >
-                    <div className={styles.groupHeading}>{t("sidebar.railTools", "Tools")}</div>
-                    <div className={styles.entryGrid} onClick={() => setMoreOpen(false)}>
+                    <div className={styles.groupHeading}>
+                      {t("sidebar.railTools", "Tools")}
+                    </div>
+                    <div
+                      className={styles.entryGrid}
+                      onClick={() => setMoreOpen(false)}
+                    >
                       {railLayout.tools.map((entry) => (
                         <div key={entry.key} className={styles.entry}>
                           {renderEntry(entry)}

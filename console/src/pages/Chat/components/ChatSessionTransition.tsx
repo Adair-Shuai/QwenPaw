@@ -55,7 +55,8 @@ export function ChatSessionTransition(props: Props) {
   const submitting =
     ready &&
     (props.submitting ||
-      ((!props.sessionId || props.sessionId === "new") && props.adapter.isCreating()));
+      ((!props.sessionId || props.sessionId === "new") &&
+        props.adapter.isCreating()));
   const failed =
     intent?.phase !== "preloading" &&
     (!!props.error || props.adapter.hasFailed(props.sessionId));
@@ -108,7 +109,10 @@ export function ChatSessionTransition(props: Props) {
       )}
       {unavailable ? (
         <div className={styles.notFound} role="alert">
-          <ChatRouteNotFoundState onNewChat={handleNewChat} onRetry={props.onRetry} />
+          <ChatRouteNotFoundState
+            onNewChat={handleNewChat}
+            onRetry={props.onRetry}
+          />
         </div>
       ) : !ready ? (
         <div

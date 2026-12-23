@@ -56,13 +56,23 @@ describe("useChatGroups initial load", () => {
     vi.useFakeTimers();
     try {
       vi.spyOn(console, "error").mockImplementation(() => {});
-      h.listGroups.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("starting"));
+      h.listGroups
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error("starting"));
       const { result, unmount } = renderHook(() => useChatGroups());
-      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
       expect(result.current.groups).toEqual(GROUPS);
-      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000);
+      });
       expect(h.listGroups).toHaveBeenCalledTimes(3);
       unmount();
     } finally {

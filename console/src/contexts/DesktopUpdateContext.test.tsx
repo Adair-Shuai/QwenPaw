@@ -98,7 +98,10 @@ describe("DesktopUpdateContext", () => {
   });
 
   it("distinguishes disabled component checks from a current installation", async () => {
-    mocks.checkComponentUpdates.mockResolvedValue({ enabled: false, updates: [] });
+    mocks.checkComponentUpdates.mockResolvedValue({
+      enabled: false,
+      updates: [],
+    });
     const { result } = renderUpdate();
     await act(async () => {
       expect(await result.current.refreshUpdates()).toMatchObject({

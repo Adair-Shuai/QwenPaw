@@ -53,7 +53,15 @@ it("evicts idle search bodies with one timer and cancels it on clear", () => {
   try {
     const index = new MessageSearchIndex();
     const row = chat as Parameters<MessageSearchIndex["set"]>[1];
-    const messages = [{ role: "user" as const, id: "m", ordinal: 0, text: "ABC", folded: "abc" }];
+    const messages = [
+      {
+        role: "user" as const,
+        id: "m",
+        ordinal: 0,
+        text: "ABC",
+        folded: "abc",
+      },
+    ];
     index.set("a", row, messages);
     vi.advanceTimersByTime(20_000);
     index.set("b", row, messages);
@@ -208,18 +216,36 @@ it("searches 101 uncached topics across both message batches", async () => {
   const batches: string[][] = [];
   vi.mocked(request).mockImplementation(async (path, options) => {
     if (path.startsWith("/chats?")) {
-      options?.onResponseHeaders?.(new Headers({ "X-QwenPaw-Message-Search": "1" }));
+      options?.onResponseHeaders?.(
+        new Headers({ "X-QwenPaw-Message-Search": "1" }),
+      );
       return ids.map((id) => ({ ...chat, id }));
     }
     expect(path).toBe("/chats/search/messages");
     const batch: string[] = JSON.parse(String(options?.body)).chat_ids;
     batches.push(batch);
     return {
-      hits: [{chat_id: batch[0], message_id: batch[0], role: "user", excerpt: "needle"}],
-      scanned: batch.length, limited: false, fallback_ids: [], failed: 0,
+      hits: [
+        {
+          chat_id: batch[0],
+          message_id: batch[0],
+          role: "user",
+          excerpt: "needle",
+        },
+      ],
+      scanned: batch.length,
+      limited: false,
+      fallback_ids: [],
+      failed: 0,
     };
   });
-  const result = await search(new MessageSearchIndex(), "needle", "one", undefined, 200);
+  const result = await search(
+    new MessageSearchIndex(),
+    "needle",
+    "one",
+    undefined,
+    200,
+  );
   expect(batches).toEqual([ids.slice(0, 100), ["100"]]);
   expect(result.scanned).toBe(101);
   expect(result.results.map((hit) => hit.chatId)).toEqual(["0", "100"]);
