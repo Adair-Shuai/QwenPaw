@@ -83,7 +83,7 @@ describe("GenUiToolCall", () => {
       },
     };
     const { container } = render(React.createElement(GenUiToolCall, props));
-    expect(container.textContent).toContain("Generating UI Tree");
+    expect(container.textContent).toContain("正在生成卡片");
   });
 
   it("renders success state with node count", () => {
@@ -97,8 +97,8 @@ describe("GenUiToolCall", () => {
       },
     };
     const { container } = render(React.createElement(GenUiToolCall, props));
-    expect(container.textContent).toContain("UI Tree");
-    expect(container.textContent).toContain("3 nodes"); // Stack + 2 Text
+    expect(container.textContent).toContain("卡片已生成");
+    expect(container.textContent).toContain("3 个节点"); // Stack + 2 Text
     expect(container.textContent).toContain("ui_test123");
     expect(container.textContent).toContain("已在回复正文中展示");
     expect(container.querySelector(".qwenpaw-genui-tree")).toBeNull();
@@ -116,7 +116,7 @@ describe("GenUiToolCall", () => {
       },
     };
     const { container } = render(React.createElement(GenUiToolCall, props));
-    expect(container.textContent).toContain("Error");
+    expect(container.textContent).toContain("卡片生成失败");
     expect(container.textContent).toContain("Invalid kind: NonExistent");
     expect(container.textContent).toContain("list_ui_components");
   });
@@ -213,10 +213,10 @@ describe("GenUiToolCall", () => {
       },
     };
     const { container } = render(React.createElement(GenUiToolCall, props));
-    expect(container.textContent).toContain("UI Tree");
+    expect(container.textContent).toContain("卡片已生成");
   });
 
-  it("renders ui_id truncated in summary", () => {
+  it("keeps the card identifier in details outside the summary", () => {
     const props = {
       data: {
         status: "completed",
@@ -227,7 +227,9 @@ describe("GenUiToolCall", () => {
       },
     };
     const { container } = render(React.createElement(GenUiToolCall, props));
-    // ui_id should be truncated to 16 chars
+    expect(container.querySelector("summary")?.textContent).not.toContain(
+      "ui_test123",
+    );
     expect(container.textContent).toContain("ui_test123");
   });
 

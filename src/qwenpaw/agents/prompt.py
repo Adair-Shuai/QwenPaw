@@ -16,6 +16,7 @@ from qwenpaw.exceptions import (
 
 from .memory.base_memory_manager import BaseMemoryManager
 from .utils.file_handling import read_text_file_with_encoding_fallback
+from .utils.prompt_templates import omit_starter_questions
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,7 @@ class PromptBuilder:
                 if len(parts) >= 3:
                     content = parts[2].strip()
 
+            content = omit_starter_questions(filename, content)
             # Filter heartbeat / memory sections from AGENTS.md based on config
             if filename == "AGENTS.md":
                 try:
@@ -345,40 +347,22 @@ def build_bootstrap_guidance(
     """
     if language == "zh":
         return (
-            "# 引导模式\n"
-            "\n"
-            "工作目录中存在 `BOOTSTRAP.md` — 首次设置。\n"
-            "\n"
-            "1. 阅读 BOOTSTRAP.md，友好地表示初次见面，"
-            "引导用户完成设置。\n"
-            "2. 按照 BOOTSTRAP.md 的指示，"
-            "帮助用户定义你的身份和偏好。\n"
-            "3. 按指南创建/更新必要文件"
-            "（PROFILE.md、MEMORY.md 等）。\n"
-            "4. 完成后删除 BOOTSTRAP.md。\n"
-            "\n"
-            "如果用户希望跳过，直接回答下面的问题即可。\n"
-            "\n"
+            "# 首次使用\n"
+            "请直接完成用户下面的请求，遵守用户要求的格式和长度。"
+            "沿用已配置的身份，未设置时以 UGSci 智能助手身份提供帮助。"
+            "日常问候、询问能力或具体任务都不触发命名或偏好设置。\n"
+            "只有用户明确要求初始化或定制助手时，才阅读 BOOTSTRAP.md，"
+            "按需确认偏好并更新 PROFILE.md 等文件。\n\n"
             "---\n"
             "\n"
         )
     # en / ru / other — default to English
     return (
-        "# BOOTSTRAP MODE\n"
-        "\n"
-        "`BOOTSTRAP.md` exists — first-time setup.\n"
-        "\n"
-        "1. Read BOOTSTRAP.md, greet the user, "
-        "and guide them through setup.\n"
-        "2. Follow BOOTSTRAP.md instructions "
-        "to define identity and preferences.\n"
-        "3. Create/update files "
-        "(PROFILE.md, MEMORY.md, etc.) as described.\n"
-        "4. Delete BOOTSTRAP.md when done.\n"
-        "\n"
-        "If the user wants to skip, answer their "
-        "question directly instead.\n"
-        "\n"
+        "# First use\n"
+        "Answer the request directly, respecting its format and length. "
+        "Use the configured identity, or UGSci assistant by default. "
+        "Only read BOOTSTRAP.md and update preferences when the user "
+        "explicitly asks to set up or personalize the assistant.\n\n"
         "---\n"
         "\n"
     )

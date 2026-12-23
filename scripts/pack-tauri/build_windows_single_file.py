@@ -70,6 +70,23 @@ def standard_manifest(
     return ("\n".join(lines) + "\n").encode(), hashes
 
 
+def authenticode(exe: Path, *, verify_only: bool = False) -> None:
+    command = [
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(HERE / "sign_windows_artifacts.ps1"),
+        "-Paths",
+        str(exe),
+    ]
+    if verify_only:
+        command.append("-VerifyOnly")
+    subprocess.run(command, check=True)
+
+
 def verify_standard(exe: Path, offline: zipfile.ZipFile) -> None:
     manifest, hashes = standard_manifest(offline)
     with exe.open("rb") as stream:
@@ -152,6 +169,11 @@ def build(exe: Path, offline: zipfile.ZipFile) -> None:
                     while chunk := src.read(1024 * 1024):
                         dst.write(chunk)
         verify_standard(output, offline)
+        # Authenticode appends the certificate table after the ZIP directory.
+        # Ensure the final signed installer still exposes every original byte.
+        authenticode(output)
+        if os.environ.get("UGSCI_WINDOWS_SIGNING_THUMBPRINT"):
+            verify_standard(output, offline)
         os.replace(output, exe)
 
 
@@ -161,6 +183,12 @@ def main() -> None:
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
+    if args.verify and (
+        os.environ.get("UGSCI_WINDOWS_SIGNING_THUMBPRINT")
+        or os.environ.get("QWENPAW_REQUIRE_PLATFORM_SIGNING", "").lower()
+        in ("1", "true", "yes")
+    ):
+        authenticode(args.exe.resolve(), verify_only=True)
     with zipfile.ZipFile(args.portable) as offline:
         (verify_standard if args.verify else build)(
             args.exe.resolve(),

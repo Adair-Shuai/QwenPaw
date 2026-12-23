@@ -16,7 +16,6 @@ from qwenpaw.app.chats.models import ChatSpec, ChatsFile
 from qwenpaw.app.chats.repo.json_repo import JsonChatRepository
 from qwenpaw.config.config import AgentProfileRef
 
-
 CHAT_A = f"11111111-1111-4111-8111-111111111111"
 CHAT_B = f"22222222-2222-4222-8222-222222222222"
 
@@ -257,9 +256,9 @@ async def test_catalog_reads_do_not_block_the_event_loop(
     threads = []
     original = getattr(JsonChatRepository, f"_load_sync")
 
-    def record_thread(repository):
+    def record_thread(repository, **kwargs):
         threads.append(threading.get_ident())
-        return original(repository)
+        return original(repository, **kwargs)
 
     monkeypatch.setattr(JsonChatRepository, f"_load_sync", record_thread)
     loop_thread = threading.get_ident()
@@ -282,3 +281,29 @@ async def test_corrupt_catalog_is_an_error_instead_of_a_false_404(
     response = await _resolve(app, CHAT_B)
 
     assert response.status_code == 500
+
+
+@pytest.mark.asyncio
+async def test_cached_miss_rechecks_replaced_catalog(
+    resolution_app,
+    monkeypatch,
+):
+    app, config = resolution_app
+    await _save(config, "a", [_chat(CHAT_A)])
+    await _save(config, "b", [_chat(CHAT_B)])
+    assert (await _resolve(app, CHAT_A)).status_code == 200
+    reads = []
+    original = JsonChatRepository.load_sync
+
+    def record(repository, **kwargs):
+        reads.append(repository.path)
+        return original(repository, **kwargs)
+
+    monkeypatch.setattr(JsonChatRepository, "load_sync", record)
+    assert (await _resolve(app, CHAT_A)).status_code == 200
+    assert not reads
+    await _save(config, "b", [_chat(CHAT_A)])
+    assert (await _resolve(app, CHAT_A)).status_code == 409
+    assert reads
+    await _save(config, "b", [_chat(CHAT_B)])
+    assert (await _resolve(app, CHAT_A)).status_code == 200

@@ -8,6 +8,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 public static class UGSciInstallerIO
@@ -118,25 +120,50 @@ public static class UGSciInstallerIO
         return relative;
     }
 
+    private sealed class Checksum
+    {
+        internal string Path;
+        internal string Digest;
+    }
+
+    // Each worker owns its crypto provider and scratch space. Never use a
+    // PowerShell runspace or write progress from an unbounded per-file task.
+    private static long VerifyFile(string rootIo, Checksum entry, SHA256 sha, byte[] buffer)
+    {
+        string fullPath = Path.Combine(rootIo, entry.Path);
+        var file = new FileInfo(fullPath);
+        if (!file.Exists)
+            throw new IOException("Package file is missing: " + entry.Path);
+        RequireOrdinary(file);
+        long length;
+        using (var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read,
+            FileShare.Read, 4096, FileOptions.SequentialScan))
+        {
+            length = stream.Length;
+            sha.Initialize();
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
+                sha.TransformBlock(buffer, 0, read, buffer, 0);
+            sha.TransformFinalBlock(buffer, 0, 0);
+        }
+        string actualHash = BitConverter.ToString(sha.Hash).Replace("-", "");
+        if (!String.Equals(actualHash, entry.Digest, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Package checksum mismatch: " + entry.Path);
+        return length;
+    }
+
     public static PackageInventory VerifyPackage(string root, string[] required)
     {
         root = FullPath(root);
         string rootIo = IoPath(root).TrimEnd('\\') + "\\";
         string manifest = Path.Combine(rootIo, "checksums.sha256");
+        RequireOrdinary(new DirectoryInfo(rootIo));
         if (!File.Exists(manifest))
             throw new IOException("Package checksum manifest is missing");
         RequireOrdinary(new FileInfo(manifest));
         var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int totalFiles = 0;
-        foreach (string entry in File.ReadLines(manifest))
-            if (!String.IsNullOrWhiteSpace(entry)) totalFiles++;
-        var result = new PackageInventory();
-        var progress = Stopwatch.StartNew();
-        // Reuse the hasher and read buffer for the whole package. The PowerShell
-        // loop previously created a crypto provider and dispatched many cmdlets
-        // for every small file in the Python dependency tree.
-        byte[] buffer = new byte[128 * 1024];
-        using (var sha = SHA256.Create())
+        var entries = new List<Checksum>();
+        var parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string line in File.ReadLines(manifest))
         {
             if (String.IsNullOrWhiteSpace(line)) continue;
@@ -147,34 +174,59 @@ public static class UGSciInstallerIO
                 if (!Uri.IsHexDigit(digit)) throw new IOException("Invalid checksum manifest entry: " + line);
             string relative = ChecksumPath(line.Substring(66));
             if (!expected.Add(relative)) throw new IOException("Duplicate checksum entry: " + relative);
-            string fullPath = Path.Combine(rootIo, relative);
-            if (!File.Exists(fullPath))
-                throw new IOException("Package file is missing: " + relative);
-            RequireOrdinary(new FileInfo(fullPath));
-            long length;
-            using (var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read,
-                FileShare.Read, 4096, FileOptions.SequentialScan))
+            // Reject a linked parent before any worker can read through it.
+            for (int cut = relative.IndexOf('\\'); cut >= 0; cut = relative.IndexOf('\\', cut + 1))
             {
-                length = stream.Length;
-                sha.Initialize();
-                int read;
-                while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
-                    sha.TransformBlock(buffer, 0, read, buffer, 0);
-                sha.TransformFinalBlock(buffer, 0, 0);
+                string parent = relative.Substring(0, cut);
+                if (parents.Add(parent))
+                {
+                    var directory = new DirectoryInfo(Path.Combine(rootIo, parent));
+                    if (!directory.Exists) throw new IOException("Package file is missing: " + relative);
+                    RequireOrdinary(directory);
+                }
             }
-            string actualHash = BitConverter.ToString(sha.Hash).Replace("-", "");
-            if (!String.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Package checksum mismatch: " + relative);
-            result.FileCount++;
-            if (relative.StartsWith("payload\\", StringComparison.OrdinalIgnoreCase))
-                checked { result.PayloadBytes += length; }
-            if (progress.ElapsedMilliseconds >= 1000)
-            {
-                Console.WriteLine("[UGSCI-INSTALL] Verifying package: " + result.FileCount + " files checked");
-                Console.WriteLine("[UGSCI-PROGRESS] verify|{0}|{1}", result.FileCount, totalFiles);
-                progress.Restart();
-            }
+            entries.Add(new Checksum { Path = relative, Digest = expectedHash });
         }
+        int totalFiles = entries.Count;
+        int workers = Math.Min(6, Math.Min(Environment.ProcessorCount, 1 + totalFiles / 64));
+        var result = new PackageInventory();
+        int cursor = -1;
+        var progress = Stopwatch.StartNew();
+        Console.WriteLine("[UGSCI-INSTALL] Verifying package: {0} files, {1} workers", totalFiles, workers);
+        Console.WriteLine("[UGSCI-PROGRESS] verify|0|{0}", totalFiles);
+        try
+        {
+            Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers },
+                delegate(int worker, ParallelLoopState state) {
+                    byte[] buffer = new byte[128 * 1024];
+                    using (var sha = SHA256.Create())
+                    while (!state.ShouldExitCurrentIteration)
+                    {
+                        int index = Interlocked.Increment(ref cursor);
+                        if (index >= totalFiles) break;
+                        Checksum entry = entries[index];
+                        long length = VerifyFile(rootIo, entry, sha, buffer);
+                        lock (result)
+                        {
+                            result.FileCount++;
+                            if (entry.Path.StartsWith("payload\\", StringComparison.OrdinalIgnoreCase))
+                                checked { result.PayloadBytes += length; }
+                            if (progress.ElapsedMilliseconds >= 500 && result.FileCount < totalFiles)
+                            {
+                                Console.WriteLine("[UGSCI-PROGRESS] verify|{0}|{1}", result.FileCount, totalFiles);
+                                progress.Restart();
+                            }
+                        }
+                    }
+                });
+        }
+        catch (AggregateException errors)
+        {
+            Exception cause = errors.Flatten().InnerExceptions[0];
+            throw new IOException("Package verification failed: " + cause.Message, cause);
+        }
+        if (result.FileCount != totalFiles)
+            throw new IOException("Package verification incomplete.");
         // Keep this check after hashing, as in the original installer: files
         // added while verification was running must not escape the manifest.
         var actual = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

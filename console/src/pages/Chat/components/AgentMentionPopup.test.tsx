@@ -19,6 +19,33 @@ const agent: AgentSummary = {
 };
 
 describe("AgentMentionPopup", () => {
+  it("shows a public bio without legacy instructions and still assigns the original agent", () => {
+    const legacy = {
+      ...agent,
+      id: "UGSci_QA_Agent_0.2",
+      name: "质量审核专家",
+      description:
+        "Builtin Q&A helper for QwenPaw setup, local config under QWENPAW_WORKING_DIR | 名字：QA Agent · Agent ID：UGSci_QA_Agent_0.2",
+    };
+    const onSelect = vi.fn();
+    const { container } = render(
+      <AgentMentionPopup
+        visible
+        agents={[legacy]}
+        activeIndex={0}
+        mode="delegate"
+        collaborationLocked={false}
+        selectedCount={0}
+        theme="light"
+        onModeChange={vi.fn()}
+        onSelect={onSelect}
+      />,
+    );
+    expect(container).not.toHaveTextContent(/WORKING_DIR|QA_Agent|QA Agent/);
+    fireEvent.click(screen.getByText(/协助配置和排查故障/));
+    expect(onSelect).toHaveBeenCalledWith(legacy);
+  });
+
   it("switches single-Agent mode and selects an Agent", () => {
     const onModeChange = vi.fn();
     const onSelect = vi.fn();

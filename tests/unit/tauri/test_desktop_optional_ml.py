@@ -157,3 +157,52 @@ def test_real_core_and_ugsci_behaviors_without_inference_imports(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert " skipped" not in result.stdout
+
+
+def test_desktop_startup_defers_unused_provider_sdks(tmp_path):
+    """Exercise first-launch imports and then load both real SDKs offline."""
+    script = textwrap.dedent(
+        """
+        import sys
+        from qwenpaw.tauri import entry
+
+        entry._install_desktop_runtime()
+        from qwenpaw.cli.init_cmd import init_cmd
+        from qwenpaw.app._app import app
+        from qwenpaw.providers.model_error_policy import classify_model_error
+        from qwenpaw.providers import anthropic_provider, gemini_provider
+
+        assert app.routes and init_cmd
+        assert classify_model_error(TimeoutError()).retryable
+        assert not classify_model_error(ValueError()).retryable
+        assert 'anthropic' not in sys.modules
+        assert 'google.genai' not in sys.modules
+
+        # Access the same public client hooks as the connection tests.
+        assert anthropic_provider.anthropic.AsyncAnthropic
+        assert 'google.genai' not in sys.modules
+        assert gemini_provider.genai.Client
+        assert gemini_provider.genai_types.HttpOptions
+        assert gemini_provider.genai_errors.APIError
+        """,
+    )
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", script],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "QWENPAW_WORKING_DIR": str(tmp_path / "work"),
+            "QWENPAW_SECRET_DIR": str(tmp_path / "secrets"),
+            "QWENPAW_DEPENDENCY_STATE_DIR": str(tmp_path / "deps"),
+            "QWENPAW_TELEMETRY_DISABLED": "1",
+            "QWENPAW_DESKTOP_APP": "1",
+            "QWENPAW_RUNTIME_MODE": "shared",
+            "PYTHONUTF8": "1",
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

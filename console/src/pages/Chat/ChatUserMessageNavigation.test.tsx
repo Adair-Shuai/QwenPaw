@@ -85,6 +85,78 @@ afterEach(() => {
 });
 
 describe("unified navigation across history and live rendering", () => {
+  it("coalesces the empty mount with restored users and cancels obsolete directory reads", async () => {
+    vi.useFakeTimers();
+    try {
+      state.load.mockResolvedValue([]);
+      const view = (sessionId: string) => (
+        <div className="qwenpaw-chat-anywhere-layout-right">
+          <ChatUserMessageNavigation
+            sessionId={sessionId}
+            onNavigate={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </div>
+      );
+      const { rerender } = render(view("old"));
+      rerender(view("current"));
+      expect(state.load).not.toHaveBeenCalled();
+      state.messages = [{ id: "u1", role: "user", cards: [] }];
+      rerender(view("current"));
+      expect(state.load).toHaveBeenCalledOnce();
+      expect(state.load.mock.calls[0][0]).toBe("current");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(state.load).toHaveBeenCalledOnce();
+      state.messages = [];
+      rerender(view("empty"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(state.load).toHaveBeenCalledTimes(2);
+      expect(state.load.mock.calls[1][0]).toBe("empty");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not show or fetch the old directory while the SDK switches chats", async () => {
+    state.load.mockResolvedValue([]);
+    const rows = (prefix: string) =>
+      [1, 2, 3].map((n) => ({
+        id: prefix + n,
+        role: "user" as const,
+        cards: [],
+      }));
+    const view = (sessionId: string) => (
+      <div className="qwenpaw-chat-anywhere-layout-right">
+        <ChatUserMessageNavigation
+          sessionId={sessionId}
+          onNavigate={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </div>
+    );
+    state.messages = rows("a");
+    const { rerender } = render(view("first"));
+    await waitFor(() =>
+      expect(screen.getByTestId("directory-ids").textContent).toBe("a1,a2,a3"),
+    );
+    rerender(view("second"));
+    expect(screen.queryByTestId("directory-ids")).toBeNull();
+    expect(state.load).toHaveBeenCalledOnce();
+    state.messages = rows("b");
+    rerender(view("second"));
+    await waitFor(() =>
+      expect(screen.getByTestId("directory-ids").textContent).toBe("b1,b2,b3"),
+    );
+    expect(state.load.mock.calls.map(([id]) => id)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
   it("drops a superseded user after the index refreshes", async () => {
     const entry = (messageId: string) => ({
       messageId,

@@ -1,3 +1,4 @@
+import { chatTitle } from "@/utils/chatTitle";
 import React, { useEffect, useRef, useState } from "react";
 import { Dropdown } from "antd";
 import { useChatAnywhereSessionsState } from "@agentscope-ai/chat";
@@ -49,7 +50,7 @@ const ChatHeaderTitle: React.FC<{ actions?: React.ReactNode }> = ({
       (s.id === currentSessionId ||
         (s as ExtendedSession).realId === currentSessionId),
   );
-  const chatName = currentSession?.name || "New Chat";
+  const chatName = chatTitle(currentSession?.name, t);
 
   const [open, setOpen] = useState(false);
 
@@ -70,7 +71,7 @@ const ChatHeaderTitle: React.FC<{ actions?: React.ReactNode }> = ({
         <div className={styles.menuItem}>
           <span className={styles.menuItemContent}>
             <span className={styles.menuItemName}>
-              {session.name || "New Chat"}
+              {chatTitle(session.name, t)}
             </span>
             <span className={styles.menuItemMeta}>
               {valid ? (

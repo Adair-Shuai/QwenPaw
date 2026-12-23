@@ -13,6 +13,10 @@ name: Desktop Build (reusable)
 on:
   workflow_call:
     secrets:
+      UGSCI_WINDOWS_SIGNING_PFX_BASE64:
+        required: false
+      UGSCI_WINDOWS_SIGNING_PFX_PASSWORD:
+        required: false
       TAURI_SIGNING_PRIVATE_KEY:
         required: false
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
@@ -127,6 +131,8 @@ jobs:
       QWENPAW_JAVA_RELEASE: ${{ vars.QWENPAW_JAVA_RELEASE_WINDOWS || vars.QWENPAW_JAVA_RELEASE }}
       QWENPAW_PYTHON_BUILD_STANDALONE_RELEASE: "20261021"
       QWENPAW_PYTHON_RUNTIME_SHA256: "136bbb2e50fe037fd5e32126e70e95b35d1fa5dac5bd04a55b8088415ee99540"
+      UGSCI_WINDOWS_SIGNING_THUMBPRINT: ${{ inputs.require_updater_assets && vars.UGSCI_WINDOWS_SIGNING_THUMBPRINT || '' }}
+      QWENPAW_REQUIRE_PLATFORM_SIGNING: ${{ inputs.require_updater_assets && vars.QWENPAW_REQUIRE_PLATFORM_SIGNING || 'false' }}
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -208,6 +214,37 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
+      - name: Prepare Windows publisher certificate on the ephemeral runner
+        if: inputs.require_updater_assets
+        id: publisher
+        shell: pwsh
+        env:
+          PUBLISHER_PFX: ${{ secrets.UGSCI_WINDOWS_SIGNING_PFX_BASE64 }}
+          PUBLISHER_PASSWORD: ${{ secrets.UGSCI_WINDOWS_SIGNING_PFX_PASSWORD }}
+        run: |
+          $pin = ([string]$env:UGSCI_WINDOWS_SIGNING_THUMBPRINT).Trim()
+          if (-not $pin) {
+            if ($env:PUBLISHER_PFX -or $env:QWENPAW_REQUIRE_PLATFORM_SIGNING -match '^(1|true|yes)$') {
+              throw 'Set UGSCI_WINDOWS_SIGNING_THUMBPRINT for the Windows publisher'
+            }
+            Write-Host '::warning::Windows publisher is not configured. The updater signature alone does not identify the publisher to Windows.'
+            return
+          }
+          if ($pin -notmatch '^[0-9a-fA-F]{40}$' -or -not $env:PUBLISHER_PFX -or -not $env:PUBLISHER_PASSWORD) {
+            throw 'Windows publisher configuration is incomplete'
+          }
+          if (Test-Path -LiteralPath "Cert:\CurrentUser\My\$pin") { throw 'Publisher certificate already present' }
+          $bytes = [Convert]::FromBase64String($env:PUBLISHER_PFX)
+          $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $bytes, $env:PUBLISHER_PASSWORD, [Security.Cryptography.X509Certificates.X509KeyStorageFlags]'UserKeySet, PersistKeySet')
+          if ($cert.Thumbprint -ne $pin -or -not $cert.HasPrivateKey) { throw 'Unexpected Windows publisher identity' }
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('My','CurrentUser')
+          try {
+            $store.Open('ReadWrite')
+            $store.Add($cert)
+            "imported=$pin" >> $env:GITHUB_OUTPUT
+          } finally { $store.Dispose(); $cert.Dispose() }
+
       - name: Build Tauri Windows package
         shell: pwsh
         env:
@@ -260,6 +297,14 @@ jobs:
           $singleFile = "dist/UGSci-Tauri-${{ steps.version.outputs.version }}-Windows-setup.exe"
           python scripts/pack-tauri/build_windows_single_file.py --portable $portable.FullName --exe $singleFile
           if ($LASTEXITCODE -ne 0) { throw 'Single-file installer build or content verification failed' }
+          if ($env:UGSCI_WINDOWS_SIGNING_THUMBPRINT) {
+            & ./scripts/pack-tauri/sign_windows_artifacts.ps1 -VerifyOnly -Paths @(
+              $singleFile, (Join-Path $inspectRoot 'Setup.exe'), (Join-Path $inspectRoot 'payload/Setup.exe'),
+              (Join-Path $inspectRoot 'payload/Uninstall.exe'), (Join-Path $inspectRoot 'payload/UGSci.exe')
+            )
+            $signedCheck = Start-Process -FilePath $singleFile -ArgumentList '--silent','--verify-only' -WindowStyle Hidden -Wait -PassThru
+            if ($signedCheck.ExitCode -ne 0) { throw "Signed Setup payload verification failed ($($signedCheck.ExitCode))" }
+          }
           Copy-Item -LiteralPath $portable.FullName -Destination "dist/UGSci-Tauri-${{ steps.version.outputs.version }}-Windows-portable.zip" -Force
           python .release-host-tools/scripts/pack-tauri/verify_desktop_host.py --target windows-x86_64 `
             "dist/UGSci-Tauri-${{ steps.version.outputs.version }}-Windows-portable.zip"
@@ -278,6 +323,15 @@ jobs:
             throw 'Production Windows migration bridge updater metadata is missing'
           }
           Write-Host 'Staged standard Setup, offline ZIP and signed migration bridge for b5 updates'
+
+      - name: Remove the temporary Windows publisher key
+        if: always() && steps.publisher.outputs.imported != ''
+        shell: pwsh
+        env:
+          IMPORTED_PIN: ${{ steps.publisher.outputs.imported }}
+        run: |
+          if ($env:IMPORTED_PIN -notmatch '^[0-9a-fA-F]{40}$') { throw 'Invalid imported certificate identity' }
+          Remove-Item -LiteralPath "Cert:\CurrentUser\My\$env:IMPORTED_PIN" -DeleteKey -ErrorAction Stop
 
       - name: Verify desktop (Tauri Windows)
         timeout-minutes: 25
@@ -301,6 +355,32 @@ jobs:
           Get-Process -Name "qwenpaw-backend" -ErrorAction SilentlyContinue |
             Stop-Process -Force -ErrorAction SilentlyContinue
           exit 0
+
+      - name: Check the registered Windows uninstall command after the desktop test
+        if: success() && runner.environment == 'github-hosted'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\UGSci Desktop'
+          $app = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
+          $root = Join-Path $env:ProgramFiles 'UGSci'
+          $launcher = Join-Path $root 'Uninstall.exe'
+          $normal = '"' + $launcher + '" --uninstall'
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\UGSci.lnk'
+          if ($app.DisplayName -ne 'UGSci' -or $app.InstallLocation -ne $root -or
+              $app.UninstallString -ne $normal -or $app.QuietUninstallString -ne "$normal --silent" -or
+              -not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+            throw 'Installed name, shortcut, path or Windows uninstall registration is incorrect'
+          }
+          # Only execute the known launcher in the fresh hosted installation.
+          $result = Start-Process -FilePath $launcher -ArgumentList '--uninstall','--silent' `
+            -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Silent uninstall failed ($($result.ExitCode))" }
+          $until = [DateTime]::UtcNow.AddSeconds(90)
+          while ((Test-Path -LiteralPath $root) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Seconds 1 }
+          foreach ($path in @($key, $shortcut, $root)) {
+            if (Test-Path -LiteralPath $path) { throw "Uninstall left a registered item or application tree at $path" }
+          }
 
       - name: Generate desktop artifact checksums (Tauri Windows)
         shell: pwsh
@@ -355,10 +435,10 @@ jobs:
             }
           }
 
-          Get-ChildItem -LiteralPath $env:TEMP -Filter 'ugsci-desktop-setup-*.log' `
-              -File -ErrorAction SilentlyContinue | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $verifyLogRoot `
-              -Force -ErrorAction SilentlyContinue
+          foreach ($filter in 'ugsci-desktop-setup-*.log', 'ugsci-desktop-bootstrap-*.log', 'ugsci-desktop-uninstall-*.log') {
+            Get-ChildItem -LiteralPath $env:TEMP -Filter $filter -File -ErrorAction SilentlyContinue | ForEach-Object {
+              Copy-Item -LiteralPath $_.FullName -Destination $verifyLogRoot -Force -ErrorAction SilentlyContinue
+            }
           }
 
           $logDirs = @(

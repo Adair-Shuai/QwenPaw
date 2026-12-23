@@ -51,6 +51,31 @@ beforeEach(() => {
 });
 
 describe("ChannelCard", () => {
+  it.each([
+    "missing_code",
+    "disabled",
+    "missing_runtime",
+    "failed",
+    "unknown",
+    "checking",
+    "stopping",
+    "validation_pending",
+  ])(
+    "shows %s instead of enabled when the channel cannot run",
+    (availability) => {
+      render(
+        <ChannelCard
+          channelKey="wechat"
+          config={{ enabled: true }}
+          availability={availability}
+          onClick={vi.fn()}
+        />,
+      );
+      expect(screen.getByText("channels.runtime." + availability)).toBeTruthy();
+      expect(screen.queryByText("common.enabled")).toBeNull();
+    },
+  );
+
   it("keeps the body padding and accessible name", () => {
     render(<ChannelCard channelKey="console" config={{}} onClick={vi.fn()} />);
 

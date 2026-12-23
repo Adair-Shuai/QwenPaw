@@ -1,6 +1,11 @@
 import { request } from "../request";
 import type { ChannelConfig, SingleChannelConfig } from "../types";
-import { installPlugin, repairPluginDependencies } from "./plugin";
+import {
+  installPlugin,
+  repairPluginDependencies,
+  replaceInstalledPlugin,
+  setPluginEnabled,
+} from "./plugin";
 
 export type ChannelRequestScope = { agentId: string; signal?: AbortSignal };
 export type ChannelAuthProvenance = {
@@ -55,6 +60,7 @@ export interface ChannelSchema {
   form_kind?: string;
   process_mode?: string;
   availability?: string;
+  installed_version?: string;
   qrcode_available?: boolean;
   global_enabled?: boolean;
   diagnostic?: string;
@@ -81,10 +87,19 @@ export interface ChannelConflictResponse {
 }
 
 export const channelApi = {
-  updateChannelPlugin: (update: NonNullable<ChannelSchema["update"]>) =>
-    installPlugin(update.source, { force: true }),
-  repairChannel: (repair: NonNullable<ChannelSchema["repair"]>) => {
-    const id = encodeURIComponent(repair.plugin_id);
+  updateChannelPlugin: (
+    update: NonNullable<ChannelSchema["update"]>,
+    pluginId: string,
+  ) =>
+    replaceInstalledPlugin({
+      source: update.source,
+      pluginId,
+      installedVersion: update.installed_version,
+      version: update.version,
+    }),
+  repairChannel: (
+    repair: NonNullable<ChannelSchema["repair"]>,
+  ): Promise<unknown> => {
     if (repair.action === "install") {
       if (!repair.source)
         return Promise.reject(new Error("Plugin install source is missing"));
@@ -92,10 +107,7 @@ export const channelApi = {
     }
     if (repair.action === "repair")
       return repairPluginDependencies(repair.plugin_id);
-    return request(`/plugins/${id}/enabled`, {
-      method: "POST",
-      body: JSON.stringify({ enabled: true }),
-    });
+    return setPluginEnabled(repair.plugin_id, true);
   },
   listChannelTypes: (scope?: ChannelRequestScope | string) =>
     request<string[]>("/config/channels/types", requestScope(scope)),

@@ -4,13 +4,13 @@
 from datetime import datetime
 from typing import Any, Dict
 
-import anthropic
 from agentscope.model import AnthropicChatModel
 
 from .cache_policy import mark_stable_prefix
 from .wire_protocol import anthropic_base_url
 from ...utils.http import (
     build_httpx_proxy_kwargs,
+    is_loopback_url,
     should_use_custom_http_client,
 )
 
@@ -63,6 +63,19 @@ async def strip_api_key_header(request: Any) -> None:
     request.headers.pop(f"x-api-key", None)
 
 
+def build_anthropic_http_client(**kwargs: Any) -> Any:
+    """Honor direct connections even if the SDK reads Windows proxies."""
+    import anthropic
+
+    if kwargs.get("trust_env") is False and not kwargs.get("proxy"):
+        # Some SDK versions create environment proxy mounts independently
+        # of httpx's trust_env flag unless given an explicit transport.
+        import httpx
+
+        kwargs["transport"] = httpx.AsyncHTTPTransport(trust_env=False)
+    return anthropic.DefaultAsyncHttpxClient(**kwargs)
+
+
 class AnthropicModel(AnthropicChatModel):
     """Own credentials, headers and protocol policy per model instance."""
 
@@ -85,6 +98,8 @@ class AnthropicModel(AnthropicChatModel):
     def _get_or_create_client(self) -> Any:
         """Return a cached AsyncAnthropic client, rebuilding only when
         credential or base_url changes."""
+        import anthropic
+
         key = (
             self.credential.base_url,
             self.credential.api_key.get_secret_value(),
@@ -107,22 +122,18 @@ class AnthropicModel(AnthropicChatModel):
             client_kwargs[
                 "auth_token"
             ] = self.credential.api_key.get_secret_value()
-            client_kwargs[f"http_client"] = anthropic.DefaultAsyncHttpxClient(
+            client_kwargs[f"http_client"] = build_anthropic_http_client(
                 event_hooks={f"request": [strip_api_key_header]},
-                **(
-                    build_httpx_proxy_kwargs(self.credential.base_url)
-                    if should_use_custom_http_client()
-                    else {}
-                ),
+                **build_httpx_proxy_kwargs(self.credential.base_url),
             )
         else:
             client_kwargs[
                 "api_key"
             ] = self.credential.api_key.get_secret_value()
-            if should_use_custom_http_client():
-                client_kwargs[
-                    "http_client"
-                ] = anthropic.DefaultAsyncHttpxClient(
+            if should_use_custom_http_client() or is_loopback_url(
+                self.credential.base_url,
+            ):
+                client_kwargs["http_client"] = build_anthropic_http_client(
                     **build_httpx_proxy_kwargs(
                         self.credential.base_url,
                     ),

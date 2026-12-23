@@ -274,6 +274,7 @@
       "tests/unit/tauri/test_desktop_layer_layout.py",
       "tests/unit/pack/test_measure_desktop_footprint.py",
       "tests/unit/tauri/test_desktop_optional_ml.py",
+      "tests/unit/tauri/test_entry.py",
       "tests/unit/tauri/test_desktop_python_cache.py",
       "tests/unit/tauri/test_component_compression.py",
       "tests/unit/tauri/test_windows_portable_installer_contract.py"
@@ -292,6 +293,7 @@
       "tests/unit/tauri/test_windows_update_extraction.py"
     ],
     "windows_install_performance": [
+      "tests/unit/verify/test_windows_setup_acceptance.py",
       "tests/unit/tauri/test_windows_legacy_installation.py",
       "tests/unit/tauri/test_windows_installer_io.py",
       "tests/unit/tauri/test_windows_setup_progress.py",
@@ -326,6 +328,7 @@
       "tests/unit/app/chats/test_attachment_history.py",
       "tests/unit/app/chats/test_message_search.py",
       "tests/unit/app/crons/test_executor.py",
+      "tests/unit/agents/hooks/test_bootstrap_hook.py",
       "tests/unit/app/routers/test_agents_router.py",
       "tests/unit/app/routers/test_console_chat_task.py",
       "tests/unit/app/routers/test_console_chat_task_timeout.py",
@@ -361,6 +364,7 @@
       "tests/unit/portability/test_importer.py",
       "tests/unit/portability/test_migration_providers.py",
       "tests/unit/providers/test_openai_tool_schema_compat.py",
+      "tests/unit/providers/test_review_regressions.py",
       "tests/unit/routers/test_agents_mail_validation.py",
       "tests/unit/runtime/backends/test_harness_runtime.py",
       "tests/unit/sandbox/test_config_volume_root.py",
@@ -388,6 +392,12 @@
     ]
   },
   "required_cases": {
+    "tests/unit/agents/hooks/test_bootstrap_hook.py": [
+      "test_first_contact_answers_the_request_without_identity_interview"
+    ],
+    "tests/unit/app/routers/test_agents_router.py": [
+      "test_public_directory_does_not_append_private_profiles"
+    ],
     "tests/unit/utils/test_http.py": [
       "test_proxy_mode_round_trip_preserves_original_bypass"
     ],
@@ -619,6 +629,8 @@
       "test_http_write_failure_exposes_path_and_codes_then_allows_retry"
     ],
     "tests/unit/runtime/test_prompt_contributors.py": [
+      "test_legacy_default_identity_is_not_a_first_turn_instruction",
+      "test_new_workspace_uses_configured_identity_without_a_naming_interview",
       "test_file_references_are_in_the_actual_default_prompt"
     ],
     "tests/unit/runtime/test_tool_discovery.py": [
@@ -801,6 +813,8 @@
     "tests/unit/plugins/test_uideas_workbench.py": [
       "test_http_action_adoption_completion_reopen_and_missing_ids",
       "test_idea_validation_metadata_archive_and_restore_through_http",
+      "test_auto_title_preserves_body_metadata_and_explicit_titles",
+      "test_legacy_title_recovery_is_read_only_for_old_notes",
       "test_concurrent_action_updates_preserve_queue_and_settings",
       "test_stream_connects_immediately_and_releases_subscription"
     ],
@@ -988,6 +1002,7 @@
       "test_evidence_xlsx_csv_pptx_mapping_preserves_location_and_rejects_bad_numbers"
     ],
     "tests/unit/plugins/ugsci/test_visualization_core.py": [
+      "test_empty_imports_stop_before_conversion_and_leave_no_uploads",
       "test_network_readers_share_topology_missing_values_and_geometry_contract",
       "test_network_tubes_preserve_segment_ids_properties_and_z_direction",
       "test_network_http_details_keep_unknown_values_and_export_them_blank",
@@ -1312,6 +1327,9 @@
       "test_worker_reports_its_own_version_and_ambiguous_writes_remain_guarded",
       "test_channel_reprobes_duplicate_sources_and_rejects_stale_worker_metadata",
       "test_only_matching_recorded_payloads_quiet_unloaded_duplicates",
+      "test_installer_receipts_do_not_conflict_but_runtime_data_does",
+      "test_channel_worker_reports_only_conflicting_package_to_install_api",
+      "test_channel_conflict_does_not_forward_worker_paths",
       "test_desktop_keeps_task_packages_available_only_to_task_children"
     ],
     "tests/unit/plugins/test_plugin_process.py": [
@@ -1467,8 +1485,17 @@
       "test_failed_launch_writes_report_and_reaps_descendants",
       "test_preexisting_listener_is_not_used_or_terminated"
     ],
+    "tests/unit/providers/test_review_regressions.py": [
+      "test_live_anthropic_model_survives_provider_replacement",
+      "test_anthropic_local_probe_and_chat_bypass_proxy"
+    ],
+    "tests/unit/tauri/test_entry.py": [
+      "test_first_run_failure_reports_stage_without_leaking_config",
+      "test_main_supports_frozen_entry_without_package_context"
+    ],
     "tests/unit/tauri/test_desktop_optional_ml.py": [
       "test_inference_is_optional_and_full_retains_it",
+      "test_desktop_startup_defers_unused_provider_sdks",
       "test_real_core_and_ugsci_behaviors_without_inference_imports"
     ],
     "tests/unit/tauri/test_desktop_python_cache.py": [
@@ -1611,6 +1638,7 @@
     ],
     "tests/unit/channels/test_channel_host.py": [
       "test_legacy_python_channel_migration_preserves_lifecycle",
+      "test_bundled_channel_replace_checks_identity_version_and_enabled_intent",
       "test_channel_backend_migration_rejects_unsupported_changes",
       "test_real_agent_stream_final_reply_and_saved_session",
       "test_update_replaces_worker_and_preserves_data",
@@ -1646,6 +1674,16 @@
     "tests/unit/verify/test_parallel_plugin_version_push.py": [
       "test_independent_reservation_retries_nonfastforward",
       "test_stale_prepared_package_requires_new_build"
+    ],
+    "tests/unit/verify/test_windows_setup_acceptance.py": [
+      "test_observer_uses_normal_policy_and_never_runs_installers",
+      "test_b6_history_reports_only_the_original_four_intervals",
+      "test_history_matches_target_fields_and_separates_audit_from_block",
+      "test_offline_mismatch_preserves_zone_and_does_not_extract",
+      "test_b6_wrong_digest_stops_before_monitoring",
+      "test_preserves_download_mark_and_detects_missing_process",
+      "test_watch_correlates_independent_process_without_window",
+      "test_existing_install_is_protected_and_evidence_is_scoped"
     ],
     "tests/unit/verify/test_release_workflow_safety.py": [
       "test_core_promotion_rolls_back_after_write_on_exit",

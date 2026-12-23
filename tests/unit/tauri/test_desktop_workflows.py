@@ -52,6 +52,31 @@ def test_windows_build_creates_portable_package_once_and_keeps_signing() -> (
     assert 'Test-Path -LiteralPath "$ZipPath.sig" -PathType Leaf' in build
     assert 'throw "Portable Windows updater ZIP signature is missing"' in build
     assert "build_windows_migration_bridge.ps1" in build
+    portable = (
+        REPO_ROOT / "scripts/pack-tauri/create_windows_portable_installer.ps1"
+    ).read_text(encoding="utf-8")
+    assert (
+        portable.index("sign_windows_artifacts.ps1")
+        < portable.index("Copy-Item -LiteralPath $setupExe")
+        < portable.index("prepare_windows_portable_tree.py")
+    )
+    workflow = _load_workflow("desktop-build.yml")
+    steps = workflow["jobs"]["build-tauri-windows"]["steps"]
+    stage = next(
+        step["run"]
+        for step in steps
+        if "build_windows_single_file.py" in step.get("run", "")
+    )
+    assert "sign_windows_artifacts.ps1 -VerifyOnly" in stage
+    assert "Signed Setup payload verification failed" in stage
+    assert "payload/UGSci.exe" in stage and "payload/Uninstall.exe" in stage
+    assert any("DeleteKey" in step.get("run", "") for step in steps)
+    uninstall = next(
+        step for step in steps if "QuietUninstallString" in step.get("run", "")
+    )
+    assert "github-hosted" in uninstall["if"]
+    assert "Start-Process -FilePath $launcher" in uninstall["run"]
+    assert "Test-Path -LiteralPath $path" in uninstall["run"]
 
 
 def test_linux_deb_dependencies_stay_frozen_for_in_app_updates():
@@ -372,6 +397,8 @@ def test_windows_failure_logs_include_shared_backend_diagnostics(
     profile = tmp_path / "profile"
     working = tmp_path / "custom" if configured_root else profile / ".qwenpaw"
     inputs = {
+        tmp_path / "temp/ugsci-desktop-bootstrap-1.log": "bootstrap",
+        tmp_path / "temp/ugsci-desktop-uninstall-2.log": "uninstall",
         runner / "qwenpaw-desktop-stdout.log": "native stdout",
         runner / "qwenpaw-desktop-stderr.log": "native stderr",
         working / "desktop.log": "BM25 backend traceback",
@@ -381,7 +408,7 @@ def test_windows_failure_logs_include_shared_backend_diagnostics(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
     for path in (tmp_path / "temp", tmp_path / "localappdata"):
-        path.mkdir()
+        path.mkdir(exist_ok=True)
     environment = {**os.environ}
     environment.pop("QWENPAW_WORKING_DIR", None)
     environment.update(

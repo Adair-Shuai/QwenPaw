@@ -138,6 +138,41 @@ async def test_live_anthropic_model_survives_provider_replacement(
     assert model._qp_cached_client.is_closed()
 
 
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("isolated_secret_dir")
+@pytest.mark.parametrize("mode", ["auth_token", "api_key"])
+async def test_anthropic_local_probe_and_chat_bypass_proxy(
+    anthropic_server,
+    monkeypatch,
+    mode,
+):
+    base_url, requests = anthropic_server
+    provider = ProviderManager().get_provider("anthropic")
+    provider.auth_mode = mode
+    provider.api_key = "test-token"
+    provider.base_url = base_url
+    # Before the desktop network settings are loaded there may be no
+    # NO_PROXY, even on systems configured to bypass local addresses.
+    for key in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(key, raising=False)
+    for key in ("http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(key, "http://127.0.0.1:1")
+    model = provider.get_chat_model_instance("claude-sonnet-4-5")
+    model.stream = False
+    probe = provider._client()
+    try:
+        await probe.messages.create(
+            model="claude-sonnet-4-5",
+            max_tokens=32,
+            messages=[{"role": "user", "content": "test"}],
+        )
+        await model._call_api("claude-sonnet-4-5", [])
+        assert len(requests) == 2
+    finally:
+        await provider._close_client(probe)
+        await provider.close()
+
+
 def test_catalog_checkout_preserves_hash_with_autocrlf(tmp_path):
     root = Path(__file__).resolve().parents[3]
     relative = Path(f"src/qwenpaw/providers/data")

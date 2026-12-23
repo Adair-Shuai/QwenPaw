@@ -85,6 +85,7 @@ export class ApiClient {
     name: string,
     propertyFile?: File,
     companionFile?: File,
+    signal?: AbortSignal,
   ): Promise<{ job_id: string; status: string }> {
     const formData = new FormData();
     formData.append("file", file);
@@ -92,7 +93,7 @@ export class ApiClient {
     if (propertyFile) formData.append("property_file", propertyFile);
     if (companionFile) formData.append("companion_file", companionFile);
     return (
-      await this.request("/imports", { method: "POST", body: formData })
+      await this.request("/imports", { method: "POST", body: formData, signal })
     ).json();
   }
   async createWorkspaceImport(

@@ -1,3 +1,5 @@
+# -*- coding: utf-8 -*-
+# pylint: disable=protected-access
 """Read, install and diagnostics must agree on each plugin's consumer."""
 
 import importlib
@@ -45,7 +47,7 @@ async def test_app_registration_and_http_listing_preserve_per_app_constraints(
     )
     apps = tmp_path / "apps"
     apps.mkdir()
-    monkeypatch.setattr(config_module, "load_config", lambda: Config())
+    monkeypatch.setattr(config_module, "load_config", Config)
     monkeypatch.setattr(pawapps, "_get_apps_dir", lambda: apps)
     loader = PluginLoader([apps])
     loader.registry = fresh_registry
@@ -60,8 +62,9 @@ async def test_app_registration_and_http_listing_preserve_per_app_constraints(
             (path / "requirements.txt").write_text(f"demo-provider>={bound}\n")
             (path / "main.py").write_text(
                 "class Plugin:\n    def register(self, api):\n"
-                "        import demo_module\n        assert demo_module.VERSION == 1\n"
-                "plugin = Plugin()\n"
+                "        import demo_module\n"
+                "        assert demo_module.VERSION == 1\n"
+                "plugin = Plugin()\n",
             )
             record = await loader.load_plugin(manifest, path, {})
             assert record.status == "active", record.diagnostics
@@ -81,7 +84,7 @@ async def test_app_registration_and_http_listing_preserve_per_app_constraints(
                 "AMBIGUOUS" in m for m in rows["second-app"]["diagnostics"]
             )
             response = await client.get(
-                "/api/plugins/second-app/dependency-diagnostics"
+                "/api/plugins/second-app/dependency-diagnostics",
             )
             assert response.status_code == 200
             package = response.json()["packages"]["demo-provider"]
@@ -93,7 +96,8 @@ async def test_app_registration_and_http_listing_preserve_per_app_constraints(
 
 @pytest.mark.asyncio
 async def test_frozen_installer_metadata_cannot_certify_a_host_module(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     from qwenpaw.plugins import loader as loader_module, python_backend
     from qwenpaw.plugins.dependency_gate import SharedDependencyError
@@ -122,7 +126,10 @@ async def test_frozen_installer_metadata_cannot_certify_a_host_module(
     monkeypatch.setattr(python_backend, "_host_paths", lambda _: (str(host),))
     with pytest.raises(SharedDependencyError) as refused:
         await loader._ensure_requirements_installed(
-            requirements, source, "consumer", allow_install=True
+            requirements,
+            source,
+            "consumer",
+            allow_install=True,
         )
     assert refused.value.reason_code == "DEPENDENCY_ENVIRONMENT_PROTECTED"
     assert not list(host.glob("*.dist-info"))
@@ -135,7 +142,7 @@ def make_provider(site, version, dependency=""):
         f"Name: demo-provider\nVersion: {version}\n{dependency}",
     )
     (info / "RECORD").write_text(
-        "demo_module/__init__.py,,\ndemo_module/sub.py,,\n"
+        "demo_module/__init__.py,,\ndemo_module/sub.py,,\n",
     )
     module = site / "demo_module"
     module.mkdir()
@@ -162,7 +169,7 @@ async def test_duplicate_providers_follow_the_consumer_across_plugins(
     records = {}
     loader = SimpleNamespace(get_loaded_plugin=records.get)
     request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(plugin_loader=loader))
+        app=SimpleNamespace(state=SimpleNamespace(plugin_loader=loader)),
     )
     for plugin, requirement in (
         ("app-a", "demo-provider>=2"),
@@ -173,22 +180,28 @@ async def test_duplicate_providers_follow_the_consumer_across_plugins(
         requirements = source / "requirements.txt"
         requirements.write_text(requirement)
         description = SimpleNamespace(
-            source_path=source, requirements=(requirement,)
+            source_path=source,
+            requirements=(requirement,),
         )
         records[plugin] = SimpleNamespace(
             backend_binding=SimpleNamespace(
-                backend=backend, description=description
+                backend=backend,
+                description=description,
             ),
         )
         decision = DependencyGate().evaluate(
-            requirements, allow_install=True, plugin_id=plugin
+            requirements,
+            allow_install=True,
+            plugin_id=plugin,
         )
         assert decision.already_satisfied == (plugin == "app-b")
         assert not decision.allow_install
         if plugin == "app-a":
             assert decision.reason_code == "DEPENDENCY_ENVIRONMENT_AMBIGUOUS"
         view, _ = read_dependency_inventory(
-            source, reversed(sites), (requirement,)
+            source,
+            reversed(sites),
+            (requirement,),
         )
         assert view.distributions["demo-provider"]["version"] == (
             "1" if loaded else None
@@ -213,12 +226,15 @@ async def test_duplicate_providers_follow_the_consumer_across_plugins(
         assert package["action"] == (
             "review_versions"
             if plugin == "app-a"
-            else "reuse" if loaded else "compatible_candidates"
+            else "reuse"
+            if loaded
+            else "compatible_candidates"
         )
 
 
 def test_duplicate_provider_requires_consistent_metadata_and_ownership(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     source = tmp_path / "plugin"
     source.mkdir()
@@ -243,7 +259,7 @@ def test_duplicate_provider_requires_consistent_metadata_and_ownership(
     broken = tmp_path / "malformed" / "demo_provider-3.dist-info"
     broken.mkdir(parents=True)
     (broken / "METADATA").write_text(
-        "Name: demo-provider\nVersion: 3\nVersion: 4\n"
+        "Name: demo-provider\nVersion: 3\nVersion: 4\n",
     )
     for paths in ([broken.parent, *sites], [*sites, broken.parent]):
         with pytest.raises(ProtocolValidationError) as exc:
@@ -252,7 +268,8 @@ def test_duplicate_provider_requires_consistent_metadata_and_ownership(
 
 
 def test_only_matching_recorded_payloads_quiet_unloaded_duplicates(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     import base64
     import hashlib
@@ -273,7 +290,8 @@ def test_only_matching_recorded_payloads_quiet_unloaded_duplicates(
                 .decode()
             )
             lines.append(
-                f"{path.relative_to(site).as_posix()},sha256={digest},{len(data)}"
+                f"{path.relative_to(site).as_posix()},"
+                f"sha256={digest},{len(data)}",
             )
         lines.append(f"{info.name}/RECORD,,")
         (info / "RECORD").write_text("\n".join(lines) + "\n")
@@ -296,15 +314,153 @@ def test_only_matching_recorded_payloads_quiet_unloaded_duplicates(
     requirements = source / "requirements.txt"
     requirements.write_text("demo-provider>=1\n")
     decision = DependencyGate().evaluate(
-        requirements, allow_install=True, plugin_id="same-version"
+        requirements,
+        allow_install=True,
+        plugin_id="same-version",
     )
     assert not decision.allow_install and not decision.already_satisfied
     assert "Recorded package files differ" in decision.reason
     assert "demo_module" not in sys.modules
 
 
+def test_installer_receipts_do_not_conflict_but_runtime_data_does(
+    tmp_path,
+    monkeypatch,
+):
+    import base64
+    import hashlib
+    from qwenpaw.plugins.execution.dependencies import observe_dependencies
+
+    sites = [make_provider(tmp_path / tool, 1) for tool in ("pip", "uv")]
+    monkeypatch.delitem(sys.modules, "demo_module", raising=False)
+
+    def record(site):
+        info = next(site.glob("*.dist-info"))
+        lines = []
+        for path in site.rglob("*"):
+            if not path.is_file() or path.name == "RECORD":
+                continue
+            data = path.read_bytes()
+            digest = (
+                base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+                .rstrip(b"=")
+                .decode()
+            )
+            lines.append(
+                f"{path.relative_to(site).as_posix()},"
+                f"sha256={digest},{len(data)}",
+            )
+        (info / "RECORD").write_text(
+            "\n".join(lines + [f"{info.name}/RECORD,,"]) + "\n",
+        )
+
+    for site in sites:
+        info = next(site.glob("*.dist-info"))
+        (info / "INSTALLER").write_text(site.name)
+        if site.name == "pip":
+            (info / "REQUESTED").touch()
+        record(site)
+        monkeypatch.syspath_prepend(str(site))
+    source = tmp_path / "plugin"
+    source.mkdir()
+    reqs = source / "requirements.txt"
+    reqs.write_text("demo-provider>=1\n")
+    packet = {
+        "mode": "audit",
+        "code_root": source,
+        "_audit_sites": sites,
+        "_requirements": ("demo-provider>=1",),
+        "_reuse_ambiguous": True,
+    }
+    assert observe_dependencies(packet).versions["demo-provider"] == "1"
+    assert (
+        DependencyGate()
+        .evaluate(reqs, allow_install=True, plugin_id="channel")
+        .already_satisfied
+    )
+    # A same-named runtime file outside the owning dist-info still counts.
+    (sites[0] / "demo_module" / "INSTALLER").write_text("data")
+    record(sites[0])
+    with pytest.raises(ProtocolValidationError) as refused:
+        observe_dependencies(packet)
+    assert refused.value.dependency_conflict == {
+        "name": "demo-provider",
+        "versions": ["1"],
+        "cause": "files",
+    }
+    decision = DependencyGate().evaluate(
+        reqs,
+        allow_install=True,
+        plugin_id="channel",
+    )
+    assert decision.dependency_conflict == refused.value.dependency_conflict
+    assert not decision.allow_install and not decision.already_satisfied
+
+
+@pytest.mark.asyncio
+async def test_channel_worker_reports_only_conflicting_package_to_install_api(
+    tmp_path,
+    monkeypatch,
+):
+    import httpx
+    from fastapi import FastAPI
+    from qwenpaw.app.routers import plugins
+    from qwenpaw.plugins.settings import persist_plugin_settings
+    from tests.channel_support.host import Host, KEY
+
+    host = await Host.create(tmp_path, monkeypatch)
+    try:
+        source = host.artifact()
+        (source / "requirements.txt").write_text("demo-provider>=1\n")
+        make_provider(host.site, 1)
+        other = host.site / "demo_provider-2.dist-info"
+        other.mkdir()
+        (other / "METADATA").write_text("Name: demo-provider\nVersion: 2\n")
+        (other / "RECORD").write_text("demo_module/__init__.py,,\n")
+        persist_plugin_settings(KEY, enabled=True, config={})
+        app = FastAPI()
+        app.state.plugin_loader = host.loader
+        app.state.plugin_registry = host.registry
+        app.include_router(plugins.router, prefix="/api")
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            response = await client.post(
+                "/api/plugins/install",
+                json={"source": str(source)},
+            )
+        assert response.status_code == 409, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "DEPENDENCY_ENVIRONMENT_AMBIGUOUS"
+        assert detail["dependency_conflict"] == {
+            "name": "demo-provider",
+            "versions": ["1", "2"],
+            "cause": "requirements",
+        }
+        assert str(tmp_path) not in str(detail)
+        assert not host.installed.exists()
+    finally:
+        await host.close()
+
+
+def test_channel_conflict_does_not_forward_worker_paths():
+    from qwenpaw.plugins.execution.dependencies import safe_dependency_conflict
+
+    report = {
+        "name": "demo-provider",
+        "versions": ["1"],
+        "cause": "files",
+        "metadata_path": "/private/location",
+    }
+    assert "metadata_path" not in safe_dependency_conflict(report)
+    for key in ("name", "versions", "cause"):
+        assert safe_dependency_conflict({**report, key: "bad/path"}) is None
+
+
 def test_worker_reports_its_own_version_and_ambiguous_writes_remain_guarded(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     from qwenpaw.plugins.execution.dependencies import (
         DependencyReadEvidence,
@@ -324,7 +480,7 @@ def test_worker_reports_its_own_version_and_ambiguous_writes_remain_guarded(
     }
     evidence = observe_dependencies(packet)
     assert DependencyReadEvidence.from_mapping(
-        evidence.to_mapping()
+        evidence.to_mapping(),
     ).versions == {"demo-provider": None}
     monkeypatch.syspath_prepend(str(sites[1]))
     assert importlib.import_module("demo_module").VERSION == 2
@@ -335,7 +491,9 @@ def test_worker_reports_its_own_version_and_ambiguous_writes_remain_guarded(
     requirements = source / "requirements.txt"
     requirements.write_text("demo-provider>=1\nmissing-peer-package>=1\n")
     decision = DependencyGate().evaluate(
-        requirements, allow_install=True, plugin_id="other"
+        requirements,
+        allow_install=True,
+        plugin_id="other",
     )
     assert decision.reason_code == "DEPENDENCY_ENVIRONMENT_AMBIGUOUS"
     assert not decision.allow_install
@@ -343,8 +501,9 @@ def test_worker_reports_its_own_version_and_ambiguous_writes_remain_guarded(
 
 
 @pytest.mark.asyncio
-async def test_channel_reprobes_duplicate_sources_and_rejects_stale_worker_metadata(
-    tmp_path, monkeypatch
+async def test_channel_reprobes_duplicate_sources_and_rejects_stale_worker_metadata(  # noqa: E501
+    tmp_path,
+    monkeypatch,
 ):
     from dataclasses import replace
     from qwenpaw.plugins.channel_adapter import ChannelBackend
@@ -371,7 +530,7 @@ async def test_channel_reprobes_duplicate_sources_and_rejects_stale_worker_metad
             "code_root": source,
             "_audit_sites": sites,
             "_requirements": requirements,
-        }
+        },
     )
     assert parent.versions["demo-provider"] == "1"
     worker = replace(parent, versions={"demo-provider": "2"})
@@ -397,16 +556,18 @@ async def test_channel_reprobes_duplicate_sources_and_rejects_stale_worker_metad
         assert await backend._probe_once(description, probe) is worker
         assert len(calls) == 2
         (sites[1] / "demo_provider-2.dist-info" / "METADATA").write_text(
-            "Name: demo-provider\nVersion: 3\n"
+            "Name: demo-provider\nVersion: 3\n",
         )
         with pytest.raises(
-            RuntimeError, match="DEPENDENCY_ENVIRONMENT_IDENTITY_CHANGED"
+            RuntimeError,
+            match="DEPENDENCY_ENVIRONMENT_IDENTITY_CHANGED",
         ):
             await backend._probe_once(description, probe)
 
 
 def test_desktop_keeps_task_packages_available_only_to_task_children(
-    tmp_path, monkeypatch
+    tmp_path,
+    monkeypatch,
 ):
     from qwenpaw.tauri import execution_runtime as runtime
 
@@ -419,10 +580,13 @@ def test_desktop_keeps_task_packages_available_only_to_task_children(
     monkeypatch.setenv("QWENPAW_EXECUTION_PYTHON_MODE", "builtin")
     monkeypatch.setenv("PIP_TARGET", str(task))
     monkeypatch.setenv(
-        "PYTHONPATH", os.pathsep.join(map(str, (old, task, host)))
+        "PYTHONPATH",
+        os.pathsep.join(map(str, (old, task, host))),
     )
     monkeypatch.setattr(
-        sys, "path", [str(old), str(task), str(host), *sys.path]
+        sys,
+        "path",
+        [str(old), str(task), str(host), *sys.path],
     )
     monkeypatch.setattr(runtime, "_detached_task_site", None)
     monkeypatch.setattr(runtime, "_detached_pip_target", None)

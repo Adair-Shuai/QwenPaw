@@ -841,7 +841,7 @@ export function JobDrawer({
                   </Form.Item>
                   <Form.Item
                     name={["dispatch", "type"]}
-                    label="DispatchType"
+                    label={t("cronJobs.dispatchType")}
                     hidden
                   >
                     <Input disabled value="channel" />

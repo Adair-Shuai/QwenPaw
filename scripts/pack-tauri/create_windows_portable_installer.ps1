@@ -1514,7 +1514,6 @@ if (-not (Test-Path -LiteralPath $setupManifest -PathType Leaf)) {
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setupExe -PathType Leaf)) {
   throw "Portable Setup bootstrap compilation failed (exit $LASTEXITCODE)"
 }
-Copy-Item -LiteralPath $setupExe -Destination (Join-Path $PayloadRoot "Setup.exe") -Force
 $uninstallLauncher = Join-Path $PayloadRoot "Uninstall.exe"
 $temporaryRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $uninstallLauncherSource = Join-Path $temporaryRoot "qwenpaw-portable-uninstall-bootstrap.cs"
@@ -1559,6 +1558,12 @@ try {
 } finally {
   Remove-Item -LiteralPath $uninstallLauncherSource -Force -ErrorAction SilentlyContinue
 }
+
+# The manifest and the updater signature must cover the signed files.
+& (Join-Path $PSScriptRoot "sign_windows_artifacts.ps1") -Paths @(
+  $setupExe, $uninstallLauncher, (Join-Path $PayloadRoot "UGSci.exe")
+)
+Copy-Item -LiteralPath $setupExe -Destination (Join-Path $PayloadRoot "Setup.exe") -Force
 
 # Bundle the Evergreen Standalone installer so Setup can install WebView2
 # offline. The small bootstrapper still requires the internet.

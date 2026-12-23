@@ -182,7 +182,7 @@ export const AppCard: FC<AppCardProps> = ({ app, onClick, onUninstall }) => {
             <Paragraph
               type="secondary"
               className={styles.cardDesc}
-              ellipsis={{ rows: 2 }}
+              ellipsis={{ rows: 3, tooltip: true }}
             >
               {pickAppDescription(app, i18n.language) ||
                 t("appCenter.noDescription", "No description")}

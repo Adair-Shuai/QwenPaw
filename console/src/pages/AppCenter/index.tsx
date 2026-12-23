@@ -347,7 +347,7 @@ export default function AppCenterPage() {
         name: app.name,
         defaultValue:
           `This will delete the app directory of "${app.name}". ` +
-          "This cannot be undone.",
+          "Data stored separately and the uninstall record are retained.",
       }),
       okText: t("confirmation.uninstallApp"),
       autoFocusButton: "cancel",

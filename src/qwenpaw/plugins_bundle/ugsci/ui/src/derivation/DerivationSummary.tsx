@@ -1,3 +1,11 @@
+import { CalculationCard } from "./CalculationCard";
+import {
+  calculationLabel,
+  calculationTitle,
+  calculationValue,
+  calculationNote,
+  calculationUnit,
+} from "./calculationLabels";
 import { getHost } from "../core/runtime";
 
 const TEXT = "var(--ant-color-text, rgba(0, 0, 0, 0.88))";
@@ -12,26 +20,6 @@ const WARNING_BG = "var(--ant-color-warning-bg, #fffbe6)";
 const ERROR = "var(--ant-color-error, #ff4d4f)";
 const ERROR_BG = "var(--ant-color-error-bg, #fff2f0)";
 const PRIMARY = "var(--ant-color-primary, #1677ff)";
-
-const RESULT_LABELS: Record<string, string> = {
-  derived_expression: "推导结果",
-  effective_inventory: "有效库存",
-  estimated_ogip: "估算原始储量",
-  initial_p_over_z: "初始 p/z",
-  current_p_over_z: "当前 p/z",
-  recovery_factor: "采收率",
-  remaining_gas: "剩余气量",
-  result: "计算结果",
-  transformed_expression: "变换结果",
-};
-
-const PARAMETER_LABELS: Record<string, string> = {
-  current_pressure: "当前压力",
-  current_z_factor: "当前 z 因子",
-  initial_pressure: "初始压力",
-  initial_z_factor: "初始 z 因子",
-  produced_gas: "累计产气量",
-};
 
 export interface ResultItem {
   key: string;
@@ -56,20 +44,10 @@ export interface DerivationPresentation {
   unitAuditOk: boolean | null;
 }
 
-function humanize(value: string): string {
-  return (
-    RESULT_LABELS[value] ||
-    PARAMETER_LABELS[value] ||
-    value
-      .replace(/[_.-]+/g, " ")
-      .replace(/\b\w/g, (letter) => letter.toUpperCase())
-  );
-}
-
 function formatNumber(value: number, key = ""): string {
   if (!Number.isFinite(value)) return String(value);
   if (
-    /(factor|fraction|efficiency|ratio|rate)$/i.test(key) &&
+    /^(recovery_factor|.*_fraction|efficiency)$/i.test(key) &&
     Math.abs(value) <= 1
   ) {
     return `${new Intl.NumberFormat("zh-CN", {
@@ -122,9 +100,9 @@ function primitiveResultEntries(payload: any): ResultItem[] {
     .slice(0, 4)
     .map(([key, value]) => ({
       key,
-      label: humanize(key),
-      value: formatDerivationValue(value, key),
-      unit: String(payload?.units?.[key] || ""),
+      label: calculationLabel(calculationNote(key)),
+      value: calculationValue(formatDerivationValue(value, key)),
+      unit: calculationUnit(String(payload?.units?.[key] || "")),
     }));
 }
 
@@ -157,12 +135,12 @@ function inputItems(payload: any): DerivationPresentation["inputs"] {
     return variables.slice(0, 8).map((item: any) => ({
       name: String(item.name || ""),
       label: String(
-        PARAMETER_LABELS[String(item.name || "")] ||
-          item.display_name ||
-          humanize(String(item.name || "参数")),
+        calculationLabel(
+          calculationNote(String(item.display_name || item.name || "参数")),
+        ),
       ),
       value: `${formatDerivationValue(item.value, item.name)}${
-        item.unit ? ` ${item.unit}` : ""
+        item.unit ? ` ${calculationUnit(item.unit)}` : ""
       }`,
       source: "用户输入",
     }));
@@ -173,9 +151,9 @@ function inputItems(payload: any): DerivationPresentation["inputs"] {
     .slice(0, 8)
     .map(([name, value]: [string, any]) => ({
       name,
-      label: humanize(name),
+      label: calculationLabel(name),
       value: `${formatDerivationValue(value?.value, name)}${
-        value?.unit ? ` ${value.unit}` : ""
+        value?.unit ? ` ${calculationUnit(value.unit)}` : ""
       }`,
       source: "用户输入",
     }));
@@ -190,7 +168,7 @@ export function buildDerivationPresentation(
   const unitAuditOk = typeof unitAudit?.ok === "boolean" ? unitAudit.ok : null;
   const source = provenance.source || payload?.trace?.source;
   const warnings = Array.isArray(payload?.warnings)
-    ? payload.warnings.map(String)
+    ? payload.warnings.map((item: unknown) => calculationNote(String(item)))
     : [];
   let trustTone: DerivationPresentation["trustTone"] = "success";
   let trustLabel = "公式与单位已核验";
@@ -201,7 +179,7 @@ export function buildDerivationPresentation(
     trustDetail = "结果使用前需要修正单位不一致项。";
   } else if (source === "freeform") {
     trustTone = "warning";
-    trustLabel = "AI 推导 · 建议复核";
+    trustLabel = "智能推导 · 建议复核";
     trustDetail = "符号步骤已通过安全校验，但公式并非审定公式库来源。";
   } else if (warnings.length) {
     trustTone = "warning";
@@ -212,11 +190,10 @@ export function buildDerivationPresentation(
     trustDetail = "推导步骤和参数来源可追溯；此记录没有逐项单位审计。";
   }
   return {
-    title:
-      payload?.trace?.formula_name ||
-      payload?.trace?.title ||
-      payload?.operation ||
-      "UGSci 数学计算",
+    title: calculationTitle(
+      payload?.trace?.formula_name || payload?.trace?.title,
+      payload?.operation,
+    ),
     formula: formulaText(payload),
     trustLabel,
     trustDetail,
@@ -226,7 +203,7 @@ export function buildDerivationPresentation(
     boundaries: [
       ...(Array.isArray(payload?.applicability) ? payload.applicability : []),
       ...(Array.isArray(payload?.assumptions) ? payload.assumptions : []),
-    ].map(String),
+    ].map((item) => calculationNote(String(item))),
     warnings,
     stepCount: Array.isArray(payload?.trace?.steps)
       ? payload.trace.steps.length
@@ -269,6 +246,19 @@ export function DerivationSummary({
 }) {
   const React = getHost().React;
   const summary = buildDerivationPresentation(payload);
+  if (compact && onOpenDerivation) {
+    return React.createElement(CalculationCard, {
+      title: summary.title,
+      metrics: summary.results.map(({ label, value, unit }) => ({
+        label,
+        value: [value, unit].filter(Boolean).join(" "),
+      })),
+      notice: summary.trustTone === "success" ? "" : summary.trustLabel,
+      critical: summary.trustTone === "error",
+      action: "查看推导",
+      onOpen: onOpenDerivation,
+    });
+  }
   const tone = toneColors(summary.trustTone);
   const primary = summary.results[0];
   const secondary = summary.results.slice(1, compact ? 2 : 4);
@@ -400,7 +390,9 @@ export function DerivationSummary({
               React.createElement(
                 "span",
                 { style: { color: TEXT, textAlign: "right" } },
-                `${item.value}${item.unit ? ` ${item.unit}` : ""}`,
+                `${item.value}${
+                  item.unit ? ` ${calculationUnit(item.unit)}` : ""
+                }`,
               ),
             ),
           ),
@@ -639,7 +631,7 @@ export function EvidencePanel({ payload }: { payload: any }) {
       ),
       row(
         "信任类型",
-        provenance.source === "freeform" ? "AI 自由推导" : "UGSci 审定公式",
+        provenance.source === "freeform" ? "智能自由推导" : "UGSci 审定公式",
       ),
     ),
     React.createElement(
@@ -656,11 +648,11 @@ export function EvidencePanel({ payload }: { payload: any }) {
             { style: { display: "grid" } },
             ...parameterSources.map(([name, source]: [string, any]) =>
               row(
-                humanize(name),
+                calculationLabel(name),
                 `${
                   source?.source === "user_input" ? "用户输入" : "推导生成"
                 } · ${formatDerivationValue(source?.value, name)}${
-                  source?.unit ? ` ${source.unit}` : ""
+                  source?.unit ? ` ${calculationUnit(source.unit)}` : ""
                 }`,
                 name,
               ),
@@ -714,10 +706,12 @@ export function EvidencePanel({ payload }: { payload: any }) {
               { style: { marginTop: 6 } },
               ...unitEntries.map(([name, audit]: [string, any]) =>
                 row(
-                  humanize(name),
-                  `${audit?.ok ? "✓" : "✗"} ${audit?.actual || "无量纲"} → ${
-                    audit?.expected || "—"
-                  }`,
+                  calculationLabel(name),
+                  `${audit?.ok ? "✓" : "✗"} ${calculationUnit(
+                    audit?.actual || "无量纲",
+                  )} → ${calculationLabel(
+                    calculationUnit(audit?.expected || "—"),
+                  )}`,
                   `unit:${name}`,
                 ),
               ),
@@ -745,7 +739,7 @@ export function EvidencePanel({ payload }: { payload: any }) {
               React.createElement(
                 "li",
                 { key: `${index}:${item}` },
-                String(item),
+                calculationNote(String(item)),
               ),
             ),
           ),

@@ -34,6 +34,7 @@ import {
 import { MessageSearchIndex } from "../../../features/global-search/messageSearchIndex";
 import { SESSION_LIST_REFRESH_EVENT } from "../../../stores/sessionListStore";
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
+import { getAgentDescription } from "../../../utils/agentDescription";
 import { isAgentAvailableInChat } from "../../../utils/agentVisibility";
 import { useMinimaxStyle } from "../../../utils/ugsciStylePreference";
 import { ExpertAvatar } from "./ExpertIdentity";
@@ -187,6 +188,7 @@ interface Props {
   directoryRevision?: number;
   loading?: boolean;
   loadError?: string | null;
+  retrying?: boolean;
   onRetry?: () => void;
   ready?: boolean;
 }
@@ -242,6 +244,7 @@ export default function ExpertChatNavigation({
   loading,
   loadError,
   onRetry,
+  retrying,
   ready = true,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -266,8 +269,9 @@ export default function ExpertChatNavigation({
   const scan = useRef<AbortController>();
   const [messageIndex] = useState(() => new MessageSearchIndex());
   const contacts = useMemo(
-    () => agents.filter((a) => a.enabled && isAgentAvailableInChat(a)),
-    [agents],
+    () => agents.filter((a) => a.enabled && isAgentAvailableInChat(a))
+      .map((a) => ({...a, description: getAgentDescription(a, t)})),
+    [agents, t],
   );
   const searchScope = useMemo(
     () => JSON.stringify(contacts.map((a) => a.id).sort()),
@@ -293,6 +297,7 @@ export default function ExpertChatNavigation({
     [sessions],
   );
   const rows = useMemo(() => {
+    if (tab === "contacts") return [];
     if (tab === "history") return ordered;
     const seen = new Set<string>();
     return ordered.filter((s) => {
@@ -309,7 +314,7 @@ export default function ExpertChatNavigation({
         hasTerm(s.title, s.conversationTitle, contactName(s.agentId)),
       )
     : rows;
-  const visibleContacts = term
+  const visibleContacts = tab === "contacts" && term
     ? contacts.filter((a) => hasTerm(contactName(a.id), a.description, a.id))
     : contacts;
   const selectedEntry = sessions.find(
@@ -348,10 +353,13 @@ export default function ExpertChatNavigation({
   }, [tab, selectedEntry, sessions, ordered, loading, loadError]);
 
   const buckets = new Map<string, ExpertChatEntry[]>();
-  const pinnedConversations = new Set(
-    ordered
-      .filter((item) => item.pinned && !item.archived)
-      .map(conversationKey),
+  const pinnedConversations = useMemo(
+    () => new Set(
+      tab === "chats"
+        ? ordered.filter((item) => item.pinned && !item.archived).map(conversationKey)
+        : [],
+    ),
+    [ordered, tab],
   );
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -424,6 +432,7 @@ export default function ExpertChatNavigation({
     window.addEventListener("storage", onStorage);
     return () => {
       scan.current?.abort();
+      messageIndex.clear();
       document.removeEventListener(SESSION_LIST_REFRESH_EVENT, clear);
       window.removeEventListener("qwenpaw:auth-changed", changeAccount);
       window.removeEventListener("storage", onStorage);
@@ -710,7 +719,7 @@ export default function ExpertChatNavigation({
             <CircleAlert size={15} aria-hidden="true" />
             <span>{loadError}</span>
             {onRetry && (
-              <Button size="small" onClick={onRetry}>
+              <Button size="small" loading={retrying} onClick={onRetry}>
                 {t("globalSearch.retry")}
               </Button>
             )}

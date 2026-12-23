@@ -1,3 +1,4 @@
+import { publicExpertDescription } from "./expertPresentation";
 /**
  * Team builder modal, expert team card, and team section.
  */
@@ -403,7 +404,7 @@ export function TeamBuilderModal({
           name: agentName,
           role:
             roleDefinition?.display_name ||
-            agent?.description?.slice(0, 30) ||
+            publicExpertDescription(agent?.description).slice(0, 30) ||
             "需求分析师",
           emoji: "",
           agentId: bindingMode === "temporary" ? undefined : agent?.id,

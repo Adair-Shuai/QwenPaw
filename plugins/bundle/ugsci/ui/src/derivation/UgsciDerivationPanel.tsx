@@ -1,3 +1,4 @@
+import { calculationTitle } from "./calculationLabels";
 import { getHost } from "../core/runtime";
 import {
   DerivationSummary,
@@ -105,7 +106,10 @@ export function UgsciDerivationPanel() {
         React.createElement(
           "span",
           { style: { color: MUTED, fontSize: 11 } },
-          payload.trace?.formula_name || payload.operation || "UGSci 推导",
+          calculationTitle(
+            payload.trace?.formula_name || payload.trace?.title,
+            payload.operation,
+          ),
         ),
       ),
       replaySummary
@@ -178,7 +182,10 @@ export function UgsciDerivationPanel() {
             React.createElement(
               "option",
               { key: item.uiId, value: item.uiId },
-              item.payload.trace?.formula_name || item.uiId.slice(0, 18),
+              calculationTitle(
+                item.payload.trace?.formula_name || item.payload.trace?.title,
+                item.payload.operation,
+              ),
             ),
           ),
         )

@@ -295,6 +295,10 @@ docker run -p 127.0.0.1:8088:8088 \
 - ✅ **可视化**：自动打开应用界面，无需手动输入地址
 - ⚠️ **Beta 阶段**：功能持续完善中，欢迎反馈问题
 
+#### Windows 版 UGSci
+
+UGSci 发行包使用 `UGSci-Tauri-<version>-Windows-setup.exe`，离线安装可完整解压 `Windows-portable.zip` 后运行其中的 `Setup.exe`。首次打开大型安装包或等待本地服务启动可能需要 30 秒以上。请勿重复启动。若仍无窗口，请查看 [安装日志与启动排查](docs/WINDOWS_INSTALLER_FOOTPRINT.md#双击后没有窗口时怎样排查)。
+
 #### 首次启动
 
 **重要提示**：首次启动可能需要 10-60 秒（取决于您的系统配置）。应用需要初始化 Python 环境和加载依赖，请耐心等待窗口自动打开。

@@ -12,6 +12,7 @@ interface ChannelCardProps {
   config: Record<string, unknown>;
   onClick: () => void;
   iconUrl?: string;
+  availability?: string;
 }
 
 export const ChannelCard = React.memo(function ChannelCard({
@@ -19,9 +20,25 @@ export const ChannelCard = React.memo(function ChannelCard({
   config,
   onClick,
   iconUrl,
+  availability,
 }: ChannelCardProps) {
   const { t } = useTranslation();
-  const enabled = Boolean(config.enabled);
+  const unavailable =
+    availability &&
+    [
+      "missing_code",
+      "disabled",
+      "missing_runtime",
+      "failed",
+      "unknown",
+      "checking",
+      "stopping",
+      "validation_pending",
+    ].includes(availability);
+  const enabled = Boolean(config.enabled) && !unavailable;
+  const status = unavailable
+    ? t("channels.runtime." + availability)
+    : t(enabled ? "common.enabled" : "common.disabled");
   const isBuiltin = Boolean(config.isBuiltin);
   const label = getChannelLabel(channelKey, t);
   const getConfigString = (key: string) =>
@@ -65,7 +82,7 @@ export const ChannelCard = React.memo(function ChannelCard({
                 enabled ? styles.enabled : styles.disabled
               }`}
             >
-              {enabled ? t("common.enabled") : t("common.disabled")}
+              {status}
             </span>
           </div>
         </div>

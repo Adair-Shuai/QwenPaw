@@ -257,49 +257,59 @@ export const createColumns = (
       },
     },
     {
-      title: "DispatchType",
+      title: handlers.t("cronJobs.dispatchType"),
       dataIndex: ["dispatch", "type"],
       key: "dispatch_type",
+      render: (value: string) =>
+        value === "channel"
+          ? handlers.t("cronJobs.channelDelivery")
+          : value || "–",
       width: 140,
     },
     {
-      title: "DispatchChannel",
+      title: handlers.t("cronJobs.dispatchChannel"),
       dataIndex: ["dispatch", "channel"],
       key: "channel",
       width: 150,
     },
     {
-      title: "DispatchTargetUserID",
+      title: handlers.t("cronJobs.dispatchTargetUserId"),
       dataIndex: ["dispatch", "target", "user_id"],
       key: "target_user_id",
       width: 190,
     },
     {
-      title: "DispatchTargetSessionID",
+      title: handlers.t("cronJobs.dispatchTargetSessionId"),
       dataIndex: ["dispatch", "target", "session_id"],
       key: "target_session_id",
       width: 210,
     },
     {
-      title: "DispatchMode",
+      title: handlers.t("cronJobs.dispatchMode"),
       dataIndex: ["dispatch", "mode"],
       key: "mode",
+      render: (value: string) =>
+        value === "stream"
+          ? handlers.t("cronJobs.streamDelivery")
+          : value === "final"
+          ? handlers.t("cronJobs.finalDelivery")
+          : value || "–",
       width: 140,
     },
     {
-      title: "RuntimeMaxConcurrency",
+      title: handlers.t("cronJobs.runtimeMaxConcurrency"),
       dataIndex: ["runtime", "max_concurrency"],
       key: "max_concurrency",
       width: 210,
     },
     {
-      title: "RuntimeTimeoutSeconds",
+      title: handlers.t("cronJobs.runtimeTimeoutSeconds"),
       dataIndex: ["runtime", "timeout_seconds"],
       key: "timeout_seconds",
       width: 210,
     },
     {
-      title: "RuntimeMisfireGraceSeconds",
+      title: handlers.t("cronJobs.runtimeMisfireGraceSeconds"),
       dataIndex: ["runtime", "misfire_grace_seconds"],
       key: "misfire_grace_seconds",
       width: 240,

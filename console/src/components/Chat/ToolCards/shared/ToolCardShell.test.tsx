@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, fallback?: string) =>
+      key.startsWith("tool.sections.") ? fallback : key,
+  }),
 }));
 
 const sessionState = vi.hoisted(() => ({ id: "" }));

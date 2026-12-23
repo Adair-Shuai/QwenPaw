@@ -15,6 +15,13 @@ import {
   exportGenUiPng,
   printGenUiPdf,
 } from "../lib/genUiExport";
+import { CalculationCard } from "../../derivation/CalculationCard";
+import {
+  calculationLabel,
+  calculationTitle,
+  calculationMetric,
+} from "../../derivation/calculationLabels";
+import { calculationDetails, domainPresentation } from "./calculationTree";
 import { DerivationSummary } from "../../derivation/DerivationSummary";
 import {
   addDerivation,
@@ -66,14 +73,19 @@ function traceTreePresentation(root: GenUiNode) {
       (node) => node.kind === "Heading" && Number(node.props?.level) === 2,
     )?.props?.value || "公式计算",
   );
+  const critical = nodes.some(
+    (node) =>
+      (node.kind === "Alert" && node.props?.severity === "error") ||
+      (node.kind === "Badge" && node.props?.value === "校验失败"),
+  );
   const warning = nodes.some(
     (node) =>
       node.kind === "Alert" && String(node.props?.severity || "") === "warning",
   );
   const metrics = nodes
-    .filter((node) => node.kind === "MetricCard")
+    .filter((node) => node.kind === "MetricCard" || node.kind === "Stat")
     .map((node) => ({
-      label: String(node.props?.title || "结果"),
+      label: String(node.props?.title || node.props?.label || "结果"),
       value: String(node.props?.value ?? "—"),
     }));
   const derived = nodes
@@ -89,33 +101,44 @@ function traceTreePresentation(root: GenUiNode) {
       value: [cells[1], cells[2]].filter(Boolean).join(" "),
     }))
     .reverse();
-  const inputs = nodes
-    .filter((node) => node.kind === "NumberInput" || node.kind === "Slider")
-    .slice(0, 5)
-    .map(
-      (node) =>
-        `${String(node.props?.label || node.props?.name || "输入")}=${String(
-          node.props?.value ?? "—",
-        )}`,
-    );
-  const conditions = nodes
-    .filter((node) => node.kind === "AccordionItem")
-    .filter((node) =>
-      ["适用场景", "假设条件"].includes(String(node.props?.header || "")),
-    )
-    .flatMap((node) => flattenNodes(node))
-    .filter((node) => node.kind === "ListItem")
-    .map((node) => String(node.props?.value || ""))
-    .filter(Boolean)
-    .slice(0, 3);
-  const results = [...derived, ...metrics].filter(
+  const results = [...metrics, ...derived].filter(
     (item, index, all) =>
       all.findIndex(
         (candidate) =>
           candidate.label === item.label && candidate.value === item.value,
       ) === index,
   );
-  return { title, warning, inputs, conditions, results };
+  return {
+    title: calculationTitle(title),
+    critical,
+    notice: critical
+      ? "校核未通过，请检查推导详情。"
+      : warning
+      ? "请复核推导条件和计算提示。"
+      : "",
+    metrics: results.map((item) => ({
+      label: calculationLabel(item.label),
+      value: calculationMetric(item.value, item.label),
+    })),
+  };
+}
+
+// The card header lives outside the detail tree. Include it in standalone
+// documents without repeating it in the chat or mutating the stored snapshot.
+function exportTree(root: GenUiNode, title?: string): GenUiNode {
+  if (!title) return root;
+  return {
+    kind: "Stack",
+    nodeId: "export",
+    children: [
+      {
+        kind: "Heading",
+        nodeId: "export-title",
+        props: { value: title, level: 2 },
+      },
+      root,
+    ],
+  };
 }
 
 export function GenUiInline({
@@ -164,6 +187,9 @@ export function GenUiInline({
         tree: result.tree,
         sessionId,
         sourceToolCallId: result.tool_call_id,
+        ...(result.kind === "genui_patch" && result.ui_id.startsWith("ui_dom_")
+          ? { calculationBaseRevision: result.base_revision }
+          : {}),
         updatedAt: Date.now(),
       });
     }
@@ -208,65 +234,89 @@ export function GenUiInline({
             (r.kind === "genui_patch" && !hasMountedBase(snap.uiId))),
       ),
     )
-    .sort((a: GenUiSnapshot, b: GenUiSnapshot) => a.updatedAt - b.updatedAt);
+    .sort((a: GenUiSnapshot, b: GenUiSnapshot) => a.updatedAt - b.updatedAt)
+    .map((snap: GenUiSnapshot) => {
+      // The engine reuses ui_dom_<operation> across runs. Keep the actual
+      // figures attached to this response when later runs reuse the same ID.
+      if (!snap.uiId.startsWith("ui_dom_")) return snap;
+      let local: GenUiTreeResult | undefined;
+      for (const item of results as GenUiTreeResult[]) {
+        if (
+          item.ui_id === snap.uiId &&
+          item.tree &&
+          (!local || (item.revision || 1) >= (local.revision || 1))
+        )
+          local = item;
+      }
+      if (
+        !local?.tree ||
+        local.tree === snap.tree ||
+        snap.calculationBaseRevision === (local.revision || 1)
+      )
+        return snap;
+      return { ...snap, tree: local.tree, revision: local.revision || 1 };
+    });
 
-  if (derivations.length > 0) {
-    return React.createElement(
-      "div",
-      {
-        className: "qwenpaw-genui-inline qwenpaw-derivation-inline",
-        style: { marginTop: 8, marginBottom: 8, display: "grid", gap: 8 },
-      },
-      ...derivations.map((payload: any, index: number) =>
-        React.createElement(
+  const traceIds = new Set(
+    derivations.map(
+      (payload: any) => payload.genui?.ui_id || payload.ui?.genui?.ui_id,
+    ),
+  );
+  const derivationCards =
+    derivations.length > 0
+      ? React.createElement(
           "div",
           {
-            key: String(
-              payload.provenance?.replay_token ||
-                payload.trace?.formula_id ||
-                index,
-            ),
-            style: {
-              border: "1px solid var(--ant-color-border-secondary, #f0f0f0)",
-              borderRadius: 12,
-              padding: 12,
-              background: "var(--ant-color-bg-container, #fff)",
-            },
+            className: "qwenpaw-genui-inline qwenpaw-derivation-inline",
+            style: { marginTop: 8, marginBottom: 8, display: "grid", gap: 8 },
           },
-          React.createElement(DerivationSummary, {
-            payload,
-            compact: true,
-            onOpenDerivation: () => {
-              const record = addDerivation(payload, sessionId);
-              if (record?.uiId) selectDerivation(record.uiId);
-              window.dispatchEvent(
-                new CustomEvent("qwenpaw:open-compute-workbench", {
-                  detail: { uiId: record?.uiId },
-                }),
-              );
-            },
-          }),
-        ),
-      ),
-    );
-  }
+          ...derivations.map((payload: any, index: number) =>
+            React.createElement(
+              "div",
+              {
+                key: JSON.stringify([
+                  payload.provenance?.replay_token,
+                  payload.trace?.formula_id,
+                  index,
+                ]),
+                style: { minWidth: 0 },
+              },
+              React.createElement(DerivationSummary, {
+                payload,
+                compact: true,
+                onOpenDerivation: () => {
+                  const record = addDerivation(payload, sessionId);
+                  if (record?.uiId) selectDerivation(record.uiId);
+                  window.dispatchEvent(
+                    new CustomEvent("qwenpaw:open-compute-workbench", {
+                      detail: { uiId: record?.uiId },
+                    }),
+                  );
+                },
+              }),
+            ),
+          ),
+        )
+      : null;
 
-  if (sessionSnapshots.length === 0) return null;
+  if (sessionSnapshots.length === 0) return derivationCards;
 
-  const renderTree = (snap: GenUiSnapshot) =>
+  const renderTree = (snap: GenUiSnapshot, calculation?: string) =>
     React.createElement(
       "div",
       {
         key: genUiSnapshotKey(snap.sessionId, snap.uiId),
         className: "qwenpaw-genui-tree",
         "data-genui-id": snap.uiId,
-        style: {
-          border: "1px solid var(--ant-color-border-secondary, #f0f0f0)",
-          borderRadius: 12,
-          padding: 16,
-          marginBottom: 8,
-          background: "var(--ant-color-bg-container, #fff)",
-        },
+        style: calculation
+          ? { minWidth: 0, paddingTop: 6 }
+          : {
+              border: "1px solid var(--ant-color-border-secondary, #f0f0f0)",
+              borderRadius: 12,
+              padding: 16,
+              marginBottom: 8,
+              background: "var(--ant-color-bg-container, #fff)",
+            },
         ref: (element: HTMLElement | null) => {
           if (element) (element as any).__genuiId = snap.uiId;
         },
@@ -283,86 +333,11 @@ export function GenUiInline({
           }),
         }),
       ),
-      React.createElement(
-        "div",
-        {
-          style: {
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: 6,
-            marginTop: 8,
-          },
-        },
-        React.createElement(
-          "button",
-          {
-            type: "button",
-            title: "导出 PNG",
-            onClick: (event: any) => {
-              const target = event.currentTarget
-                .closest(".qwenpaw-genui-tree")
-                ?.querySelector(
-                  ".qwenpaw-genui-export-target",
-                ) as HTMLElement | null;
-              if (target)
-                void exportGenUiPng(target, snap.uiId).catch((error) =>
-                  console.warn("[ugsci.genui] PNG export failed", error),
-                );
-            },
-          },
-          "PNG",
-        ),
-        React.createElement(
-          "button",
-          {
-            type: "button",
-            title: "打印或另存为 PDF",
-            onClick: (event: any) => {
-              const target = event.currentTarget
-                .closest(".qwenpaw-genui-tree")
-                ?.querySelector(
-                  ".qwenpaw-genui-export-target",
-                ) as HTMLElement | null;
-              if (target) {
-                void printGenUiPdf(
-                  target,
-                  snap.tree.root,
-                  exportedValues.current.get(snap.uiId) || {},
-                  snap.uiId,
-                ).catch((error) =>
-                  console.warn("[ugsci.genui] PDF print failed", error),
-                );
-              }
-            },
-          },
-          "PDF",
-        ),
-        React.createElement(
-          "button",
-          {
-            type: "button",
-            title: "导出 HTML",
-            onClick: (event: any) => {
-              const target = event.currentTarget
-                .closest(".qwenpaw-genui-tree")
-                ?.querySelector(
-                  ".qwenpaw-genui-export-target",
-                ) as HTMLElement | null;
-              if (target)
-                void exportGenUiHtml(
-                  target,
-                  snap.tree.root,
-                  exportedValues.current.get(snap.uiId) || {},
-                  snap.uiId,
-                  snap.uiId,
-                ).catch((error) =>
-                  console.warn("[ugsci.genui] HTML export failed", error),
-                );
-            },
-          },
-          "HTML",
-        ),
-      ),
+      React.createElement(ExportActions, {
+        snap,
+        calculation,
+        getValues: () => exportedValues.current.get(snap.uiId) || {},
+      }),
     );
 
   return React.createElement(
@@ -371,181 +346,167 @@ export function GenUiInline({
       className: "qwenpaw-genui-inline",
       style: { marginTop: 8, marginBottom: 8 },
     },
+    derivationCards,
     ...sessionSnapshots.map((snap: GenUiSnapshot) => {
-      if (!snap.uiId.startsWith("ui_trc_")) return renderTree(snap);
-      const presentation = traceTreePresentation(snap.tree.root);
-      const primary = presentation.results[0] || {
-        label: "计算结果",
-        value: "已完成",
-      };
-      return React.createElement(
-        "div",
-        {
-          key: genUiSnapshotKey(snap.sessionId, snap.uiId),
-          className: "qwenpaw-derivation-inline",
-          "data-trace-ui-id": snap.uiId,
-          style: {
-            border: "1px solid var(--ant-color-border-secondary, #f0f0f0)",
-            borderRadius: 12,
-            padding: 12,
-            marginBottom: 8,
-            display: "grid",
-            gap: 10,
-            background: "var(--ant-color-bg-container, #fff)",
-          },
-        },
-        React.createElement(
-          "div",
-          {
-            style: {
-              display: "flex",
-              justifyContent: "space-between",
-              gap: 12,
-              alignItems: "flex-start",
-              flexWrap: "wrap",
-            },
-          },
-          React.createElement(
-            "div",
-            { style: { minWidth: 0 } },
-            React.createElement(
-              "div",
-              {
-                style: {
-                  color: "var(--ant-color-text-secondary, rgba(0,0,0,.45))",
-                  fontSize: 12,
-                },
-              },
-              presentation.title,
-            ),
-            React.createElement(
-              "strong",
-              {
-                style: {
-                  display: "block",
-                  marginTop: 2,
-                  fontSize: 22,
-                  color: "var(--ant-color-text, rgba(0,0,0,.88))",
-                  overflowWrap: "anywhere",
-                },
-              },
-              primary.value,
-            ),
-            React.createElement(
-              "span",
-              {
-                style: {
-                  color: "var(--ant-color-text-secondary, rgba(0,0,0,.45))",
-                  fontSize: 12,
-                },
-              },
-              primary.label,
-            ),
-          ),
-          React.createElement(
-            "span",
-            {
-              style: {
-                borderRadius: 999,
-                padding: "4px 8px",
-                fontSize: 12,
-                color: presentation.warning
-                  ? "var(--ant-color-warning, #faad14)"
-                  : "var(--ant-color-success, #52c41a)",
-                background: presentation.warning
-                  ? "var(--ant-color-warning-bg, #fffbe6)"
-                  : "var(--ant-color-success-bg, #f6ffed)",
-              },
-            },
-            presentation.warning ? "需要人工复核" : "✓ 公式与单位已核验",
-          ),
-        ),
-        presentation.results.length > 1
-          ? React.createElement(
-              "div",
-              {
-                style: {
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
-                  gap: 8,
-                },
-              },
-              ...presentation.results.slice(1, 4).map((item) =>
-                React.createElement(
-                  "div",
-                  {
-                    key: `${item.label}:${item.value}`,
-                    style: {
-                      padding: 8,
-                      borderRadius: 8,
-                      background:
-                        "var(--ant-color-fill-quaternary, rgba(0,0,0,.02))",
-                    },
-                  },
-                  React.createElement(
-                    "div",
-                    {
-                      style: {
-                        color:
-                          "var(--ant-color-text-secondary, rgba(0,0,0,.45))",
-                        fontSize: 11,
-                      },
-                    },
-                    item.label,
-                  ),
-                  React.createElement("strong", null, item.value),
-                ),
-              ),
-            )
-          : null,
-        presentation.inputs.length
-          ? React.createElement(
-              "div",
-              {
-                style: {
-                  color: "var(--ant-color-text-secondary, rgba(0,0,0,.45))",
-                  fontSize: 12,
-                  lineHeight: 1.6,
-                },
-              },
-              `关键输入：${presentation.inputs.join("；")}`,
-            )
-          : null,
-        presentation.conditions.length
-          ? React.createElement(
-              "div",
-              {
-                style: {
-                  color: "var(--ant-color-text-secondary, rgba(0,0,0,.45))",
-                  fontSize: 12,
-                  lineHeight: 1.6,
-                },
-              },
-              `适用条件：${presentation.conditions.join("；")}`,
-            )
-          : null,
-        React.createElement(
-          "details",
-          null,
-          React.createElement(
-            "summary",
-            {
-              style: {
-                cursor: "pointer",
-                color: "var(--ant-color-primary, #1677ff)",
-                fontSize: 13,
-                fontWeight: 600,
-              },
-            },
-            "查看推导",
-          ),
-          React.createElement(
-            "div",
-            { style: { marginTop: 10 } },
-            renderTree(snap),
-          ),
-        ),
-      );
+      if (traceIds.has(snap.uiId)) return null;
+      const trace = snap.uiId.startsWith("ui_trc_");
+      if (!trace && !snap.uiId.startsWith("ui_dom_")) return renderTree(snap);
+      return React.createElement(CalculationSnapshot, {
+        key: genUiSnapshotKey(snap.sessionId, snap.uiId),
+        snap,
+        trace,
+        renderTree,
+      });
     }),
   );
+}
+
+function ExportActions({
+  snap,
+  calculation,
+  getValues,
+}: {
+  snap: GenUiSnapshot;
+  calculation?: string;
+  getValues: () => Record<string, unknown>;
+}) {
+  const React = (window as any).QwenPaw.host.React;
+  const [error, setError] = React.useState("");
+  const exportButton = {
+    border: "1px solid var(--app-border, #dfe3e6)",
+    borderRadius: 7,
+    padding: "5px 9px",
+    font: "inherit",
+    fontSize: 12,
+    color: "inherit",
+    background: "transparent",
+    cursor: "pointer",
+  };
+  const actions = [
+    { format: "PNG", label: "导出图片", hint: "导出图片" },
+    { format: "PDF", label: "打印或保存", hint: "打印或另存为 PDF" },
+    { format: "HTML", label: "导出网页", hint: "导出网页" },
+  ];
+  async function run(button: HTMLButtonElement, format: string, label: string) {
+    const target = button
+      .closest(".qwenpaw-genui-tree")
+      ?.querySelector<HTMLElement>(".qwenpaw-genui-export-target");
+    if (!target) return;
+    setError("");
+    try {
+      if (format === "PNG") {
+        await exportGenUiPng(
+          target.closest<HTMLElement>(".qwenpaw-calculation-card") || target,
+          snap.uiId,
+        );
+      } else {
+        const tree = exportTree(snap.tree.root, calculation);
+        const title = calculation || snap.uiId;
+        if (format === "PDF")
+          await printGenUiPdf(target, tree, getValues(), title);
+        else await exportGenUiHtml(target, tree, getValues(), snap.uiId, title);
+      }
+    } catch (cause) {
+      console.warn("[ugsci.genui] export failed", format, cause);
+      setError(
+        cause instanceof Error && cause.message.includes("浏览器阻止了打印窗口")
+          ? cause.message
+          : label + "失败，请点击上方按钮重试。",
+      );
+    }
+  }
+  return (
+    <div
+      data-calculation-action=""
+      style={{
+        display: "flex",
+        justifyContent: "flex-end",
+        flexWrap: "wrap",
+        gap: 6,
+        marginTop: 8,
+      }}
+    >
+      {actions.map(({ format, label, hint }) => (
+        <button
+          type="button"
+          key={format}
+          style={calculation ? exportButton : undefined}
+          title={
+            calculation ? hint : format === "PDF" ? hint : "导出 " + format
+          }
+          onClick={(event) => void run(event.currentTarget, format, label)}
+        >
+          {calculation ? label : format}
+        </button>
+      ))}
+      {error && (
+        <div
+          role="alert"
+          style={{
+            width: "100%",
+            textAlign: "right",
+            color: "var(--ant-color-error-text,#bf3333)",
+          }}
+        >
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CalculationSnapshot({
+  snap,
+  trace,
+  renderTree,
+}: {
+  snap: GenUiSnapshot;
+  trace: boolean;
+  renderTree: (snap: GenUiSnapshot, calculation?: string) => ReactElement;
+}) {
+  const React = (window as any).QwenPaw.host.React;
+  const root = snap.tree.root;
+  const summary = React.useMemo(
+    () =>
+      trace ? traceTreePresentation(root) : domainPresentation(root, snap.uiId),
+    [root, trace, snap.uiId],
+  );
+  return React.createElement(
+    "div",
+    {
+      className: trace ? "qwenpaw-derivation-inline" : "qwenpaw-domain-inline",
+      "data-trace-ui-id": trace ? snap.uiId : undefined,
+      style: { minWidth: 0, marginBottom: 8 },
+    },
+    React.createElement(CalculationCard, {
+      ...summary,
+      action: trace ? "查看推导" : "展开详情",
+      renderDetails: () =>
+        React.createElement(CalculationDetails, {
+          snap,
+          title: summary.title,
+          renderTree,
+        }),
+    }),
+  );
+}
+
+function CalculationDetails({
+  snap,
+  title,
+  renderTree,
+}: {
+  snap: GenUiSnapshot;
+  title: string;
+  renderTree: (snap: GenUiSnapshot, calculation?: string) => ReactElement;
+}) {
+  const React = (window as any).QwenPaw.host.React;
+  const localized = React.useMemo(
+    () => ({
+      ...snap,
+      tree: { ...snap.tree, root: calculationDetails(snap.tree.root) },
+    }),
+    [snap],
+  );
+  return renderTree(localized, title);
 }

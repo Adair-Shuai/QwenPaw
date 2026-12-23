@@ -71,6 +71,9 @@ import {
   bindDropImport,
   createHiddenFileInput,
   importLocalFiles,
+  importWorkspaceFile,
+  ImportRecoveryError,
+  importErrorMessage,
   openWorkspacePicker,
   type ImportDialogHost,
 } from "../ui/importDialog";
@@ -265,6 +268,8 @@ export class ThreeViewerEngine {
   private viewClusterEl!: HTMLElement;
   private shortcutsEl!: HTMLElement;
   private importBusy = false;
+  private restoreControls: HTMLElement[] = [];
+  private importControls: HTMLButtonElement[] = [];
   private closeWorkspacePicker: (() => void) | null = null;
   private highlightedOverlayId: string | null = null;
   private storeUnsubscribe: (() => void) | null = null;
@@ -1030,8 +1035,9 @@ export class ThreeViewerEngine {
     restoreBtn.addEventListener("click", () => {
       void this.restoreBuiltinExamples();
     });
-    tabs.panes.addons.appendChild(this.createLabel("\u76ee\u5f55"));
-    tabs.panes.addons.appendChild(restoreBtn);
+    const catalogLabel = this.createLabel("目录");
+    this.restoreControls.push(catalogLabel, restoreBtn);
+    tabs.panes.addons.append(catalogLabel, restoreBtn);
 
     const displayTable = createControlTable();
     tabs.panes.addons.appendChild(displayTable.table);
@@ -1234,18 +1240,24 @@ export class ThreeViewerEngine {
       btn.type = "button";
       btn.textContent = label;
       btn.title = title;
+      btn.setAttribute("aria-label", title);
       btn.style.cssText =
-        "flex:1;padding:4px 6px;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:5px;cursor:pointer;font-size:11px;";
+        "flex:1;padding:4px 2px;background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:5px;cursor:pointer;font-size:11px;";
       btn.addEventListener("click", action);
       treeActions.appendChild(btn);
+      return btn;
     };
-    addTreeBtn("文件", "导入本地文件", () => this.fileInput?.click());
-    addTreeBtn("工作区", "从工作区文件树导入", () =>
-      this.openWorkspaceImport(),
+    this.importControls.push(
+      addTreeBtn("导入文件", "导入本地文件", () => this.fileInput?.click()),
+      addTreeBtn("工作区导入", "从工作区导入", () =>
+        this.openWorkspaceImport(),
+      ),
     );
-    addTreeBtn("恢复", "恢复已隐藏的内置示例", () => {
-      void this.restoreBuiltinExamples();
-    });
+    this.restoreControls.push(
+      addTreeBtn("恢复示例", "恢复已隐藏的内置示例", () => {
+        void this.restoreBuiltinExamples();
+      }),
+    );
     tree.appendChild(treeActions);
 
     const list = document.createElement("div");
@@ -1892,6 +1904,7 @@ export class ThreeViewerEngine {
       maxWidth: "500px",
       zIndex: "10",
     });
+    el.setAttribute("role", "status");
     el.textContent = "加载中...";
     this.container.appendChild(el);
     return el;
@@ -2562,7 +2575,7 @@ export class ThreeViewerEngine {
     if (datasets.length === 0) {
       this.clearSceneForEmptyCatalog();
       this.infoEl.textContent =
-        "场景为空。可用工具栏「导入」或从工作区选择文件。";
+        "场景为空。请从数据目录导入本地文件或工作区文件。";
       return;
     }
     if (preferredId && !datasets.some((item) => item.id === preferredId)) {
@@ -2617,39 +2630,70 @@ export class ThreeViewerEngine {
   }
 
   private importDialogHost(): ImportDialogHost {
+    const { signal } = this.lifetimeController;
     return {
       ...this.options,
+      signal,
       apiBase: this.apiBase,
       authToken: this.authToken,
       container: this.container,
       onStatus: (message) => {
-        this.infoEl.textContent = message;
+        if (!signal.aborted) this.infoEl.textContent = message;
       },
       onImported: async (datasetId) => {
         this.infoEl.textContent = "导入完成，正在加载三维场景";
         await this.refreshCatalog(datasetId);
+        if (
+          !signal.aborted &&
+          !this.manifest?.datasets.some((item) => item.id === datasetId)
+        ) {
+          throw new Error("数据目录中暂未找到该数据集");
+        }
       },
     };
   }
 
   private openWorkspaceImport() {
+    if (this.importBusy) return;
     this.closeWorkspacePicker?.();
-    this.closeWorkspacePicker = openWorkspacePicker(this.importDialogHost());
+    this.closeWorkspacePicker = openWorkspacePicker(
+      this.importDialogHost(),
+      (path, root) =>
+        this.runImport((host) => importWorkspaceFile(host, path, root)),
+    );
   }
 
-  private async handlePickedFiles(files: File[]) {
+  private handlePickedFiles(files: File[]) {
+    return this.runImport((host) => importLocalFiles(host, files));
+  }
+
+  private async runImport(task: (host: ImportDialogHost) => Promise<void>) {
+    if (this.disposed) return;
     if (this.importBusy) {
       this.infoEl.textContent = "已有导入任务进行中";
       return;
     }
     this.importBusy = true;
+    const host = this.importDialogHost();
+    this.infoEl.textContent = "正在检查导入任务…";
     try {
-      await importLocalFiles(this.importDialogHost(), files);
+      await task(host);
     } catch (error) {
-      this.infoEl.textContent =
-        error instanceof Error ? error.message : String(error);
+      if (host.signal?.aborted) return;
+      this.infoEl.textContent = importErrorMessage(error);
+      if (error instanceof ImportRecoveryError) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = error.action;
+        retry.style.cssText =
+          "pointer-events:auto;color:#fff;background:#1f6feb;border:none;border-radius:5px;padding:5px 9px;margin-left:8px;cursor:pointer";
+        retry.onclick = () => {
+          if (!host.signal?.aborted) void this.runImport(error.resume);
+        };
+        this.infoEl.append(retry);
+      }
     } finally {
-      this.importBusy = false;
+      if (!host.signal?.aborted) this.importBusy = false;
     }
   }
 
@@ -2796,10 +2840,20 @@ export class ThreeViewerEngine {
       button.tabIndex = active ? 0 : -1;
       button.style.background = active ? "rgba(31,111,235,.25)" : "#21262d";
     }
-    const summary = this.objectTree.querySelector("#vis-catalog-summary");
+    // Older hosts omit the count, so keep their restore action available.
+    for (const control of this.restoreControls) {
+      control.hidden = this.manifest.catalog?.hidden_count === 0;
+    }
+    // The empty catalog already offers both imports as full-width buttons.
+    for (const control of this.importControls) {
+      control.hidden = !this.manifest.datasets.length && !this.treeQuery.trim();
+    }
+    const summary = this.objectTree.querySelector('[id="vis-catalog-summary"]');
     if (summary)
       summary.textContent = `${this.manifest.datasets.length} 份数据 · ${visibleIds.size} 个可见图层`;
     renderComponentTree(list as HTMLElement, this.manifest.datasets, {
+      onImportFile: () => this.fileInput?.click(),
+      onImportWorkspace: () => this.openWorkspaceImport(),
       query: this.treeQuery,
       mode: this.treeMode,
       activeId: this.currentDataset?.id || null,
@@ -5478,6 +5532,7 @@ export class ThreeViewerEngine {
       this.closeWorkspacePicker = null;
       this.lifetimeController.abort();
       this.lifetimeController = new AbortController();
+      this.importBusy = false;
       this.clearSceneForEmptyCatalog();
       this.manifest = null;
       this.store.reset();

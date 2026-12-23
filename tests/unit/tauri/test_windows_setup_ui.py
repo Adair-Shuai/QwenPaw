@@ -78,6 +78,11 @@ internal static class InstallerUiProbe
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var assembly = Assembly.LoadFrom(args[0]);
+        assembly.GetType("PortableSetup").GetMethod("LogBootstrap",
+            BindingFlags.Static | BindingFlags.NonPublic)
+            .Invoke(null, new object[] { new[] { "--verify-only",
+                "private-command-argument" }, true,
+                Path.Combine(args[1], "payload", "UGSci.exe") });
         assembly.GetType("PortableSetup").GetMethod("VerifyPackage",
             BindingFlags.Static | BindingFlags.NonPublic)
             .Invoke(null, new object[] { args[1] });
@@ -126,7 +131,7 @@ internal static class InstallerUiProbe
             "Failure cleanup reported success");
 
         Type formType = assembly.GetType("PortableSetup+SetupForm");
-        for (int scaleIndex = 0; scaleIndex < 3; scaleIndex++)
+        for (int scaleIndex = 0; scaleIndex < 4; scaleIndex++)
         using (var form = (Form)Activator.CreateInstance(formType, new object[]
             { args[1], false }))
         {
@@ -144,9 +149,16 @@ internal static class InstallerUiProbe
             Check(form.Text == "UGSci 安装", "Window is not Chinese");
             Check(((Button)Get(form, "nextButton")).Text == "安装",
                 "Install action missing");
-            float scale = new[] { 1f, 1.5f, 2f }[scaleIndex];
+            float scale = new[] { 1f, 1.25f, 1.5f, 2f }[scaleIndex];
             activePage = 0; expanded = false;
-            form.Scale(new SizeF(scale, scale));
+            // Scale the font as well as control bounds. Control.Scale alone
+            // leaves point-sized text at the test machine's desktop DPI.
+            float factor = scale * 160 / ((Control)Get(form, "sidebar")).Width;
+            form.Scale(new SizeF(factor, factor));
+            form.Font = new Font(form.Font.FontFamily, 9.75f * factor);
+            foreach (var page in (Panel[])Get(form, "pages"))
+                page.Controls[0].Font = new Font(form.Font.FontFamily,
+                    14f * factor, FontStyle.Bold);
             formType.GetMethod("FitToWorkingArea", Methods).Invoke(form,
                 new object[] { new Rectangle(0, 0, 1280, 700) });
             form.PerformLayout();
@@ -163,6 +175,47 @@ internal static class InstallerUiProbe
                 Save(form, Path.Combine(args[2], "settings-dark.png"));
             }
             object current = Get(form, "progress");
+            apply.Invoke(current, new object[] {
+                "[UGSCI-PHASE] Verifying package|start" });
+            apply.Invoke(current, new object[] {
+                "[UGSCI-PROGRESS] verify|26970|53940" });
+            formType.GetField("busy", Fields).SetValue(form, true);
+            showPage.Invoke(form, new object[] { 1 });
+            activePage = 1;
+            if (scaleIndex == 0 || scaleIndex == 3) Thread.Sleep(2100);
+            formType.GetMethod("RenderProgress", Methods).Invoke(form, null);
+            var percent = (Label)Get(form, "installPercent");
+            var metrics = (Label)Get(form, "installMetrics");
+            var time = (Label)Get(form, "installTime");
+            var eta = (Label)Get(form, "installEstimate");
+            Check(metrics.Text.Contains("26970 / 53940") &&
+                metrics.Text.Contains("50%") && percent.Text.Contains("11%"),
+                "Incomplete verification feedback");
+            Check(percent.Parent.ClientRectangle.Contains(percent.Bounds),
+                "Total percentage outside the visible window");
+            Check(eta.Parent.ClientRectangle.Contains(eta.Bounds),
+                "Verification ETA outside the visible window");
+            Check(metrics.Right <= percent.Left && time.Bottom <= eta.Top,
+                "Verification labels overlap");
+            if (scaleIndex == 0)
+                Check(eta.Text.Contains("校验预计剩余约") &&
+                    eta.Text.Contains("个文件/秒"), "ETA missing");
+            foreach (Label label in new[] { metrics, percent, time, eta })
+            {
+                var measured = TextRenderer.MeasureText(
+                    label.Text, label.Font);
+                Check(measured.Width <= label.Width &&
+                    measured.Height <= label.Height,
+                    "Text clipped: " + label.Text);
+            }
+            var weight = formType.GetField("extractionWeight", Fields);
+            weight.SetValue(form, 35);
+            formType.GetMethod("RenderProgress", Methods).Invoke(form, null);
+            Check(percent.Text.Contains("57%"),
+                "Single-file progress missing");
+            CheckBounds(form);
+            Save(form, Path.Combine(args[2], "verify-" + scaleIndex + ".png"));
+            weight.SetValue(form, 0);
             apply.Invoke(current, new object[] {
                 "[UGSCI-PHASE] Copying application files|start" });
             apply.Invoke(current, new object[] {
@@ -190,6 +243,9 @@ internal static class InstallerUiProbe
             activePage = 2; expanded = false;
             Check(!(bool)Get(form, "detailsExpanded"),
                 "Details did not collapse on completion");
+            var title = (Label)((Panel[])Get(form, "pages"))[2].Controls[0];
+            Check(title.Height >= TextRenderer.MeasureText(title.Text,
+                title.Font).Height, "Completion title clipped");
             ((Label)Get(form, "completeStatus")).Text =
                 "UGSci 已安装完成。\n\n可以从开始菜单或桌面快捷方式启动应用。";
             CheckBounds(form);
@@ -218,7 +274,7 @@ internal static class InstallerUiProbe
             formType.GetField("allowClose", Fields).SetValue(form, true);
         }
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
-            percentages = percentages, scales = 3 }));
+            percentages = percentages, scales = 4 }));
         return 0;
         }
     }
@@ -297,6 +353,9 @@ def test_chinese_setup_renders_all_steps_and_measured_progress(
     assembly, executable = tmp_path / "setup.dll", tmp_path / "probe.exe"
     _compile(SOURCE, assembly, "library")
     _compile(harness, executable, "exe")
+    (package / "payload/UGSci.exe:Zone.Identifier").write_bytes(
+        b"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://private.example\r\n",
+    )
     result = subprocess.run(
         [str(executable), str(assembly), str(package), str(tmp_path)],
         capture_output=True,
@@ -308,12 +367,22 @@ def test_chinese_setup_renders_all_steps_and_measured_progress(
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    logs = list(tmp_path.glob("ugsci-desktop-bootstrap-*.log"))
+    assert len(logs) == 1
+    entry = logs[0].read_text(encoding="utf-8-sig")
+    assert "mode=verify" in entry and "Zone.Identifier=present" in entry
+    assert "private-command-argument" not in entry
+    assert "private.example" not in entry
     report = json.loads(result.stdout)
-    assert report == {"percentages": [2, 11, 23, 68, 87, 98, 99], "scales": 3}
+    assert report == {"percentages": [2, 11, 23, 68, 87, 98, 99], "scales": 4}
     for name in (
         "settings",
         "settings-dark",
         "installing",
+        "verify-0",
+        "verify-1",
+        "verify-2",
+        "verify-3",
         "details",
         "complete",
     ):
@@ -417,3 +486,78 @@ finally { $pin.Dispose(); $archive.Dispose() }
     assert not (tmp_path / "escape").exists()
     with zipfile.ZipFile(offline) as archive, pytest.raises(ValueError):
         module.verify_standard(exe, archive)
+
+
+def test_publisher_verification_rejects_unsigned_windows_setup(
+    tmp_path: Path,
+) -> None:
+    signer = ROOT / "scripts/pack-tauri/sign_windows_artifacts.ps1"
+    exe = tmp_path / "Test Setup.exe"
+    _compile(SOURCE, exe, "winexe")
+    digest = hashlib.sha256(exe.read_bytes()).digest()
+    for pin, expected in (
+        ("", "Windows signing required"),
+        ("invalid", "Invalid UGSCI_WINDOWS_SIGNING_THUMBPRINT"),
+        ("0" * 40, "Authenticode verification failed"),
+    ):
+        result = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(signer),
+                "-Paths",
+                str(exe),
+                "-VerifyOnly",
+            ],
+            capture_output=True,
+            env={
+                **os.environ,
+                "UGSCI_WINDOWS_SIGNING_THUMBPRINT": pin,
+                "QWENPAW_REQUIRE_PLATFORM_SIGNING": "true",
+            },
+            timeout=60,
+            check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        assert result.returncode != 0
+        assert expected.encode() in result.stderr, result.stderr
+        assert hashlib.sha256(exe.read_bytes()).digest() == digest
+
+
+def test_silent_uninstall_bootstrap_forwards_its_own_unicode_directory(
+    tmp_path: Path,
+) -> None:
+    # Compile the shipping bootstrap without the elevation manifest. Only
+    # capture its real PowerShell arguments, never uninstall the host's app.
+    directory = tmp_path / "中文 安装目录"
+    directory.mkdir()
+    setup = directory / "Setup.exe"
+    _compile(SOURCE, setup, "winexe")
+    (directory / "uninstall.ps1").write_text(
+        "param($InstallDir,$CleanupScript,$LauncherPid)\n"
+        "if (!(Test-Path -LiteralPath $CleanupScript)) { exit 5 }\n"
+        "if (!$LauncherPid) { exit 6 }\n"
+        "[IO.File]::WriteAllText((Join-Path $InstallDir 'dir.txt'), "
+        "$InstallDir)\n",
+        encoding="utf-8-sig",
+    )
+    (directory / "uninstall-cleanup.ps1").write_text(
+        "exit 0",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [str(setup), "--uninstall", "--silent"],
+        env={**os.environ, "TMP": str(tmp_path), "TEMP": str(tmp_path)},
+        timeout=45,
+        check=False,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    assert result.returncode == 0
+    forwarded = (directory / "dir.txt").read_text(encoding="utf-8")
+    assert forwarded == str(directory) + "\\"
+    entry = next(tmp_path.glob("ugsci-desktop-bootstrap-*.log"))
+    assert "mode=uninstall" in entry.read_text(encoding="utf-8-sig")

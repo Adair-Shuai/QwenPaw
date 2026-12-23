@@ -252,7 +252,12 @@ export function useMessageEditResend(options: Options) {
             agent.available_in_chat !== false,
         ))
     ) {
-      setError(t("expertChat.missingMembers", { names: retryAgent }));
+      const missingAgent = now.agents.find((agent) => agent.id === retryAgent);
+      setError(
+        t("expertChat.missingMembers", {
+          names: missingAgent ? now.displayName(missingAgent) : retryAgent,
+        }),
+      );
       return;
     }
     admitted.current = true;

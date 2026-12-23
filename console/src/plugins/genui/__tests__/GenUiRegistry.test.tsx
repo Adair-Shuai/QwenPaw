@@ -471,6 +471,7 @@ describe("GenUiTreeView — Unknown Nodes", () => {
       children: [],
     };
     const { container } = render(React.createElement(GenUiTreeView, { node }));
+    expect(container.querySelector("summary")).toHaveTextContent("暂不支持此组件");
     expect(container.textContent).toContain(
       "Unknown component: NonExistentKind",
     );
@@ -708,7 +709,7 @@ describe("GenUiTreeView — Chart Rendering", () => {
       children: [],
     };
     const { container } = render(React.createElement(GenUiTreeView, { node }));
-    expect(container.textContent).toContain("no data");
+    expect(container.textContent).toContain("暂无图表数据");
   });
 
   it("renders chart legend by default", () => {

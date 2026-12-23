@@ -967,6 +967,29 @@ describe("AppMarket", () => {
     expect(windowOpen).not.toHaveBeenCalled();
   });
 
+  it("opens local details for an uninstalled signed app without a web page", async () => {
+    hoisted.fetchUGSciPluginCatalog.mockResolvedValue({
+      plugins: [
+        makeSignedEntry({
+          id: "uideas-0.2.1",
+          plugin_id: "uideas",
+          name: "UIdeas",
+          description_i18n: {},
+          description: "UIdeas：记录灵感。记录灵感。支持导出。",
+        }),
+      ],
+    });
+    render(<AppMarket channel="ugsci" onInstalled={vi.fn()} />);
+    const details = await screen.findByText("appCenter.details");
+    expect(details.closest("button")).toBeEnabled();
+    fireEvent.click(details);
+    const dialog = await screen.findByRole("dialog", { name: "UIdeas" });
+    expect(within(dialog).getByText("记录灵感。支持导出。")).toBeVisible();
+    expect(within(dialog).getByText("1 MB")).toBeVisible();
+    expect(hoisted.installPlugin).not.toHaveBeenCalled();
+    expect(windowOpen).not.toHaveBeenCalled();
+  });
+
   it("opens details through the shared external-link guard", async () => {
     hoisted.fetchMarketPlugins.mockResolvedValue({
       plugins: [

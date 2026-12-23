@@ -32,6 +32,7 @@ export function indexMessages(history: ChatHistory) {
 }
 
 type IndexedMessages = ReturnType<typeof indexMessages>;
+const INDEX_TTL_MS = 60_000;
 
 /** UGSci merge guard: reuse text on a new query only after a fresh,
  * authorized owner catalog lists the same topic revision.
@@ -47,6 +48,25 @@ export class MessageSearchIndex {
     }
   >();
   private size = 0;
+  private eviction?: ReturnType<typeof setTimeout>;
+
+  // Only one timer per search index. Expired message bodies must not stay
+  // resident just because the user stopped searching and kept Chat open.
+  private scheduleEviction(delay: number) {
+    if (this.eviction !== undefined) return;
+    this.eviction = setTimeout(() => {
+      this.eviction = undefined;
+      const now = Date.now();
+      let next = Infinity;
+      for (const [key, entry] of this.entries) {
+        if (entry.expires <= now) {
+          this.entries.delete(key);
+          this.size -= entry.size;
+        } else next = Math.min(next, entry.expires);
+      }
+      if (next !== Infinity) this.scheduleEviction(next - now);
+    }, delay);
+  }
 
   private revision(chat: ChatSpec) {
     if (
@@ -98,14 +118,17 @@ export class MessageSearchIndex {
     }
     this.entries.set(key, {
       revision,
-      expires: Date.now() + 60_000,
+      expires: Date.now() + INDEX_TTL_MS,
       size,
       messages,
     });
     this.size += size;
+    this.scheduleEviction(INDEX_TTL_MS);
   }
 
   clear() {
+    clearTimeout(this.eviction);
+    this.eviction = undefined;
     this.entries.clear();
     this.size = 0;
   }

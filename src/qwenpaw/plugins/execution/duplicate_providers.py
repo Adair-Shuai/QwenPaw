@@ -76,6 +76,14 @@ class ProviderChoice:
             == 1
         )
 
+    def conflict(self, cause):
+        """Public facts only. Never forward module paths or requirements."""
+        return {
+            "name": self.candidates[0].name,
+            "versions": sorted({p.version for p in self.candidates})[:8],
+            "cause": cause,
+        }
+
     def refusal(self, requirement):
         versions = ", ".join(sorted({p.version for p in self.candidates}))
         active = self.observed.version if self.observed else "unconfirmed"
@@ -114,6 +122,32 @@ def _provider(path, name):
     return Provider(name, path, headers["Version"], tuple(sorted(requires)))
 
 
+def _provider_modules(provider):
+    """Read import roots backed by a bounded distribution record."""
+    files = None
+    try:
+        # Bound optional provenance work on the plugin startup path.
+        record_path = provider.path / "RECORD"
+        data = b""
+        if record_path.is_file():
+            with record_path.open("rb") as record:
+                data = record.read(2 * 1024 * 1024 + 1)
+        if len(data) <= 2 * 1024 * 1024:
+            entries = _parse_record_entries(data.decode("utf-8"))
+            files = _record_names(entries, allow_external=True)
+    except (OSError, UnicodeError):
+        pass
+    roots = set()
+    for item in files or ():
+        parts = Path(item).parts
+        if not item.endswith((".py", ".pyc", *EXTENSION_SUFFIXES)):
+            continue
+        top = parts[0] if len(parts) > 1 else parts[0].split(".")[0]
+        if top.isidentifier() and top != "__pycache__":
+            roots.add(os.path.normcase(top))
+    return files, roots
+
+
 def _observed_provider(providers):
     """Attribute loaded files by RECORD, including aliased distribution names.
 
@@ -124,27 +158,7 @@ def _observed_provider(providers):
     tops = set()
     complete = len({p.path.parent for p in providers}) == len(providers)
     for provider in providers:
-        files = None
-        try:
-            # Bound optional provenance work on the plugin startup path.
-            record_path = provider.path / "RECORD"
-            data = b""
-            if record_path.is_file():
-                with record_path.open("rb") as record:
-                    data = record.read(2 * 1024 * 1024 + 1)
-            if len(data) <= 2 * 1024 * 1024:
-                entries = _parse_record_entries(data.decode("utf-8"))
-                files = _record_names(entries, allow_external=True)
-        except (OSError, UnicodeError):
-            pass
-        roots = set()
-        for item in files or ():
-            parts = Path(item).parts
-            if not item.endswith((".py", ".pyc", *EXTENSION_SUFFIXES)):
-                continue
-            top = parts[0] if len(parts) > 1 else parts[0].split(".")[0]
-            if top.isidentifier() and top != "__pycache__":
-                roots.add(os.path.normcase(top))
+        files, roots = _provider_modules(provider)
         complete &= bool(roots)
         if not roots:
             # Hints identify diagnostic module paths, never file ownership.
@@ -212,6 +226,46 @@ class _ModifiedPayload(ValueError):
     """A recorded runtime file differs from its installed digest."""
 
 
+def _payload_records(record):
+    if not record.is_file() or record.stat().st_size > 64 * 1024:
+        return None
+    with record.open("rb") as stream:
+        encoded = stream.read(64 * 1024 + 1)
+    if len(encoded) > 64 * 1024:
+        return None
+    rows = list(csv.reader(io.StringIO(encoded.decode("utf-8")), strict=True))
+    if not rows or len(rows) > 512:
+        return None
+    return rows
+
+
+def _verify_recorded_file(root, path, digest, size, budget):
+    if (
+        not path.resolve().is_relative_to(root)
+        or not digest.startswith("sha256=")
+        or not size.isdecimal()
+    ):
+        return None
+    length = int(size)
+    if length > budget:
+        return None
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    if info.st_size != length:
+        raise _ModifiedPayload
+    with path.open("rb") as stream:
+        data = stream.read(length + 1)
+    actual = (
+        base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+        .rstrip(b"=")
+        .decode()
+    )
+    if len(data) != length or actual != digest[7:]:
+        raise _ModifiedPayload
+    return length, actual
+
+
 def _recorded_payload(provider):
     """Verify a small wheel's recorded source and data for read reuse only.
 
@@ -222,14 +276,8 @@ def _recorded_payload(provider):
     root = provider.path.parent
     record = provider.path / "RECORD"
     budget = 1024 * 1024
-    if not record.is_file() or record.stat().st_size > 64 * 1024:
-        return None
-    with record.open("rb") as stream:
-        encoded = stream.read(64 * 1024 + 1)
-    if len(encoded) > 64 * 1024:
-        return None
-    rows = list(csv.reader(io.StringIO(encoded.decode("utf-8")), strict=True))
-    if not rows or len(rows) > 512:
+    rows = _payload_records(record)
+    if rows is None:
         return None
     payload, cached_sources, seen = {}, set(), set()
     for row in rows:
@@ -251,34 +299,24 @@ def _recorded_payload(provider):
         if path.parent.name == "__pycache__" and path.suffix == ".pyc":
             cached_sources.add(Path(source_from_cache(str(path))))
             continue
-        if (
-            not path.resolve().is_relative_to(root)
-            or not digest.startswith("sha256=")
-            or not size.isdecimal()
-        ):
+        verified = _verify_recorded_file(root, path, digest, size, budget)
+        if verified is None:
             return None
-        length = int(size)
-        if length > budget:
-            return None
-        info = path.stat()
-        if not stat.S_ISREG(info.st_mode):
-            return None
-        if info.st_size != length:
-            raise _ModifiedPayload
-        with path.open("rb") as stream:
-            data = stream.read(length + 1)
-        actual = (
-            base64.urlsafe_b64encode(hashlib.sha256(data).digest())
-            .rstrip(b"=")
-            .decode()
-        )
-        if len(data) != length or actual != digest[7:]:
-            raise _ModifiedPayload
-        payload[path.relative_to(root)] = actual
+        length, actual = verified
         budget -= length
-    if not all(p.relative_to(root) in payload for p in cached_sources):
-        return None
-    if (provider.path / "METADATA").relative_to(root) not in payload:
+        # pip and uv record their own name and direct-request intent.
+        # Verify each recorded file above, but these two installation receipts
+        # need not match across environments for the same wheel.
+        if path.parent == provider.path and path.name in {
+            "INSTALLER",
+            "REQUESTED",
+        }:
+            continue
+        payload[path.relative_to(root)] = actual
+    if (
+        not all(p.relative_to(root) in payload for p in cached_sources)
+        or (provider.path / "METADATA").relative_to(root) not in payload
+    ):
         return None
     return payload
 
@@ -301,7 +339,7 @@ def compare_recorded_payloads(choice, *, include_loaded=False):
             if other is None:
                 return "unverified"
             if other != reference:
-                return "different"
+                raise _ModifiedPayload
     except _ModifiedPayload:
         return "different"
     except (OSError, ValueError, RuntimeError, csv.Error):

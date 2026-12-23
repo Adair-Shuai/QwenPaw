@@ -3,7 +3,11 @@ import React from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { AgentAvatar } from "../components/AgentAvatar";
 import * as hostSdk from "./hostSdk/fetch";
-import { saveExpertPresentation } from "../../../plugins/bundle/ugsci/ui/src/expert/expertPresentation";
+import {
+  saveExpertPresentation,
+  expertPresentation,
+  publicExpertDescription,
+} from "../../../plugins/bundle/ugsci/ui/src/expert/expertPresentation";
 import { ExpertAvatar } from "../../../plugins/bundle/ugsci/ui/src/components/avatars";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,28 +28,59 @@ describe("UGSci expert avatar artwork", () => {
     const agent = { id: "avatar-test", name: "油藏工程师", description: "" };
     const recipe = matchExpertAvatar(agent.name);
     let presentation = {
-      revision: 1, display_name: agent.name, category: null, specialty: "", summary: "",
+      revision: 1,
+      display_name: agent.name,
+      category: null,
+      specialty: "",
+      summary: "",
       avatar: { ...recipe, colors: { shell: "#125634" } },
     };
-    const read = vi.spyOn(hostSdk, "hostFetch").mockImplementation(async () => Response.json(presentation));
-    window.QwenPaw = { ...previous, host: { ...previous?.host, React, getApiUrl: (path: string) => path, getApiToken: () => "",
-      fetch: async () => Response.json(presentation) } } as typeof window.QwenPaw;
-    const pair = () => React.createElement(React.Fragment, {},
-      React.createElement(AgentAvatar, { id: agent.id, agent }),
-      React.createElement(AgentAvatar, { id: agent.id, agent }),
-      React.createElement(ExpertAvatar, { recipe: presentation.avatar, name: agent.name }),
-    );
+    const read = vi
+      .spyOn(hostSdk, "hostFetch")
+      .mockImplementation(async () => Response.json(presentation));
+    window.QwenPaw = {
+      ...previous,
+      host: {
+        ...previous?.host,
+        React,
+        getApiUrl: (path: string) => path,
+        getApiToken: () => "",
+        fetch: async () => Response.json(presentation),
+      },
+    } as typeof window.QwenPaw;
+    const pair = () =>
+      React.createElement(
+        React.Fragment,
+        {},
+        React.createElement(AgentAvatar, { id: agent.id, agent }),
+        React.createElement(AgentAvatar, { id: agent.id, agent }),
+        React.createElement(ExpertAvatar, {
+          recipe: presentation.avatar,
+          name: agent.name,
+        }),
+      );
     try {
       const view = render(pair());
-      const shells = () => [...view.container.querySelectorAll('[data-avatar-part="shell"]')].map(node => node.outerHTML);
+      const shells = () =>
+        [...view.container.querySelectorAll('[data-avatar-part="shell"]')].map(
+          (node) => node.outerHTML,
+        );
       await waitFor(() => expect(new Set(shells()).size).toBe(1));
       expect(shells()).toHaveLength(3);
       expect(shells()[0]).toContain("#125634");
       expect(read).toHaveBeenCalledTimes(1);
-      presentation = { ...presentation, revision: 2, avatar: { ...recipe, colors: { shell: "#3645af" } } };
-      await act(async () => { await saveExpertPresentation(agent.id, presentation); });
+      presentation = {
+        ...presentation,
+        revision: 2,
+        avatar: { ...recipe, colors: { shell: "#3645af" } },
+      };
+      await act(async () => {
+        await saveExpertPresentation(agent.id, presentation);
+      });
       view.rerender(pair());
-      await waitFor(() => expect(shells().every(shell => shell.includes("#3645af"))).toBe(true));
+      await waitFor(() =>
+        expect(shells().every((shell) => shell.includes("#3645af"))).toBe(true),
+      );
       expect(read).toHaveBeenCalledTimes(2);
     } finally {
       window.QwenPaw = previous;
@@ -324,4 +359,28 @@ describe("UGSci expert avatar artwork", () => {
     });
     expect(invalid).not.toMatch(/onload|https:\/\/example/);
   });
+});
+
+it("keeps legacy QA configuration private in expert summaries and details", () => {
+  const raw =
+    "Builtin Q&A helper for QwenPaw setup, local config under QWENPAW_WORKING_DIR | 名字：QA Agent · Agent ID：UGSci_QA_Agent_0.2";
+  const summary = expertPresentation({
+    agent: {
+      id: "qa",
+      name: "QA Agent",
+      description: raw,
+      workspace_dir: "",
+      enabled: true,
+    },
+    config: { id: "qa", name: "QA Agent", description: raw },
+    skills: [],
+    mcps: [],
+    loading: false,
+  }).summary;
+  expect(summary).toContain("协助配置");
+  expect(publicExpertDescription(raw)).toBe(summary);
+  expect(summary).not.toMatch(/WORKING_DIR|QA_Agent/);
+  expect(publicExpertDescription("用户自定说明 | 名字：私有信息")).toBe(
+    "用户自定说明",
+  );
 });

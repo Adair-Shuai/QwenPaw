@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { chatTitle } from "../utils/chatTitle";
 import type { IAgentScopeRuntimeWebUISession } from "@agentscope-ai/chat";
 import type { ChatStatus } from "../api/types/chat";
 import { chatApi } from "../api/modules/chat";
@@ -114,6 +115,7 @@ export function useSessionListData(
   );
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
+  const originalEditValue = useRef("");
 
   const sharedContextMenu = useContextMenu();
   const [contextMenuSessionId, setContextMenuSessionId] = useState<
@@ -243,6 +245,7 @@ export function useSessionListData(
   const handleEditStart = useCallback(
     (sessionId: string, currentName: string) => {
       setEditingSessionId(sessionId);
+      originalEditValue.current = currentName.trim();
       setEditValue(currentName);
     },
     [],
@@ -258,9 +261,12 @@ export function useSessionListData(
     const session = sessions.find((s) => s.id === editingSessionId);
     const backendId = session ? getBackendId(session) : null;
     const newName = editValue.trim();
-    if (backendId && newName) {
-      await chatApi.updateChat(backendId, { name: newName });
+    if (!backendId || !newName || newName === originalEditValue.current) {
+      setEditingSessionId(null);
+      setEditValue("");
+      return;
     }
+    await chatApi.updateChat(backendId, { name: newName });
     setEditingSessionId(null);
     setEditValue("");
     if (!sessionApi.isActiveOwner(owner)) return;
@@ -351,7 +357,7 @@ export function useSessionListData(
         key: "rename",
         label: t("chat.contextMenu.rename", "Rename"),
         onClick: () =>
-          handleEditStart(contextMenuSessionId, session?.name || "New Chat"),
+          handleEditStart(contextMenuSessionId, chatTitle(session?.name, t)),
       },
       {
         key: "pin",

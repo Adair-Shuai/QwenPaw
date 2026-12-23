@@ -51,6 +51,7 @@ function ChannelsPage() {
     orderedKeys,
     channelSchemas,
     schemasLoading,
+    schemasError,
     isBuiltin,
     loading,
     error,
@@ -171,6 +172,13 @@ function ChannelsPage() {
     },
     [agentId, ready, fetchChannels],
   );
+
+  // Refresh availability without replacing the credentials being edited.
+  const refreshRuntime = useCallback(async () => {
+    const schemas = await fetchChannels(true);
+    const current = activeKey ? schemas?.[activeKey] : undefined;
+    return current?.availability ? current : null;
+  }, [activeKey, fetchChannels]);
 
   const handleDrawerClose = () => {
     setDrawerOpen(false);
@@ -413,6 +421,19 @@ function ChannelsPage() {
           </div>
         ) : (
           <>
+            {schemasError && !drawerOpen && (
+              <div className={styles.schemaWarning} role="alert">
+                <TriangleAlert size={16} aria-hidden="true" />
+                <span>{t("channels.runtime.catalogFailed")}</span>
+                <Button
+                  size="small"
+                  disabled={schemasLoading}
+                  onClick={() => void fetchChannels(true)}
+                >
+                  {t("channels.runtime.checkAgain")}
+                </Button>
+              </div>
+            )}
             {/* Enabled Channels Section */}
             <div className={styles.panelSection}>
               <div className={styles.panelTitle}>
@@ -430,6 +451,15 @@ function ChannelsPage() {
                       <ChannelCard
                         channelKey={key}
                         config={config}
+                        availability={
+                          key !== "console" && schemasError
+                            ? "unknown"
+                            : key !== "console" &&
+                              schemasLoading &&
+                              !channelSchemas[key]
+                            ? "checking"
+                            : channelSchemas[key]?.availability
+                        }
                         iconUrl={channelSchemas[key]?.icon}
                         onClick={() => handleCardClick(key)}
                       />
@@ -490,13 +520,16 @@ function ChannelsPage() {
         initialValues={activeValues}
         isBuiltin={activeKey ? isBuiltin(activeKey) : true}
         channelSchema={activeKey ? channelSchemas[activeKey] : undefined}
-        channelSchemaLoading={
-          schemasLoading || (!!activeKey && !channelSchemas[activeKey])
+        channelSchemaLoading={schemasLoading}
+        channelSchemaError={
+          !!activeKey &&
+          activeKey !== "console" &&
+          (schemasError || (!schemasLoading && !channelSchemas[activeKey]))
         }
         onClose={handleDrawerClose}
         onSubmit={handleSubmit}
         onSubmitSnapshot={handleSubmitSnapshot}
-        onRuntimeChange={fetchChannels}
+        onRuntimeChange={refreshRuntime}
       />
       <AccessControlDrawer
         open={aclDrawerOpen && aclDrawerAgentId !== null}

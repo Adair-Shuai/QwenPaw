@@ -7,6 +7,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { chatApi } from "../../../api/modules/chat";
+import { ExpertMessagePreview, ExpertPreviewCache } from "./ExpertMessagePreview";
 import type { AgentSummary } from "../../../api/types";
 import ExpertChatNavigation, {
   type ExpertChatEntry,
@@ -235,4 +237,47 @@ describe("ExpertChatNavigation", () => {
     });
     expect(dialog.getByRole("checkbox", { name: /Peer/ })).toBeInTheDocument();
   });
+});
+
+it("releases queued preview rows and cancels offscreen reads until visible again", async () => {
+  let observe!: (entries: { isIntersecting: boolean }[]) => void;
+  const disconnect = vi.fn();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: typeof observe) { observe = callback; }
+    observe() {}
+    disconnect = disconnect;
+  });
+  const cache = new ExpertPreviewCache({});
+  type Page = Awaited<ReturnType<typeof chatApi.getChatMessages>>;
+  const page = (content: string) => ({
+    messages: [{ role: "assistant", content }],
+  } as Page);
+  let release!: (value: Page) => void;
+  const read = vi.spyOn(chatApi, "getChatMessages")
+    .mockImplementationOnce(() => new Promise<Page>((resolve) => { release = resolve; }))
+    .mockResolvedValueOnce(page("Fresh preview"));
+  const view = render(<ExpertMessagePreview cache={cache} entry={sessions[0]} />);
+  try {
+    expect(read).not.toHaveBeenCalled();
+    observe([{ isIntersecting: true }]);
+    const signal = read.mock.calls[0][1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    const second = new AbortController();
+    const waiting = cache.read(sessions[1], "second", second.signal);
+    second.abort();
+    await expect(waiting).resolves.toBe("");
+    expect(read).toHaveBeenCalledTimes(1);
+    observe([{ isIntersecting: false }]);
+    expect(signal?.aborted).toBe(true);
+    observe([{ isIntersecting: true }]);
+    release(page("Stale preview"));
+    expect(await screen.findByText("Fresh preview")).toBeVisible();
+    expect(screen.queryByText("Stale preview")).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(disconnect).toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    read.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

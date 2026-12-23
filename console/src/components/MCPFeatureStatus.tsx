@@ -1,28 +1,32 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "antd";
+import { Alert, Button, Space } from "antd";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { request } from "@/api/request";
 import { useAppMessage } from "@/hooks/useAppMessage";
-import { subscribeToPluginChanges } from "@/utils/pluginChangeEvents";
+import { subscribeToMCPPluginChanges } from "@/utils/pluginChangeEvents";
 
 const OFFICIAL_PLUGINS = "/market?tab=plugins&view=official";
+
+export type MCPReadiness = "checking" | "ready" | "blocked" | "unknown";
 
 /** Read-only recovery UI. Only the official page can initiate an online install. */
 export function MCPFeatureStatus({
   agentId,
   active = true,
   refreshKey,
+  onReadinessChange,
 }: {
   agentId: string;
   active?: boolean;
   refreshKey?: unknown;
+  onReadinessChange?: (state: MCPReadiness) => void;
 }) {
   const { t } = useTranslation();
   const { modal } = useAppMessage();
   const navigate = useNavigate();
   const [revision, setRevision] = useState(0);
-  const [blocked, setBlocked] = useState(false);
+  const [state, setState] = useState<MCPReadiness>("checking");
   const lastFailure = useRef("");
   const title = t("mcpFeature.required");
   const description = t("mcpFeature.unavailable");
@@ -30,17 +34,18 @@ export function MCPFeatureStatus({
   const cancelText = t("mcpFeature.later");
 
   useEffect(
-    () => subscribeToPluginChanges(() => setRevision((n) => n + 1)),
+    () => subscribeToMCPPluginChanges(() => setRevision((n) => n + 1)),
     [],
   );
   useEffect(() => {
-    if (!active) {
-      setBlocked(false);
-      return;
-    }
+    if (!active) return;
+    const update = (next: MCPReadiness) => {
+      setState(next);
+      onReadinessChange?.(next);
+    };
     const controller = new AbortController();
     let dialog: { destroy: () => void } | undefined;
-    setBlocked(false);
+    update("checking");
     request<{ available: boolean; status: string; diagnostics: string[] }>(
       "/mcp-plugin",
       {
@@ -50,7 +55,11 @@ export function MCPFeatureStatus({
     )
       .then((state) => {
         if (controller.signal.aborted) return;
-        setBlocked(!state.available);
+        if (typeof state?.available !== "boolean") {
+          update("unknown");
+          return;
+        }
+        update(state.available ? "ready" : "blocked");
         if (state.available) {
           lastFailure.current = "";
           return;
@@ -67,7 +76,8 @@ export function MCPFeatureStatus({
         });
       })
       .catch(() => {
-        // A failed status request is not evidence that a plugin needs reinstalling.
+        // A failed request does not prove that a plugin needs reinstalling.
+        if (!controller.signal.aborted) update("unknown");
       });
     return () => {
       controller.abort();
@@ -78,6 +88,7 @@ export function MCPFeatureStatus({
     agentId,
     revision,
     refreshKey,
+    onReadinessChange,
     modal,
     navigate,
     title,
@@ -86,7 +97,24 @@ export function MCPFeatureStatus({
     cancelText,
   ]);
 
-  return blocked ? (
-    <Alert showIcon type="warning" message={description} />
-  ) : null;
+  if (!active || (state !== "blocked" && state !== "unknown")) return null;
+  return (
+    <Alert
+      showIcon
+      type="warning"
+      message={state === "blocked" ? description : t("mcpFeature.checkFailed")}
+      action={
+        <Space wrap>
+          {state === "blocked" && (
+            <Button size="small" onClick={() => navigate(OFFICIAL_PLUGINS)}>
+              {t("mcpFeature.manage")}
+            </Button>
+          )}
+          <Button size="small" onClick={() => setRevision((n) => n + 1)}>
+            {t("mcpFeature.recheck")}
+          </Button>
+        </Space>
+      }
+    />
+  );
 }

@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   download: vi.fn(),
+  base: "/api",
   token: "token-a",
 }));
 vi.mock("../request", () => ({ request: mocks.request }));
 vi.mock("../config", () => ({
-  getApiUrl: (path: string) => `/api${path}`,
+  getApiUrl: (path: string) => mocks.base + path,
   getApiToken: () => mocks.token,
 }));
 vi.mock("../../pages/Chat/sessionApi", () => ({
@@ -34,11 +35,46 @@ const scope: SessionFilesScope = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.base = "/api";
   mocks.token = "token-a";
   mocks.request.mockResolvedValue({ turns: [] });
 });
 
 describe("turnFilesApi", () => {
+  it("isolates cached file lists by backend and project and releases idle entries", async () => {
+    vi.useFakeTimers();
+    try {
+      const first = {
+        ...scope,
+        chatId: undefined,
+        sessionId: "route-project",
+        projectDirOverride: "/one",
+      };
+      const second = { ...first, projectDirOverride: "/two" };
+      await turnFilesApi.list(first);
+      await turnFilesApi.list(first);
+      expect(mocks.request).toHaveBeenCalledTimes(1);
+      await turnFilesApi.list(second);
+      expect(mocks.request).toHaveBeenCalledTimes(2);
+      mocks.base = "/other";
+      await turnFilesApi.list(second);
+      expect(mocks.request).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(500);
+      await turnFilesApi.list(second, { refresh: true });
+      vi.advanceTimersByTime(501);
+      await turnFilesApi.list(second);
+      expect(mocks.request).toHaveBeenCalledTimes(4);
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(500);
+      expect(vi.getTimerCount()).toBe(0);
+      await turnFilesApi.list(second);
+      expect(mocks.request).toHaveBeenCalledTimes(5);
+      vi.advanceTimersByTime(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("normalizes legacy scan limits on list and get without altering archived evidence", async () => {
     const turn: TurnFileManifest = {
       id: "legacy-capture",

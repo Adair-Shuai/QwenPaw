@@ -173,7 +173,8 @@ interface ChannelDrawerProps {
   isBuiltin: boolean;
   channelSchema?: ChannelSchema;
   channelSchemaLoading?: boolean;
-  onRuntimeChange?: () => void | Promise<void>;
+  channelSchemaError?: boolean;
+  onRuntimeChange?: () => void | Promise<ChannelSchema | null | void>;
   onClose: () => void;
   onSubmit: (
     values: Record<string, unknown>,
@@ -190,6 +191,7 @@ export function ChannelDrawer({
   isBuiltin,
   channelSchema,
   channelSchemaLoading,
+  channelSchemaError,
   onClose,
   onSubmit,
   onSubmitSnapshot,
@@ -197,8 +199,12 @@ export function ChannelDrawer({
 }: ChannelDrawerProps) {
   const { t, i18n } = useTranslation();
   const searchRequest = useSettingsSearchSurface("channels", open);
-  const [repairing, setRepairing] = useState(false);
-  const [updating, setUpdating] = useState(false);
+  const runtimeBusy = useRef(false);
+  const [operation, setOperation] = useState<"repair" | "update" | "check">();
+  const [repairError, setRepairError] = useState<string>();
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [updateError, setUpdateError] = useState<string>();
+  const pendingUpdate = useRef<{ pluginId: string; version: string }>();
   const [expandedSections, setExpandedSections] = useState<string[]>([]);
   useEffect(() => {
     if (open)
@@ -228,6 +234,12 @@ export function ChannelDrawer({
   const pendingValidation = useRef<Promise<boolean>>();
   const invalidateScope = useCallback(() => {
     scopeGeneration.current += 1;
+    runtimeBusy.current = false;
+    pendingUpdate.current = undefined;
+    setUpdateError(undefined);
+    setOperation(undefined);
+    setRepairError(undefined);
+    setCheckFailed(false);
     formRevision.current += 1;
     authorization.current?.custody.cancel();
     authorization.current = undefined;
@@ -248,13 +260,19 @@ export function ChannelDrawer({
     ? `${currentAgent.workspace_dir}/media`
     : "~/.qwenpaw/media";
   const currentLang = i18n.language?.startsWith("zh") ? "zh" : "en";
+  const statusUnknown = checkFailed || channelSchemaError;
   const qrcodeAuthProps = {
     available:
       !channelSchemaLoading &&
+      !statusUnknown &&
+      channelSchema?.availability !== "missing_code" &&
+      channelSchema?.availability !== "disabled" &&
       (channelSchema?.qrcode_available ??
         !["running", "stopping"].includes(channelSchema?.availability ?? "")),
     unavailableText:
-      !channelSchemaLoading && channelSchema?.availability === "missing_code"
+      !statusUnknown &&
+      !channelSchemaLoading &&
+      channelSchema?.availability === "missing_code"
         ? t("channels.qrcodeInstallRequired")
         : undefined,
   };
@@ -264,8 +282,13 @@ export function ChannelDrawer({
     () =>
       resumePendingPluginInstalls(
         t,
-        () => onRuntimeChange?.(),
-        (error) => message.error(error.message),
+        async () => {
+          await onRuntimeChange?.();
+        },
+        (error) =>
+          message.error(
+            pluginErrorMessage(error, t("pluginManager.installFailed"), t),
+          ),
       ),
     [agentId, message, onRuntimeChange, t],
   );
@@ -281,6 +304,8 @@ export function ChannelDrawer({
   const feishuDomain = (Form.useWatch("domain", form) as string) || "feishu";
   const showToolCalls = Form.useWatch("show_tool_calls", form) ?? true;
   const showToolResults = Form.useWatch("show_tool_results", form) ?? true;
+  const channelEnabled =
+    Form.useWatch("enabled", form) ?? initialValues?.enabled;
   const streamingEnabled = Form.useWatch("streaming_enabled", form) ?? false;
   const onebotMediaBase64 = Form.useWatch("media_base64", form) ?? false;
   const onebotWsHost = (Form.useWatch("ws_host", form) as string) ?? "";
@@ -659,7 +684,7 @@ export function ChannelDrawer({
                         label={t("channels.fieldRobotCode")}
                         tooltip={t("channels.robotCodeHelp")}
                       >
-                        <Input placeholder="robot code (default client_id)" />
+                        <Input placeholder={t("channels.hints.robotCode")} />
                       </Form.Item>
                       <Form.Item
                         name="endpoint"
@@ -761,16 +786,16 @@ export function ChannelDrawer({
               label={t("channels.fieldAppSecret")}
               rules={[{ required: true }]}
             >
-              <Input.Password placeholder="App Secret" />
+              <Input.Password placeholder={t("channels.fieldAppSecret")} />
             </Form.Item>
             <Form.Item name="encrypt_key" label={t("channels.fieldEncryptKey")}>
-              <Input placeholder="Optional, for event encryption" />
+              <Input placeholder={t("channels.hints.encryptKey")} />
             </Form.Item>
             <Form.Item
               name="verification_token"
               label={t("channels.fieldVerificationToken")}
             >
-              <Input placeholder="Optional" />
+              <Input placeholder={t("channels.hints.optional")} />
             </Form.Item>
             <Form.Item name="media_dir" label={t("channels.wechatMediaDir")}>
               <Input placeholder={defaultMediaDir} />
@@ -865,7 +890,7 @@ export function ChannelDrawer({
               label={t("channels.wechatBotToken")}
               rules={[{ required: true }]}
             >
-              <Input.Password placeholder="Telegram bot token from BotFather" />
+              <Input.Password placeholder={t("channels.hints.telegramToken")} />
             </Form.Item>
             <Form.Item name="base_url" label={t("channels.fieldAPIBaseURL")}>
               <Input placeholder="https://tg-api.yourdomain.com" />
@@ -979,10 +1004,10 @@ export function ChannelDrawer({
               </Select>
             </Form.Item>
             <Form.Item name="username" label={t("channels.fieldMQTTUsername")}>
-              <Input placeholder="Leave blank to disable / not use" />
+              <Input placeholder={t("channels.hints.unused")} />
             </Form.Item>
             <Form.Item name="password" label={t("channels.fieldMQTTPassword")}>
-              <Input.Password placeholder="Leave blank to disable / not use" />
+              <Input.Password placeholder={t("channels.hints.unused")} />
             </Form.Item>
             <Form.Item
               name="subscribe_topic"
@@ -1009,16 +1034,16 @@ export function ChannelDrawer({
               name="tls_ca_certs"
               label={t("channels.fieldTLSCACerts")}
             >
-              <Input placeholder="Path to CA certificates file" />
+              <Input placeholder={t("channels.hints.caFile")} />
             </Form.Item>
             <Form.Item
               name="tls_certfile"
               label={t("channels.fieldTLSCertfile")}
             >
-              <Input placeholder="Path to client certificate file" />
+              <Input placeholder={t("channels.hints.clientCert")} />
             </Form.Item>
             <Form.Item name="tls_keyfile" label={t("channels.fieldTLSKeyfile")}>
-              <Input placeholder="Path to client private key file" />
+              <Input placeholder={t("channels.hints.privateKey")} />
             </Form.Item>
           </>
         );
@@ -1038,7 +1063,9 @@ export function ChannelDrawer({
               label={t("channels.wechatBotToken")}
               rules={[{ required: true }]}
             >
-              <Input.Password placeholder="Mattermost bot token" />
+              <Input.Password
+                placeholder={t("channels.hints.mattermostToken")}
+              />
             </Form.Item>
             <Form.Item name="media_dir" label={t("channels.wechatMediaDir")}>
               <Input placeholder={defaultMediaDir} />
@@ -1318,7 +1345,7 @@ export function ChannelDrawer({
                 },
               ]}
             >
-              <Input placeholder="Bot ID from WeCom backend" />
+              <Input placeholder={t("channels.hints.wecomId")} />
             </Form.Item>
             <Form.Item
               name="secret"
@@ -1332,7 +1359,7 @@ export function ChannelDrawer({
                 },
               ]}
             >
-              <Input.Password placeholder="Secret from WeCom backend" />
+              <Input.Password placeholder={t("channels.hints.wecomSecret")} />
             </Form.Item>
             <Form.Item name="media_dir" label={t("channels.wechatMediaDir")}>
               <Input placeholder={defaultMediaDir} />
@@ -1378,7 +1405,7 @@ export function ChannelDrawer({
                 },
               ]}
             >
-              <Input placeholder="Access Key from Huawei Developer Platform" />
+              <Input placeholder={t("channels.hints.huaweiAccess")} />
             </Form.Item>
             <Form.Item
               name="sk"
@@ -1392,7 +1419,7 @@ export function ChannelDrawer({
                 },
               ]}
             >
-              <Input.Password placeholder="Secret Key from Huawei Developer Platform" />
+              <Input.Password placeholder={t("channels.hints.huaweiSecret")} />
             </Form.Item>
             <Form.Item
               name="agent_id"
@@ -1406,7 +1433,7 @@ export function ChannelDrawer({
                 },
               ]}
             >
-              <Input placeholder="Agent ID from XiaoYi platform" />
+              <Input placeholder={t("channels.hints.xiaoyiAgent")} />
             </Form.Item>
           </>
         );
@@ -1553,7 +1580,7 @@ export function ChannelDrawer({
                 },
               ]}
             >
-              <Input placeholder="App ID from Yuanbao platform" />
+              <Input placeholder={t("channels.hints.yuanbaoId")} />
             </Form.Item>
             <Form.Item
               name="app_secret"
@@ -1567,7 +1594,7 @@ export function ChannelDrawer({
                 },
               ]}
             >
-              <Input.Password placeholder="App Secret from Yuanbao platform" />
+              <Input.Password placeholder={t("channels.hints.yuanbaoSecret")} />
             </Form.Item>
             <Form.Item
               name="api_domain"
@@ -1636,7 +1663,7 @@ export function ChannelDrawer({
                   : []
               }
             >
-              <Input.Password placeholder="Access token for authentication" />
+              <Input.Password placeholder={t("channels.hints.accessToken")} />
             </Form.Item>
             <Form.Item
               name="media_dir"
@@ -2162,6 +2189,120 @@ export function ChannelDrawer({
     validateAndSchedule();
   };
 
+  const repair = channelSchema?.repair;
+  const update = channelSchema?.update;
+  const retryKeys = {
+    install: "retryInstall",
+    enable: "retryEnable",
+    repair: "retryRepair",
+  };
+  const repairLabel = repair
+    ? t(
+        "channels.runtime." +
+          (repairError ? retryKeys[repair.action] : repair.action),
+      )
+    : undefined;
+  const checkMessage = channelSchemaError
+    ? t("channels.runtime.catalogFailed")
+    : checkFailed
+    ? t("channels.runtime.checkFailed")
+    : updateError;
+  const updateAction = checkMessage ? "check" : "update";
+  const updateLabel = t(
+    checkMessage ? "channels.runtime.checkAgain" : "channels.update.action",
+  );
+  const runtimeAction = async (kind: "repair" | "update" | "check") => {
+    if (!open || !activeKey || runtimeBusy.current) return;
+    const generation = scopeGeneration.current;
+    const current = () => generation === scopeGeneration.current;
+    const pluginId = channelSchema?.plugin_id || activeKey;
+    if (kind === "update" && update?.source !== "bundled:" + pluginId) {
+      setUpdateError(t("channels.update.mismatch"));
+      return;
+    }
+    runtimeBusy.current = true;
+    setOperation(kind);
+    try {
+      if (kind !== "check") {
+        const result = await runPluginInstall(
+          () =>
+            kind === "update"
+              ? channelApi.updateChannelPlugin(update!, pluginId)
+              : channelApi.repairChannel(repair!),
+          t,
+        );
+        if (!current() || result === null) return;
+        if (kind === "update" && update)
+          pendingUpdate.current = { pluginId, version: update.version };
+      }
+      try {
+        const refreshed = await onRuntimeChange?.();
+        if (!current()) return;
+        setUpdateError(undefined);
+        setRepairError(undefined);
+        if (
+          refreshed === null ||
+          (refreshed && pendingUpdate.current && !refreshed.installed_version)
+        ) {
+          setCheckFailed(true);
+          return;
+        }
+        setCheckFailed(false);
+        if (refreshed && pendingUpdate.current) {
+          const { pluginId: owner, version: target } = pendingUpdate.current;
+          if (
+            refreshed.plugin_id !== owner ||
+            refreshed.installed_version !== target
+          ) {
+            setUpdateError(
+              t("channels.update.unconfirmed", { version: target }),
+            );
+          } else {
+            pendingUpdate.current = undefined;
+            message.success(
+              t("channels.update.installed", { version: target }),
+            );
+          }
+        }
+        if (
+          kind === "repair" &&
+          refreshed &&
+          refreshed.repair?.action === repair?.action &&
+          refreshed.availability === channelSchema?.availability &&
+          !refreshed.diagnostic
+        )
+          setRepairError(t("channels.runtime.unchanged"));
+      } catch {
+        if (current()) setCheckFailed(true);
+      }
+    } catch (error) {
+      if (!current()) return;
+      const detail = pluginErrorMessage(
+        error,
+        t("pluginManager.installFailed"),
+        t,
+      );
+      if (kind === "update") {
+        if (
+          error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === "channel_update_stale"
+        ) {
+          setUpdateError(t("channels.update.stale"));
+        } else {
+          setUpdateError(detail);
+          message.error(detail);
+        }
+      } else setRepairError(detail);
+    } finally {
+      if (current()) {
+        runtimeBusy.current = false;
+        setOperation(undefined);
+      }
+    }
+  };
+
   return (
     <Drawer
       width={640}
@@ -2183,87 +2324,59 @@ export function ChannelDrawer({
       footer={null}
       key={activeKey} // Force remount when switching channels
     >
-      {channelSchema?.update && (
+      {(checkMessage || update) && (
         <Alert
-          type="info"
+          type={checkMessage ? "warning" : "info"}
           showIcon
-          message={t("channels.update.available", {
-            version: channelSchema.update.version,
-          })}
+          message={
+            checkMessage ||
+            t("channels.update.available", { version: update?.version })
+          }
           action={
             <Button
-              loading={updating}
-              disabled={repairing}
-              onClick={async () => {
-                setUpdating(true);
-                try {
-                  const result = await runPluginInstall(
-                    () => channelApi.updateChannelPlugin(channelSchema.update!),
-                    t,
-                  );
-                  if (result === null) return;
-                  await onRuntimeChange?.();
-                } catch (error) {
-                  message.error(
-                    error instanceof Error ? error.message : String(error),
-                  );
-                } finally {
-                  setUpdating(false);
-                }
-              }}
+              key={statusUnknown ? "check" : "action"}
+              aria-label={updateLabel}
+              aria-busy={!!operation}
+              loading={operation === updateAction}
+              disabled={!!operation || channelSchemaLoading}
+              onClick={() => void runtimeAction(updateAction)}
             >
-              {t("channels.update.action")}
+              {updateLabel}
             </Button>
           }
         />
       )}
-      {channelSchema?.availability && (
+      {!statusUnknown && channelSchema?.availability && (
         <Alert
-          type="info"
+          type={
+            repairError || channelSchema.availability === "failed"
+              ? "error"
+              : "info"
+          }
           showIcon
           message={t(
             `channels.runtime.${channelSchema.availability}`,
             channelSchema.availability.replace(/_/g, " "),
           )}
           description={
-            channelSchema.diagnostic &&
-            pluginErrorMessage(
-              channelSchema.diagnostic,
-              t("pluginManager.installFailed"),
-              t,
-            )
+            repairError ||
+            (channelSchema.diagnostic &&
+              pluginErrorMessage(
+                channelSchema.diagnostic,
+                t("pluginManager.installFailed"),
+                t,
+              ))
           }
           action={
-            channelSchema.repair && (
+            repair && (
               <Button
-                loading={repairing}
-                disabled={updating}
-                onClick={async () => {
-                  setRepairing(true);
-                  try {
-                    const result = await runPluginInstall(
-                      () => channelApi.repairChannel(channelSchema.repair!),
-                      t,
-                    );
-                    if (result === null) return;
-                    await onRuntimeChange?.();
-                  } catch (error) {
-                    message.error(
-                      pluginErrorMessage(
-                        error,
-                        t("pluginManager.installFailed"),
-                        t,
-                      ),
-                    );
-                  } finally {
-                    setRepairing(false);
-                  }
-                }}
+                aria-label={repairLabel}
+                aria-busy={operation === "repair"}
+                loading={operation === "repair"}
+                disabled={!!operation || channelSchemaLoading}
+                onClick={() => void runtimeAction("repair")}
               >
-                {t(
-                  `channels.runtime.${channelSchema.repair.action}`,
-                  channelSchema.repair.action,
-                )}
+                {repairLabel}
               </Button>
             )
           }
@@ -2291,10 +2404,18 @@ export function ChannelDrawer({
             className={styles.channelEnabled}
             hidden={activeKey === "console"}
             name="enabled"
-            label={t("common.enabled")}
+            label={t("channels.runtime.enableChannel")}
             valuePropName="checked"
           >
-            <Switch disabled={activeKey === "console"} />
+            <Switch
+              disabled={
+                activeKey === "console" ||
+                (!channelEnabled &&
+                  (statusUnknown ||
+                    channelSchema?.availability === "missing_code" ||
+                    channelSchema?.availability === "disabled"))
+              }
+            />
           </Form.Item>
 
           {renderKnownChannelFields(channelSchema?.form_kind ?? activeKey) ??

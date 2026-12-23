@@ -1,3 +1,8 @@
+import {
+  calculationNote,
+  calculationValue,
+  calculationUnit,
+} from "./calculationLabels";
 import { getHost } from "../core/runtime";
 
 export function Timeline({
@@ -55,7 +60,7 @@ export function Timeline({
               fontSize: 13,
             },
           },
-          step.title,
+          calculationNote(String(step.title || "计算步骤")),
         ),
         step.unicode || step.expression
           ? React.createElement(
@@ -82,9 +87,9 @@ export function Timeline({
                   marginTop: 3,
                 },
               },
-              `${step.display_value ?? step.value} ${
-                step.display_unit || step.unit || ""
-              }`,
+              `${calculationValue(
+                step.display_value ?? step.value,
+              )} ${calculationUnit(step.display_unit || step.unit || "")}`,
             )
           : null,
         step.description
@@ -98,7 +103,7 @@ export function Timeline({
                   lineHeight: 1.55,
                 },
               },
-              step.description,
+              calculationNote(String(step.description)),
             )
           : null,
         step.kind === "assert"

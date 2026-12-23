@@ -16,6 +16,36 @@ describe("shared plugin dependency errors", () => {
     );
   });
 
+  it("extracts safe legacy conflicts and keeps paths out of dependency hints", () => {
+    const explain = ((key: string, values: unknown) =>
+      JSON.stringify({ key, values })) as TFunction;
+    const code = "DEPENDENCY_ENVIRONMENT_AMBIGUOUS";
+    const result = pluginErrorMessage(
+      code +
+        ": requests-toolbelt. Candidate versions: 1.0.0. Loaded provider: unconfirmed. Recorded package files differ.\n/private/path",
+      "",
+      explain,
+    );
+    expect(JSON.parse(result)).toEqual({
+      key: "pluginManager.dependencyErrors.files",
+      values: { name: "requests-toolbelt", versions: "1.0.0" },
+    });
+    expect(
+      pluginErrorMessage(
+        {
+          code,
+          dependencyConflict: {
+            name: "lark-oapi",
+            versions: ["/private/path"],
+            cause: "requirements",
+          },
+        },
+        "",
+        t,
+      ),
+    ).toBe("pluginManager.dependencyErrors.ambiguous");
+  });
+
   it("preserves actionable server instructions and other errors", () => {
     expect(
       pluginErrorMessage(

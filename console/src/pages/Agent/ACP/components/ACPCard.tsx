@@ -5,7 +5,10 @@ import type { ACPAgentConfig } from "../../../../api/types";
 import { SquareTerminal } from "lucide-react";
 import styles from "../index.module.less";
 
+import type { MCPReadiness } from "@/components/MCPFeatureStatus";
+
 interface ACPCardProps {
+  readiness: MCPReadiness;
   surfaceId?: string;
   agentKey: string;
   config: ACPAgentConfig;
@@ -16,6 +19,7 @@ interface ACPCardProps {
 
 export const ACPCard = React.memo(function ACPCard({
   agentKey,
+  readiness,
   surfaceId,
   config,
   isBuiltin,
@@ -23,17 +27,21 @@ export const ACPCard = React.memo(function ACPCard({
   onToggle,
 }: ACPCardProps) {
   const { t } = useTranslation();
+  const ready = readiness === "ready";
   return (
     <ServiceCard
       surfaceId={surfaceId}
       icon={<SquareTerminal size={21} />}
       name={agentKey}
-      enabled={config.enabled}
+      enabled={ready && config.enabled}
+      toggleDisabled={!ready}
       onConfigure={onClick}
       onToggle={onToggle}
       actions={
-        <span className={styles.state} data-enabled={config.enabled}>
-          {t(config.enabled ? "common.enabled" : "common.disabled")}
+        <span className={styles.state} data-enabled={ready && config.enabled}>
+          {ready
+            ? t(config.enabled ? "common.enabled" : "common.disabled")
+            : t("mcpFeature." + readiness)}
         </span>
       }
       description={`${t("acp.command")}: ${

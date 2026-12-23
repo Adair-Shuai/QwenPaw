@@ -81,14 +81,13 @@ function endpoint(
 
 // A history page can mount dozens of response cards at once. Share their list
 // request without sharing identity, credentials, or errors across sessions.
-const listCache = new Map<
-  string,
-  {
-    at: number;
-    value?: TurnFilesResponse;
-    pending?: Promise<TurnFilesResponse>;
-  }
->();
+interface ListEntry {
+  at: number;
+  value?: TurnFilesResponse;
+  pending?: Promise<TurnFilesResponse>;
+  eviction?: ReturnType<typeof setTimeout>;
+}
+const listCache = new Map<string, ListEntry>();
 const CACHE_TTL = 1000;
 const MAX_CACHE_SCOPES = 32;
 
@@ -113,16 +112,17 @@ export const turnFilesApi = {
         : {}),
       ...(options.limit !== undefined ? { limit: String(options.limit) } : {}),
     });
-    const key = JSON.stringify([path, getApiToken()]);
+    const key = JSON.stringify([
+      getApiUrl(path),
+      getApiToken(),
+      scope.chatId ? null : scope.projectDirOverride,
+    ]);
     const cached = listCache.get(key);
     if (cached?.pending && !options.refresh) return cached.pending;
     if (!options.refresh && cached?.value && Date.now() - cached.at < CACHE_TTL)
       return Promise.resolve(cached.value);
-    const entry: {
-      at: number;
-      value?: TurnFilesResponse;
-      pending?: Promise<TurnFilesResponse>;
-    } = { at: 0 };
+    clearTimeout(cached?.eviction);
+    const entry: ListEntry = { at: 0 };
     entry.pending = request<TurnFilesResponse>(path, {
       headers: buildWorkspaceScopeHeaders(scope),
     })
@@ -137,10 +137,22 @@ export const turnFilesApi = {
       })
       .finally(() => {
         entry.pending = undefined;
+        if (listCache.get(key) !== entry) return;
+        if (!entry.value) {
+          listCache.delete(key);
+          return;
+        }
+        entry.eviction = setTimeout(() => {
+          if (listCache.get(key) === entry) listCache.delete(key);
+        }, CACHE_TTL);
       });
+    listCache.delete(key);
     listCache.set(key, entry);
-    if (listCache.size > MAX_CACHE_SCOPES)
-      listCache.delete(listCache.keys().next().value!);
+    if (listCache.size > MAX_CACHE_SCOPES) {
+      const oldest = listCache.keys().next().value!;
+      clearTimeout(listCache.get(oldest)?.eviction);
+      listCache.delete(oldest);
+    }
     return entry.pending;
   },
   get(scope: SessionFilesScope, turnId: string): Promise<TurnFileManifest> {

@@ -5,6 +5,7 @@ import type { AgentSummary } from "../../../api/types/agents";
 import { AgentStatusIndicator } from "../../../components/AgentStatusIndicator";
 import { AgentAvatar } from "../../../components/AgentAvatar";
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
+import { getAgentDescription } from "../../../utils/agentDescription";
 import type { AgentMentionMode } from "./agentMentionModes";
 
 interface AgentMentionPopupProps {
@@ -49,9 +50,9 @@ const AgentMentionPopup: React.FC<AgentMentionPopupProps> = ({
         bottom: "100%",
         left: 0,
         zIndex: 10000,
-        minWidth: 320,
-        maxWidth: 440,
-        maxHeight: 320,
+        boxSizing: "border-box",
+        width: "min(440px, 100%)",
+        maxHeight: "min(320px, var(--mention-space, 320px))",
         marginBottom: 4,
         overflowY: "auto",
         padding: 4,
@@ -66,6 +67,7 @@ const AgentMentionPopup: React.FC<AgentMentionPopupProps> = ({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          flexWrap: "wrap",
           gap: 10,
           padding: "6px 8px 9px",
           marginBottom: 3,
@@ -75,23 +77,20 @@ const AgentMentionPopup: React.FC<AgentMentionPopupProps> = ({
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 12, fontWeight: 500 }}>
             {selectedCount > 0
-              ? t("chat.mention.selectedCount", "已选择 {{count}} 位 Agent", {
+              ? t("chat.mention.selectedCount", "已选择 {{count}} 位专家", {
                   count: selectedCount,
                 })
-              : t("chat.mention.selectAgent", "选择要指派的 Agent")}
+              : t("chat.mention.selectAgent", "选择要指派的专家")}
           </div>
           <div style={{ marginTop: 2, fontSize: 10, color: "#999" }}>
             {collaborationLocked
               ? t(
                   "chat.mention.multiAgentHint",
-                  "继续添加将由当前 Agent 统一协调",
+                  "继续添加将由当前智能体统一协调",
                 )
               : mode === "delegate"
-              ? t("chat.mention.delegateHint", "目标 Agent 独立处理")
-              : t(
-                  "chat.mention.collaborateHint",
-                  "当前 Agent 与目标 Agent 协作",
-                )}
+              ? t("chat.mention.delegateHint", "目标专家独立处理")
+              : t("chat.mention.collaborateHint", "当前智能体与目标专家协作")}
           </div>
         </div>
         <div
@@ -154,13 +153,14 @@ const AgentMentionPopup: React.FC<AgentMentionPopupProps> = ({
 
       {agents.length === 0 && (
         <div style={{ padding: "12px 10px", color: "#999", fontSize: 12 }}>
-          {t("chat.mention.noMoreAgents", "没有其他可添加的 Agent")}
+          {t("chat.mention.noMoreAgents", "没有其他可添加的专家")}
         </div>
       )}
 
       {agents.map((agent, index) => {
         const isActive = index === activeIndex;
         const displayName = getAgentDisplayName(agent, t);
+        const description = getAgentDescription(agent, t);
         return (
           <button
             type="button"
@@ -218,17 +218,19 @@ const AgentMentionPopup: React.FC<AgentMentionPopupProps> = ({
               >
                 {displayName}
               </div>
-              {agent.description && (
+              {description && (
                 <div
                   style={{
                     overflow: "hidden",
                     color: "#999",
                     fontSize: 11,
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
+                    display: "-webkit-box",
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: "vertical",
+                    overflowWrap: "anywhere",
                   }}
                 >
-                  {agent.description}
+                  {description}
                 </div>
               )}
             </div>

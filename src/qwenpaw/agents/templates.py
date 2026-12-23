@@ -28,6 +28,10 @@ SUPPORTED_AGENT_TEMPLATES = (
 
 LOCAL_TEMPLATE_SKILL_NAMES = ("make_plan",)
 QA_TEMPLATE_DESCRIPTION = (
+    "Helps with UGSci setup, configuration and troubleshooting."
+)
+QA_TEMPLATE_DESCRIPTION_ZH = "解答 UGSci 使用问题，协助配置和排查故障。"
+LEGACY_QA_DESCRIPTION = (
     "Builtin Q&A helper for QwenPaw setup, local config under "
     "QWENPAW_WORKING_DIR, and documentation. Prefer reading files "
     "before answering; use absolute paths for code outside this "
@@ -113,7 +117,12 @@ def build_agent_template(
         agent_config = AgentProfileConfig(
             id=agent_id,
             name=name or BUILTIN_QA_AGENT_NAME,
-            description=description or QA_TEMPLATE_DESCRIPTION,
+            description=description
+            or (
+                QA_TEMPLATE_DESCRIPTION_ZH
+                if resolved_language.startswith("zh")
+                else QA_TEMPLATE_DESCRIPTION
+            ),
             workspace_dir=str(workspace_dir),
             template_id=template_id,
             language=resolved_language,

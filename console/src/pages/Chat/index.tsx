@@ -5035,19 +5035,18 @@ export default function ChatPage() {
         const metadata = last.metadata as Record<string, unknown> | undefined;
         const retryTarget = metadata?.qwenpaw_expert_retry_agent_id;
         if (typeof retryTarget === "string") {
+          const target = agents.find((agent) => agent.id === retryTarget);
           if (
             !sameChat ||
             ((expertMode || members.length) &&
               !members.includes(retryTarget)) ||
-            !agents.some(
-              (agent) =>
-                agent.id === retryTarget &&
-                agent.enabled &&
-                agent.available_in_chat !== false,
-            )
+            !target?.enabled ||
+            target.available_in_chat === false
           )
             throw new Error(
-              t("expertChat.missingMembers", { names: retryTarget }),
+              t("expertChat.missingMembers", {
+                names: target ? getAgentDisplayName(target, t) : retryTarget,
+              }),
             );
           const original = readOrchestrationPrompt(text)?.text ?? text;
           const task =
@@ -7668,7 +7667,10 @@ export default function ChatPage() {
                 message={expertWorkspace.navigationProps.loadError}
                 action={
                   <>
-                    <Button onClick={expertWorkspace.navigationProps.onRetry}>
+                    <Button
+                      loading={expertWorkspace.navigationProps.retrying}
+                      onClick={expertWorkspace.navigationProps.onRetry}
+                    >
                       {t("common.retry")}
                     </Button>
                     {expertWorkspace.continueWithAvailable && (

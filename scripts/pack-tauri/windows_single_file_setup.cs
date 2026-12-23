@@ -64,12 +64,14 @@ internal static partial class PortableSetup
         if (new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace < total)
             throw new IOException("Insufficient space to extract the installation package.");
         byte[] buffer = new byte[131072];
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long done = 0;
         var clock = Stopwatch.StartNew();
         foreach (var entry in archive.Entries)
         {
             string output = ToExtendedPath(root + "\\" + entry.FullName.Replace('/', '\\'));
-            Directory.CreateDirectory(output.Substring(0, output.LastIndexOf('\\')));
+            string directory = output.Substring(0, output.LastIndexOf('\\'));
+            if (directories.Add(directory)) Directory.CreateDirectory(directory);
             using (Stream input = entry.Open())
             using (var file = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {

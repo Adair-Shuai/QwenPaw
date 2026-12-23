@@ -214,6 +214,108 @@ function mount(request: typeof fetch) {
 }
 
 describe("visualization workbench loading races", () => {
+  it("only offers restore for hidden examples and avoids duplicate empty catalog actions", async () => {
+    for (const hidden_count of [0, 1]) {
+      const { root, engine } = mount(async () =>
+        Response.json({ version: 1, datasets: [], catalog: { hidden_count } }),
+      );
+      await engine.ready;
+      const summary = root.querySelector<HTMLElement>(
+        '[id="vis-catalog-summary"]',
+      )!;
+      expect(summary).toHaveTextContent("0 份数据");
+      const tree = summary.parentElement!;
+      expect(
+        within(tree).getAllByRole("button", { name: "导入本地文件" }),
+      ).toHaveLength(1);
+      expect(
+        within(tree).getAllByRole("button", { name: "从工作区导入" }),
+      ).toHaveLength(1);
+      expect(
+        within(tree).queryAllByRole("button", { name: /恢复.*示例/ }),
+      ).toHaveLength(hidden_count);
+    }
+  });
+
+  it("resumes an interrupted import and scene load without uploading the same file again", async () => {
+    const source = fixture();
+    let uploads = 0;
+    let polls = 0;
+    let breakCatalog = false;
+    const { root, engine, row } = mount(async (input, init) => {
+      const path = String(input);
+      if (path.endsWith("/imports")) {
+        uploads++;
+        return Response.json({ job_id: "job1" });
+      }
+      if (path.endsWith("/imports/job1")) {
+        if (++polls === 1) throw new TypeError("Failed to fetch");
+        breakCatalog = true;
+        return Response.json({
+          status: "completed",
+          progress: 1,
+          result: { id: "A" },
+        });
+      }
+      if (breakCatalog && path.endsWith("/manifest")) {
+        breakCatalog = false;
+        return new Response("busy", { status: 503 });
+      }
+      return source.request(input, init);
+    });
+    await engine.ready;
+    fireEvent.drop(root, {
+      dataTransfer: { files: [new File(["grid"], "A.EGRID")] },
+    });
+    const resume = await within(root).findByRole("button", {
+      name: "重新查询进度",
+    });
+    expect(resume.parentElement).toHaveTextContent(/A.EGRID.*网络连接中断/);
+    fireEvent.click(resume);
+    const reload = await within(root).findByRole("button", {
+      name: "重新加载场景",
+    });
+    expect(reload.parentElement).toHaveTextContent(/已导入.*503/);
+    fireEvent.click(reload);
+    await waitFor(() =>
+      expect(row("A")).toHaveAttribute("data-selected", "true"),
+    );
+    expect(uploads).toBe(1);
+    expect(polls).toBe(2);
+    expect(root).not.toHaveTextContent(/重新查询进度|重新加载场景/);
+  });
+
+  it("stops polling on disposal even when the transport returns a late import result", async () => {
+    const source = fixture();
+    const late = deferred<Response>();
+    const started = deferred<AbortSignal | null | undefined>();
+    let catalogReads = 0;
+    const { root, engine } = mount(async (input, init) => {
+      const path = String(input);
+      if (path.endsWith("/imports")) return Response.json({ job_id: "job2" });
+      if (path.endsWith("/imports/job2")) {
+        started.resolve(init?.signal);
+        return late.promise;
+      }
+      if (path.endsWith("/manifest")) catalogReads++;
+      return source.request(input, init);
+    });
+    await engine.ready;
+    fireEvent.drop(root, {
+      dataTransfer: { files: [new File(["log"], "test.LAS")] },
+    });
+    const signal = await started.promise;
+    expect(signal?.aborted).toBe(false);
+    const before = catalogReads;
+    engine.dispose();
+    expect(signal?.aborted).toBe(true);
+    late.resolve(
+      Response.json({ status: "completed", progress: 1, result: { id: "A" } }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(catalogReads).toBe(before);
+  });
+
   it("limits the footer reset to the selected current analysis without changing another layer", async () => {
     const { request } = fixture();
     const { engine, state, row, click, control } = mount(request);

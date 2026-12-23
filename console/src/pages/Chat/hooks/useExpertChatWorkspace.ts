@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
+import { ApiError } from "../../../api/request";
 import { chatApi } from "../../../api/modules/chat";
 import {
   getApiToken,
@@ -41,6 +42,13 @@ import type { AgentMentionModesSnapshot } from "../components/agentMentionModes"
 import { extractLeadingCommandName } from "../components/skillSuggestions";
 import type { ExpertChatEntry } from "../components/ExpertChatNavigation";
 import { readOrchestrationPrompt } from "../readOrchestrationPrompt";
+
+function expertRequestStatus(error: unknown) {
+  if (error instanceof ApiError) return error.status;
+  // The shared request layer handles sign-in before parsing API error bodies.
+  if (error instanceof Error && error.message === "Not authenticated") return 401;
+  return 0;
+}
 
 interface ExpertGroup {
   id: string;
@@ -158,6 +166,24 @@ export function useExpertChatWorkspace(
         })
       : undefined;
   const { message } = useAppMessage();
+  const describeOwners = (ids: string[]) =>
+    ids
+      .map((id) => {
+        const known = storedAgents?.find((agent) => agent.id === id);
+        return known ? getAgentDisplayName(known, t) : id;
+      })
+      .join(t("expertChat.nameSeparator", ", "));
+  // Topic allocation is shared by draft handover and send. A locale or
+  // roster update must not recreate an in-flight write.
+  const createError = useMemoizedFn((owner: string, error: unknown) => {
+    const names = describeOwners([owner]);
+    const status = expertRequestStatus(error);
+    if (status === 401)
+      return new Error(t("expertChat.createSignIn", { names }));
+    if (status === 403)
+      return new Error(t("expertChat.createDenied", { names }));
+    return new Error(t("expertChat.createFailed", { names }));
+  });
   const allocateTopic = useMemo(() => {
     if (!draft) return undefined;
     const token = getApiToken();
@@ -186,17 +212,19 @@ export function useExpertChatWorkspace(
         return chat;
       }).catch(error => {
         pending = undefined;
-        throw error;
+        if (error?.name === "AbortError") throw error;
+        if (!sameAccount()) throw new DOMException("Account changed", "AbortError");
+        throw createError(draft.owner, error);
       });
       return pending;
     };
-  }, [draft]);
+  }, [draft, createError]);
   useEffect(() => {
     if (!draft || !allocateTopic) return;
     return () => {
       if (parseDraft(localStorage.getItem(draft.storageKey))?.value.trim()) {
         void allocateTopic().catch(error => {
-          if (error?.name !== "AbortError") message.error(String(error));
+          if (error?.name !== "AbortError") message.error(error.message);
         });
       }
     };
@@ -213,7 +241,9 @@ export function useExpertChatWorkspace(
   const [catalog, setCatalog] = useState(() => new Map<string, ChatSpec[]>());
   const directory = useRef<ReadDirectory | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState<string[]>([]);
+  const [failed, setFailed] = useState(() => new Map<string, number>());
+  const [retrying, setRetrying] = useState(false);
+  const retryOwner = useRef<AbortController | null>(null);
   const [version, setVersion] = useState(0);
   const [focusRevision, setFocusRevision] = useState(0);
   const refreshing = useRef(false);
@@ -222,6 +252,7 @@ export function useExpertChatWorkspace(
   const onRetry = useCallback(() => {
     activeDirectory.current?.abort();
     setCatalog(new Map());
+    setFailed(new Map());
     setVersion((previous) => previous + 1);
   }, []);
   const ownerKey = JSON.stringify(agents.map((agent) => agent.id));
@@ -266,7 +297,7 @@ export function useExpertChatWorkspace(
     const onFocus = () => {
       if (api !== getApiUrl("/chats") || token !== getApiToken()) {
         changeAccount();
-      } else if (!refreshing.current) {
+      } else if (!refreshing.current && !retryOwner.current) {
         // Reconcile each owner's catalog in place, preserving the visible rows
         // and their revision-keyed previews while the same account is active.
         refreshing.current = true;
@@ -357,18 +388,20 @@ export function useExpertChatWorkspace(
   useEffect(() => {
     const controller = new AbortController();
     activeDirectory.current = controller;
+    retryOwner.current = null;
+    setRetrying(false);
     const { signal } = controller;
     const owners = JSON.parse(ownerKey) as string[];
     if (!enabled || !owners.length) {
       refreshing.current = false;
       setCatalog(new Map());
-      setFailed([]);
+      setFailed(new Map());
       setLoading(false);
-      return;
+      return () => controller.abort();
     }
     setLoading(true);
     refreshing.current = true;
-    setFailed([]);
+    setFailed(new Map());
     const requests = new Map<string, Promise<ChatSpec[]>>();
     function read(owner: string) {
       const previous = requests.get(owner);
@@ -377,14 +410,24 @@ export function useExpertChatWorkspace(
         takeExpertDirectory(owner, signal) || listExpertChats(owner, signal)
       )
         .then((chats) => {
-          if (!signal.aborted)
+          if (!signal.aborted) {
             setCatalog((old) => new Map(old).set(owner, chats));
+            setFailed((old) => {
+              if (!old.has(owner)) return old;
+              const next = new Map(old);
+              next.delete(owner);
+              return next;
+            });
+          }
           return chats;
         })
         .catch((error: unknown) => {
           if (!signal.aborted) {
             setCatalog((old) => new Map(old).set(owner, []));
-            setFailed((old) => [...old, owner]);
+            // A rejected promise must not poison future reads of this owner.
+            requests.delete(owner);
+            const status = expertRequestStatus(error);
+            setFailed((old) => new Map(old).set(owner, status));
           }
           throw error;
         });
@@ -464,13 +507,21 @@ export function useExpertChatWorkspace(
   const loadError = unavailable.length
     ? t("expertChat.missingMembers", {
         defaultValue: "群成员不可用：{{names}}",
-        names: unavailable.join(", "),
+        names: describeOwners(unavailable),
       })
-    : failed.length
-    ? t("expertChat.listFailed", {
-        defaultValue: "无法加载会话：{{names}}",
-        names: failed.join(", "),
-      })
+    : failed.size
+    ? Array.from(new Set(failed.values()), (status) => {
+        const names = describeOwners(
+          [...failed].filter(([, code]) => code === status).map(([id]) => id),
+        );
+        if (status === 503)
+          return t("expertChat.directoryUnavailable", { names });
+        if (status === 403)
+          return t("expertChat.directoryDenied", { names });
+        if (status === 401)
+          return t("expertChat.directorySignIn", { names });
+        return t("expertChat.listFailed", { names });
+      }).join(" ")
     : undefined;
 
   const onOpenSession = (
@@ -578,8 +629,9 @@ export function useExpertChatWorkspace(
       if (currentVisit.current === visit && selection.current === intent)
         onOpenSession(toEntry(chat, owner));
     } catch (error) {
-      if (currentVisit.current === visit && selection.current === intent)
-        throw error;
+      if (currentVisit.current !== visit || selection.current !== intent) return;
+      // Avoid automatically replaying a write after an uncertain result.
+      throw createError(owner, error);
     }
   };
 
@@ -666,9 +718,11 @@ export function useExpertChatWorkspace(
         (id) => !agents.some((agent) => agent.id === id),
       );
       if (missingMembers?.length)
-        return Promise.reject(new Error(t("expertChat.missingMembers", {
-          names: missingMembers.join(", "),
-        })));
+        return Promise.reject(
+          new Error(
+            t("expertChat.missingMembers", { names: describeOwners(missingMembers) }),
+          ),
+        );
       ++selection.current;
       rotatePendingComposer(entry.agentId);
       const params = new URLSearchParams({ agent: entry.agentId });
@@ -709,16 +763,31 @@ export function useExpertChatWorkspace(
   const openContact = useMemoizedFn(onOpenContact);
   const createGroup = useMemoizedFn(onCreateGroup);
   const newTopic = useMemoizedFn(onNewTopic);
-  const retryDirectory = useMemoizedFn(() => {
-    // Reconcile in place like a window refocus. Account changes still clear
-    // the entire directory synchronously through onRetry.
-    activeDirectory.current?.abort();
-    setFocusRevision((previous) => previous + 1);
-    if (unavailable.length)
-      void useAgentStore
-        .getState()
-        .refreshAgents({ force: true })
-        .catch(() => undefined);
+  const retryDirectory = useMemoizedFn(async () => {
+    const read = directory.current;
+    const owner = activeDirectory.current;
+    if (!owner || owner.signal.aborted || retryOwner.current) return;
+    retryOwner.current = owner;
+    setRetrying(true);
+    try {
+      if (unavailable.length) {
+        await useAgentStore.getState().refreshAgents({ force: true });
+        return;
+      }
+      if (!read) return;
+      // Reuse this directory's abort signal and keep healthy rows mounted.
+      const pending = [...failed.keys()];
+      for (let i = 0; i < pending.length && read === directory.current; i += 4) {
+        await Promise.allSettled(pending.slice(i, i + 4).map((id) => read(id)));
+      }
+    } catch {
+      // Keep the unavailable members and their retry action in place.
+    } finally {
+      if (retryOwner.current === owner && !owner.signal.aborted) {
+        retryOwner.current = null;
+        setRetrying(false);
+      }
+    }
   });
   return {
     draft,
@@ -747,6 +816,7 @@ export function useExpertChatWorkspace(
       ready: ready && !unavailable.length,
       loading: loading && !catalog.size,
       loadError,
+      retrying,
       onRetry: retryDirectory,
       onOpenSession: openSession,
       onOpenContact: openContact,

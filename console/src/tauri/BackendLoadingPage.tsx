@@ -38,7 +38,8 @@ export default function BackendLoadingPage({
   const hasFailed = status === "timeout" || status === "error";
   const statusText =
     statusTextOverride ||
-    startup?.message ||
+    (status === "ready" && t("common.loading", "Loading...")) ||
+    (!hasFailed && startup?.message) ||
     (status === "error"
       ? t("startup.error", "Backend failed to start.")
       : status === "checking"
@@ -50,9 +51,13 @@ export default function BackendLoadingPage({
           defaultValue: "Backend failed to start within {{seconds}} seconds.",
         }));
 
-  const percent = hasFailed
-    ? Math.min(Math.round((elapsed / totalSec) * 100), 100)
-    : startup?.progress ?? Math.min(Math.round((elapsed / totalSec) * 100), 95);
+  const waiting = status === "checking" && startup == null;
+  const percent =
+    status === "ready"
+      ? 100
+      : hasFailed
+      ? Math.min(Math.round((elapsed / totalSec) * 100), 100)
+      : startup?.progress;
 
   return (
     <div className={styles.page}>
@@ -65,27 +70,43 @@ export default function BackendLoadingPage({
           className={styles.logo}
         />
 
-        <Progress
-          type="dashboard"
-          percent={percent}
-          status={hasFailed ? "exception" : "active"}
-          strokeColor="var(--app-accent)"
-          trailColor="var(--app-fill-subtle)"
-          gapPosition="bottom"
-          format={() => (
-            <div className={styles.progressLabel}>{`${elapsed}s`}</div>
-          )}
-          size={160}
-          strokeWidth={8}
-        />
+        {waiting ? (
+          <div className={styles.waitingClock} role="timer">
+            {elapsed}s
+          </div>
+        ) : (
+          <Progress
+            type="dashboard"
+            percent={percent}
+            status={hasFailed ? "exception" : "active"}
+            strokeColor="var(--app-accent)"
+            trailColor="var(--app-fill-subtle)"
+            gapPosition="bottom"
+            format={() => (
+              <div className={styles.progressLabel}>{`${elapsed}s`}</div>
+            )}
+            size={160}
+            strokeWidth={8}
+          />
+        )}
 
         <p
+          role={hasFailed ? "alert" : "status"}
           className={`${styles.statusText} ${
             hasFailed ? styles.failedText : ""
           }`}
         >
           {statusText}
         </p>
+
+        {status === "checking" && !statusTextOverride && elapsed >= 10 && (
+          <p className={styles.hint}>
+            {t(
+              "startup.slowStartHint",
+              "Starting the local service can take 30 seconds or more on first launch. Keep this window open. You only need to start UGSci once.",
+            )}
+          </p>
+        )}
 
         {hasFailed && (
           <>

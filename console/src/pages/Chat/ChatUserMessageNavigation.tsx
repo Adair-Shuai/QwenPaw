@@ -36,9 +36,20 @@ export function ChatUserMessageNavigation({
   onCancel: () => void;
 }) {
   // Assistant deltas must not trigger directory renders or network requests.
-  const usersKey = useContextSelector(ChatAnywhereMessagesContext, (value) =>
+  const sdkUsers = useContextSelector(ChatAnywhereMessagesContext, (value) =>
     JSON.stringify(getNavigationUsers(value.messages)),
   );
+  // The route can change one render before the SDK replaces its messages.
+  // Never attach the previous chat's directory to the destination. Even if
+  // two chats have identical visible rows, the destination has its own index.
+  const lastRows = useRef({ sessionId, sdkUsers });
+  const staleRows =
+    lastRows.current.sessionId !== sessionId &&
+    lastRows.current.sdkUsers === sdkUsers;
+  useLayoutEffect(() => {
+    if (!staleRows) lastRows.current = { sessionId, sdkUsers };
+  }, [sessionId, sdkUsers, staleRows]);
+  const usersKey = staleRows ? "[]" : sdkUsers;
   const visible = useMemo<HistoryUserMessage[]>(
     () => JSON.parse(usersKey),
     [usersKey],

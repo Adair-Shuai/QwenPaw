@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { AgentSummary } from "../../../api/types/agents";
 import { getAgentDisplayName } from "../../../utils/agentDisplayName";
@@ -37,6 +37,43 @@ export default function AgentMentionController({
     selectedMentionAgentIds,
   );
   const { handleInputChange, handleKeyDown, reset } = mention;
+  const sourceRef = useRef<HTMLTextAreaElement | null>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+
+  // Both the plain and rich editors keep their textarea inside the sender.
+  // Anchor to the visible composer, even when the textarea itself is hidden.
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    const input = sourceRef.current;
+    const sender =
+      input?.closest(".qwenpaw-sender, .ant-sender") ??
+      input?.closest('[class*="sender"]');
+    if (!active || !popup || !sender) return;
+    const parent = popup.offsetParent;
+    const reposition = () => {
+      const bounds = parent?.getBoundingClientRect();
+      const top = sender.getBoundingClientRect().top;
+      const bottom = bounds?.bottom ?? window.innerHeight;
+      const available = top - Math.max(0, bounds?.top ?? 0) - 12;
+      popup.style.bottom = Math.max(0, bottom - top) + "px";
+      popup.style.setProperty(
+        "--mention-space",
+        Math.max(80, available) + "px",
+      );
+    };
+    reposition();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(reposition);
+    observer?.observe(sender);
+    if (parent) observer?.observe(parent);
+    window.addEventListener("resize", reposition);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", reposition);
+    };
+  }, [active, mention.mentionState.visible]);
 
   useEffect(() => {
     if (!active) return;
@@ -71,6 +108,7 @@ export default function AgentMentionController({
       // also handled by getSenderTextareaFromTarget.
       const textarea = getSenderTextareaFromTarget(event.target);
       if (!textarea) return;
+      sourceRef.current = textarea;
       handleInputChange(textarea);
       syncAgentMentionModes(textarea.value, agents, (agent) =>
         getAgentDisplayName(agent, t),
@@ -122,12 +160,13 @@ export default function AgentMentionController({
 
   return (
     <div
+      ref={popupRef}
       data-agent-mention-popup
       style={{
         position: "absolute",
         bottom: 0,
-        left: 0,
-        right: 0,
+        left: 8,
+        right: 8,
         pointerEvents: "none",
         zIndex: 9999,
       }}
@@ -150,10 +189,8 @@ export default function AgentMentionController({
           selectedCount={selectedMentionAgentIds.length}
           onModeChange={mention.setSelectionMode}
           onSelect={(agent) => {
-            const textarea = document.querySelector(
-              '[class*="sender"] textarea',
-            ) as HTMLTextAreaElement | null;
-            if (textarea) mention.insertMention(agent, textarea);
+            const textarea = sourceRef.current;
+            if (textarea?.isConnected) mention.insertMention(agent, textarea);
           }}
         />
       </div>

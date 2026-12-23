@@ -594,6 +594,7 @@
     "errorHint": "Không thể khởi chạy tiến trình backend. Kiểm tra nhật ký ứng dụng để biết thêm.",
     "errorDetails": "Xem chi tiết lỗi",
     "timeout": "Backend không khởi động trong {{seconds}} giây.",
+    "slowStartHint": "Dịch vụ cục bộ có thể cần 30 giây trở lên để khởi động lần đầu. Hãy giữ cửa sổ này mở. Bạn không cần mở lại UGSci.",
     "timeoutHint": "Backend không phản hồi. Vui lòng thử lại hoặc kiểm tra nhật ký.",
     "retry": "Thử lại"
   },

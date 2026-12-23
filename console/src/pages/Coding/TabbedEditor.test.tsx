@@ -24,6 +24,9 @@ const navigationMocks = vi.hoisted(() => ({
 }));
 
 const pointer = {
+  onDidChangeModel: vi.fn(),
+  onDidChangeCursorPosition: vi.fn(),
+  onDidScrollChange: vi.fn(),
   onMouseDown: vi.fn(),
   onMouseMove: vi.fn(),
   onMouseUp: vi.fn(),
@@ -54,6 +57,7 @@ vi.mock("@monaco-editor/react", () => ({
       if (navigationMocks.enabled)
         initialOnMount.current?.({
           getModel: () => ({
+            getLanguageId: () => "python",
             getLineCount: () => 80,
             getLineMaxColumn: () => 40,
           }),
@@ -67,7 +71,7 @@ vi.mock("@monaco-editor/react", () => ({
     if (!navigationMocks.enabled)
       onMount?.({
         ...pointer,
-        getModel: () => ({ getLanguageId: () => "markdown" }),
+        getModel: () => ({ getLanguageId: () => "markdown", uri: "test.md" }),
         getValue: () => "",
         onDidChangeCursorSelection: () => ({ dispose: vi.fn() }),
       });
@@ -215,6 +219,50 @@ describe("TabbedEditor Markdown navigation (#8528)", () => {
 });
 
 describe("TabbedEditor preview activity", () => {
+  it("autosaves only opted-in versioned Markdown after editing stops", async () => {
+    const path = "report.md";
+    useCodingTabsStore.setState({
+      tabsByAgent: {
+        [SCOPE_KEY]: [
+          { path, content: "# Report", dirty: true, source: "workspace", etag: "v1" },
+        ],
+      },
+      activeTabByAgent: { [SCOPE_KEY]: path },
+      diffsByAgent: { [SCOPE_KEY]: {} },
+    });
+    const save = vi.fn(async () => undefined);
+    vi.useFakeTimers();
+    const view = render(<Harness onSaveFile={save} />);
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(save).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("checkbox", { name: /Autosave|自动保存/ }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+      act(() => useCodingTabsStore.getState().setTabContent(SCOPE_KEY, path, "# Latest"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+      expect(save).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(path, "# Latest");
+      save.mockRejectedValueOnce(new Error("disk unavailable"));
+      act(() => {
+        useCodingTabsStore.getState().setTabContent(SCOPE_KEY, path, "# Draft");
+        useCodingTabsStore.getState().setTabDirty(SCOPE_KEY, path, true);
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(useCodingTabsStore.getState().tabsByAgent[SCOPE_KEY][0]).toMatchObject({
+        dirty: true,
+        content: "# Draft",
+      });
+      expect(screen.getByText(/retry manually|手动重试/)).toBeVisible();
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps legacy artifact subscriptions unless its host manages updates", async () => {
     const artifact = {
       id: "managed-update-artifact",

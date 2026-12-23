@@ -26,6 +26,7 @@ internal static partial class PortableSetup
     private static int Main(string[] args)
     {
         bool silent = HasArgument(args, "--silent") || HasArgument(args, "/S");
+        LogBootstrap(args, silent, typeof(PortableSetup).Assembly.Location);
         try
         {
             string packageRoot = AppDomain.CurrentDomain.BaseDirectory;
@@ -332,6 +333,31 @@ internal static partial class PortableSetup
         string stage = line.Substring(prefix.Length).Trim();
         if (stage.Length == 0) return null;
         return stage.Length <= 240 ? stage : stage.Substring(0, 237) + "...";
+    }
+
+    // Record entry into managed code separately from the transaction log.
+    // Do not collect command lines, paths or the Zone.Identifier contents.
+    private static void LogBootstrap(string[] args, bool silent, string source)
+    {
+        try
+        {
+            DateTime entry = DateTime.UtcNow;
+            string mode = HasArgument(args, "--uninstall") ? "uninstall" :
+                HasArgument(args, "--verify-only") ? "verify" : "install";
+            string zone = "unknown";
+            using (var handle = CreateFileW(ToExtendedPath(source) + ":Zone.Identifier",
+                0, 7, IntPtr.Zero, OpenExisting, FileAttributeNormal, IntPtr.Zero))
+            {
+                if (!handle.IsInvalid) zone = "present";
+                else if (Marshal.GetLastWin32Error() == 2) zone = "absent";
+            }
+            using (var process = Process.GetCurrentProcess())
+            using (var stream = new FileStream(NewLogPath("bootstrap"), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            using (var log = new StreamWriter(stream, Encoding.UTF8))
+                log.WriteLine("started={0:o} main={1:o} pid={2} mode={3} silent={4} Zone.Identifier={5}",
+                    process.StartTime.ToUniversalTime(), entry, process.Id, mode, silent, zone);
+        }
+        catch (Exception) { /* Diagnostics must never block setup. */ }
     }
 
     private static string NewLogPath(string operation)
@@ -903,9 +929,10 @@ internal static partial class PortableSetup
         {
             base.OnPaint(e);
             float scale = Width / 160f;
+            if (BrandIcon != null) e.Graphics.DrawIcon(BrandIcon, new Rectangle(
+                (int)(24 * scale), (int)(30 * scale), (int)(25 * scale), (int)(25 * scale)));
             e.Graphics.ScaleTransform(scale, scale);
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            if (BrandIcon != null) e.Graphics.DrawIcon(BrandIcon, new Rectangle(24, 30, 25, 25));
             using (var brand = new Font("Microsoft YaHei UI", 15, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var regular = new Font("Microsoft YaHei UI", 12, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var active = new Font("Microsoft YaHei UI", 12, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -941,6 +968,7 @@ internal static partial class PortableSetup
         private readonly Button cancelButton;
         private readonly LinkLabel detailsButton;
         private readonly TextBox location;
+        private readonly Button browse;
         private readonly Label spaceStatus;
         private readonly Label locationStatus;
         private readonly CheckBox addPath;
@@ -951,6 +979,7 @@ internal static partial class PortableSetup
         private readonly Label installPercent;
         private readonly Label installNext;
         private readonly Label installTime;
+        private readonly Label installEstimate;
         private readonly ProgressStrip installProgress;
         private readonly Label completeStatus;
         private readonly CheckBox launchOnFinish;
@@ -971,6 +1000,8 @@ internal static partial class PortableSetup
 
         public SetupForm(string root, bool noCliPath)
         {
+            // Scale the complete control tree once, including initially hidden pages.
+            SuspendLayout();
             packageRoot = root; forceNoCliPath = noCliPath;
             Text = "UGSci 安装"; Icon = TryLoadIcon();
             Font = new Font("Microsoft YaHei UI", 9.75f);
@@ -995,7 +1026,7 @@ internal static partial class PortableSetup
             pages[0].Controls.Add(TextLabel("使用推荐设置即可开始，也可以更改安装位置。", 30, 72, 510, 23, false));
             pages[0].Controls.Add(TextLabel("安装位置", 30, 117, 500, 22, false));
             location = new TextBox { Location = new Point(30, 147), Width = 405, Text = FindInstallLocation() };
-            var browse = ActionButton("浏览…", 447, 144, 103);
+            browse = ActionButton("浏览…", 447, 144, 103);
             browse.Click += BrowseClicked;
             spaceStatus = TextLabel("正在计算安装空间…", 30, 183, 520, 23, true);
             desktopShortcut = new CheckBox { Text = "创建桌面快捷方式", AutoSize = true, Location = new Point(30, 228), Checked = true };
@@ -1009,13 +1040,17 @@ internal static partial class PortableSetup
 
             pages[1].Controls.Add(PageTitle("正在安装"));
             installStatus = TextLabel("正在准备安装…", 30, 74, 520, 25, false);
-            installProgress = new ProgressStrip { Location = new Point(30, 131), Width = 520 };
-            installMetrics = TextLabel("安装进度（按阶段）", 30, 153, 360, 24, true);
-            installPercent = TextLabel("总进度 0%", 400, 153, 150, 24, false); installPercent.TextAlign = ContentAlignment.TopRight;
-            installNext = TextLabel("", 30, 208, 520, 25, false);
-            installTime = TextLabel("", 30, 249, 520, 48, true);
-            pages[1].Controls.AddRange(new Control[] { installStatus, installProgress, installMetrics, installPercent, installNext, installTime });
-            pages[1].Controls.Add(TextLabel("正在安装期间请保持窗口打开。", 30, 310, 520, 25, true));
+            installProgress = new ProgressStrip { Location = new Point(30, 113), Width = 520 };
+            installMetrics = TextLabel("安装进度（按阶段）", 30, 129, 350, 32, true);
+            installPercent = TextLabel("总进度 0%", 390, 129, 160, 32, false);
+            installPercent.TextAlign = ContentAlignment.MiddleRight;
+            installMetrics.TextAlign = ContentAlignment.MiddleLeft;
+            installNext = TextLabel("", 30, 254, 520, 32, false);
+            installTime = TextLabel("", 30, 174, 520, 32, true);
+            installEstimate = TextLabel("", 30, 210, 520, 32, true);
+            pages[1].Controls.AddRange(new Control[] { installStatus, installProgress, installMetrics,
+                installPercent, installNext, installTime, installEstimate });
+            pages[1].Controls.Add(TextLabel("安装期间请保持窗口打开。", 30, 291, 520, 32, true));
             details = new TextBox { Name = "installation-details", Location = new Point(30, 354), Width = 520, Height = 148,
                 ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Visible = false, BackColor = Color.FromArgb(250, 250, 250) };
             pages[1].Controls.Add(details);
@@ -1035,14 +1070,19 @@ internal static partial class PortableSetup
             cancelButton = ActionButton("取消", 332, 16, 103);
             nextButton.Click += NextClicked; cancelButton.Click += delegate { Close(); };
             footer.Controls.AddRange(new Control[] { detailsButton, nextButton, cancelButton });
-            nextButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            cancelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             AcceptButton = nextButton; CancelButton = cancelButton;
             clock = new System.Windows.Forms.Timer { Interval = 1000 };
-            clock.Tick += delegate { if (pageIndex == 1 && progress.Phase >= 0) RenderProgress(); };
+            clock.Tick += delegate {
+                if (pageIndex != 1) return;
+                if (progress.Phase >= 0) RenderProgress();
+                else RenderElapsed();
+            };
             FormClosed += delegate { clock.Dispose(); };
             foreach (Panel page in pages) page.Layout += UpdatePageScrollBounds;
             ApplyWindowsTheme();
+            ResumeLayout(true);
+            nextButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            cancelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             ShowPage(0);
             Shown += delegate {
                 FitToWorkingArea(Screen.FromControl(this).WorkingArea);
@@ -1089,12 +1129,13 @@ internal static partial class PortableSetup
 
         private static Label TextLabel(string text, int x, int y, int width, int height, bool muted)
         {
-            return new Label { Text = text, Location = new Point(x, y), Size = new Size(width, height),
+            return new Label { Text = text, UseMnemonic = false, Location = new Point(x, y), Size = new Size(width, height),
                 ForeColor = muted ? Color.DimGray : Color.FromArgb(32, 32, 32) };
         }
         private static Label PageTitle(string text)
         {
-            var label = TextLabel(text, 30, 31, 520, 32, false);
+            var label = TextLabel(text, 30, 20, 520, 46, false);
+            label.TextAlign = ContentAlignment.MiddleLeft;
             label.Font = new Font("Microsoft YaHei UI", 14, FontStyle.Bold); return label;
         }
         private static Button ActionButton(string text, int x, int y, int width)
@@ -1116,6 +1157,38 @@ internal static partial class PortableSetup
             Size = new Size(Math.Min(Width, workingArea.Width), Math.Min(Height, workingArea.Height));
             Location = new Point(Math.Max(workingArea.Left, Math.Min(Left, workingArea.Right - Width)),
                 Math.Max(workingArea.Top, Math.Min(Top, workingArea.Bottom - Height)));
+            FitPageContent();
+        }
+        private void FitPageContent()
+        {
+            // Use the actual viewport, not the virtual AutoScroll display rectangle.
+            // On a short screen reserve room for the vertical scrollbar up front.
+            Panel page = pages[pageIndex];
+            double scale = sidebar.Width / 160d;
+            int margin = (int)Math.Round(30 * scale);
+            int gutter = page.Height < 410 * scale || detailsExpanded ?
+                SystemInformation.VerticalScrollBarWidth : 0;
+            int right = Math.Max((int)(340 * scale), page.Width - margin - gutter);
+            Point scroll = page.AutoScrollPosition;
+            page.SuspendLayout();
+            foreach (Control child in page.Controls)
+            {
+                if (child == installMetrics || child == installPercent) continue;
+                if (child is Label || child == installProgress || child == details)
+                    child.Width = right - margin;
+            }
+            if (pageIndex == 0)
+            {
+                browse.Left = scroll.X + right - browse.Width;
+                location.Width = browse.Left - location.Left - (int)(12 * scale);
+            }
+            else if (pageIndex == 1)
+            {
+                installPercent.Width = (int)(110 * scale);
+                installPercent.Left = scroll.X + right - installPercent.Width;
+                installMetrics.Width = installPercent.Left - installMetrics.Left - (int)(6 * scale);
+            }
+            page.ResumeLayout(true);
         }
         private void UpdatePageScrollBounds(object sender, LayoutEventArgs e)
         {
@@ -1160,6 +1233,7 @@ internal static partial class PortableSetup
             pageIndex = index; sidebar.Step = index; sidebar.Invalidate();
             for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == index;
             pages[index].BringToFront();
+            pages[index].AutoScrollPosition = Point.Empty;
             cancelButton.Enabled = !busy; cancelButton.Visible = index < 2;
             nextButton.Visible = index != 1; nextButton.Enabled = !busy;
             nextButton.Text = index == 2 ? "完成" : "安装";
@@ -1203,6 +1277,7 @@ internal static partial class PortableSetup
             if (pageIndex == 2) { OpenLog(); return; }
             if (!detailsExpanded) collapsedHeight = Height;
             detailsExpanded = !detailsExpanded; details.Visible = detailsExpanded;
+            if (detailsExpanded) RenderDetails();
             int extra = (int)(140 * sidebar.Width / 160d);
             Height = detailsExpanded ? collapsedHeight + extra : collapsedHeight;
             FitToWorkingArea(Screen.FromControl(this).WorkingArea);
@@ -1255,6 +1330,7 @@ internal static partial class PortableSetup
             if (!TryAcceptInstallLocation() || !ConfirmCloseRunningApplications()) return;
             string dir = location.Text.Trim();
             busy = true; extractionWeight = 0; progress = new InstallProgressState(); installProgress.Value = 0;
+            recentStages.Clear();
             elapsed.Restart(); clock.Start(); ShowPage(1); RenderProgress();
             bool noCli = forceNoCliPath || !addPath.Checked;
             bool noDesktop = !desktopShortcut.Checked;
@@ -1270,12 +1346,13 @@ internal static partial class PortableSetup
                                 long done, total;
                                 if (sizes.Length != 2 || !long.TryParse(sizes[0], out done) ||
                                     !long.TryParse(sizes[1], out total) || total <= 0 || done < 0 || done > total) return;
-                                extractionWeight = 55;
+                                extractionWeight = 35;
                                 installProgress.Value = (int)(extractionWeight * (double)done / total);
                                 installPercent.Text = "总进度 " + installProgress.Value + "%";
                                 installStatus.Text = "正在解压应用文件…";
                                 installMetrics.Text = "已解压 " + FormatBytes(done) + " / " + FormatBytes(total);
                                 installNext.Text = "下一步：校验安装包";
+                                installEstimate.Text = EstimateRemaining("解压", done, total, elapsed.Elapsed.TotalSeconds);
                                 return;
                             }
                             if (progress.Apply(stage)) RenderProgress();
@@ -1283,8 +1360,7 @@ internal static partial class PortableSetup
                             {
                                 recentStages.Enqueue(stage);
                                 while (recentStages.Count > 100) recentStages.Dequeue();
-                                details.Text = string.Join(Environment.NewLine, recentStages.ToArray());
-                                details.SelectionStart = details.TextLength; details.ScrollToCaret();
+                                if (detailsExpanded) RenderDetails();
                             }
                         });
                     });
@@ -1314,27 +1390,50 @@ internal static partial class PortableSetup
             }));
             thread.IsBackground = true; thread.Start();
         }
+        private void RenderDetails()
+        {
+            details.Text = string.Join(Environment.NewLine, recentStages.ToArray());
+            details.SelectionStart = details.TextLength; details.ScrollToCaret();
+        }
+        private void RenderElapsed()
+        {
+            installTime.Text = "已用时 " + elapsed.Elapsed.ToString(@"hh\:mm\:ss");
+        }
+        private static string EstimateRemaining(string stage, long done, long total, double seconds)
+        {
+            if (done == total && total > 0) return "正在完成" + stage + "，请稍候";
+            if (seconds < 2 || done <= 0 || done > total) return "正在估算" + stage + "时间…";
+            double remaining = Math.Ceiling((total - done) * seconds / done);
+            string duration = remaining >= 60 ? Math.Ceiling(remaining / 60d) + " 分钟" :
+                Math.Max(1, remaining) + " 秒";
+            return stage + "预计剩余约 " + duration;
+        }
         private void RenderProgress()
         {
             int phase = progress.Phase;
             installStatus.Text = phase >= 0 ? "正在" + InstallProgressState.PhaseLabels[phase] + "…" : "正在启动安装程序…";
-            int percent = extractionWeight + (100 - extractionWeight) * progress.Percent / 100;
+            // Single-file installs usually move the payload on the same volume.
+            // Give verification a visible range even when copying is instantaneous.
+            int percent = progress.Percent;
+            if (extractionWeight > 0)
+                percent = percent <= 20 ? extractionWeight + (75 - extractionWeight) * percent / 20 :
+                    75 + (percent - 20) * 25 / 80;
             installProgress.Value = percent; installPercent.Text = "总进度 " + percent + "%";
             installMetrics.Text = progress.Total > 0 ? (phase == 3 ? "已复制 " + FormatBytes(progress.Done) + " / " + FormatBytes(progress.Total) :
-                "已校验 " + progress.Done + " / " + progress.Total + " 个文件") : "安装进度（按阶段）";
+                "已校验 " + progress.Done + " / " + progress.Total + " 个文件（" +
+                (int)(100d * progress.Done / progress.Total) + "%）") : "安装进度（按阶段）";
             installNext.Text = phase < 0 ? "下一步：校验安装包" :
                 (phase + 1 < InstallProgressState.PhaseLabels.Length ?
                 "下一步：" + InstallProgressState.PhaseLabels[phase + 1] : "正在完成安装");
-            string remaining = "";
             double seconds = progress.PhaseClock.Elapsed.TotalSeconds;
-            if (phase == 3 && seconds >= 2 && progress.Done > 1048576 && progress.Done < progress.Total)
+            RenderElapsed();
+            if (phase == 1 || phase == 3)
             {
-                int estimate = (int)Math.Min(86400, Math.Ceiling((progress.Total - progress.Done) * seconds / progress.Done));
-                remaining = "复制预计剩余约 " + (estimate >= 60 ? Math.Ceiling(estimate / 60d) + " 分钟" : Math.Max(1, estimate) + " 秒");
+                installEstimate.Text = EstimateRemaining(phase == 1 ? "校验" : "复制", progress.Done, progress.Total, seconds);
+                if (phase == 1 && seconds >= 2 && progress.Done > 0 && progress.Done < progress.Total)
+                    installEstimate.Text += "  ·  平均 " + (progress.Done / seconds).ToString("0.#") + " 个文件/秒";
             }
-            else if (phase == 5) remaining = "正在等待系统组件配置，最多约 5 分钟";
-            else remaining = "正在处理当前步骤，请稍候";
-            installTime.Text = "已用时 " + elapsed.Elapsed.ToString(@"mm\:ss") + "\n" + remaining;
+            else installEstimate.Text = phase == 5 ? "正在等待系统组件配置，最多约 5 分钟" : "正在处理当前步骤，请稍候";
         }
         private void SetupFormClosing(object sender, FormClosingEventArgs e)
         {

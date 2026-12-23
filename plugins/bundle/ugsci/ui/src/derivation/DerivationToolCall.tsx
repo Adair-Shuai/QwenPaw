@@ -11,7 +11,7 @@ function unwrap(raw: any): any {
   }
   if (Array.isArray(raw))
     return unwrap(raw.find((item) => item?.type === "text")?.text);
-  if (raw?.status && raw?.result) {
+  if (raw?.replay_id && raw?.status && raw?.result) {
     return {
       ...raw.result,
       replay: {
@@ -35,11 +35,16 @@ export function DerivationToolCall(props: any) {
     content[1]?.data?.output ??
     content[1]?.data?.content ??
     content[0]?.data?.output;
-  const payload = unwrap(raw);
+  const payload = React.useMemo(() => unwrap(raw), [raw]);
+  const failed =
+    payload?.ok === false ||
+    payload?.kind === "error" ||
+    ["failed", "error", "cancelled"].includes(props?.data?.status);
+  const loading = ["in_progress", "calling"].includes(props?.data?.status);
   const [record, setRecord] = React.useState(null as any);
   React.useEffect(() => {
-    if (payload) setRecord(addDerivation(payload));
-  }, [raw]);
+    setRecord(failed ? null : addDerivation(payload));
+  }, [payload, failed]);
   const open = () => {
     if (record?.uiId) selectDerivation(record.uiId);
     window.dispatchEvent(
@@ -48,31 +53,36 @@ export function DerivationToolCall(props: any) {
       }),
     );
   };
+  if (failed) {
+    const rawMessage = payload?.message || payload?.error || raw;
+    return React.createElement(
+      "details",
+      { style: { margin: "6px 0", overflowWrap: "anywhere" } },
+      React.createElement(
+        "summary",
+        { style: { cursor: "pointer" } },
+        props?.data?.status === "cancelled"
+          ? "计算已取消"
+          : "计算失败，查看原因",
+      ),
+      typeof rawMessage === "string"
+        ? rawMessage
+        : "请检查输入参数和单位后重试。",
+    );
+  }
+  if (!payload)
+    return React.createElement(
+      "span",
+      { role: "status" },
+      loading ? "计算中…" : "未收到计算结果",
+    );
   return React.createElement(
     "div",
-    {
-      style: {
-        border: "1px solid var(--ant-color-border-secondary, #f0f0f0)",
-        borderRadius: 12,
-        padding: 12,
-        margin: "6px 0",
-        background: "var(--ant-color-bg-container, #fff)",
-      },
-    },
-    payload
-      ? React.createElement(DerivationSummary, {
-          payload,
-          compact: true,
-          onOpenDerivation: open,
-        })
-      : React.createElement(
-          "span",
-          {
-            style: {
-              color: "var(--ant-color-text-secondary, rgba(0,0,0,.45))",
-            },
-          },
-          "计算中…",
-        ),
+    { style: { margin: "6px 0", minWidth: 0 } },
+    React.createElement(DerivationSummary, {
+      payload,
+      compact: true,
+      onOpenDerivation: open,
+    }),
   );
 }

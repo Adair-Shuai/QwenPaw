@@ -28,7 +28,11 @@ from ...agents.memory.reme_tags import (
     MAX_MEMORY_TAG_QUERY_LENGTH,
     TagIndexUnavailableError,
 )
-from ...agents.utils.file_handling import read_text_file_with_encoding_fallback
+from ...agents.templates import (
+    LEGACY_QA_DESCRIPTION,
+    QA_TEMPLATE_DESCRIPTION,
+    QA_TEMPLATE_DESCRIPTION_ZH,
+)
 from ..mail.driver_config import (
     ENTERPRISE_MAIL_PROVIDERS as _ENTERPRISE_MAIL_PROVIDERS,
     build_qwenpawmail_env as _build_qwenpawmail_env,
@@ -477,34 +481,6 @@ def _is_valid_display_order(config, agent_ids: list[str]) -> bool:
     return _group_agent_order(config, agent_ids) == agent_ids
 
 
-def _read_profile_description(workspace_dir: str) -> str:
-    """Read description from PROFILE.md if exists."""
-    try:
-        profile_path = Path(workspace_dir) / "PROFILE.md"
-        if not profile_path.exists():
-            return ""
-
-        content = read_text_file_with_encoding_fallback(profile_path).strip()
-        lines = []
-        in_identity = False
-
-        for line in content.split("\n"):
-            if line.strip().startswith("## 身份") or line.strip().startswith(
-                "## Identity",
-            ):
-                in_identity = True
-                continue
-            if in_identity:
-                if line.strip().startswith("##"):
-                    break
-                if line.strip() and not line.strip().startswith("#"):
-                    lines.append(line.strip())
-
-        return " ".join(lines)[:200] if lines else ""
-    except Exception:  # noqa: E722
-        return ""
-
-
 @router.get(
     "",
     response_model=AgentListResponse,
@@ -539,17 +515,14 @@ async def list_agents(request: Request = None) -> AgentListResponse:
         )
         try:
             agent_config = await run_sync_io(load_agent_config, agent_id)
-            description = agent_config.description or ""
-
-            profile_desc = await run_sync_io(
-                _read_profile_description,
-                agent_ref.workspace_dir,
-            )
-            if profile_desc:
-                if description.strip():
-                    description = f"{description.strip()} | {profile_desc}"
-                else:
-                    description = profile_desc
+            # PROFILE.md is private workspace context, never a directory bio.
+            description = (agent_config.description or "").strip()
+            if description.startswith(LEGACY_QA_DESCRIPTION):
+                description = (
+                    QA_TEMPLATE_DESCRIPTION_ZH
+                    if (agent_config.language or "").startswith("zh")
+                    else QA_TEMPLATE_DESCRIPTION
+                )
 
             active_model = agent_config.active_model
             template_id = agent_config.template_id or ""

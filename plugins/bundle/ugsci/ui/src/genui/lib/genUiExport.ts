@@ -15,16 +15,48 @@ export async function exportGenUiPng(
   filename: string,
 ): Promise<void> {
   const { toPng } = await import("html-to-image");
-  const dataUrl = await toPng(element, {
-    cacheBust: true,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-    backgroundColor: "#ffffff",
-  });
-  triggerDownload(dataUrl, `${filename}.png`);
-  console.info("[ugsci.genui] PNG export created", {
-    filename,
-    via: "html-to-image",
-  });
+  // A static image cannot scroll. Measure the hidden columns, then render
+  // a wider copy outside the viewport without resizing the live conversation.
+  let target = element;
+  let staging: HTMLElement | undefined;
+  if (element.classList.contains("qwenpaw-calculation-card")) {
+    let extra = 0;
+    element.querySelectorAll(".ant-table-content").forEach((table) => {
+      extra = Math.max(extra, table.scrollWidth - table.clientWidth);
+    });
+    if (extra > 0) {
+      staging = document.createElement("div");
+      Object.assign(staging.style, {
+        position: "fixed",
+        right: "100%",
+        top: "0",
+        width: Math.min(4096, element.offsetWidth + extra + 2) + "px",
+        pointerEvents: "none",
+      });
+      target = element.cloneNode(true) as HTMLElement;
+      staging.appendChild(target);
+      (element.parentElement || document.body).appendChild(staging);
+    }
+  }
+  try {
+    const dataUrl = await toPng(target, {
+      cacheBust: true,
+      filter: (node: HTMLElement) =>
+        !(
+          node instanceof Element &&
+          node.hasAttribute("data-calculation-action")
+        ),
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      backgroundColor: "#ffffff",
+    });
+    triggerDownload(dataUrl, `${filename}.png`);
+    console.info("[ugsci.genui] PNG export created", {
+      filename,
+      via: "html-to-image",
+    });
+  } finally {
+    staging?.remove();
+  }
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -119,34 +151,40 @@ export async function printGenUiPdf(
   values: Record<string, unknown>,
   title: string,
 ): Promise<void> {
-  const embeddedMedia = await collectEmbeddedMedia(element);
-  const documentHtml = buildGenUiHtmlDocument(
-    tree,
-    values,
-    embeddedMedia,
-    title,
-  );
-  const popup = window.open("", "_blank", "noopener,noreferrer");
-  if (!popup) throw new Error("print window was blocked");
-  popup.document.open();
-  popup.document.write(documentHtml);
-  popup.document.close();
-  await new Promise<void>((resolve) => {
-    const finish = () => resolve();
-    if (popup.document.readyState === "complete") {
-      window.setTimeout(finish, 50);
-      return;
-    }
-    popup.addEventListener("load", finish, { once: true });
-    window.setTimeout(finish, 400);
-  });
-  popup.focus();
-  popup.print();
-  popup.close();
-  if (embeddedMedia.missing.length) {
-    console.warn(
-      "[ugsci.genui] PDF print has media that could not be embedded",
-      { missing: embeddedMedia.missing },
+  // Open synchronously while the click is active. The noopener feature
+  // returns null even on success, so detach the opener before adding content.
+  const popup = window.open("", "_blank");
+  if (!popup) throw new Error("浏览器阻止了打印窗口，请允许弹窗后重试。");
+  popup.opener = null;
+  try {
+    const embeddedMedia = await collectEmbeddedMedia(element);
+    const documentHtml = buildGenUiHtmlDocument(
+      tree,
+      values,
+      embeddedMedia,
+      title,
     );
+    popup.document.open();
+    popup.document.write(documentHtml);
+    popup.document.close();
+    await new Promise<void>((resolve) => {
+      const finish = () => resolve();
+      if (popup.document.readyState === "complete") {
+        window.setTimeout(finish, 50);
+        return;
+      }
+      popup.addEventListener("load", finish, { once: true });
+      window.setTimeout(finish, 400);
+    });
+    popup.focus();
+    popup.print();
+    if (embeddedMedia.missing.length) {
+      console.warn(
+        "[ugsci.genui] PDF print has media that could not be embedded",
+        { missing: embeddedMedia.missing },
+      );
+    }
+  } finally {
+    popup.close();
   }
 }

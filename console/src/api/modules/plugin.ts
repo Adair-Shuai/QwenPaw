@@ -113,6 +113,7 @@ export interface DependencyUpgradeOperation {
 }
 
 interface PluginErrorDetail {
+  dependency_conflict?: unknown;
   code?: string;
   operation?: DependencyUpgradeOperation;
   instructions?: string[];
@@ -123,6 +124,7 @@ export class PluginApiError extends Error {
   readonly code?: string;
   readonly operation?: DependencyUpgradeOperation;
   readonly instructions: string[];
+  readonly dependencyConflict?: unknown;
 
   constructor(message: string, status: number, detail: PluginErrorDetail = {}) {
     const instructions = Array.isArray(detail.instructions)
@@ -140,6 +142,7 @@ export class PluginApiError extends Error {
     this.code = detail.code;
     this.operation = detail.operation;
     this.instructions = instructions;
+    this.dependencyConflict = detail.dependency_conflict;
   }
 }
 
@@ -355,11 +358,9 @@ export async function setPluginEnabled(
     enabled ? "update" : "disable",
   );
   if (!response.ok)
-    throw new Error(
-      await responseErrorMessage(
-        response,
-        `Activation failed (${response.status})`,
-      ),
+    throw await pluginResponseError(
+      response,
+      `Activation failed (${response.status})`,
     );
   const result = await response.json();
   notifyPluginChange();
@@ -507,6 +508,7 @@ export interface RuntimePluginReplaceResult {
 export async function replaceInstalledPlugin(options: {
   source: string;
   pluginId: string;
+  installedVersion?: string;
   version?: string;
   sha256?: string;
   deferIfNeeded?: boolean;
@@ -522,6 +524,7 @@ export async function replaceInstalledPlugin(options: {
         body: JSON.stringify({
           source: options.source,
           plugin_id: options.pluginId,
+          installed_version: options.installedVersion,
           version: options.version,
           sha256: options.sha256,
           ...(options.deferIfNeeded ? { defer_if_needed: true } : {}),

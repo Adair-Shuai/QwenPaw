@@ -73,8 +73,42 @@ def _new_id(prefix: str) -> str:
 # ─── 基础读写 ───────────────────────────────────────────────────────
 
 
+def _idea_summary(content: str) -> str:
+    """Use the first meaningful sentence without changing the original note."""
+    clean = _EXPERIMENT_RE.sub(" ", _HASHTAG_RE.sub(" ", content))
+    for line in clean.splitlines():
+        line = " ".join(line.split()).strip("，。；;,.!?！？ ")
+        if line:
+            first = re.split(r"[。！？!?；;]|\.(?=\s)", line, maxsplit=1)[
+                0
+            ].strip()
+            if first:
+                return first[:31].rstrip() + "…" if len(first) > 32 else first
+    return "未命名灵感"
+
+
+def _read_idea(idea: Dict[str, Any]) -> Dict[str, Any]:
+    # Older releases stored the first 40 characters as the title. Only
+    # repair an exact match containing markers or a cut-off line. Explicit
+    # titles from newer versions always take precedence.
+    if "auto_title" in idea:
+        return idea
+    lines = (idea.get("content") or "").strip().splitlines()
+    if not lines or idea.get("title") != lines[0][:40].strip():
+        return idea
+    if len(lines[0]) <= 40 and not any(parse_inline_metadata(lines[0])):
+        return idea
+    return {
+        **idea,
+        "title": _idea_summary(idea["content"]),
+        "auto_title": True,
+    }
+
+
 async def get_ideas(ctx: Any) -> List[Dict[str, Any]]:
-    return await ctx.storage.get("ideas", default=[])
+    return [
+        _read_idea(idea) for idea in await ctx.storage.get("ideas", default=[])
+    ]
 
 
 async def save_ideas(ctx: Any, ideas: List[Dict[str, Any]]) -> None:
@@ -134,16 +168,15 @@ async def create_idea(
         now = now_iso()
         title = title.strip()
         content = content.strip()
-        if not title:
-            first_line = (
-                content.splitlines()[0] if content.splitlines() else content
-            )
-            title = (first_line[:40] or "未命名灵感").strip()
+        auto_title = not title
+        if auto_title:
+            title = _idea_summary(content)
         parsed_tags, parsed_experiments = parse_inline_metadata(
             f"{title}\n{content}",
         )
         idea: Dict[str, Any] = {
             "id": _new_id("idea"),
+            "auto_title": auto_title,
             "title": title,
             "content": content,
             "tags": list(
@@ -237,6 +270,7 @@ async def update_idea(
             raise ValueError("请保留灵感标题或内容")
         if title is not None:
             target["title"] = title.strip()
+            target["auto_title"] = not target["title"]
         if content is not None:
             target["content"] = content.strip()
         _update_inline_metadata(
@@ -256,9 +290,9 @@ async def update_idea(
             target["status"] = status
         if cluster_id is not None:
             target["cluster_id"] = cluster_id or None
-        if not target.get("title"):
-            first_line = (target.get("content") or "").splitlines()
-            target["title"] = first_line[0][:40] if first_line else "未命名灵感"
+        if not target.get("title") or target.get("auto_title"):
+            target["title"] = _idea_summary(target.get("content") or "")
+            target["auto_title"] = True
         target["updated_at"] = now_iso()
         await save_ideas(ctx, ideas)
         return target
@@ -307,6 +341,8 @@ async def save_expansion(
         target = next((i for i in ideas if i.get("id") == idea_id), None)
         if target is None:
             return None
+        if title.strip() and title.strip() != target.get("title"):
+            target["auto_title"] = False
         target["title"] = title.strip() or target.get("title", "未命名灵感")
         target["tags"] = list(
             dict.fromkeys(

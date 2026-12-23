@@ -34,19 +34,55 @@ describe("channelApi", () => {
         new Response(JSON.stringify({ id: "matrix", status: "active" })),
       );
     vi.stubGlobal("fetch", fetch);
-    await channelApi.updateChannelPlugin({
-      installed_version: "0.1.0.dev0",
-      version: "0.1.0",
-      source: "bundled:matrix",
-    });
+    await channelApi.updateChannelPlugin(
+      {
+        installed_version: "0.1.0.dev0",
+        version: "0.1.0",
+        source: "bundled:matrix",
+      },
+      "matrix",
+    );
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0];
-    expect(url).toMatch(/\/plugins\/install$/);
+    expect(url).toMatch(/\/plugins\/replace$/);
+    expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({
       source: "bundled:matrix",
-      force: true,
+      plugin_id: "matrix",
+      installed_version: "0.1.0.dev0",
+      version: "0.1.0",
     });
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("preserves dependency evidence when enabling a disabled channel", async () => {
+    const conflict = {
+      name: "httpx",
+      versions: ["0.28.1", "0.29.0"],
+      cause: "requirements",
+    };
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: {
+            code: "DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
+            dependency_conflict: conflict,
+          },
+        }),
+        { status: 409, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await expect(
+      channelApi.repairChannel({ action: "enable", plugin_id: "azure-bot" }),
+    ).rejects.toMatchObject({
+      code: "DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
+      dependencyConflict: conflict,
+    });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toMatch(/\/plugins\/azure-bot\/enabled$/);
+    expect(JSON.parse(init.body)).toEqual({ enabled: true });
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   // ---- listing & shape ---------------------------------------------------

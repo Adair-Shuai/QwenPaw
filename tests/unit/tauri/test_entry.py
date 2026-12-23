@@ -2,6 +2,7 @@
 # pylint: disable=protected-access
 from __future__ import annotations
 
+import logging
 import os
 import socket
 import sys
@@ -168,6 +169,36 @@ def test_main_aborts_unhandled_frozen_multiprocessing_child(
     assert exc_info.value.code == 2
     assert calls == ["freeze-support"]
     assert "multiprocessing runtime hook" in capsys.readouterr().err
+
+
+def test_first_run_failure_reports_stage_without_leaking_config(
+    tmp_path,
+    monkeypatch,
+    caplog,
+):
+    monkeypatch.setattr("qwenpaw.constant.WORKING_DIR", tmp_path)
+    monkeypatch.setattr(entry, "install_sidecar_logging", lambda path: None)
+    monkeypatch.setattr(entry, "_install_certifi_env", lambda: None)
+    caplog.set_level(logging.INFO, logger="qwenpaw.tauri")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("sensitive configuration")
+
+    monkeypatch.setattr(entry, "_run_click_command", fail)
+    with pytest.raises(RuntimeError, match="sensitive configuration"):
+        entry._run_initialized_backend(object())
+
+    events = [
+        message
+        for message in caplog.messages
+        if message.startswith("Desktop startup:")
+    ]
+    assert len(events) == 4
+    assert "load_initializer started" in events[0]
+    assert "load_initializer completed in" in events[1]
+    assert "first_run_config started" in events[2]
+    assert "first_run_config failed after" in events[3]
+    assert "sensitive configuration" not in "".join(events)
 
 
 def test_main_supports_frozen_entry_without_package_context(

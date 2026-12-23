@@ -66,6 +66,33 @@ describe("plugin module", () => {
     vi.clearAllMocks();
   });
 
+  it("keeps the failed channel dependency separate from installation instructions", async () => {
+    const conflict = {
+      name: "lark-oapi",
+      versions: ["1.7.2", "1.7.3"],
+      cause: "requirements",
+    };
+    global.fetch = vi.fn().mockResolvedValueOnce(
+      mockResponse({
+        ok: false,
+        status: 409,
+        json: {
+          detail: {
+            code: "DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
+            message: "DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
+            dependency_conflict: conflict,
+            instructions: ["Verify dependencies"],
+          },
+        },
+      }),
+    );
+    await expect(installPlugin("bundled:feishu")).rejects.toMatchObject({
+      code: "DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
+      dependencyConflict: conflict,
+      instructions: ["Verify dependencies"],
+    });
+  });
+
   it("confirmed interruption preserves force and source on install retry", async () => {
     const installed = { id: "plug", loaded: true };
     global.fetch = vi

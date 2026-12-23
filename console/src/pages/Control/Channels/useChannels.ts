@@ -19,6 +19,7 @@ export function useChannels() {
   >({});
   const [loadedAgentId, setLoadedAgentId] = useState<string | null>(null);
   const [viewAgentId, setViewAgentId] = useState(agentId);
+  const [schemasError, setSchemasError] = useState(false);
   const [schemasLoading, setSchemasLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
@@ -42,6 +43,7 @@ export function useChannels() {
     setSchemasLoading(true);
     if (!schemasOnly) {
       loadedAgentRef.current = null;
+      setSchemasError(false);
       setLoadedAgentId(null);
       setLoading(true);
       setError(null);
@@ -50,9 +52,17 @@ export function useChannels() {
     const schemasRequest = (async () => {
       try {
         const schemas = await api.listChannelSchemas(scope);
-        if (isCurrent()) setChannelSchemas(schemas ?? {});
+        if (isCurrent()) {
+          setSchemasError(!schemas);
+          setChannelSchemas(schemas ?? {});
+          return schemas;
+        }
       } catch {
-        if (isCurrent()) setChannelSchemas({});
+        if (isCurrent()) {
+          // Keep field definitions for any draft, but never act on stale status.
+          setSchemasError(true);
+          if (!schemasOnly) setChannelSchemas({});
+        }
       } finally {
         if (isCurrent()) setSchemasLoading(false);
       }
@@ -84,7 +94,8 @@ export function useChannels() {
         if (isCurrent()) setLoading(false);
       }
     }
-    await schemasRequest;
+    const schemas = await schemasRequest;
+    return isCurrent() ? schemas : undefined;
   }, []);
 
   useLayoutEffect(() => {
@@ -191,6 +202,7 @@ export function useChannels() {
     channels: currentChannels,
     channelTypes: currentChannelTypes,
     channelSchemas: currentChannelSchemas,
+    schemasError: viewAgentId === agentId && schemasError,
     schemasLoading: viewAgentId === agentId ? schemasLoading : true,
     orderedKeys,
     isBuiltin,

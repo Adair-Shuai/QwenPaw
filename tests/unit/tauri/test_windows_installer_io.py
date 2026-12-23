@@ -264,7 +264,7 @@ def test_installer_replaces_legacy_shortcut_icons_on_upgrade(tmp_path):
     assert "updated both shortcut icons" in result.stdout
 
 
-def _package(root):
+def _package(root, count=60):
     files = {
         "payload/required.txt": b"required",
         "version.json": b'{"version":"test"}',
@@ -275,7 +275,7 @@ def _package(root):
             f"payload/group-{index % 5}/file-{index}.py": (
                 f"VALUE = {index}\n".encode() * 12
             )
-            for index in range(60)
+            for index in range(count)
         },
     }
     for name, content in files.items():
@@ -291,6 +291,38 @@ def _package(root):
         encoding="utf-8",
     )
     return files, manifest
+
+
+def test_parallel_verification_reports_monotonic_checked_files(
+    tmp_path,
+    installer_probe,
+):
+    files, _ = _package(tmp_path, count=512)
+    result = subprocess.run(
+        [str(installer_probe), "verify", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8-sig",
+        timeout=60,
+        check=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    lines = result.stdout.splitlines()
+    samples = [
+        tuple(map(int, line.split("|")[1:]))
+        for line in lines
+        if line.startswith("[UGSCI-PROGRESS] verify|")
+    ]
+    assert samples[0] == (0, len(files))
+    assert samples[-1] == (len(files), len(files))
+    assert samples == sorted(set(samples))
+    assert all(total == len(files) for _, total in samples)
+    assert json.loads(lines[-1])["result"]["FileCount"] == len(files)
+    (tmp_path / "payload/group-1/file-511.py").write_bytes(b"damaged")
+    code, result = _run(installer_probe, "verify", tmp_path)
+    assert code == 2
+    assert "Package checksum mismatch" in result["error"]
+    assert "file-511.py" in result["error"]
 
 
 def test_installer_compiled_verification_counts_payload_and_rechecks_changes(
@@ -589,6 +621,8 @@ def test_installer_embeds_and_executes_compiled_helper_with_windows_powershell(
         "__UGSCI_INSTALLER_IO_BASE64__",
         base64.b64encode(SOURCE.read_bytes()).decode("ascii"),
     )
+    package = tmp_path / "embedded-package"
+    files, _ = _package(package, count=512)
     generated = tmp_path / "install.ps1"
     generated.write_text(install, encoding="utf-8")
     helper = (
@@ -608,7 +642,10 @@ def test_installer_embeds_and_executes_compiled_helper_with_windows_powershell(
         f"'{generated}', [ref]$tokens, [ref]$errors) | Out-Null\n"
         "if ($errors.Count) { throw ($errors | Out-String) }\n"
         "Add-Type -TypeDefinition" + helper + "\n"
-        f"[UGSciInstallerIO]::DirectorySize('{tmp_path / 'missing'}')\n",
+        f"[UGSciInstallerIO]::DirectorySize('{tmp_path / 'missing'}')\n"
+        f"$inventory = [UGSciInstallerIO]::VerifyPackage('{package}', "
+        "[string[]]@('payload\\required.txt'))\n"
+        "Write-Output $inventory.FileCount\n",
         encoding="utf-8-sig",
     )
     completed = subprocess.run(
@@ -626,7 +663,10 @@ def test_installer_embeds_and_executes_compiled_helper_with_windows_powershell(
         check=False,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert completed.stdout.strip() == "0"
+    lines = completed.stdout.strip().splitlines()
+    assert lines[0] == "0"
+    assert f"[UGSCI-PROGRESS] verify|{len(files)}|{len(files)}" in lines
+    assert lines[-1] == str(len(files))
 
 
 def test_installer_streams_child_log_before_exit_and_preserves_failure_status(

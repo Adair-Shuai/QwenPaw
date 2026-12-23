@@ -10,6 +10,7 @@ import { isPreviewVersion, pickLocalizedField } from "../utils";
 interface DownloadCardProps {
   versions: FileMetadata[];
   latestStableFileId: string | null;
+  offlineInstallers?: ReadonlyMap<string, FileMetadata>;
   icon?: LucideIcon;
   isRecommended?: boolean;
   kindLabel?: string;
@@ -19,6 +20,7 @@ interface DownloadCardProps {
 export function DownloadCard({
   versions,
   latestStableFileId,
+  offlineInstallers,
   icon: Icon = Monitor,
   isRecommended = false,
   kindLabel,
@@ -41,6 +43,7 @@ export function DownloadCard({
     language?.startsWith("zh") ? "zh-CN" : "en-US",
   );
   const downloadUrl = `${CDN_BASE}${selected.url}`;
+  const offline = offlineInstallers?.get(selected.id);
   const stableVersions = versions.filter(
     (item) => !isPreviewVersion(item.version),
   );
@@ -140,17 +143,47 @@ export function DownloadCard({
         className="mt-auto mb-4 flex w-full items-center justify-center gap-2 rounded-md bg-site-text px-4 py-2.5 text-sm font-medium text-white no-underline transition-colors hover:bg-site-text/90"
       >
         <Download size={16} strokeWidth={2.5} />
-        {t(downloadLabelKey)}
+        {offline ? t("downloads.windowsExe") : t(downloadLabelKey)}
       </a>
+
+      {offline && (
+        <div className="mb-4 text-sm">
+          <a
+            href={`${CDN_BASE}${offline.url}`}
+            download
+            className="flex w-full items-center justify-center gap-2 rounded-md border border-border bg-surface px-3 py-2.5 text-center font-medium text-site-text no-underline hover:border-(--color-primary) focus-visible:outline-2"
+          >
+            <Download className="shrink-0" size={16} aria-hidden />
+            {t("downloads.windowsOffline")} · {offline.size}
+          </a>
+          <details key={selected.id} className="mt-2 text-site-text-muted">
+            <summary className="cursor-pointer text-site-text">
+              {t("downloads.windowsTrouble")}
+            </summary>
+            <p className="mt-2 leading-relaxed">
+              {t("downloads.windowsInstructions")}
+            </p>
+            <div className="mt-2 font-medium">ZIP · SHA-256</div>
+            <div className="font-mono text-xs leading-relaxed break-all">
+              {offline.sha256}
+            </div>
+          </details>
+        </div>
+      )}
 
       <div className="rounded-md bg-[rgba(245,245,245,0.38)] p-4 text-sm">
         <dl className="m-0 space-y-4">
           <DetailRow label={t("downloads.version")} value={selected.version} />
-          <DetailRow label={t("downloads.size")} value={selected.size} />
+          <DetailRow
+            label={offline ? "EXE" : t("downloads.size")}
+            value={selected.size}
+          />
           <DetailRow label={t("downloads.updated")} value={updatedDate} />
           <div>
             <div className="my-3 border-t border-border" />
-            <dt className="mb-1 font-medium text-site-text-muted">SHA256:</dt>
+            <dt className="mb-1 font-medium text-site-text-muted">
+              {offline ? "EXE · SHA-256" : "SHA-256"}
+            </dt>
             <dd className="m-0 font-mono text-xs leading-relaxed break-all text-site-text-muted">
               {selected.sha256}
             </dd>

@@ -127,7 +127,7 @@ export default function DualSidebarNavigation({
           t("sidebar.dualSidebar.schedules", "Scheduled tasks"),
         )}
         <div className={styles.more}>{children}</div>
-        <hr className={styles.divider} />
+        {shortcuts.length > 0 && <hr className={styles.divider} />}
         <div
           className={styles.shortcuts}
           role="group"

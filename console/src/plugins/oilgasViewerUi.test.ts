@@ -301,6 +301,23 @@ describe("Oilgas viewer UI behavior", () => {
     expect(classifyPickedFiles([well, second])?.companion).toBeUndefined();
   });
 
+  it("names an empty companion or main file before sending any upload", async () => {
+    const request = vi.fn();
+    const scoped = { ...host(append()), request };
+    await importLocalFiles(scoped, [new File([], "well.las")]);
+    expect(scoped.onStatus).toHaveBeenCalledWith(
+      expect.stringContaining("well.las」为空"),
+    );
+    await importLocalFiles(scoped, [
+      new File(["grid"], "case.EGRID"),
+      new File([], "case.INIT"),
+    ]);
+    expect(scoped.onStatus).toHaveBeenCalledWith(
+      expect.stringContaining("case.INIT」为空"),
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("keeps instance scope for upload, workspace import and status polling without retrying a failed submission", async () => {
     const request = vi
       .fn()

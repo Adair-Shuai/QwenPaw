@@ -29,6 +29,7 @@ RESPONSE_FIELDS = frozenset(
         "runtime_state",
         "repair",
         "update",
+        "installed_version",
         "diagnostic",
         "config_schema",
         "config_fields",
@@ -139,6 +140,37 @@ def clean_channel_config(value, schema=None):
     }
 
 
+def _read_installed_channels(plugins_dir, descriptions, installed):
+    from ...plugins.updates import is_update_source_available
+    from ...plugins.discovery import discover_plugins
+    from ...plugins.channel_adapter import describe_channel
+    from ..._version_compat import check_plugin_version_compat
+
+    for manifest, source in discover_plugins([plugins_dir]).plugins:
+        if not manifest.entry.descriptor:
+            continue
+        try:
+            if not is_update_source_available(manifest.id, source):
+                continue
+            if not check_plugin_version_compat(manifest)[0]:
+                continue
+            descriptions[manifest.id] = describe_channel(
+                source,
+                manifest,
+                include_revision=False,
+            )
+            installed[manifest.id] = True
+        except (OSError, ValueError, KeyError) as exc:
+            # Malformed metadata cannot define a form. Saved settings remain
+            # available through the key/value fallback below.
+            logger.warning(
+                "Cannot read channel metadata for plugin '%s': %s",
+                manifest.id,
+                exc,
+            )
+            continue
+
+
 def _catalog_files():
     """Read filesystem inputs without touching live plugin registrations."""
     from ...config.utils import get_plugins_dir, load_config
@@ -187,45 +219,19 @@ def _catalog_files():
             ):
                 raise ValueError("Installed channel identity mismatch")
             current, target = manifest["version"], versions[plugin_id]
-            if Version(target) > Version(current):
-                updates[plugin_id] = {
-                    "update": {
-                        "installed_version": current,
-                        "version": target,
-                        "source": "bundled:" + plugin_id,
-                    },
+            newer = Version(target) > Version(current)
+            updates[plugin_id] = {"installed_version": current}
+            if newer:
+                updates[plugin_id]["update"] = {
+                    "installed_version": current,
+                    "version": target,
+                    "source": "bundled:" + plugin_id,
                 }
         except (OSError, ValueError, KeyError, TypeError) as exc:
             updates[plugin_id] = {
                 "diagnostic": f"Channel update check unavailable: {exc}",
             }
-    from ...plugins.discovery import discover_plugins
-    from ...plugins.channel_adapter import describe_channel
-    from ..._version_compat import check_plugin_version_compat
-
-    for manifest, source in discover_plugins([plugins_dir]).plugins:
-        if not manifest.entry.descriptor:
-            continue
-        try:
-            if not is_update_source_available(manifest.id, source):
-                continue
-            if not check_plugin_version_compat(manifest)[0]:
-                continue
-            descriptions[manifest.id] = describe_channel(
-                source,
-                manifest,
-                include_revision=False,
-            )
-            installed[manifest.id] = True
-        except (OSError, ValueError, KeyError) as exc:
-            # Malformed metadata cannot define a form. Saved settings remain
-            # available through the key/value fallback below.
-            logger.warning(
-                "Cannot read channel metadata for plugin '%s': %s",
-                manifest.id,
-                exc,
-            )
-            continue
+    _read_installed_channels(plugins_dir, descriptions, installed)
     return descriptions, installed, load_config().plugins, updates
 
 
@@ -243,6 +249,55 @@ async def get_configurable_channel_catalog_async(saved_keys=()):
     saved_keys = tuple(saved_keys)
     files = await run_sync_io(_catalog_files)
     return _assemble_channel_catalog(saved_keys, *files)
+
+
+def _add_saved_channels_and_repairs(
+    result,
+    saved_keys,
+    settings,
+    owners,
+    updates,
+):
+    from ...plugins.settings import is_plugin_enabled
+
+    for key in saved_keys:
+        if key == "imessage":
+            continue
+        result.setdefault(
+            key,
+            {
+                "label": key,
+                "description": "",
+                "plugin_id": key,
+                "owner": key,
+                "form_kind": "key_value",
+                "process_mode": "runner_process",
+                "availability": "missing_code",
+                "global_enabled": is_plugin_enabled(settings.get(key)),
+                "config_fields": [],
+            },
+        )
+    for key, plugin_id in owners.items():
+        row = result[key]
+        action = (
+            "install"
+            if row["availability"] == "missing_code"
+            else ("enable" if row["availability"] == "disabled" else "repair")
+        )
+        row["repair"] = {
+            "action": action,
+            "plugin_id": plugin_id,
+            "source": "bundled:" + plugin_id,
+        }
+        metadata = updates.get(plugin_id, {})
+        if "diagnostic" in metadata and row.get("diagnostic"):
+            metadata = {
+                **metadata,
+                "diagnostic": row["diagnostic"]
+                + "; "
+                + metadata["diagnostic"],
+            }
+        row.update(metadata)
 
 
 def _assemble_channel_catalog(
@@ -391,42 +446,11 @@ def _assemble_channel_catalog(
                     )
                 ),
             )
-    for key in saved_keys:
-        if key == "imessage":
-            continue
-        result.setdefault(
-            key,
-            {
-                "label": key,
-                "description": "",
-                "plugin_id": key,
-                "owner": key,
-                "form_kind": "key_value",
-                "process_mode": "runner_process",
-                "availability": "missing_code",
-                "global_enabled": is_plugin_enabled(settings.get(key)),
-                "config_fields": [],
-            },
-        )
-    for key, plugin_id in owners.items():
-        row = result[key]
-        action = (
-            "install"
-            if row["availability"] == "missing_code"
-            else ("enable" if row["availability"] == "disabled" else "repair")
-        )
-        row["repair"] = {
-            "action": action,
-            "plugin_id": plugin_id,
-            "source": "bundled:" + plugin_id,
-        }
-        metadata = updates.get(plugin_id, {})
-        if "diagnostic" in metadata and row.get("diagnostic"):
-            metadata = {
-                **metadata,
-                "diagnostic": row["diagnostic"]
-                + "; "
-                + metadata["diagnostic"],
-            }
-        row.update(metadata)
+    _add_saved_channels_and_repairs(
+        result,
+        saved_keys,
+        settings,
+        owners,
+        updates,
+    )
     return result

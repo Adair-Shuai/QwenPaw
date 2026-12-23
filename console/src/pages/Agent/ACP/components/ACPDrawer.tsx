@@ -25,7 +25,10 @@ import { getWebsiteLang } from "../../../../layouts/constants";
 import styles from "./ACPDrawer.module.less";
 import { openExternalLink } from "../../../../utils/openExternalLink";
 
+import type { MCPReadiness } from "@/components/MCPFeatureStatus";
+
 interface ACPDrawerProps {
+  readiness?: MCPReadiness;
   surfaceId?: string;
   open: boolean;
   activeKey: string | null;
@@ -78,6 +81,7 @@ function findInvalidEnvLine(value: unknown): string | null {
 export function ACPDrawer({
   open,
   surfaceId,
+  readiness = "ready",
   activeKey,
   isCreateMode = false,
   form,
@@ -175,9 +179,15 @@ export function ACPDrawer({
         </Form.Item>
 
         <div className={styles.switchRow}>
-          <span>{t("acp.enabled")}</span>
+          <span>
+            {t("acp.enabled")}
+            {readiness !== "ready" && " · " + t("mcpFeature." + readiness)}
+          </span>
           <Form.Item name="enabled" valuePropName="checked" noStyle>
-            <Switch aria-label={t("acp.enabled")} />
+            <Switch
+              disabled={readiness !== "ready"}
+              aria-label={t("acp.enabled")}
+            />
           </Form.Item>
         </div>
 

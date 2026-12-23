@@ -1,0 +1,37 @@
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--app-border);
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  button,
+  select {
+    background: var(--app-surface);
+    color: var(--app-text);
+    border: 1px solid var(--app-border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    cursor: pointer;
+    font: inherit;
+  }
+  button:hover,
+  button[aria-pressed="true"] {
+    color: var(--app-accent-text);
+    border-color: currentColor;
+  }
+  select {
+    width: min(110px, 30%);
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+  span {
+    margin-inline-start: auto;
+  }
+}

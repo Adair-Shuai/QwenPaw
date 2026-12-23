@@ -1,3 +1,5 @@
+import { chatTitle } from "@/utils/chatTitle";
+import { useLocalStorageState } from "ahooks";
 import React, {
   useCallback,
   useEffect,
@@ -227,11 +229,11 @@ const VirtualRow = React.memo(function VirtualRow({
       <DraggableSession
         sessionId={session.id!}
         groupId={row.groupId}
-        label={session.name || "New Chat"}
+        label={chatTitle(session.name, data.t)}
       >
         <SessionItem
           sessionId={session.id!}
-          name={session.name || "New Chat"}
+          name={chatTitle(session.name, data.t)}
           updatedAt={session.updatedAt ?? session.createdAt}
           channelKey={channelKey || undefined}
           channelLabel={channelLabel}
@@ -296,7 +298,10 @@ export default function SidebarSessionList({
   const currentSessionId = getSessionIdFromPath(location.pathname) ?? undefined;
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [historyCollapsed, setHistoryCollapsed] = useState(false);
+  const [historyFolded, setHistoryFolded] = useLocalStorageState<boolean>(
+    "qwenpaw_sidebar_history_folded",
+    { defaultValue: false, deserializer: (value) => value === "true" },
+  );
   const [isSessionDragging, setIsSessionDragging] = useState(false);
   /** Sectioning mode — persisted and synced across mounted lists. */
   const [groupMode, setGroupMode] = useState<SessionGroupMode>(
@@ -347,8 +352,9 @@ export default function SidebarSessionList({
   const [searchExpanded, setSearchExpanded] = useState(false);
   const inlineSearch = defaultSearchOpen || minimal;
   const searchActive = searchExpanded || !!searchQuery.trim();
+  // Opening a search temporarily reveals the list without changing the preference.
+  const historyCollapsed = !!historyFolded && !searchExpanded && !creatingGroup;
   const openSearch = () => {
-    setHistoryCollapsed(false);
     setCreatingGroup(false);
     setSearchExpanded(true);
     requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -360,7 +366,6 @@ export default function SidebarSessionList({
   };
   useEffect(() => {
     if (!searchRequest) return;
-    setHistoryCollapsed(false);
     setCreatingGroup(false);
     setSearchExpanded(true);
     const frame = requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -431,7 +436,7 @@ export default function SidebarSessionList({
       modal.confirm({
         title: t("confirmation.deleteSession"),
         content: t("confirmation.deleteConversationHint", {
-          name: session.name || t("chat.newChat"),
+          name: chatTitle(session.name, t),
         }),
         okText: t("confirmation.deleteSession"),
         cancelText: t("common.cancel"),
@@ -561,7 +566,6 @@ export default function SidebarSessionList({
   }, [onNewChat]);
 
   const handleOpenCreateGroup = useCallback(() => {
-    setHistoryCollapsed(false);
     setSearchQuery("");
     setSearchExpanded(false);
     setCreatingGroup(true);
@@ -573,9 +577,9 @@ export default function SidebarSessionList({
     const q = searchQuery.trim().toLowerCase();
     if (!q) return sortedSessions;
     return sortedSessions.filter((s) =>
-      (s.name || "New Chat").toLowerCase().includes(q),
+      chatTitle(s.name, t).toLowerCase().includes(q),
     );
-  }, [sortedSessions, searchQuery]);
+  }, [sortedSessions, searchQuery, t]);
 
   const groups = useMemo(
     () =>
@@ -819,12 +823,16 @@ export default function SidebarSessionList({
   const lastScrolledSessionRef = useRef<string | null>(null);
   useEffect(() => {
     if (!currentSessionId) return;
+    if (historyCollapsed || !listRef.current) {
+      lastScrolledSessionRef.current = null;
+      return;
+    }
     if (lastScrolledSessionRef.current === currentSessionId) return;
     const index = findSessionRowIndex(flatRows, currentSessionId);
     if (index < 0) return;
     lastScrolledSessionRef.current = currentSessionId;
     listRef.current?.scrollToItem(index, "smart");
-  }, [currentSessionId, flatRows, listHeight]);
+  }, [currentSessionId, flatRows, listHeight, historyCollapsed]);
 
   /** Callback ref: attach a ResizeObserver to measure list container height */
   const listWrapperRef = useCallback((node: HTMLDivElement | null) => {
@@ -922,7 +930,11 @@ export default function SidebarSessionList({
               className={styles.historyHeader}
               type="button"
               aria-expanded={!historyCollapsed}
-              onClick={() => setHistoryCollapsed((c) => !c)}
+              onClick={() => {
+                setSearchExpanded(false);
+                setCreatingGroup(false);
+                setHistoryFolded(!historyCollapsed);
+              }}
             >
               <span className={styles.historyLabel}>
                 {t("chat.conversationHistory", "Conversation History")}
@@ -1035,10 +1047,16 @@ export default function SidebarSessionList({
             className={styles.historySearch}
             role="search"
             onKeyDown={(event) => {
-              if (inlineSearch && event.key === "Escape") {
+              if (
+                event.key === "Escape" &&
+                !event.nativeEvent.isComposing &&
+                event.nativeEvent.keyCode !== 229 &&
+                (inlineSearch || searchQuery)
+              ) {
                 event.preventDefault();
                 event.stopPropagation();
-                closeSearch();
+                if (inlineSearch) closeSearch();
+                else setSearchQuery("");
               }
             }}
             onBlur={(event) => {

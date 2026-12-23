@@ -1,3 +1,4 @@
+import { chatTitle } from "@/utils/chatTitle";
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { Drawer, Input, List, Typography, Empty, Spin } from "antd";
 import type { InputRef } from "antd";
@@ -133,7 +134,7 @@ const ChatSearchPanel: React.FC<ChatSearchPanelProps> = ({ open, onClose }) => {
 
           const chat = validChats[chatIndex];
           const chatId = chat.id;
-          const chatName = chat.name || "New Chat";
+          const chatName = chatTitle(chat.name, t);
           const chatTimestamp = chat.created_at;
 
           setSearchProgress(`${chatIndex + 1}/${totalChats}`);

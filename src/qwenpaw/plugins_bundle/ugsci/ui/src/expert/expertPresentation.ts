@@ -50,6 +50,23 @@ export async function initializeExpertAvatar(
   });
 }
 
+// The editor still needs the original settings. Only publish the public
+// description in cards, details and role suggestions.
+export function publicExpertDescription(value: string | undefined): string {
+  const text = value?.trim() || "";
+  if (
+    /^Builtin Q&A helper for (?:QwenPaw|UGSci|CoPaw) setup\b/i.test(text) ||
+    text === "Helps with UGSci setup, configuration and troubleshooting."
+  ) {
+    return "解答 UGSci 使用问题，协助配置和排查故障。";
+  }
+  return text
+    .split(
+      /(?:^|\s+\|\s+)(?=(?:[-*]\s*)?(?:\*\*)?(?:名字|姓名|定位|身份|Name|Identity|Agent ID)(?:\*\*)?\s*[:：])/i,
+    )[0]
+    .trim();
+}
+
 // Display summaries only. Never rewrite PROFILE.md or other role instructions.
 export function conciseDescription(value: string): string {
   const clean = (text: string) =>
@@ -94,8 +111,10 @@ export function expertPresentation(expert: ExpertData) {
     ? "应用专家"
     : presentation?.category || automaticCategory;
   const summary =
-    presentation?.summary ||
-    conciseDescription(expert.config?.description || agent.description || "") ||
+    publicExpertDescription(presentation?.summary) ||
+    conciseDescription(
+      publicExpertDescription(expert.config?.description || agent.description),
+    ) ||
     (agent.id === "default"
       ? "处理日常问答、信息整理和电脑操作任务。"
       : "尚未填写简介，可在设置中补充职责说明。");

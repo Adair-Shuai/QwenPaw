@@ -1,3 +1,6 @@
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import zh from "@/locales/zh.json";
 import { describe, it, expect, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -34,7 +37,26 @@ vi.mock("../../../../stores/sessionListStore", () => ({
   syncSessionsGlobal: syncSessions,
 }));
 
+async function renderChineseTitle() {
+  const i18n = createInstance();
+  await i18n.init({ lng: "zh", resources: { zh: { translation: zh } } });
+  renderWithProviders(
+    <I18nextProvider i18n={i18n}>
+      <ChatHeaderTitle />
+    </I18nextProvider>,
+  );
+}
+
 describe("ChatHeaderTitle", () => {
+  it("translates the SDK placeholder without writing a new title", async () => {
+    mockUseChatAnywhereSessionsState.mockReturnValue({
+      sessions: [{ id: "sess-1", name: "New Chat" }],
+      currentSessionId: "sess-1",
+    });
+    await renderChineseTitle();
+    expect(screen.getAllByText("新对话")[0]).toBeVisible();
+    expect(updateChat).not.toHaveBeenCalled();
+  });
   it("displays the current session name", () => {
     mockUseChatAnywhereSessionsState.mockReturnValue({
       sessions: [{ id: "sess-1", name: "My Chat" }],
@@ -44,22 +66,22 @@ describe("ChatHeaderTitle", () => {
     expect(screen.getAllByText("My Chat")[0]).toBeInTheDocument();
   });
 
-  it('displays "New Chat" when session name is empty', () => {
+  it("displays the localized new chat title when session name is empty", async () => {
     mockUseChatAnywhereSessionsState.mockReturnValue({
       sessions: [{ id: "sess-1", name: "" }],
       currentSessionId: "sess-1",
     });
-    renderWithProviders(<ChatHeaderTitle />);
-    expect(screen.getAllByText("New Chat")[0]).toBeInTheDocument();
+    await renderChineseTitle();
+    expect(screen.getAllByText("新对话")[0]).toBeInTheDocument();
   });
 
-  it('displays "New Chat" when no matching session exists', () => {
+  it("displays the localized new chat title when no matching session exists", async () => {
     mockUseChatAnywhereSessionsState.mockReturnValue({
       sessions: [],
       currentSessionId: null,
     });
-    renderWithProviders(<ChatHeaderTitle />);
-    expect(screen.getAllByText("New Chat")[0]).toBeInTheDocument();
+    await renderChineseTitle();
+    expect(screen.getAllByText("新对话")[0]).toBeInTheDocument();
   });
 
   it("displays the correct session name after switching currentSessionId", () => {

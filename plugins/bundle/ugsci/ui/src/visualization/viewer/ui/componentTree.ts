@@ -37,6 +37,8 @@ export interface ComponentTreeRenderOptions {
   onToggleVisible: (dataset: DatasetInfo, visible: boolean) => void;
   onSelect: (dataset: DatasetInfo) => void;
   onOpen?: (dataset: DatasetInfo) => void;
+  onImportFile?: () => void;
+  onImportWorkspace?: () => void;
   onFocus: (dataset: DatasetInfo) => void;
   onDelete?: (dataset: DatasetInfo) => void;
   onContextMenu?: (dataset: DatasetInfo, event: MouseEvent) => void;
@@ -49,6 +51,36 @@ export function renderComponentTree(
 ) {
   list.innerHTML = "";
   list.dataset.catalogMode = options.mode || "data";
+  if (
+    !datasets.length &&
+    !options.query.trim() &&
+    options.onImportFile &&
+    options.onImportWorkspace
+  ) {
+    const guide = document.createElement("section");
+    guide.style.cssText =
+      "padding:12px 8px;display:grid;gap:10px;line-height:1.6;color:#b1bac4;";
+    const heading = document.createElement("strong");
+    heading.textContent = "尚未导入数据";
+    const hint = document.createElement("div");
+    hint.textContent =
+      "可导入储层网格（EGRID、GRDECL）、测井曲线（LAS）或管网（CSV、JSON）。";
+    guide.append(heading, hint);
+    for (const [label, start] of [
+      ["导入本地文件", options.onImportFile],
+      ["从工作区导入", options.onImportWorkspace],
+    ] as const) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.style.cssText =
+        "cursor:pointer;border:1px solid #484f58;border-radius:6px;padding:6px;background:#21262d;color:#e6edf3;font:inherit;";
+      button.addEventListener("click", start);
+      guide.appendChild(button);
+    }
+    list.appendChild(guide);
+    return;
+  }
   const groups = organizeCatalog(datasets, options);
   for (const group of groups)
     list.appendChild(buildGroup(group.id, group.title, group.entries, options));

@@ -14,7 +14,10 @@ import { Button, Form, Modal, Select } from "@agentscope-ai/design";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
-import { MCPFeatureStatus } from "@/components/MCPFeatureStatus";
+import {
+  MCPFeatureStatus,
+  type MCPReadiness,
+} from "@/components/MCPFeatureStatus";
 import api from "../../../api";
 import { useAppMessage } from "../../../hooks/useAppMessage";
 import {
@@ -150,6 +153,7 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
   const { t } = useTranslation();
   const { message } = useAppMessage();
   const { selectedAgent } = useAgentStore();
+  const [readiness, setReadiness] = useState<MCPReadiness>("checking");
   const [agents, setAgents] = useState<Record<string, ACPAgentConfig>>({});
   const [loadedConfig, setLoadedConfig] = useState<ACPConfig | null>(null);
   const [loadedConfigOwner, setLoadedConfigOwner] = useState<string | null>(
@@ -446,7 +450,7 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
     form.resetFields();
     form.setFieldsValue({
       agentKey: "",
-      enabled: true,
+      enabled: readiness === "ready",
       command: "",
       argsText: "",
       envText: "",
@@ -475,7 +479,10 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
 
     const updatedConfig: ACPAgentConfig = {
       ...existingConfig,
-      enabled: Boolean(values.enabled),
+      enabled:
+        readiness === "ready"
+          ? Boolean(values.enabled)
+          : Boolean(existingConfig.enabled),
       command: String(values.command || ""),
       args: parseArgsText(values.argsText),
       env: parseEnvText(values.envText),
@@ -650,7 +657,11 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
         embedded ? stylesACP.embeddedPage : ""
       }`}
     >
-      <MCPFeatureStatus agentId={selectedAgent} refreshKey={loadedConfig} />
+      <MCPFeatureStatus
+        agentId={selectedAgent}
+        refreshKey={loadedConfig}
+        onReadinessChange={setReadiness}
+      />
       {embedded ? (
         <div className={stylesACP.embeddedHeader}>
           <div className={stylesACP.embeddedHeading}>
@@ -697,7 +708,9 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
           </div>
         ) : (
           <div
-            className={`${styles.channelsGrid} ${stylesACP.channelsGridMobile} ${!embedded ? stylesACP.clientList : ""}`}
+            className={`${styles.channelsGrid} ${
+              stylesACP.channelsGridMobile
+            } ${!embedded ? stylesACP.clientList : ""}`}
             data-acp-list={embedded ? undefined : true}
           >
             {!embedded && cards.length > 0 && (
@@ -711,12 +724,14 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
             {cards.map(({ key, config }, index) => (
               <Cascade key={key} index={index}>
                 <ACPCard
+                  readiness={readiness}
                   surfaceId={`${surfacePrefix}:${key}`}
                   agentKey={key}
                   config={config}
                   isBuiltin={isBuiltinACPAgent(key)}
                   onClick={() => handleCardClick(key)}
                   onToggle={async () => {
+                    if (readiness !== "ready") return;
                     const ownerAgent = getWritableOwner();
                     if (!ownerAgent) return;
                     try {
@@ -748,7 +763,7 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
             <h2>Node.js</h2>
             <div className={stylesACP.runtimeRow}>
               <span>{t("acp.configuredNodePath")}</span>
-              <code>{loadedConfig?.node_path || t("acp.notSet")}</code>
+              <code>{loadedConfig?.node_path || t("acp.autoNodePath")}</code>
               <Button onClick={handleNodeSettingsClick}>
                 {t("acp.nodeSettings")}
               </Button>
@@ -757,6 +772,7 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
         )}
       </div>
       <ACPDrawer
+        readiness={readiness}
         surfaceId={drawerSurface}
         open={drawerOpen}
         activeKey={activeKey}

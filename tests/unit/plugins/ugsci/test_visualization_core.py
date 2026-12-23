@@ -313,6 +313,50 @@ def test_security_and_resource_store_reject_traversal(tmp_path):
         raise AssertionError("resource traversal was accepted")
 
 
+def test_empty_imports_stop_before_conversion_and_leave_no_uploads(
+    tmp_path,
+    monkeypatch,
+):
+    """Reject zero-byte sources without retaining partial uploads."""
+    from ugsci_visualization_test_plugin.backend.api import build_router
+    from ugsci_visualization_test_plugin.backend.jobs.manager import (
+        job_manager,
+    )
+    from qwenpaw.app import agent_context
+
+    async def get_agent(_request):
+        return SimpleNamespace(workspace_dir=tmp_path)
+
+    def unexpected_job(*_args, **_kwargs):
+        pytest.fail("an empty source must not create a conversion job")
+
+    monkeypatch.setattr(agent_context, "get_agent_for_request", get_agent)
+    monkeypatch.setattr(job_manager, "submit_import", unexpected_job)
+    app = FastAPI()
+    app.include_router(build_router(tmp_path), prefix="/api")
+    with TestClient(app) as client:
+        for field in ("file", "property_file", "companion_file"):
+            files = {
+                "file": ("model.EGRID", b"grid"),
+                "property_file": ("property.INIT", b"property"),
+            }
+            files[field] = ("missing.INIT", b"")
+            response = client.post("/api/imports", files=files)
+            assert response.status_code == 400
+            assert "missing.INIT」为空" in response.json()["detail"]
+            assert not list((tmp_path / "data").glob(".upload*"))
+
+        source = tmp_path / "empty.las"
+        source.touch()
+        response = client.post(
+            "/api/imports/workspace",
+            json={"path": source.name, "root": "workspace"},
+        )
+        assert response.status_code == 400
+        assert "empty.las」为空" in response.json()["detail"]
+        assert source.exists()
+
+
 def test_workspace_import_hands_resolved_path_directly_to_worker(
     tmp_path,
     monkeypatch,

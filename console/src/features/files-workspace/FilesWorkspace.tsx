@@ -1077,6 +1077,9 @@ export default function FilesWorkspace({
           conflictRef.current = request;
           setConflictError("");
           setCompare(false);
+          // The comparison dialog is portaled outside the fullscreen editor.
+          if (document.fullscreenElement?.matches("[data-document]"))
+            void document.exitFullscreen();
           setConflict(request);
         });
       }

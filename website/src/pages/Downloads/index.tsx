@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { useSiteConfig } from "@/config-context";
 import { CDN_BASE, PLATFORM_ICONS } from "./constants";
+import { windowsInstallers } from "./windowsInstallers";
 import { DownloadCard } from "./components/DownloadCard";
 import {
   DOWNLOADS_PANEL_IDS,
@@ -242,7 +243,7 @@ export default function Downloads() {
                   <PlatformGrid>
                     {Object.entries(sortedDesktopPlatforms).map(
                       ([platform, platformData]) => {
-                        const platformVersions = (platformData.versions || [])
+                        const files = (platformData.versions || [])
                           .map((fileId) => desktopIndex.files[fileId])
                           .filter((item): item is FileMetadata => Boolean(item))
                           .map(normalizeDesktopDownloadMetadata)
@@ -250,7 +251,9 @@ export default function Downloads() {
                             compareVersionDesc(a.version, b.version),
                           );
 
-                        if (platformVersions.length === 0) return null;
+                        if (files.length === 0) return null;
+                        const { versions: platformVersions, alternatives } =
+                          windowsInstallers(files);
 
                         const latestStable = platformVersions.find(
                           (item) => !isPreviewVersion(item.version),
@@ -259,6 +262,7 @@ export default function Downloads() {
                         return (
                           <DownloadCard
                             key={platform}
+                            offlineInstallers={alternatives}
                             versions={orderVersionsWithDefault(
                               platformVersions,
                               latestStable?.id,

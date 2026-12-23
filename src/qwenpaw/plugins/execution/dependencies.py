@@ -30,6 +30,32 @@ def dependency_error(reason: str = "DEPENDENCY_METADATA_INVALID"):
     return ProtocolValidationError(reason, reason_code=reason)
 
 
+def safe_dependency_conflict(value):
+    """Validate the optional audit diagnostic at the worker/API boundaries."""
+    if not isinstance(value, dict):
+        return None
+    name = value.get("name")
+    versions = value.get("versions")
+    cause = value.get("cause")
+    if not isinstance(name, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9-]{0,127}",
+        name,
+    ):
+        return None
+    if (
+        not isinstance(versions, list)
+        or not 1 <= len(versions) <= 8
+        or not all(
+            isinstance(v, str)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,63}", v)
+            for v in versions
+        )
+        or cause not in ("providers", "files", "requirements")
+    ):
+        return None
+    return {"name": name, "versions": versions, "cause": cause}
+
+
 def valid_metadata_headers(message, required, optional=()) -> bool:
     """Singleton metadata must never be interpreted by first-header wins."""
     return all(
@@ -980,13 +1006,21 @@ def observe_dependencies(
                 name,
                 metadata.Distribution.discover(name=name, path=sites),
             )
-            if (
-                choice is None
-                or not choice.uniform_contract
-                or compare_recorded_payloads(choice, include_loaded=True)
+            if choice is None:
+                raise dependency_error(reason)
+            if not choice.uniform_contract:
+                cause = "requirements"
+            elif (
+                compare_recorded_payloads(choice, include_loaded=True)
                 == "different"
             ):
-                raise dependency_error(reason)
+                cause = "files"
+            else:
+                cause = None
+            if cause:
+                error = dependency_error(reason)
+                error.dependency_conflict = choice.conflict(cause)
+                raise error
         if name in rows and name not in scanned:
             tops = set(rows[name]["top_level"])
             for path in observed[name].files or ():
@@ -1131,7 +1165,8 @@ def read_dependency_inventory(
                 warnings.append(f"{name}: {invalid[name]}; attempting load")
             if not choice.same_requirements:
                 warnings.append(
-                    f"{name}: candidate dependency declarations differ; attempting load",
+                    f"{name}: candidate dependency declarations differ; "
+                    "attempting load",
                 )
             if choice.unresolved_source:
                 warnings.append(

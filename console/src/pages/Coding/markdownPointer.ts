@@ -6,7 +6,8 @@ export function guardMarkdownClick(instance: editor.IStandaloneCodeEditor) {
   let start: editor.IEditorMouseEvent | undefined;
   const moved = ({ event }: editor.IEditorMouseEvent) =>
     start &&
-    Math.hypot(event.posx - start.event.posx, event.posy - start.event.posy) > 3;
+    Math.hypot(event.posx - start.event.posx, event.posy - start.event.posy) >
+      3;
 
   instance.onMouseDown((mouse) => {
     start = undefined;
@@ -42,4 +43,34 @@ export function guardMarkdownClick(instance: editor.IStandaloneCodeEditor) {
       instance.setPosition(position);
     }
   });
+}
+
+const positions = new Map<
+  string,
+  { lineNumber: number; column: number; top: number }
+>();
+
+export function rememberPosition(editor: editor.IStandaloneCodeEditor) {
+  function restore() {
+    const model = editor.getModel();
+    if (model?.getLanguageId() !== "markdown") return;
+    const saved = positions.get(model.uri.toString());
+    if (saved) {
+      editor.setPosition(model.validatePosition(saved));
+      editor.setScrollTop(saved.top);
+    }
+  }
+  function capture() {
+    const model = editor.getModel();
+    const position = editor.getPosition();
+    if (!position || model?.getLanguageId() !== "markdown") return;
+    const key = model.uri.toString();
+    positions.delete(key);
+    positions.set(key, { ...position, top: editor.getScrollTop() });
+    if (positions.size > 80) positions.delete(positions.keys().next().value!);
+  }
+  restore();
+  editor.onDidChangeModel(restore);
+  editor.onDidChangeCursorPosition(capture);
+  editor.onDidScrollChange(capture);
 }

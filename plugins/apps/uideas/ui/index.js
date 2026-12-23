@@ -266,11 +266,11 @@
   }
 
   function ideaTitle(idea) {
-    return (
-      idea.title ||
-      (idea.content || "").slice(0, 40) +
-        ((idea.content || "").length > 40 ? "…" : "")
-    );
+    return idea.title || "未命名灵感";
+  }
+
+  function editableTitle(idea) {
+    return idea.auto_title ? "" : idea.title || "";
   }
 
   function renderPlain(text) {
@@ -548,10 +548,11 @@
           title: "确定删除这条灵感吗？",
           okText: "删除",
           cancelText: "取消",
-          okButtonProps: { danger: true },
+          okButtonProps: { danger: true, "aria-label": "删除" },
+          cancelButtonProps: { "aria-label": "取消" },
           onConfirm: remove,
         },
-        h(Button, { type: "text", size: "small", danger: true }, "删除"),
+        h(Button, { type: "text", size: "small", danger: true, "aria-label": "删除" }, "删除"),
       ),
     );
 
@@ -701,7 +702,7 @@
       function () {
         if (props.open && idea) {
           setForm({
-            title: idea.title || "",
+            title: editableTitle(idea),
             content: idea.content || "",
             tags: (idea.tags || []).join(", "),
             experiments: (idea.related_experiments || []).join(", "),
@@ -750,7 +751,7 @@
     function close() {
       if (saving) return;
       var dirty =
-        form.title !== (idea.title || "") ||
+        form.title !== editableTitle(idea) ||
         form.content !== (idea.content || "") ||
         form.tags !== (idea.tags || []).join(", ") ||
         form.experiments !== (idea.related_experiments || []).join(", ");
@@ -784,7 +785,7 @@
         "aria-label": "编辑标题",
         disabled: saving,
         maxLength: 200,
-        placeholder: "标题",
+        placeholder: idea.auto_title ? "自动标题 · " + ideaTitle(idea) : "标题（留空自动生成）",
         style: { marginBottom: 8 },
       }),
       h(Input.TextArea, {
@@ -1765,6 +1766,8 @@
   }
 
   function UIdeasApp() {
+    // Export and task feedback belongs to the active workspace, not the next app.
+    var [message, messageHolder] = antd.message.useMessage({ maxCount: 3 });
     var theme = host.useTheme ? host.useTheme() : "light";
     var [tab, setTab] = useState("ideas"),
       [filter, setFilter] = useState("active");
@@ -1781,7 +1784,10 @@
       [focusKey, setFocusKey] = useState(0);
     var [detail, setDetail] = useState(null),
       [settings, setSettings] = useState(false),
-      [exportOpen, setExportOpen] = useState(false);
+      [exportOpen, setExportOpen] = useState(false),
+      [chooseLocation, setChooseLocation] = useState(false),
+      [savingFormat, setSavingFormat] = useState("");
+    var canChooseLocation = typeof window.showSaveFilePicker === "function";
     var [live, setLive] = useState(false),
       [busy, setBusy] = useState({}),
       [jobError, setJobError] = useState(null);
@@ -2016,13 +2022,77 @@
         return v + 1;
       });
     }
-    function exportData(format) {
-      var contents, extension, mime;
+    async function exportData(format) {
+      if (savingFormat) return;
+      var now = new Date();
+      var day = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+      ].join("-");
+      var filename = "uideas-" + day + "." + format;
+      var pick = canChooseLocation && chooseLocation;
+      setSavingFormat(format);
+      try {
+        var handle;
+        if (pick) {
+          try {
+            handle = await window.showSaveFilePicker({
+              suggestedName: filename,
+              types: format === "json"
+                ? [{ description: "JSON 数据", accept: { "application/json": [".json"] } }]
+                : [{ description: "Markdown 笔记", accept: { "text/markdown": [".md"] } }],
+            });
+          } catch (error) {
+            // Cancelling the native picker must never trigger a second download.
+            if (error && error.name === "AbortError") return;
+            throw error;
+          }
+        }
+        if (!alive.current) return;
+        var blob = buildExport(format, now);
+        if (pick) {
+          var writer = await handle.createWritable();
+          try {
+            await writer.write(blob);
+            await writer.close();
+          } catch (error) {
+            try { await writer.abort(); } catch (_) { /* already closed */ }
+            throw error;
+          }
+          var saved = await handle.getFile();
+          if (saved.size !== blob.size) {
+            message.error("保存后文件大小不符，请检查「" + handle.name + "」并重新导出。");
+            return;
+          }
+          message.success("已保存「" + saved.name + "」，请在所选文件夹查看。", 6);
+        } else {
+          downloadNotes(blob, filename);
+        }
+        if (alive.current) setExportOpen(false);
+      } catch (error) {
+        if (pick) {
+          var reason = error && error.name === "QuotaExceededError"
+            ? "可用空间不足。"
+            : error && (error.name === "NotAllowedError" || error.name === "SecurityError")
+            ? "没有写入权限。"
+            : "无法写入或核对文件。";
+          message.error(reason + "请更换保存位置或关闭「选择保存位置」后重试。");
+        } else {
+          message.error("未能开始下载，请检查下载权限后重试。" + errorText(error));
+        }
+      } finally {
+        if (alive.current) setSavingFormat("");
+      }
+    }
+
+    function buildExport(format, now) {
+      var contents, mime;
       if (format === "json") {
         contents = JSON.stringify(
           {
             schema_version: 1,
-            exported_at: new Date().toISOString(),
+            exported_at: now.toISOString(),
             ideas: data.ideas,
             clusters: data.clusters,
             suggestions: data.suggestions,
@@ -2031,13 +2101,12 @@
           null,
           2,
         );
-        extension = "json";
         mime = "application/json";
       } else {
         var lines = [
           "# UIdeas 研究笔记",
           "",
-          "导出时间：" + new Date().toLocaleString("zh-CN"),
+          "导出时间：" + now.toLocaleString("zh-CN"),
           "",
           "## 灵感库",
           "",
@@ -2097,23 +2166,26 @@
           );
         });
         contents = lines.join("\n");
-        extension = "md";
         mime = "text/markdown";
       }
-      var url = URL.createObjectURL(
-          new Blob([contents], { type: mime + ";charset=utf-8" }),
-        ),
+      return new Blob([contents], { type: mime + ";charset=utf-8" });
+    }
+
+    function downloadNotes(blob, filename) {
+      var url = URL.createObjectURL(blob),
         link = document.createElement("a");
-      link.href = url;
-      link.download =
-        "uideas-" + new Date().toISOString().slice(0, 10) + "." + extension;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(function () {
-        URL.revokeObjectURL(url);
-      }, 1000);
-      setExportOpen(false);
+      try {
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(function () {
+          URL.revokeObjectURL(url);
+        }, 1000);
+      }
+      message.success("已发起下载：" + link.download + "。请在下载文件夹或所选保存位置查看。", 6);
     }
     var active = data.ideas.filter(function (i) {
       return i.status !== "archived";
@@ -2164,6 +2236,7 @@
           "data-dark": theme === "dark",
           "aria-label": "UIdeas 科研灵感工作台",
         },
+        messageHolder,
         h("style", null, WORKSPACE_CSS),
         h(
           "header",
@@ -2581,8 +2654,11 @@
           {
             open: exportOpen,
             title: "导出研究笔记",
+            closable: !savingFormat,
+            maskClosable: !savingFormat,
+            keyboard: !savingFormat,
             onCancel: function () {
-              setExportOpen(false);
+              if (!savingFormat) setExportOpen(false);
             },
             footer: null,
             width: 460,
@@ -2592,6 +2668,20 @@
             { style: { lineHeight: 1.8, marginBottom: 20 } },
             "导出全部灵感（含归档）、研究方向、建议和行动清单。筛选条件不会影响导出范围。",
           ),
+          canChooseLocation
+            ? h(
+                "label",
+                { style: { display: "flex", gap: 8, marginBottom: 16, alignItems: "center" } },
+                h(Switch, {
+                  "aria-label": "选择保存位置",
+                  checked: chooseLocation,
+                  disabled: !!savingFormat,
+                  onChange: setChooseLocation,
+                  size: "small",
+                }),
+                "选择保存位置",
+              )
+            : null,
           h(
             "div",
             { style: { display: "flex", gap: 10 } },
@@ -2599,6 +2689,8 @@
               Button,
               {
                 type: "primary",
+                loading: savingFormat === "md",
+                disabled: !!savingFormat,
                 onClick: function () {
                   exportData("md");
                 },
@@ -2608,6 +2700,8 @@
             h(
               Button,
               {
+                loading: savingFormat === "json",
+                disabled: !!savingFormat,
                 onClick: function () {
                   exportData("json");
                 },

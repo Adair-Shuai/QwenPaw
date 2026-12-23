@@ -33,6 +33,7 @@ import { SharedModal } from "@/components/interaction/SharedModal";
 import { AgentStatusIndicator } from "@/components/AgentStatusIndicator";
 import { resolveAgentStatus } from "@/components/AgentStatusIndicator/status";
 import { getAgentDisplayName } from "@/utils/agentDisplayName";
+import { getAgentDescription } from "@/utils/agentDescription";
 import type { AgentSummary } from "@/api/types/agents";
 import styles from "./AgentGallery.module.less";
 
@@ -291,7 +292,7 @@ export function AgentGallery(props: AgentGalleryProps) {
         {agent && (
           <>
             <div className={styles.description}>
-              <ReactMarkdown>{agent.description}</ReactMarkdown>
+              <ReactMarkdown>{getAgentDescription(agent, t)}</ReactMarkdown>
             </div>
             <dl className={styles.details}>
               <dt>{t("agent.id")}</dt>

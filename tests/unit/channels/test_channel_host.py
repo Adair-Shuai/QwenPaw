@@ -652,6 +652,93 @@ async def test_channel_update_catalog_is_passive(
 
 
 @pytest.mark.asyncio
+async def test_bundled_channel_replace_checks_identity_version_and_enabled_intent(  # noqa: E501
+    host,
+    monkeypatch,
+):
+    import httpx
+    from fastapi import FastAPI
+    from qwenpaw.__version__ import __version__
+    from qwenpaw.app.channels.catalog import (
+        get_configurable_channel_catalog_async,
+    )
+    from qwenpaw.app.routers import plugins
+    from qwenpaw.config.utils import load_config
+    from qwenpaw.plugins import official_channels
+    from qwenpaw.plugins.settings import persist_plugin_settings
+    from scripts.pack.generate_plugin_metadata import (
+        build_official_channel_bundle,
+    )
+    from tests.channel_support.process import ROOT
+
+    resources = host.root / "official"
+    build_official_channel_bundle(ROOT, resources, host_version=__version__)
+    monkeypatch.setattr(official_channels, "_resource_root", lambda: resources)
+    target = official_channels.bundled_channel_versions()[KEY]
+    shutil.copytree(host.artifact("0.0.1"), host.installed)
+    persist_plugin_settings(KEY, enabled=False, config={"custom": "keep"})
+    persist_plugin_settings("qq", enabled=True, config={"custom": "other"})
+    await host.loader.load_all_plugins(types=["channel"], activate=False)
+    before = load_config().plugins.copy()
+    app = FastAPI()
+    app.state.plugin_loader = host.loader
+    app.state.plugin_registry = host.registry
+    app.include_router(plugins.router, prefix="/api")
+    body = {
+        "source": "bundled:" + KEY,
+        "version": target,
+        "installed_version": "0.0.1",
+        "plugin_id": KEY,
+    }
+    url = "/api/plugins/replace"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        denied = await client.post(
+            "/api/plugins/install",
+            json={"source": body["source"], "force": True},
+        )
+        assert denied.status_code == 409
+        for patch in (
+            {"source": "bundled:qq"},
+            {"source": "bundled:../feishu"},
+            {"version": "999.0.0"},
+            {"sha256": "0" * 64},
+            {"installed_version": "0.0.0"},
+        ):
+            response = await client.post(url, json={**body, **patch})
+            assert response.status_code in (400, 409), response.text
+            assert (
+                json.loads((host.installed / "plugin.json").read_bytes())[
+                    "version"
+                ]
+                == "0.0.1"
+            )
+        archive = resources / f"{KEY}-{target}.zip"
+        verified = archive.read_bytes()
+        archive.write_bytes(verified + b"changed")
+        refused = await client.post(url, json=body)
+        assert refused.status_code == 400 and "digest" in refused.text.lower()
+        archive.write_bytes(verified)
+        response = await client.post(url, json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["version"] == target
+        assert not response.json()["enabled"]
+        repeat = await client.post(url, json=body)
+        assert repeat.status_code == 409
+        assert repeat.json()["detail"]["code"] == "channel_update_stale"
+    assert load_config().plugins == before
+    current = (await get_configurable_channel_catalog_async())[KEY]
+    assert current["installed_version"] == target
+    assert current["availability"] == "disabled" and "update" not in current
+    assert (
+        json.loads((host.installed / "plugin.json").read_bytes())["version"]
+        == target
+    )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("transport", ["bundled", "https"])
 async def test_channel_update_keeps_disabled_intent(
     host,

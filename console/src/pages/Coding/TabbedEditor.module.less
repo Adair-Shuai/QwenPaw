@@ -903,3 +903,61 @@
     flex: 0 1 auto;
   }
 }
+
+.readPane {
+  display: contents;
+}
+
+.wrap[data-document] {
+  .editor {
+    min-height: 0;
+  }
+
+  .editor[data-split] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+
+    .readPane {
+      order: 1;
+      border-inline-start: 1px solid var(--app-border);
+    }
+
+    @container (max-width: 600px) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+
+      .readPane {
+        border-inline-start: 0;
+        border-block-start: 1px solid var(--app-border);
+      }
+    }
+  }
+
+  .readPane {
+    display: block;
+    height: 100%;
+    min-width: 0;
+    overflow: auto;
+
+    :is(h1, h2, h3, h4) {
+      line-height: 1.4;
+      scroll-margin-top: 16px;
+    }
+
+    p {
+      line-height: 1.8;
+      margin-block: 0.7em;
+    }
+
+    :is(td, th) {
+      padding: 7px 12px;
+      overflow-wrap: anywhere;
+    }
+
+    :global(.katex-display) {
+      overflow-x: auto;
+      padding-block: 5px;
+    }
+  }
+}

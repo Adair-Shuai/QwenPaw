@@ -13,6 +13,7 @@
 
 import {
   useCallback,
+  useDeferredValue,
   useMemo,
   useEffect,
   useRef,
@@ -21,7 +22,8 @@ import {
   type ReactNode,
 } from "react";
 import "../../monacoSetup";
-import { guardMarkdownClick } from "./markdownPointer";
+import { MarkdownTools } from "./MarkdownTools";
+import { guardMarkdownClick, rememberPosition } from "./markdownPointer";
 import Editor, {
   DiffEditor,
   type Monaco,
@@ -272,6 +274,9 @@ export default function TabbedEditor({
   navigationRef.current = navigation;
 
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState<string>();
+  const [splitPath, setSplitPath] = useState<string>();
+  const surface = useRef<HTMLDivElement>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [previewRevision, setPreviewRevision] = useState(0);
   const [resolvingDiff, setResolvingDiff] = useState(false);
@@ -439,6 +444,7 @@ export default function TabbedEditor({
   const activeRenderedContent =
     activeDiff?.modified ?? activeTab?.content ?? "";
 
+  const deferredTab = useDeferredValue(splitPath === activeTabPath ? activeTab : null);
   const handleCopy = useCallback(async () => {
     try {
       await copyText(activeRenderedContent);
@@ -537,6 +543,7 @@ export default function TabbedEditor({
     (editor: MonacoEditor.IStandaloneCodeEditor) => {
       editorRef.current = editor;
       guardMarkdownClick(editor);
+      rememberPosition(editor);
       revealNavigation(editor);
 
       editor.onDidChangeCursorSelection((e) => {
@@ -716,7 +723,10 @@ export default function TabbedEditor({
     if (activeTab?.readOnly && !isGeneratedArtifact) {
       return;
     }
+    if (isGeneratedArtifact && document.fullscreenElement === surface.current && surface.current)
+      void document.exitFullscreen();
     setSaving(true);
+    setSaveFailed(undefined);
     try {
       const content = activeTab?.content ?? "";
       if (onSaveFile) {
@@ -731,6 +741,7 @@ export default function TabbedEditor({
         onTabDirtyChange(activeTabPath, false);
       onFileSaved?.(activeTabPath);
     } catch (error) {
+      setSaveFailed(activeTabPath);
       if (!(error instanceof WorkspaceSaveConflict))
         message.error(String(error));
     } finally {
@@ -745,6 +756,7 @@ export default function TabbedEditor({
     onTabDirtyChange,
     onFileSaved,
     onSaveFile,
+    message,
     isGeneratedArtifact,
   ]);
 
@@ -1148,8 +1160,10 @@ export default function TabbedEditor({
   const activeCanCopy =
     Boolean(activeTab) &&
     !["image", "pdf", "binary"].includes(activeTab?.previewKind ?? "text");
+  const documentMode = markdown && /\.(md|mdx|markdown)$/i.test(activeDisplayPath) && !activeDiff;
+  const split = documentMode && !activeInPreview && splitPath === activeTabPath;
   const editorSurface = (
-    <div className={styles.wrap} onKeyDown={handleKeyDown}>
+    <div ref={surface} className={styles.wrap} data-document={documentMode || undefined} onKeyDown={handleKeyDown}>
       {/* ── Tab bar ────────────────────────────────────────────────────── */}
       {!hideTabBar && (
         <div className={styles.tabBar}>
@@ -1429,6 +1443,7 @@ export default function TabbedEditor({
                 type="button"
                 className={activeInPreview ? styles.modeActive : ""}
                 onClick={() => {
+                  setSplitPath(undefined);
                   if (!activeInPreview) togglePreview(activeTabPath);
                 }}
               >
@@ -1440,6 +1455,7 @@ export default function TabbedEditor({
                   type="button"
                   className={!activeInPreview ? styles.modeActive : ""}
                   onClick={() => {
+                    setSplitPath(undefined);
                     if (activeInPreview) togglePreview(activeTabPath);
                   }}
                 >
@@ -1558,13 +1574,33 @@ export default function TabbedEditor({
         </div>
       </div>
 
-      {/* ── Editor area ────────────────────────────────────────────────── */}
-      <div className={styles.editor}>
-        {activeTab && activeInPreview ? (
+      {documentMode && activeTab && previewActive && (
+        <MarkdownTools
+          key={JSON.stringify([scopeKey, activeTab.path])}
+          surface={surface}
+          content={activeRenderedContent}
+          editable={activeCanEdit}
+          preview={activeInPreview}
+          split={split}
+          toggleSplit={() => {
+            if (activeInPreview) togglePreview(activeTab.path);
+            setSplitPath(split ? undefined : activeTab.path);
+          }}
+          canAutoSave={Boolean(activeTab.source === "workspace" && activeTab.etag && onSaveFile && activeCanEdit && !isGeneratedArtifact)}
+          dirty={activeTab.dirty}
+          saving={saving}
+          failed={saveFailed === activeTab.path}
+          save={handleSave}
+          editor={editorRef}
+        />
+      )}
+      <div className={styles.editor} data-split={split || undefined}>
+        {activeTab && (activeInPreview || split) ? (
           /* ── Preview mode (image / markdown / pdf / csv) ─────────────── */
           isPreviewable(activeDisplayPath) ||
           activeTab.previewKind === "binary" ? (
             previewActive && (
+              <div className={styles.readPane} data-md-reader={documentMode || undefined}>
               <FilePreview
                 key={`${activeTab.path}:${previewRevision}:${
                   citationNavigation?.path === activeTab.path
@@ -1572,7 +1608,7 @@ export default function TabbedEditor({
                     : ""
                 }`}
                 filePath={activeDisplayPath}
-                content={activeRenderedContent}
+                content={split && deferredTab?.path === activeTab.path ? deferredTab.content : activeRenderedContent}
                 chatId={chatId}
                 binaryUrl={activeTab.artifactUrl}
                 root={activeTarget?.root}
@@ -1617,12 +1653,13 @@ export default function TabbedEditor({
                     : undefined
                 }
               />
+              </div>
             )
           ) : (
             <pre className={styles.textPreview}>{activeRenderedContent}</pre>
           )
-        ) : (
-          activeTab &&
+        ) : null}
+        {!activeInPreview && activeTab &&
           (activeDiff ? (
             /* ── Inline diff view (VS Code "Copilot Edits" style) ─────── */
             <div className={styles.diffWrap}>
@@ -1699,7 +1736,7 @@ export default function TabbedEditor({
                 fontSize: 13,
                 lineNumbers: "on",
                 scrollBeyondLastLine: false,
-                wordWrap: "off",
+                wordWrap: documentMode ? "on" : "off",
                 tabSize: 2,
                 selectOnLineNumbers: !markdown,
                 occurrencesHighlight: markdown ? "off" : "singleFile",
@@ -1714,8 +1751,7 @@ export default function TabbedEditor({
                 gotoLocation: { multiple: "goto" },
               }}
             />
-          ))
-        )}
+          ))}
       </div>
     </div>
   );

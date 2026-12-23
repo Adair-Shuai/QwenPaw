@@ -332,3 +332,21 @@ describe("visualization catalog and visible layers", () => {
     expect(options.onSelect).toHaveBeenCalledTimes(2);
   });
 });
+
+it("offers both import paths only when the visualization catalog is empty", () => {
+  const onImportFile = vi.fn(),
+    onImportWorkspace = vi.fn();
+  const { list, options, render } = catalog([], {
+    onImportFile,
+    onImportWorkspace,
+  });
+  expect(list).toHaveTextContent("GRDECL");
+  fireEvent.click(within(list).getByRole("button", { name: "导入本地文件" }));
+  fireEvent.click(within(list).getByRole("button", { name: "从工作区导入" }));
+  expect(onImportFile).toHaveBeenCalledOnce();
+  expect(onImportWorkspace).toHaveBeenCalledOnce();
+  options.query = "no matches";
+  render();
+  expect(list).toHaveTextContent("没有匹配的对象");
+  expect(within(list).queryByRole("button")).toBeNull();
+});

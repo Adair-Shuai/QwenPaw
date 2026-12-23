@@ -855,6 +855,8 @@ class ChannelBackend:
         *,
         saved_definition=None,
     ):
+        # The adapter protocol accepts a saved definition. Always revalidate.
+        del saved_definition
         from .settings import is_plugin_enabled
 
         settings = self.runtime_for(description)
@@ -1213,6 +1215,8 @@ class ChannelBackend:
                     if (
                         not allow_install
                         or wheels
+                        or exc.reason_code
+                        == "DEPENDENCY_ENVIRONMENT_AMBIGUOUS"
                         or exc.decision.require_restart
                         or exc.decision.unsupported
                     ):

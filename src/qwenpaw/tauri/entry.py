@@ -8,7 +8,9 @@ import multiprocessing as mp
 import os
 import socket
 import sys
-from collections.abc import Sequence
+import time
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 
 import click
 
@@ -280,6 +282,30 @@ def _run_click_command(
         raise RuntimeError(message) from exc
 
 
+@contextmanager
+def _startup_step(stage: str) -> Iterator[None]:
+    """Record progress even when a first-run step stalls or fails."""
+    # Frozen builds may execute this module as __main__. Use the same
+    # logger as install_sidecar_logging so events reach desktop.log.
+    log = logging.getLogger("qwenpaw.tauri")
+    started = time.perf_counter()
+    log.info("Desktop startup: %s started", stage)
+    try:
+        yield
+    except Exception:
+        log.error(
+            "Desktop startup: %s failed after %.3fs",
+            stage,
+            time.perf_counter() - started,
+        )
+        raise
+    log.info(
+        "Desktop startup: %s completed in %.3fs",
+        stage,
+        time.perf_counter() - started,
+    )
+
+
 def _run_backend_server(
     log_level: str,
     instance: BackendInstance,
@@ -329,7 +355,8 @@ def _run_backend_server(
 
     # Import the app instance (instead of the import string) so the desktop
     # shutdown endpoint can reach the uvicorn server via app.state.
-    from qwenpaw.app._app import app as fastapi_app
+    with _startup_step("load_application"):
+        from qwenpaw.app._app import app as fastapi_app
 
     config = uvicorn.Config(
         fastapi_app,
@@ -364,7 +391,9 @@ def _run_backend_server(
         fastapi_app.state.uvicorn_server = server
         fastapi_app.state.runtime_instance = instance
         fastapi_app.state.runtime_clients = {}
-        instance.publish(port)
+        # HTTP readiness follows ASGI startup, after publication.
+        with _startup_step("publish_port"):
+            instance.publish(port)
 
         server.run(sockets=[backend_socket])
     except Exception:
@@ -420,13 +449,15 @@ def _run_initialized_backend(
     # Auto-initialize if no config exists
     config_path = WORKING_DIR / "config.json"
     if not config_path.exists():
-        from qwenpaw.cli.init_cmd import init_cmd
+        with _startup_step("load_initializer"):
+            from qwenpaw.cli.init_cmd import init_cmd
 
-        _run_click_command(
-            init_cmd,
-            args=["--defaults", "--accept-security"],
-            label="initialization",
-        )
+        with _startup_step("first_run_config"):
+            _run_click_command(
+                init_cmd,
+                args=["--defaults", "--accept-security"],
+                label="initialization",
+            )
 
     # On Windows without admin, warn that sandbox runs in unelevated mode
     # with limited isolation (mirrors the same guard in cli/app_cmd.py).

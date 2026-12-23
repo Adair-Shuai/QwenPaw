@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   act,
   fireEvent,
@@ -13,6 +14,9 @@ import { SettingsSearchRequest } from "@/pages/SettingsCenter/SettingsSearchRequ
 vi.mock("@/components/MCPFeatureStatus", () => ({
   MCPFeatureStatus: (props: Record<string, unknown>) => {
     mocks.mcpStatus(props);
+    useEffect(() => {
+      (props.onReadinessChange as (state: string) => void)("ready");
+    }, [props.onReadinessChange]);
     return null;
   },
 }));

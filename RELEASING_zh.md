@@ -6,6 +6,15 @@
 
 主程序、插件、应用有各自的版本和发布周期。主程序成功发布的条件是核心程序、必要内置功能、安装启动和签名更新通过验证；不等待市场插件或应用上传。
 
+## Windows 安装包的发布者签名
+
+安装包、应用和卸载器使用 Windows Authenticode。更新器的签名仍单独执行。签名前后顺序如下。
+
+1. 本机构建使用 `CurrentUser\My` 中可用于代码签名且带私钥的证书，在 `UGSCI_WINDOWS_SIGNING_THUMBPRINT` 指定其 40 位证书指纹。构建机需要 Windows SDK 中的 x64 SignTool。
+2. 托管 Windows 发布任务通过同名仓库变量指定指纹。证书允许以加密 PFX 形式使用时，将其 Base64 和密码分别配置在受控的 Actions secrets `UGSCI_WINDOWS_SIGNING_PFX_BASE64` 和 `UGSCI_WINDOWS_SIGNING_PFX_PASSWORD`。仅向可信发布提交提供签名凭据。发布任务临时导入匹配的证书，完成打包后清理导入的私钥。私钥不可导出的证书须在配有对应密钥提供程序的签名机上使用。
+3. 配置 `QWENPAW_REQUIRE_PLATFORM_SIGNING=true` 可在缺少发布者时阻止生产构建。未配置指纹且未启用强制签名时仍允许无签名构建，流水线会给出警告。配置不完整、签名验证失败、发布者不符或没有时间戳均会中止签名构建。
+4. 构建器先签署 `UGSci.exe`、`Setup.exe` 和 `Uninstall.exe`，再写入归档清单。标准单文件包追加完整负载后签署并重新核验压缩内容。托管构建还会对已签名安装器执行 `--silent --verify-only`，安装启动验证通过后复核注册信息和静默卸载结果。
+
 ## 三条交付路径
 
 官方市场支持 Windows 与 macOS 都已公开的最近两个桌面核心版本，公开 Beta 也计入，同一版本的不同安装包只计一次。市场从 OSS 桌面索引取版本，插件声明的最低版本、最高版本和 SDK 要求仍然生效。

@@ -193,8 +193,9 @@ it("opens the current session model picker without saving or accepting another c
       <SessionThinking {...scope} />
     </SessionModelControlContext.Provider>,
   );
-  const trigger = screen.getByRole("button", {name: "thinkingControl.title"});
+  const trigger = screen.getByRole("button", {name: /thinkingControl\.title/});
   await waitFor(() => expect(trigger).toHaveTextContent("Reasoning model"));
+  expect(trigger).toHaveAccessibleName("Reasoning model · thinkingControl.title");
   for (const wrong of [{agentId:"mentioned-peer"},{sessionId:"stale"},{chatId:"other"}]) {
     act(() => controls.current!.open({...scope, ...wrong}));
     expect(trigger).toHaveAttribute("aria-expanded","false");

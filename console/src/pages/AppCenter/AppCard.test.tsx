@@ -30,6 +30,19 @@ function makeApp(overrides: Partial<AppCardData> = {}): AppCardData {
 }
 
 describe("AppCard", () => {
+  it("shows a useful description when the installed app translation is blank", () => {
+    render(
+      <AppCard
+        app={makeApp({
+          description_i18n: { en: "   ", "en-US": "" },
+          description: "Demo App: Capture ideas. Capture ideas. Export notes.",
+        })}
+        onClick={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Capture ideas. Export notes.")).toBeVisible();
+  });
+
   it("inspects the actual dependency source on demand for any app", async () => {
     const endpoint = "/plugins/another-app/dependency-diagnostics";
     const fetchReport = vi

@@ -42,6 +42,33 @@ function createSender(value: string) {
 describe("ComposerTokenHighlights", () => {
   beforeEach(clearAgentMentionModes);
 
+  it("clears only a bare command prefix on Escape and preserves composing drafts", () => {
+    const { sender, textarea } = createSender("/");
+    const view = render(
+      <ComposerTokenHighlights
+        agents={agents}
+        selectedAgentId="pvt"
+        skillNames={[]}
+        commandNames={["compact"]}
+      />,
+    );
+    try {
+      fireEvent.keyDown(textarea, { key: "Escape", isComposing: true });
+      expect(textarea.value).toBe("/");
+      fireEvent.keyDown(textarea, { key: "Escape" });
+      expect(textarea.value).toBe("");
+      textarea.value = "、";
+      fireEvent.keyDown(textarea, { key: "Escape" });
+      expect(textarea.value).toBe("");
+      textarea.value = "/compact draft";
+      fireEvent.keyDown(textarea, { key: "Escape" });
+      expect(textarea.value).toBe("/compact draft");
+    } finally {
+      view.unmount();
+      sender.remove();
+    }
+  });
+
   it("renders skills inside the sender and keeps Agent tags outside", async () => {
     const { sender, textarea } = createSender("、reservoir-analysis 参数");
     const view = render(

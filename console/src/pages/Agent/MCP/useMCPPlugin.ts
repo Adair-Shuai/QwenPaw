@@ -8,7 +8,7 @@ import {
 } from "../../../plugins/usePluginLoader";
 import { useAppMessage } from "../../../hooks/useAppMessage";
 import { installPlugin } from "../../../api/modules/plugin";
-import { subscribeToPluginChanges } from "../../../utils/pluginChangeEvents";
+import { subscribeToMCPPluginChanges } from "../../../utils/pluginChangeEvents";
 import { runPluginInstall } from "../../Settings/PluginManager/dependencyUpgrade";
 
 export interface MCPPluginState {
@@ -77,14 +77,7 @@ export function useMCPPlugin(mounted: boolean) {
 
   useEffect(() => setError(""), [selectedAgent]);
 
-  useEffect(() => {
-    window.addEventListener("qwenpaw:mcp-plugin-changed", refresh);
-    const unsubscribe = subscribeToPluginChanges(refresh);
-    return () => {
-      window.removeEventListener("qwenpaw:mcp-plugin-changed", refresh);
-      unsubscribe();
-    };
-  }, [refresh]);
+  useEffect(() => subscribeToMCPPluginChanges(refresh), [refresh]);
 
   const mutate = async (action: () => Promise<void>) => {
     if (operation.current || !alive.current) return;

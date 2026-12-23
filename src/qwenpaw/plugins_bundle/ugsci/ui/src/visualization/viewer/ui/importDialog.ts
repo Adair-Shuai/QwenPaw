@@ -12,12 +12,14 @@ import {
   type WorkspaceTreeEntry,
 } from "./importFormats";
 import { ApiClient } from "../api/client";
+import { ImportJobFailedError } from "../api/importJobs";
 
 export interface ImportDialogHost {
   apiBase: string;
   authToken?: string;
   headers?: Record<string, string>;
   request?: typeof fetch;
+  signal?: AbortSignal;
   container: HTMLElement;
   onStatus: (message: string) => void;
   onImported: (datasetId: string) => Promise<void>;
@@ -87,6 +89,91 @@ export function bindDropImport(
   };
 }
 
+/** Retain only the server identifiers, never the selected File or its contents. */
+export class ImportRecoveryError extends Error {
+  readonly action: string;
+  readonly resume: (host: ImportDialogHost) => Promise<void>;
+
+  constructor(
+    message: string,
+    action: string,
+    resume: (host: ImportDialogHost) => Promise<void>,
+  ) {
+    super(message);
+    this.action = action;
+    this.resume = resume;
+    this.name = "ImportRecoveryError";
+  }
+}
+
+export function importErrorMessage(error: unknown): string {
+  if (
+    error instanceof TypeError &&
+    /fetch|network|load failed/i.test(error.message)
+  ) {
+    return "网络连接中断，请检查连接";
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function followImport(
+  host: ImportDialogHost,
+  jobId: string,
+  name: string,
+  extra: number,
+  completed?: { id: string; name?: string },
+): Promise<void> {
+  host.signal?.throwIfAborted();
+  if (!jobId?.trim())
+    throw new Error("导入请求未返回有效任务编号，请检查数据目录");
+  let result = completed;
+  if (!result) {
+    try {
+      result = await pollImportJob({
+        apiBase: host.apiBase,
+        authToken: host.authToken,
+        headers: host.headers,
+        request: host.request,
+        signal: host.signal,
+        jobId,
+        onProgress: (progress, status) => {
+          host.onStatus(
+            `后台解析 ${name}（${status} ${Math.round(progress * 100)}%）`,
+          );
+        },
+      });
+    } catch (error) {
+      host.signal?.throwIfAborted();
+      if (error instanceof ImportJobFailedError) {
+        throw new ImportJobFailedError(`${name} 导入未完成：${error.message}`);
+      }
+      throw new ImportRecoveryError(
+        `${name} 已提交，未能取得进度。${importErrorMessage(error)}`,
+        "重新查询进度",
+        (next) => followImport(next, jobId, name, extra),
+      );
+    }
+  }
+  host.signal?.throwIfAborted();
+  try {
+    await host.onImported(result.id);
+  } catch (error) {
+    host.signal?.throwIfAborted();
+    throw new ImportRecoveryError(
+      `${name} 已导入，场景加载失败。${importErrorMessage(error)}`,
+      "重新加载场景",
+      (next) => followImport(next, jobId, name, extra, result),
+    );
+  }
+  if (extra && !host.signal?.aborted) {
+    host.onStatus(
+      `已导入 ${
+        result.name || result.id
+      }；其余 ${extra} 个文件未导入，请逐个导入，或使用「从工作区导入」自动匹配伴随文件`,
+    );
+  }
+}
+
 export async function importLocalFiles(
   host: ImportDialogHost,
   files: File[],
@@ -94,6 +181,15 @@ export async function importLocalFiles(
   const picked = classifyPickedFiles(files);
   if (!picked) {
     host.onStatus("没有可导入的油气文件（EGRID/GRDECL/DAT/SR3/LAS/ROFF 等）");
+    return;
+  }
+  const empty = [picked.primary, picked.companion].find(
+    (file) => file?.size === 0,
+  );
+  if (empty) {
+    host.onStatus(
+      "文件「" + empty.name + "」为空，请确认文件已完整保存后再导入。",
+    );
     return;
   }
   host.onStatus(
@@ -107,29 +203,14 @@ export async function importLocalFiles(
     picked.primary.name.replace(/\.[^.]+$/, ""),
     undefined,
     picked.companion,
+    host.signal,
   );
-  const result = await pollImportJob({
-    apiBase: host.apiBase,
-    authToken: host.authToken,
-    headers: host.headers,
-    request: host.request,
-    jobId: submitted.job_id,
-    onProgress: (progress, status) => {
-      host.onStatus(
-        `后台解析 ${picked.primary.name}（${status} ${Math.round(
-          progress * 100,
-        )}%）`,
-      );
-    },
-  });
-  await host.onImported(result.id);
-  if (picked.extra.length) {
-    host.onStatus(
-      `已导入 ${result.name || result.id}；其余 ${
-        picked.extra.length
-      } 个文件未导入，请逐个导入，或使用「从工作区导入」自动匹配伴随文件`,
-    );
-  }
+  await followImport(
+    host,
+    submitted.job_id,
+    picked.primary.name,
+    picked.extra.length,
+  );
 }
 
 export async function importWorkspaceFile(
@@ -144,25 +225,18 @@ export async function importWorkspaceFile(
     path,
     root,
     name.replace(/\.[^.]+$/, ""),
+    host.signal,
   );
-  const result = await pollImportJob({
-    apiBase: host.apiBase,
-    authToken: host.authToken,
-    headers: host.headers,
-    request: host.request,
-    jobId: submitted.job_id,
-    onProgress: (progress, status) => {
-      host.onStatus(
-        `后台解析 ${name}（${status} ${Math.round(progress * 100)}%）`,
-      );
-    },
-  });
-  await host.onImported(result.id);
+  await followImport(host, submitted.job_id, name, 0);
 }
 
 const openPickers = new WeakMap<HTMLElement, () => void>();
 
-export function openWorkspacePicker(host: ImportDialogHost): () => void {
+export function openWorkspacePicker(
+  host: ImportDialogHost,
+  onPick: (path: string, root: WorkspaceRoot) => Promise<void> = (path, root) =>
+    importWorkspaceFile(host, path, root),
+): () => void {
   openPickers.get(host.container)?.();
   const previousFocus =
     document.activeElement instanceof HTMLElement
@@ -305,7 +379,7 @@ export function openWorkspacePicker(host: ImportDialogHost): () => void {
           return;
         }
         close();
-        void importWorkspaceFile(host, entry.path, pageRoot).catch((error) => {
+        void onPick(entry.path, pageRoot).catch((error) => {
           host.onStatus(error instanceof Error ? error.message : String(error));
         });
       });

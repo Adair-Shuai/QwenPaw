@@ -3,10 +3,10 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from typing import Literal
 
-import anthropic
 import httpx
 import openai
 
@@ -27,10 +27,6 @@ ModelErrorKind = Literal[
     "unknown",
 ]
 
-_SDK_RATE_LIMIT_ERRORS = (
-    openai.RateLimitError,
-    anthropic.RateLimitError,
-)
 _SDK_TRANSIENT_ERRORS = (
     httpx.NetworkError,
     httpx.TimeoutException,
@@ -38,9 +34,6 @@ _SDK_TRANSIENT_ERRORS = (
     openai.APIConnectionError,
     openai.APITimeoutError,
     openai.InternalServerError,
-    anthropic.APIConnectionError,
-    anthropic.APITimeoutError,
-    anthropic.InternalServerError,
 )
 
 
@@ -66,12 +59,32 @@ def _provider_error_codes(exc: Exception) -> set[str]:
 
 def _is_sdk_rate_limit(exc: Exception) -> bool:
     """Return whether an installed SDK identifies a rate-limit error."""
-    return isinstance(exc, _SDK_RATE_LIMIT_ERRORS)
+    if isinstance(exc, openai.RateLimitError):
+        return True
+    # Errors from an SDK can only reach us once the SDK has been loaded.
+    if "anthropic" not in sys.modules:
+        return False
+    import anthropic
+
+    return isinstance(exc, anthropic.RateLimitError)
 
 
 def _is_sdk_transient(exc: Exception) -> bool:
     """Return whether an installed SDK identifies a transient failure."""
-    return isinstance(exc, _SDK_TRANSIENT_ERRORS)
+    if isinstance(exc, _SDK_TRANSIENT_ERRORS):
+        return True
+    if "anthropic" not in sys.modules:
+        return False
+    import anthropic
+
+    return isinstance(
+        exc,
+        (
+            anthropic.APIConnectionError,
+            anthropic.APITimeoutError,
+            anthropic.InternalServerError,
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)

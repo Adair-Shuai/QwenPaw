@@ -180,6 +180,50 @@ def test_list_agents_returns_all_profiles(client, fake_config):
     assert backends == {"default": "qwenpaw", "bot": "codex"}
 
 
+def test_public_directory_does_not_append_private_profiles(
+    client,
+    fake_config,
+    tmp_path,
+):
+    from qwenpaw.agents.templates import LEGACY_QA_DESCRIPTION
+
+    (tmp_path / "PROFILE.md").write_text(
+        "## Identity\nName: private name\nAgent ID: SECRET_ID",
+        encoding="utf-8",
+    )
+    for ref in fake_config.agents.profiles.values():
+        ref.workspace_dir = str(tmp_path)
+
+    def load(agent_id):
+        return AgentProfileConfig(
+            id=agent_id,
+            name=agent_id,
+            workspace_dir=str(tmp_path),
+            language="zh",
+            description=LEGACY_QA_DESCRIPTION if agent_id == "bot" else "公开简介",
+        )
+
+    with (
+        patch(
+            "qwenpaw.app.routers.agents.load_config",
+            return_value=fake_config,
+        ),
+        patch(
+            "qwenpaw.app.routers.agents.load_agent_config",
+            side_effect=load,
+        ),
+    ):
+        response = client.get("/api/agents")
+    assert response.status_code == 200
+    assert "SECRET_ID" not in response.text
+    assert "QWENPAW_WORKING_DIR" not in response.text
+    descriptions = {
+        row["id"]: row["description"] for row in response.json()["agents"]
+    }
+    assert descriptions["default"] == "公开简介"
+    assert "协助配置" in descriptions["bot"]
+
+
 def test_list_agents_falls_back_to_id_when_load_fails(client, fake_config):
     # When ``load_agent_config`` raises, the handler must still surface
     # the agent with a derived name rather than 500-ing the whole list.
@@ -2234,7 +2278,6 @@ def test_a_skill_copy_skips_the_installer_owned_directories(tmp_path: Path):
     dotfile inside a skill, or an unrelated dotted skill — are content and
     have to survive.
     """
-    from types import SimpleNamespace
 
     from qwenpaw.app.routers.agents import _copy_selected_workspace_files
 

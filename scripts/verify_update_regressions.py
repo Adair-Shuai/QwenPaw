@@ -67,6 +67,7 @@ SUITES = (
     "tests/unit/tauri/test_layered_channel_build.py",
     "tests/unit/pack/test_measure_desktop_footprint.py",
     "tests/unit/tauri/test_desktop_optional_ml.py",
+    "tests/unit/tauri/test_entry.py",
     "tests/unit/tauri/test_desktop_python_cache.py",
     "tests/unit/tauri/test_component_compression.py",
     "tests/unit/tauri/test_windows_portable_installer_contract.py",
@@ -244,6 +245,7 @@ REQUIRED_CASES = {
     "tests/unit/tauri/test_windows_installer_io.py": {
         "test_deferred_installer_preserves_cli_path_preference",
         "test_compiled_copy_reports_real_bytes_and_preserves_file_metadata",
+        "test_parallel_verification_reports_monotonic_checked_files",
         "test_installer_replaces_legacy_shortcut_icons_on_upgrade",
         "test_installer_compiled_verification_counts_payload_and_rechecks_changes",
         "test_installer_compiled_verification_rejects_unsafe_or_incomplete_package",
@@ -262,6 +264,8 @@ REQUIRED_CASES = {
     "tests/unit/tauri/test_windows_setup_ui.py": {
         "test_chinese_setup_renders_all_steps_and_measured_progress",
         "test_single_file_setup_extracts_the_checked_standard_payload",
+        "test_publisher_verification_rejects_unsigned_windows_setup",
+        "test_silent_uninstall_bootstrap_forwards_its_own_unicode_directory",
     },
     "tests/unit/tauri/test_windows_webview_install.py": {
         "test_webview_existing_runtime_skips_copy_launch_download_and_clears_marker",
@@ -317,8 +321,13 @@ REQUIRED_CASES = {
         "test_extractor_rejects_links_and_preserves_existing_files",
         "test_extractor_does_not_report_success_before_later_invalid_entry",
     },
+    "tests/unit/tauri/test_entry.py": {
+        "test_first_run_failure_reports_stage_without_leaking_config",
+        "test_main_supports_frozen_entry_without_package_context",
+    },
     "tests/unit/tauri/test_desktop_optional_ml.py": {
         "test_inference_is_optional_and_full_retains_it",
+        "test_desktop_startup_defers_unused_provider_sdks",
         "test_real_core_and_ugsci_behaviors_without_inference_imports",
     },
     "tests/unit/tauri/test_desktop_python_cache.py": {
@@ -423,6 +432,7 @@ REQUIRED_CASES = {
     },
     "tests/unit/channels/test_channel_host.py": {
         "test_legacy_python_channel_migration_preserves_lifecycle",
+        "test_bundled_channel_replace_checks_identity_version_and_enabled_intent",
         "test_channel_backend_migration_rejects_unsupported_changes",
     },
     "tests/unit/plugins/test_pawapp_listing.py": {

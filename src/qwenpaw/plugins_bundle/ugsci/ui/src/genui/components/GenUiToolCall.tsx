@@ -111,32 +111,46 @@ export function GenUiToolCall(props: {
   const isPatch =
     toolName === "emit_ui_patch" || result?.kind === "genui_patch";
 
-  const title = isLoading
+  const failed = isError || !!errorResult;
+  const title = failed
     ? isPatch
-      ? "📝 Patching UI Tree..."
-      : "🎨 Generating UI Tree..."
-    : isError
+      ? "卡片更新失败"
+      : "卡片生成失败"
+    : isLoading
     ? isPatch
-      ? "📝 UI Patch Error"
-      : "🎨 UI Tree Error"
-    : result
+      ? "正在更新卡片…"
+      : "正在生成卡片…"
+    : result?.tree?.root
     ? isPatch
-      ? `📝 UI Patched (rev ${result.revision ?? "?"})`
-      : `🎨 UI Tree (${nodeCount} nodes)`
-    : isPatch
-    ? "📝 UI Patch"
-    : "🎨 UI Tree";
+      ? "卡片已更新"
+      : "卡片已生成"
+    : "暂无可展示的卡片";
+  if (isLoading && !failed)
+    return React.createElement("span", { role: "status" }, title);
 
+  const reason =
+    errorResult?.error_code === "invalid_tree"
+      ? "卡片格式不正确，请重新生成。"
+      : "未能展示卡片，请重试。";
+  const raw = failed
+    ? [errorResult?.message, errorResult?.hint].filter(Boolean).join("\n") ||
+      resultText
+    : result?.ok
+    ? [
+        result.ui_id && `卡片编号：${result.ui_id}`,
+        `版本：${result.revision ?? 1}`,
+        `共 ${nodeCount} 个节点`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : resultText;
   return React.createElement(
     "details",
     {
-      open: isLoading || isError,
       style: {
         margin: "4px 0",
-        border: "1px solid var(--ant-color-border, #d9d9d9)",
-        borderRadius: 8,
-        padding: "4px 8px",
         fontSize: 13,
+        color: "var(--app-text-secondary, #626c76)",
       },
     },
     React.createElement(
@@ -144,67 +158,29 @@ export function GenUiToolCall(props: {
       {
         style: {
           cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
+          color: failed ? "var(--ant-color-error-text, #bf3333)" : undefined,
         },
       },
-      React.createElement("span", null, isPatch ? "📝" : "🎨"),
-      React.createElement("span", null, title),
-      result?.ok
-        ? React.createElement(
-            "span",
-            { style: { fontSize: 11, color: "#999", marginLeft: "auto" } },
-            `ui_id: ${result.ui_id?.slice(0, 16) ?? ""}…`,
-          )
-        : null,
+      failed ? `${title}，${reason}` : title,
     ),
-    isError || (errorResult && !result)
-      ? React.createElement(
-          "div",
-          { style: { padding: "8px 12px", fontSize: 12 } },
-          React.createElement(
-            "div",
-            {
-              style: {
-                color: "var(--ant-color-error, #ff4d4f)",
-                marginBottom: 4,
-              },
-            },
-            errorResult?.message || "Unknown error",
-          ),
-          errorResult?.hint
-            ? React.createElement(
-                "div",
-                { style: { color: "#999" } },
-                `💡 ${errorResult.hint}`,
-              )
-            : null,
-        )
-      : result?.ok
-      ? React.createElement(
-          "div",
-          { style: { padding: "8px 12px", fontSize: 12, color: "#999" } },
-          result.tree?.root
-            ? `GenUI 已在回复正文中展示（${nodeCount} 个节点，revision ${
-                result.revision ?? 1
-              }）。`
-            : "GenUI 工具已完成，但没有可展示的树。",
-        )
-      : React.createElement(
-          "pre",
-          {
-            style: {
-              fontSize: 12,
-              padding: "8px 12px",
-              background: "rgba(0,0,0,0.03)",
-              borderRadius: 8,
-              overflow: "auto",
-              maxHeight: 200,
-            },
+    result?.tree?.root &&
+      !failed &&
+      React.createElement("div", null, "卡片已在回复正文中展示。"),
+    raw &&
+      React.createElement(
+        "div",
+        {
+          style: {
+            padding: "4px 0",
+            fontSize: 12,
+            overflowWrap: "anywhere",
+            whiteSpace: "pre-wrap",
+            maxHeight: 160,
+            overflowY: "auto",
           },
-          resultText || "(waiting for result...)",
-        ),
+        },
+        raw,
+      ),
   );
 }
 

@@ -620,6 +620,7 @@ describe("Sidebar", () => {
   });
 
   beforeEach(() => {
+    localStorage.removeItem("qwenpaw_sidebar_simplified");
     vi.mocked(pawappApi.list)
       .mockReset()
       .mockResolvedValue({
@@ -788,6 +789,53 @@ describe("Sidebar", () => {
     });
     expect(localStorage.getItem("qwenpaw_sidebar_collapsed")).toBeNull();
     expect(localStorage.getItem("qwenpaw_sidebar_width")).toBeNull();
+  });
+
+  it("moves secondary routes into More and restores the simplified rail after remount", async () => {
+    mocks.pageStyle = "dual-sidebar";
+    for (const [id, path, label] of [
+      ["core.cron-jobs", "/cron-jobs", "Scheduled tasks"],
+      ["core.run-center", "/run-center", "Runs"],
+      ["flowforge.editor", "/flowforge", "Workflows"],
+    ]) {
+      mocks.routes.push({ id, path });
+      mocks.menuItems.push({ id, label, route: id, location: "primary.agentScoped" });
+    }
+    const rail = () => within(
+      screen.getByRole("navigation", { name: "Feature navigation" }),
+    );
+    const openMore = async () => {
+      fireEvent.click(rail().getByRole("button", { name: "More" }));
+      return within(await screen.findByRole("dialog", { name: "More" }));
+    };
+    const view = renderSidebar({ selectedKey: "core.chat" });
+    expect(rail().getByRole("button", { name: "Runs" })).toBeVisible();
+    const menu = await openMore();
+    fireEvent.click(menu.getByRole("switch", { name: "Simplify navigation" }));
+    expect(rail().queryByRole("button", { name: "Runs" })).toBeNull();
+    view.unmount();
+    renderSidebar({ selectedKey: "core.chat" });
+    expect(rail().queryByRole("button", { name: "Runs" })).toBeNull();
+    const restored = await openMore();
+    expect(restored.getByRole("switch", { name: "Simplify navigation" })).toBeChecked();
+    const user = userEvent.setup();
+    for (const [label, path] of [
+      ["Scheduled tasks", "/cron-jobs"],
+      ["Workflows", "/flowforge"],
+      ["Runs", "/run-center"],
+    ]) {
+      const panel = screen.getByRole("dialog", { name: "More" });
+      await waitFor(() => expect(panel).toHaveFocus());
+      await user.click(within(panel).getByRole("button", { name: label }));
+      expect(screen.getByTestId("probe-path")).toHaveTextContent(path);
+      expect(rail().getByRole("button", { name: "More" })).toHaveAttribute(
+        "aria-expanded", "false",
+      );
+      await openMore();
+    }
+    const reopened = within(screen.getByRole("dialog", { name: "More" }));
+    fireEvent.click(reopened.getByRole("switch", { name: "Simplify navigation" }));
+    expect(rail().getByRole("button", { name: "Runs" })).toBeVisible();
   });
 
   it("connects Dual sidebar Home schedules experts workspace and plugin shortcuts through registered routes", async () => {

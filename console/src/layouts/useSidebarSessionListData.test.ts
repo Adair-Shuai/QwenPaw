@@ -8,6 +8,8 @@ import { render, renderHook, act, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import React from "react";
 import { App } from "antd";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
 import type { ChatSpec } from "../api";
 import api from "../api";
@@ -726,7 +728,46 @@ describe("useSessionListData context menu", () => {
     expect(updateSpy).toHaveBeenCalledWith(A_CHAT, { pinned: true });
   });
 
-  it("falls back to 'New Chat' when renaming a session without a name", () => {
+  it("localizes the menu rename field without persisting the default title on blur", async () => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "zh",
+      resources: { zh: { translation: { chat: { newChat: "新对话" } } } },
+    });
+    const update = vi.spyOn(chatApi, "updateChat");
+    const list = vi.spyOn(api, "listChats").mockResolvedValue([]);
+    const sessions = [{ ...makeSession(A_CHAT), name: "New Chat" }];
+    const hook = renderHook(
+      () =>
+        useSessionListData(sessions, vi.fn(), {
+          currentSessionId: A_CHAT,
+          onSessionClick: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }) =>
+          React.createElement(
+            I18nextProvider,
+            { i18n },
+            React.createElement(wrapper, null, children),
+          ),
+      },
+    );
+    act(() => hook.result.current.handleItemContextMenu(A_CHAT, mouseEvent()));
+    act(() => {
+      hook.result.current.contextMenuItems
+        .find((item) => item.key === "rename")
+        ?.onClick?.();
+    });
+    expect(hook.result.current.editValue).toBe("新对话");
+    await act(async () => {
+      await hook.result.current.handleEditSubmit();
+    });
+    expect(hook.result.current.editingSessionId).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("uses the English display title when renaming a session without a name", () => {
     const nameless = {
       ...makeSession(A_CHAT),
       name: "",
@@ -742,7 +783,7 @@ describe("useSessionListData context menu", () => {
         ?.onClick?.();
     });
 
-    expect(hook.result.current.editValue).toBe("New Chat");
+    expect(hook.result.current.editValue).toBe("New chat");
   });
 });
 

@@ -19,6 +19,7 @@ export function ServiceCard({
   surfaceId,
   icon,
   disabled = false,
+  toggleDisabled = false,
 }: {
   surfaceId?: string;
   icon?: ReactNode;
@@ -30,6 +31,7 @@ export function ServiceCard({
   onToggle: () => Promise<void> | void;
   actions?: ReactNode;
   disabled?: boolean;
+  toggleDisabled?: boolean;
 }) {
   const { t } = useTranslation();
   const reducedMotion = useReducedMotion();
@@ -92,7 +94,7 @@ export function ServiceCard({
           <div className={styles.trailing}>
             {actions}
             <Switch
-              disabled={disabled}
+              disabled={disabled || toggleDisabled}
               checked={enabled}
               loading={pending}
               aria-label={`${t(

@@ -61,6 +61,7 @@ class GateDecision:
     reason: str = ""
     reason_code: str = ""
     warnings: tuple[str, ...] = ()
+    dependency_conflict: dict | None = None
 
 
 def _local_pinned_constraints(requirements_file: Path, value: str) -> bool:
@@ -315,10 +316,7 @@ class DependencyGate:
         from importlib.metadata import Distribution
         from packaging.utils import canonicalize_name
         from .execution.dependencies import _dependency_closure
-        from .execution.duplicate_providers import (
-            compare_recorded_payloads,
-            duplicate_choice,
-        )
+        from .execution.duplicate_providers import duplicate_choice
 
         duplicates = {}
 
@@ -380,6 +378,7 @@ class DependencyGate:
                     False,
                     missing=[str(req)],
                     reason=choice.refusal(str(req)),
+                    dependency_conflict=choice.conflict("providers"),
                     reason_code="DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
                 )
         missing = [
@@ -389,28 +388,27 @@ class DependencyGate:
             and not is_requirement_satisfied(req)
         ]
         if allow_install:
-            for name, choice in duplicates.items():
-                if (
-                    compare_recorded_payloads(choice, include_loaded=True)
-                    == "different"
-                ):
-                    return GateDecision(
-                        False,
-                        False,
-                        missing=[name],
-                        reason=f"{choice.refusal(name)} Recorded package files differ.",
-                        reason_code="DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
-                    )
-        if missing and allow_install:
-            for name, choice in duplicates.items():
-                if not choice.uniform_contract:
-                    return GateDecision(
-                        False,
-                        False,
-                        missing=missing,
-                        reason=choice.refusal(name),
-                        reason_code="DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
-                    )
+            refusal = self._check_duplicate_writes(duplicates, missing)
+            if refusal is not None:
+                return refusal
+        return self._installation_decision(
+            reqs,
+            duplicates,
+            missing,
+            allow_install,
+            plugin_id,
+        )
+
+    @staticmethod
+    def _installation_decision(
+        reqs,
+        duplicates,
+        missing,
+        allow_install,
+        plugin_id,
+    ):
+        from packaging.utils import canonicalize_name
+
         if not missing:
             warnings = []
             for req in reqs:
@@ -469,6 +467,39 @@ class DependencyGate:
             missing=missing,
             reason="install required",
         )
+
+    @staticmethod
+    def _check_duplicate_writes(duplicates, missing):
+        from .execution.duplicate_providers import compare_recorded_payloads
+
+        for name, choice in duplicates.items():
+            if (
+                compare_recorded_payloads(choice, include_loaded=True)
+                == "different"
+            ):
+                return GateDecision(
+                    False,
+                    False,
+                    missing=[name],
+                    reason=(
+                        f"{choice.refusal(name)} "
+                        "Recorded package files differ."
+                    ),
+                    dependency_conflict=choice.conflict("files"),
+                    reason_code="DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
+                )
+        if missing:
+            for name, choice in duplicates.items():
+                if not choice.uniform_contract:
+                    return GateDecision(
+                        False,
+                        False,
+                        missing=missing,
+                        reason=choice.refusal(name),
+                        dependency_conflict=choice.conflict("requirements"),
+                        reason_code="DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
+                    )
+        return None
 
 
 class SharedDependencyError(RuntimeError):
@@ -896,8 +927,22 @@ async def prepare_shared_dependencies(
 
     async def audit():
         from .execution.dependencies import DependencySnapshot
+        from .execution.process import ProcessError
 
-        observed = (await process.audit(spec)).snapshot
+        try:
+            observed = (await process.audit(spec)).snapshot
+        except ProcessError as exc:
+            if exc.reason_code != "DEPENDENCY_ENVIRONMENT_AMBIGUOUS":
+                raise
+            raise SharedDependencyError(
+                GateDecision(
+                    False,
+                    False,
+                    reason=exc.reason_code,
+                    reason_code=exc.reason_code,
+                    dependency_conflict=exc.dependency_conflict,
+                ),
+            ) from exc
         if not isinstance(observed, DependencySnapshot):
             raise _unverified("complete write evidence required")
         _refine_admission(usage_registry, admission_token, observed, plugin_id)

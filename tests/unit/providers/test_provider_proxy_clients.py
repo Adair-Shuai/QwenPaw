@@ -150,7 +150,6 @@ async def test_gemini_connection_and_chat_clients_receive_proxy(
         clients.append(client)
         return client
 
-    monkeypatch.setattr(gemini_module.httpx, "AsyncClient", make_client)
     sdk_calls = []
 
     async def list_models():
@@ -170,6 +169,9 @@ async def test_gemini_connection_and_chat_clients_receive_proxy(
         "Client",
         _record_factory(sdk_calls, fake_sdk),
     )
+    # The lazily loaded SDK subclasses httpx.AsyncClient at import time.
+    # Install our transport recorder only after that class exists.
+    monkeypatch.setattr(gemini_module.httpx, "AsyncClient", make_client)
 
     assert await provider.check_connection() == (True, "")
     provider.get_chat_model_instance("gemini-2.5-flash")

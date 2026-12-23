@@ -3405,6 +3405,7 @@
     "errorHint": "Proses backend tidak dapat dijalankan. Periksa log aplikasi untuk detail.",
     "errorDetails": "Tampilkan detail error",
     "timeout": "Backend gagal dimulai dalam {{seconds}} detik.",
+    "slowStartHint": "Saat pertama kali dibuka, layanan lokal mungkin perlu 30 detik atau lebih untuk dimulai. Biarkan jendela ini terbuka tanpa membuka ulang UGSci.",
     "timeoutHint": "Backend gagal dimulai. Coba lagi, atau periksa log aplikasi untuk detail.",
     "retry": "Coba lagi"
   },

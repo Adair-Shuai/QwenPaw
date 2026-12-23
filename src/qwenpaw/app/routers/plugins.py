@@ -103,12 +103,22 @@ def dependency_http_error(exc):
             "then retry installation."
         ),
     }
-    logger.info("Plugin dependency refusal: code=%s", _log_safe(code))
+    conflict = None
+    if code == "DEPENDENCY_ENVIRONMENT_AMBIGUOUS":
+        from ...plugins.execution.dependencies import safe_dependency_conflict
+
+        conflict = safe_dependency_conflict(exc.decision.dependency_conflict)
+    logger.info(
+        "Plugin dependency refusal: code=%s conflict=%s",
+        _log_safe(code),
+        conflict,
+    )
     return HTTPException(
         status_code=409,
         detail={
             "code": code,
             "message": str(exc),
+            **({"dependency_conflict": conflict} if conflict else {}),
             "instructions": [
                 instructions.get(
                     code,
@@ -683,6 +693,7 @@ class ReplacePluginRequest(BaseModel):
     source: str
     plugin_id: str
     version: str | None = None
+    installed_version: str | None = None
     sha256: str | None = None
     interrupt_tasks: bool = False
     defer_if_needed: bool = False
@@ -1432,7 +1443,19 @@ async def replace_installed_plugin(
     bundled_source = None
     try:
         source = body.source.strip()
-        if Path(source).is_absolute():
+        channel_update = source.startswith("bundled:")
+        if channel_update:
+            from ...plugins.official_channels import bundled_channel_owners
+
+            if (
+                source != f"bundled:{plugin_id}"
+                or plugin_id not in bundled_channel_owners().values()
+                or not body.version
+                or not body.installed_version
+                or body.sha256 is not None
+            ):
+                raise ValueError("Invalid bundled channel update")
+        elif Path(source).is_absolute():
             from ...plugins.download_catalog import (
                 resolve_bundled_catalog_source,
             )
@@ -1521,7 +1544,17 @@ async def replace_installed_plugin(
         )
         if operation is not None:
             raise DependencyUpgradeRequired(operation)
-        if bundled_source is None:
+        if channel_update:
+            # Use the host's verified archive and descriptor, never a path
+            # supplied by the client. The replacement owns its staging copy.
+            from ...plugins.official_channels import (
+                async_bundled_channel_source,
+            )
+
+            source_path = temp_dir / "candidate"
+            async with async_bundled_channel_source(plugin_id) as verified:
+                await run_sync_io(copy_tree, verified, source_path)
+        elif bundled_source is None:
             from ...plugins.downloaded_updates import cached_archive
 
             cached = await asyncio.to_thread(cached_archive, body)
@@ -1560,6 +1593,12 @@ async def replace_installed_plugin(
             loader.read_source_manifest,
             source_path,
         )
+        if channel_update and (
+            incoming_manifest.id != plugin_id
+            or incoming_manifest.version != body.version
+            or incoming_manifest.plugin_type != "channel"
+        ):
+            raise ValueError("Bundled channel identity mismatch")
         body = body.model_copy(update={"version": incoming_manifest.version})
 
         # Backup and replacement share one reentrant lifecycle lock.
@@ -1574,6 +1613,20 @@ async def replace_installed_plugin(
                 loader.read_source_manifest,
                 source_path,
             )
+            if channel_update and (
+                current_manifest.id != plugin_id
+                or current_manifest.plugin_type != "channel"
+                or current_manifest.version != body.installed_version
+                or Version(candidate_manifest.version)
+                <= Version(current_manifest.version)
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "channel_update_stale",
+                        "message": "Channel changed. Refresh before updating.",
+                    },
+                )
             if Version(candidate_manifest.version) < Version(
                 current_manifest.version,
             ):
@@ -2316,6 +2369,8 @@ async def _set_plugin_enabled(plugin_id, body, request, *, retry_only=False):
         raise
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (DependencyUpgradeRequired, SharedDependencyError) as exc:
+        raise dependency_http_error(exc) from exc
     except PluginBusyError as exc:
         raise HTTPException(status_code=409, detail=exc.detail) from exc
     except Exception as exc:

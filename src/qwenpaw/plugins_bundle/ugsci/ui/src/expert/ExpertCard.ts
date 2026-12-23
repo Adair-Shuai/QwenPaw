@@ -10,6 +10,7 @@ import { type ExpertTemplate, EXPERT_TEMPLATES } from "./bundles";
 import { writeKnowledgeFile, createMCPForAgent } from "./expertApi";
 import {
   expertPresentation,
+  publicExpertDescription,
   initializeExpertAvatar,
 } from "./expertPresentation";
 import { avatarForExpert } from "./avatar/expertAvatar";
@@ -183,7 +184,8 @@ export function ExpertDrawer({
   const { agent, config, skills, mcps } = expert;
   const display = expertPresentation(expert);
   const description =
-    config?.description?.trim() || agent.description?.trim() || display.summary;
+    publicExpertDescription(config?.description || agent.description) ||
+    display.summary;
   const enabledSkills = skills.filter((skill) => skill.enabled !== false);
   const enabledServices = mcps.filter((client) => client.enabled !== false);
   const section = (title: string, content: any) =>

@@ -83,14 +83,26 @@ function activeModels(view: ThinkingView): ActiveModelsInfo {
     effective_max_input_length: view.effective_max_input_length,
   };
 }
+// The model picker and attachment checks read the same view in one React
+// commit. Share only synchronous reads, never reuse a result across events.
+const viewReads = new Map<string, Promise<ThinkingView>>();
+
+function readThinkingView(agent: string, url: string) {
+  const key = JSON.stringify([agent, url]);
+  const inFlight = viewReads.get(key);
+  if (inFlight) return inFlight;
+  const read = request<ThinkingView>(url, { headers: { "X-Agent-Id": agent } });
+  viewReads.set(key, read);
+  queueMicrotask(() => viewReads.delete(key));
+  return read;
+}
+
 export async function loadSessionThinkingView(
   agent: string,
   scope: SessionModelScope,
 ): Promise<ThinkingView> {
   const pending = readPendingModel(agent, scope.sessionId);
-  const view = await request<ThinkingView>(modelViewUrl(agent, scope), {
-    headers: { "X-Agent-Id": agent },
-  });
+  const view = await readThinkingView(agent, modelViewUrl(agent, scope));
   if (!scope.chatId || !pending) return view;
   // A newly allocated chat can be read before the first turn saves its model.
   // Keep the submitted choice until the server acknowledges that exact model.

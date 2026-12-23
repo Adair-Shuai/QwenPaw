@@ -44,6 +44,8 @@ export interface GenUiSnapshot {
   tree: GenUiTreeV1;
   sessionId: string;
   messageId?: string;
+  /** Initial revision for patches to one calculation run. */
+  calculationBaseRevision?: number;
   sourceToolCallId?: string;
   updatedAt: number;
 }

@@ -1,3 +1,4 @@
+import { useLocalStorageState } from "ahooks";
 import { NotificationBell } from "@/components/interaction/NotificationBell";
 import { SearchTrigger } from "../features/global-search/SearchTrigger";
 import {
@@ -123,6 +124,11 @@ import type { SettingsNavigationState } from "../pages/SettingsCenter/usePluginS
 
 const { Sider } = Layout;
 const MOBILE_SIDEBAR_QUERY = "(max-width: 768px)";
+const COLLAPSIBLE_RAIL_KEYS = [
+  "flowforge.editor",
+  "core.cron-jobs",
+  "core.run-center",
+];
 
 function isMobileSidebarViewport() {
   return (
@@ -210,6 +216,10 @@ export default function Sidebar({
   const [historyPopoverOpen, setHistoryPopoverOpen] = useState(false);
   const redesigned = pageStyle !== "classic";
   const dualSidebar = pageStyle === "dual-sidebar";
+  const [simpleRail, setSimpleRail] = useLocalStorageState<boolean>(
+    "qwenpaw_sidebar_simplified",
+    { defaultValue: false, deserializer: (value) => value === "true" },
+  );
   const {
     entries: appEntries,
     error: appListError,
@@ -387,6 +397,21 @@ export default function Sidebar({
       });
     return entries;
   }, [visibleAgentMenu, rawSettingsMenu, routes, language, t]);
+  const rail = useMemo(() => {
+    const entries: FlatMenuEntry[] = [];
+    const tools: FlatMenuEntry[] = [];
+    if (dualSidebar) {
+      for (const entry of allNavigation) {
+        if (hiddenPluginItemIdSet.has(entry.key)) continue;
+        if (COLLAPSIBLE_RAIL_KEYS.includes(entry.key)) {
+          tools.push(entry);
+          if (simpleRail) continue;
+        }
+        entries.push(entry);
+      }
+    }
+    return { entries, tools };
+  }, [allNavigation, dualSidebar, hiddenPluginItemIdSet, simpleRail]);
   // ── Effects ──────────────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -1072,9 +1097,7 @@ export default function Sidebar({
         <NavigationDock>
           {(dragHandle) => (
             <DualSidebarNavigation
-              entries={allNavigation.filter(
-                (entry) => !hiddenPluginItemIdSet.has(entry.key),
-              )}
+              entries={rail.entries}
               selectedKey={
                 settingsActive ? "core.settings-center" : selectedKey
               }
@@ -1119,6 +1142,11 @@ export default function Sidebar({
                 onNavigate={navigateEntry}
                 renderEntry={(entry) => renderNavItem(entry, true)}
                 showPrimary={false}
+                railLayout={{
+                  simplified: !!simpleRail,
+                  toggle: () => setSimpleRail(!simpleRail),
+                  tools: rail.tools,
+                }}
                 appList={{ error: appListError, refresh: refreshAppEntries }}
                 excludedKeys={[...DUAL_SIDEBAR_FIXED_KEYS, ...railItemIds]}
                 onPin={(entry) => setRailItemIds([...railItemIds, entry.key])}

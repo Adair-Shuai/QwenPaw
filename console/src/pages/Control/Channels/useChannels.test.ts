@@ -247,6 +247,35 @@ describe("useChannels", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.channels).toEqual({ console: { enabled: true } });
     expect(result.current.channelSchemas).toEqual({});
+    expect(result.current.schemasError).toBe(true);
+  });
+
+  it("keeps draft field definitions on a failed refresh and clears the warning after recovery", async () => {
+    const original = {
+      feishu: { availability: "validated", config_fields: [] },
+    };
+    const restored = {
+      feishu: { availability: "disabled", config_fields: [] },
+    };
+    vi.mocked(api.listChannelSchemas)
+      .mockResolvedValueOnce(original as never)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(restored as never);
+    const { result } = renderHook(() => useChannels());
+    await waitFor(() => expect(result.current.schemasLoading).toBe(false));
+    await act(async () => {
+      expect(await result.current.fetchChannels(true)).toBeUndefined();
+    });
+    expect(result.current.ready).toBe(true);
+    expect(result.current.schemasError).toBe(true);
+    expect(result.current.channelSchemas).toEqual(original);
+    await act(async () => {
+      expect(await result.current.fetchChannels(true)).toEqual(restored);
+    });
+    expect(result.current.schemasError).toBe(false);
+    expect(result.current.channelSchemas).toEqual(restored);
+    expect(api.listChannels).toHaveBeenCalledOnce();
+    expect(api.listChannelTypes).toHaveBeenCalledOnce();
   });
 
   it("refreshes plugin schemas without refetching or clearing the loaded config", async () => {
@@ -259,7 +288,7 @@ describe("useChannels", () => {
     vi.mocked(api.listChannelSchemas).mockReturnValueOnce(
       catalogue.promise as never,
     );
-    let refresh!: Promise<void>;
+    let refresh!: ReturnType<typeof result.current.fetchChannels>;
     act(() => {
       refresh = result.current.fetchChannels(true);
     });
@@ -271,8 +300,9 @@ describe("useChannels", () => {
     expect(api.listChannels).toHaveBeenCalledOnce();
     expect(api.listChannelTypes).toHaveBeenCalledOnce();
     await act(async () => {
-      catalogue.resolve({});
-      await refresh;
+      const updated = { feishu: { availability: "validated" } };
+      catalogue.resolve(updated);
+      expect(await refresh).toEqual(updated);
     });
     expect(result.current.schemasLoading).toBe(false);
   });

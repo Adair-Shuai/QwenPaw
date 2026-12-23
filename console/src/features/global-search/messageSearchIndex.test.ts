@@ -48,6 +48,31 @@ function search(
   }).then(() => snapshots[snapshots.length - 1]);
 }
 
+it("evicts idle search bodies with one timer and cancels it on clear", () => {
+  vi.useFakeTimers();
+  try {
+    const index = new MessageSearchIndex();
+    const row = chat as Parameters<MessageSearchIndex["set"]>[1];
+    const messages = [{ role: "user" as const, id: "m", ordinal: 0, text: "ABC", folded: "abc" }];
+    index.set("a", row, messages);
+    vi.advanceTimersByTime(20_000);
+    index.set("b", row, messages);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(40_000);
+    expect(index["entries"].size).toBe(1);
+    expect(index.get("b", row)).toBe(messages);
+    vi.advanceTimersByTime(20_000);
+    expect(index["entries"].size).toBe(0);
+    expect(index["size"]).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    index.set("c", row, messages);
+    index.clear();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("reuses full message text across queries only for the same authorized topic revision", async () => {
   const index = new MessageSearchIndex();
   let listed = true;

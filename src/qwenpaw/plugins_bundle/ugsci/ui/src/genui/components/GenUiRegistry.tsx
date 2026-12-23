@@ -515,7 +515,28 @@ function getErrorBoundaryClass(React: any): any {
               fontFamily: "monospace",
             },
           },
-          `Component error: ${this.props.node.kind}`,
+          React.createElement(
+            "details",
+            null,
+            React.createElement(
+              "summary",
+              { style: { cursor: "pointer" } },
+              "此处内容显示失败，查看详情",
+            ),
+            React.createElement(
+              "code",
+              null,
+              `Component error: ${this.props.node.kind}`,
+            ),
+          ),
+          React.createElement(
+            "button",
+            {
+              type: "button",
+              onClick: () => this.setState({ hasError: false }),
+            },
+            "重新显示",
+          ),
         );
       }
       return this.props.children;
@@ -654,6 +675,9 @@ function renderNode(
       );
     }
     case "Divider":
+      if (!antd.Divider && p.label) {
+        return React.createElement("strong", { role: "separator" }, s(p.label));
+      }
       return React.createElement(
         antd.Divider || "hr",
         p.label ? { children: s(p.label) } : {},
@@ -1100,10 +1124,15 @@ function renderNode(
         });
         return rd;
       });
+      // Keep the field name and its value on the same horizontal track in
+      // narrow calculation cards. Only the table scrolls, never the chat.
       const columns = headers.map((h) => ({ title: h, dataIndex: h, key: h }));
       return React.createElement(antd.Table || "table", {
         dataSource,
         columns,
+        ...(p.scrollColumns === true && antd.Table
+          ? { scroll: { x: "max-content" } }
+          : {}),
         size: b(p.compact) ? "small" : "middle",
         pagination: false,
         style: { margin: "4px 0" },
@@ -1325,7 +1354,16 @@ function renderNode(
             fontFamily: "monospace",
           },
         },
-        `Unknown component: ${node.kind}`,
+        React.createElement(
+          "details",
+          null,
+          React.createElement(
+            "summary",
+            { style: { cursor: "pointer" } },
+            "暂不支持此组件，查看详情",
+          ),
+          React.createElement("code", null, `Unknown component: ${node.kind}`),
+        ),
       );
   }
 }
@@ -1353,7 +1391,7 @@ function GenUiChart({
     return React.createElement(
       "div",
       { style: { padding: 12, color: TEXT_COLORS.muted, fontSize: 12 } },
-      "Chart: no data",
+      "暂无图表数据",
     );
   }
 

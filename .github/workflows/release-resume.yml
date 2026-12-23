@@ -640,6 +640,8 @@ jobs:
       ref: ${{ needs.resolve.outputs.sha }}
       require_updater_assets: true
     secrets:
+      UGSCI_WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.UGSCI_WINDOWS_SIGNING_PFX_BASE64 }}
+      UGSCI_WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.UGSCI_WINDOWS_SIGNING_PFX_PASSWORD }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       QWENPAW_DASHSCOPE_API_KEY: ${{ secrets.QWENPAW_DASHSCOPE_API_KEY }}

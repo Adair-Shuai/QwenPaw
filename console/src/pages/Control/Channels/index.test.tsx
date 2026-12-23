@@ -193,6 +193,28 @@ beforeEach(() => {
 });
 
 describe("ChannelsPage load recovery", () => {
+  it("retries the plugin catalogue without reloading the editable channels", () => {
+    mocks.useChannels.mockReturnValue(
+      channelsState({
+        schemasError: true,
+        channels: { feishu: { enabled: true, isBuiltin: true } },
+        orderedKeys: ["feishu"],
+      }),
+    );
+    renderWithProviders(<ChannelsPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "channels.runtime.catalogFailed",
+    );
+    expect(
+      screen.getByRole("button", { name: "channel-feishu" }),
+    ).toBeEnabled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "channels.runtime.checkAgain" }),
+    );
+    expect(mocks.fetchChannels.mock.calls).toEqual([[true]]);
+    expect(mocks.updateChannelConfig).not.toHaveBeenCalled();
+  });
+
   it("blocks channel actions on failure and retries into a legitimate empty state", () => {
     mocks.useChannels.mockReturnValue(
       channelsState({

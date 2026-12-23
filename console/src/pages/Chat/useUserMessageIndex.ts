@@ -30,7 +30,8 @@ export function useUserMessageIndex(
     controller.current = abort;
     pending.current = undefined;
     setLoading(false);
-    if (sessionId) {
+    if (!sessionId) return () => abort.abort();
+    const refresh = () => {
       void sessionApi
         .loadUserMessageIndexPage(sessionId, undefined, abort.signal)
         .then((latest) => {
@@ -56,7 +57,18 @@ export function useUserMessageIndex(
         .catch(() => {
           /* Keep the usable index; a later refresh can retry. */
         });
+    };
+    // The SDK mounts with no visible users before restoring the transcript.
+    // Fetch immediately when the first user appears, with a bounded fallback
+    // for sessions where the visible history has no user messages.
+    if (usersKey === "[]") {
+      const fallback = setTimeout(refresh, 350);
+      return () => {
+        clearTimeout(fallback);
+        abort.abort();
+      };
     }
+    refresh();
     return () => abort.abort();
   }, [sessionId, usersKey, publish]);
 

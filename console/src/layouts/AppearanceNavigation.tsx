@@ -16,6 +16,7 @@ export default function AppearanceNavigation({
   excludedKeys = [],
   onPin,
   appList,
+  railLayout,
 }: {
   entries: FlatMenuEntry[];
   shortcuts: FlatMenuEntry[];
@@ -26,6 +27,11 @@ export default function AppearanceNavigation({
   showPrimary?: boolean;
   excludedKeys?: readonly string[];
   onPin?: (entry: FlatMenuEntry) => void;
+  railLayout?: {
+    simplified: boolean;
+    toggle: () => void;
+    tools: FlatMenuEntry[];
+  };
   appList?: { error: boolean; refresh: () => void };
 }) {
   const { t } = useTranslation();
@@ -136,6 +142,39 @@ export default function AppearanceNavigation({
               }
             }}
           >
+            {!!railLayout?.tools.length && (
+              <>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={railLayout.simplified}
+                  aria-label={t("sidebar.simplifyRail", "Simplify navigation")}
+                  className={styles.railToggle}
+                  onClick={railLayout.toggle}
+                >
+                  <span>
+                    {t("sidebar.simplifyRail", "Simplify navigation")}
+                    <small>{t("sidebar.simplifyHint", "Move Workflows, Scheduled tasks and Runs into More")}</small>
+                  </span>
+                  <span aria-hidden="true" />
+                </button>
+                {railLayout.simplified && (
+                  <section
+                    className={styles.group}
+                    aria-label={t("sidebar.railTools", "Tools")}
+                  >
+                    <div className={styles.groupHeading}>{t("sidebar.railTools", "Tools")}</div>
+                    <div className={styles.entryGrid} onClick={() => setMoreOpen(false)}>
+                      {railLayout.tools.map((entry) => (
+                        <div key={entry.key} className={styles.entry}>
+                          {renderEntry(entry)}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
             {groups
               .filter((group) => group.entries.length > 0 || group.loadError)
               .map((group) => (
@@ -194,6 +233,12 @@ export default function AppearanceNavigation({
         <button
           ref={trigger}
           type="button"
+          aria-current={
+            railLayout?.simplified &&
+            railLayout.tools.some((entry) => entry.key === selectedKey)
+              ? "page"
+              : undefined
+          }
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
         >

@@ -70,24 +70,21 @@ export function GenUiCatalogCard(props: {
   );
   const isGuide = toolName === "get_genui_guide";
   const isLoading = status === "in_progress" || status === "calling";
-  let summary = isGuide ? "GenUI 指南" : "组件目录";
+  let summary = isGuide ? "卡片指南" : "组件目录";
   let detail = resultText;
   try {
     const parsed = resultText ? JSON.parse(resultText) : null;
     if (parsed && typeof parsed === "object") {
       const components = parsed.components;
       if (Array.isArray(components)) {
-        summary = `组件目录（${components.length} 个 kind）`;
+        summary = `组件目录（${components.length} 种组件）`;
         detail = components
           .map((item: any) => item?.kind)
           .filter(Boolean)
           .join(" · ");
       } else if (parsed.purpose || parsed.layout_structure) {
-        summary = "GenUI 指南";
-        detail = String(
-          parsed.purpose ||
-            "布局与语法说明已返回，模型可按此编写 emit_ui_tree。",
-        );
+        summary = "卡片指南";
+        detail = String(parsed.purpose || "已获取卡片布局与语法说明。");
       }
     }
   } catch {
@@ -107,7 +104,7 @@ export function GenUiCatalogCard(props: {
     React.createElement(
       "summary",
       { style: { cursor: "pointer" } },
-      isLoading ? (isGuide ? "查阅 GenUI 指南…" : "查阅组件目录…") : summary,
+      isLoading ? (isGuide ? "查阅 卡片指南…" : "查阅组件目录…") : summary,
     ),
     React.createElement(
       "div",

@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { request } from "@/api/request";
 import {
   loadSessionModel,
+  loadSessionThinkingView,
   resetSessionModel,
   saveSessionModel,
   migratePendingModel,
@@ -109,3 +110,23 @@ it.each([null, "chat"])(
     );
   },
 );
+
+it("shares a synchronous thinking read only for the same agent and model endpoint", async () => {
+  const scope = { sessionId: "s", chatId: "a" };
+  vi.mocked(request).mockResolvedValue({ provider_id: "p", model: "m" });
+  const [model, view] = await Promise.all([
+    loadSessionModel("agent", scope),
+    loadSessionThinkingView("agent", scope),
+    loadSessionModel("peer", scope),
+    loadSessionModel("agent", { ...scope, chatId: "b" }),
+  ]);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(model.active_llm?.model).toBe(view.model);
+  vi.mocked(request).mockRejectedValueOnce(new Error("offline"));
+  await expect(loadSessionModel("agent", scope)).rejects.toThrow("offline");
+  vi.mocked(request).mockResolvedValueOnce({ provider_id: "p", model: "new" });
+  expect((await loadSessionModel("agent", scope)).active_llm?.model).toBe(
+    "new",
+  );
+  expect(request).toHaveBeenCalledTimes(5);
+});

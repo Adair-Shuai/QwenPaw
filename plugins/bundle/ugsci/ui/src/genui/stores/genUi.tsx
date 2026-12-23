@@ -257,6 +257,9 @@ export function hydrateGenUiFromMessages(
       tree: result.tree,
       sessionId,
       sourceToolCallId: result.tool_call_id,
+      ...(result.kind === "genui_patch" && result.ui_id.startsWith("ui_dom_")
+        ? { calculationBaseRevision: result.base_revision }
+        : {}),
       updatedAt: Date.now(),
     });
   }
@@ -284,7 +287,19 @@ const actions = {
     );
     snapshots = {
       ...next,
-      [key]: { ...existing, sessionId, tree, revision, updatedAt: Date.now() },
+      [key]: {
+        ...existing,
+        sessionId,
+        tree,
+        revision,
+        ...(payload.ui_id.startsWith("ui_dom_")
+          ? {
+              calculationBaseRevision:
+                existing.calculationBaseRevision ?? payload.base_revision,
+            }
+          : {}),
+        updatedAt: Date.now(),
+      },
     };
     emit();
   },

@@ -133,6 +133,11 @@ async def _save_upload(upload: UploadFile, destination: Path) -> int:
                 if total > MAX_UPLOAD_SIZE:
                     raise HTTPException(413, "File too large (max 500 MB)")
                 output.write(chunk)
+        if not total:
+            raise HTTPException(
+                400,
+                f"文件「{upload.filename}」为空，请确认文件已完整保存后再导入。",
+            )
         return total
     except Exception:
         destination.unlink(missing_ok=True)
@@ -582,6 +587,12 @@ def _register_workspace_import_route(
             ) from exc
         if not info or not target.is_file():
             raise HTTPException(status_code=404, detail="File not found")
+
+        if not info.st_size:
+            raise HTTPException(
+                400,
+                f"文件「{target.name}」为空，请确认文件已完整保存后再导入。",
+            )
 
         # Keep the same filename/suffix routing as multipart imports while
         # never copying the source.  resolve_workspace_path already enforces

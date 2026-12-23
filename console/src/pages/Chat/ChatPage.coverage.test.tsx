@@ -2526,6 +2526,9 @@ describe("ChatPage coverage", () => {
       { initialEntries: ["/chat/test-session"] },
     );
     const sender = await screen.findByTestId("mention-sender");
+    const composer = sender.closest(".qwenpaw-sender")!;
+    const bounds = vi.spyOn(composer, "getBoundingClientRect");
+    bounds.mockReturnValue(new DOMRect(0, window.innerHeight - 150, 300, 150));
     fireEvent.input(sender, { target: { value: "Retain this draft" } });
     fireEvent.click(screen.getByRole("button", { name: "Add content" }));
     fireEvent.click(screen.getByRole("button", { name: "Assign Agent" }));
@@ -2535,6 +2538,12 @@ describe("ChatPage coverage", () => {
         document.querySelector("[data-agent-mention-popup]"),
       ).toHaveTextContent("Research Helper"),
     );
+    const popup = document.querySelector<HTMLElement>("[data-agent-mention-popup]")!;
+    expect(popup.style.bottom).toBe("150px");
+    bounds.mockReturnValue(new DOMRect(0, window.innerHeight - 240, 300, 240));
+    fireEvent(window, new Event("resize"));
+    expect(popup.style.bottom).toBe("240px");
+    bounds.mockRestore();
     vi.mocked(utilities.setTextareaValue).mockImplementationOnce(
       actual.setTextareaValue,
     );

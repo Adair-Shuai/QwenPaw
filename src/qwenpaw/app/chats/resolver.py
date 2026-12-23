@@ -2,6 +2,7 @@
 """Resolve Console Chat references without starting agent workspaces."""
 
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -125,6 +126,41 @@ async def read_routed_console_state(agent_id: str, source: ChatSpec) -> dict:
     )
 
 
+@lru_cache(maxsize=48)
+def _catalog_ids(
+    path: Path,
+    revision: tuple[int, ...],
+) -> frozenset[str]:
+    """Bounded negative lookup index. Never cache messages or permissions."""
+    del revision  # Part of the cache key only.
+    chats = JsonChatRepository(path).load_sync().chats
+    return frozenset(chat.id for chat in chats)
+
+
+def _candidate_catalogs(
+    paths: list[tuple[str, Path]],
+    reference: str,
+    current: str | None,
+) -> list[tuple[str, Path]]:
+    """Check every owner in one worker; never skip the local alias lookup."""
+    candidates = []
+    for owner, path in paths:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        revision = (
+            info.st_dev,
+            info.st_ino,
+            info.st_size,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+        )
+        if owner == current or reference in _catalog_ids(path, revision):
+            candidates.append((owner, path))
+    return candidates
+
+
 async def find_chat_matches(
     config: Config,
     reference_id: str,
@@ -133,12 +169,18 @@ async def find_chat_matches(
     """Prefer global Chat IDs to aliases scoped to the current agent."""
     exact_matches = []
     alias_matches = []
-    for agent_id, profile in config.agents.profiles.items():
-        if not profile.enabled:
-            continue
-        repository = JsonChatRepository(
-            Path(profile.workspace_dir) / f"chats.json",
-        )
+    paths = [
+        (agent_id, (Path(profile.workspace_dir) / "chats.json").expanduser())
+        for agent_id, profile in config.agents.profiles.items()
+        if profile.enabled
+    ]
+    for agent_id, path in await run_sync_io(
+        _candidate_catalogs,
+        paths,
+        reference_id,
+        current_agent_id,
+    ):
+        repository = JsonChatRepository(path)
         catalog = await repository.load()
         candidates = [
             chat

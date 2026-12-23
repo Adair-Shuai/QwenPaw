@@ -214,3 +214,41 @@ def test_stream_connects_immediately_and_releases_subscription(app_env):
         assert modules["sse"]._subscribers == []
 
     asyncio.run(run())
+
+
+def test_auto_title_preserves_body_metadata_and_explicit_titles(app_env):
+    client, _, _ = app_env
+    body = "深测灵感：储层压力随注采周期变化的观察。 #测试标签 @实验A 记录一条可用于验证的假设。"
+    idea = client.post("/api/uideas/ideas", json={"content": body}).json()[
+        "idea"
+    ]
+    assert idea["title"] == "深测灵感：储层压力随注采周期变化的观察"
+    assert idea["content"] == body
+    assert idea["tags"] == ["测试标签"]
+    assert idea["related_experiments"] == ["实验A"]
+    route = f"/api/uideas/ideas/{idea['id']}"
+
+    def patch(**fields):
+        return client.patch(route, json=fields).json()["idea"]
+
+    assert patch(content="#标签 @实验A\n" + "长" * 45)["title"] == "长" * 31 + "…"
+    assert patch(content="压力为 3.5 MPa。复查数据")["title"] == "压力为 3.5 MPa"
+    assert patch(title="自定 #标题")["auto_title"] is False
+    assert patch(content="正文已修改")["title"] == "自定 #标题"
+    assert patch(title="")["title"] == "正文已修改"
+    assert patch(content="@实验A #标签")["title"] == "未命名灵感"
+
+
+def test_legacy_title_recovery_is_read_only_for_old_notes(app_env):
+    client, ctx, _ = app_env
+    content = "压力复核 #测试标签 @实验A " + "附加信息" * 12
+    old = {"id": "legacy", "content": content, "title": content[:40]}
+    manual = {**old, "id": "manual", "title": "手工命名 #测试标签"}
+    ctx.storage.data["ideas"] = [old, manual]
+
+    note = client.get("/api/uideas/ideas/legacy").json()["idea"]
+    assert note["title"] == "压力复核 " + "附加信息" * 6 + "附加…"
+    assert note["content"] == content
+    assert old["title"] == content[:40]
+    assert "auto_title" not in old
+    assert client.get("/api/uideas/ideas/manual").json()["idea"] == manual

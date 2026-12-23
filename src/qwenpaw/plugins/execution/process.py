@@ -94,6 +94,7 @@ class ProcessError(RuntimeError):
 
     def __init__(self, reason_code: str) -> None:
         self.reason_code = reason_code
+        self.dependency_conflict = None
         super().__init__(reason_code)
 
 
@@ -675,7 +676,10 @@ class PluginProcess:
                 self._state = "failed"
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            raise self.error_type(self._last_error) from None
+            error = self.error_type(self._last_error)
+            if isinstance(exc, ProcessError):
+                error.dependency_conflict = exc.dependency_conflict
+            raise error from None
 
     def _launch_environment(self) -> dict[str, str]:
         """Build the trusted environment shared by ordinary plugin workers."""
@@ -856,6 +860,26 @@ class PluginProcess:
         )
         return {"accepted": True}
 
+    def _startup_error(self, params):
+        reason = params.get("reason_code")
+        error = self.error_type(
+            (
+                reason
+                if reason in self.startup_errors
+                else "WORKER_START_FAILED"
+            ),
+        )
+        if (
+            self._mode == "audit"
+            and reason == "DEPENDENCY_ENVIRONMENT_AMBIGUOUS"
+        ):
+            from .dependencies import safe_dependency_conflict
+
+            error.dependency_conflict = safe_dependency_conflict(
+                params.get("dependency_conflict"),
+            )
+        return error
+
     async def _control(self, params: Any, notification: Any) -> None:
         assert self._spec is not None
         try:
@@ -897,16 +921,8 @@ class PluginProcess:
                 if state == "failed":
                     self._last_error = self.failed_reason
         elif self._ready is not None and not self._ready.done():
-            reason = params.get("reason_code")
-            self._ready.set_exception(
-                self.error_type(
-                    (
-                        reason
-                        if reason in self.startup_errors
-                        else "WORKER_START_FAILED"
-                    ),
-                ),
-            )
+            error = self._startup_error(params)
+            self._ready.set_exception(error)
         if previous != self._platform or notification.method.endswith(
             ("ready", "inspected", "error"),
         ):

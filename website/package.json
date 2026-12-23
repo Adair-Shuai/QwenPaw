@@ -8,6 +8,7 @@
     "format": "tsc -b --noEmit && prettier --write .",
     "format:check": "tsc -b --noEmit && prettier --check .",
     "preview": "vite preview",
+    "test:windows-downloads": "node --experimental-strip-types --test scripts/windows-installers.test.mjs",
     "evaluation:build": "node scripts/build-evaluation-index.mjs"
   },
   "dependencies": {

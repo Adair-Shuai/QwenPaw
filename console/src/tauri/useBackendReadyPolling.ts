@@ -138,6 +138,7 @@ export default function useBackendReadyPolling(): BackendReadyPollingState {
             setStatus("ready");
             return;
           }
+          if (runRef.current !== runId) return;
           controller = new AbortController();
           const timeoutId = setTimeout(
             () => controller?.abort(),
@@ -150,12 +151,8 @@ export default function useBackendReadyPolling(): BackendReadyPollingState {
             });
             if (runRef.current === runId && res.ok) {
               const progress = (await res.json()) as StartupProgress;
+              if (runRef.current !== runId) return;
               setStartup(progress);
-              setElapsed(
-                Math.round(
-                  progress.elapsed_seconds ?? (Date.now() - start) / 1000,
-                ),
-              );
               if (progress.error) {
                 setErrorMessage(progress.error);
                 setStatus("error");
@@ -190,7 +187,6 @@ export default function useBackendReadyPolling(): BackendReadyPollingState {
       }
 
       if (runRef.current !== runId) return;
-      setElapsed(seconds);
       if (seconds >= BACKEND_POLL_TIMEOUT_SECONDS) {
         if (await checkStartupError()) {
           return;
@@ -224,6 +220,24 @@ export default function useBackendReadyPolling(): BackendReadyPollingState {
         void showStartupFailure(runId);
       });
   }, [cancelPolling, showStartupFailure, startPolling]);
+
+  // Keep the clock moving while IPC or a slow HTTP probe is outstanding.
+  // The shared runtime's uptime can predate this window by hours.
+  useEffect(() => {
+    if (!shouldGate || status !== "checking") return;
+    const openedAt = performance.now();
+    const interval = setInterval(() => {
+      const seconds = Math.floor((performance.now() - openedAt) / 1000);
+      setElapsed(seconds);
+      // A stalled native call can prevent the polling loop from ever
+      // reaching its own deadline. Invalidate that run before allowing retry.
+      if (seconds >= BACKEND_POLL_TIMEOUT_SECONDS) {
+        cancelPolling();
+        setStatus("timeout");
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [cancelPolling, shouldGate, status]);
 
   useEffect(() => {
     if (!shouldGate) return undefined;

@@ -19,6 +19,7 @@ import { agentsApi } from "../../api/modules/agents";
 import type { AgentSummary } from "../../api/types/agents";
 import { useTranslation } from "react-i18next";
 import { getAgentDisplayName } from "../../utils/agentDisplayName";
+import { getAgentDescription } from "../../utils/agentDescription";
 import { useNavigate } from "react-router-dom";
 import { useAppMessage } from "../../hooks/useAppMessage";
 import { AgentStatusIndicator } from "../AgentStatusIndicator";
@@ -309,9 +310,9 @@ export default function AgentSelector({
               />
             )}
           </div>
-          {agent.description && (
+          {getAgentDescription(agent, t) && (
             <div className={styles.agentOptionDescription}>
-              {agent.description}
+              {getAgentDescription(agent, t)}
             </div>
           )}
         </div>
@@ -459,7 +460,11 @@ export default function AgentSelector({
               if (event.key === "Escape") closeCollapsedMenu();
             }}
           >
-            <AgentAvatar id={selectedAgent} agent={currentAgentInfo} size={24} />
+            <AgentAvatar
+              id={selectedAgent}
+              agent={currentAgentInfo}
+              size={24}
+            />
             {currentAgentInfo && (
               <span className={styles.collapsedStatusIndicator}>
                 <AgentStatusIndicator

@@ -46,6 +46,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({
     t: (key: string, fallback?: unknown) => {
+      if (langRef.current === "zh") return chinese.t(key, fallback as never);
       if (typeof fallback === "string") return fallback;
       if (
         fallback &&
@@ -125,10 +126,10 @@ vi.mock("@/components/interaction/BottomSheet", async () => {
 
 // Capture QR-code auth callbacks so tests can drive success/error paths.
 vi.mock("./QrcodeAuthBlock", () => ({
-  QrcodeAuthBlock: (props: ChannelQrcodeConfig) => {
+  QrcodeAuthBlock: (props: ChannelQrcodeConfig & { available?: boolean }) => {
     const { channel } = props;
     return (
-      <div data-testid={`qr-${channel}`}>
+      <div data-testid={`qr-${channel}`} data-available={props.available}>
         <button
           data-testid={`qr-success-${channel}`}
           onClick={() => {
@@ -179,6 +180,16 @@ vi.mock("./QrcodeAuthBlock", () => ({
 }));
 
 import { ChannelDrawer } from "./ChannelDrawer";
+import { useAgentStore } from "../../../../stores/agentStore";
+import zh from "../../../../locales/zh.json";
+import { createInstance } from "i18next";
+
+const chinese = createInstance();
+void chinese.init({
+  lng: "zh",
+  resources: { zh: { translation: zh } },
+  interpolation: { escapeValue: false },
+});
 import { channelApi } from "../../../../api/modules/channel";
 import styles from "../index.module.less";
 
@@ -192,6 +203,7 @@ interface DrawerProps {
   initialValues?: Record<string, unknown>;
   isBuiltin?: boolean;
   channelSchema?: unknown;
+  channelSchemaError?: boolean;
   onClose?: () => void;
   onSubmit?: (values: Record<string, unknown>) => void;
   onSubmitSnapshot?: (job: ChannelSaveJob) => Promise<void | boolean>;
@@ -215,6 +227,7 @@ function renderDrawer(
         initialValues={props.initialValues}
         isBuiltin={props.isBuiltin ?? true}
         channelSchema={props.channelSchema as never}
+        channelSchemaError={props.channelSchemaError}
         onClose={props.onClose ?? (() => {})}
         onSubmit={props.onSubmit ?? (() => {})}
         onSubmitSnapshot={props.onSubmitSnapshot}
@@ -284,7 +297,7 @@ it.each(["success", "failure", "cancel", "absent"])(
       return;
     }
     fireEvent.click(button!);
-    await waitFor(() => expect(install).toHaveBeenCalledWith(update));
+    await waitFor(() => expect(install).toHaveBeenCalledWith(update, "matrix"));
     await waitFor(() => expect(button).not.toBeDisabled());
     expect(form.getFieldValue("enabled")).toBe(false);
     expect(submit).not.toHaveBeenCalled();
@@ -292,6 +305,221 @@ it.each(["success", "failure", "cancel", "absent"])(
     if (outcome === "failure") expect(mockMessage.error).toHaveBeenCalled();
   },
 );
+
+describe("Channel installation", () => {
+  const repair = {
+    action: "install",
+    source: "bundled:feishu",
+    plugin_id: "feishu",
+  };
+  const schema = {
+    availability: "missing_code",
+    plugin_id: "feishu",
+    config_fields: [],
+    repair,
+  };
+  const failure = {
+    code: "DEPENDENCY_ENVIRONMENT_AMBIGUOUS",
+    dependencyConflict: {
+      name: "lark-oapi",
+      versions: ["1.7.2", "1.7.3"],
+      cause: "requirements",
+    },
+  };
+
+  it("confirms a bundled channel update only after reading the actual installed version", async () => {
+    langRef.current = "zh";
+    const update = {
+      installed_version: "0.1.1",
+      version: "0.1.3",
+      source: "bundled:matrix",
+    };
+    const install = vi
+      .spyOn(channelApi, "updateChannelPlugin")
+      .mockResolvedValue({
+        id: "matrix",
+        name: "Matrix",
+        version: "0.1.3",
+        restart_required: false,
+      });
+    const refresh = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        plugin_id: "matrix",
+        availability: "disabled",
+        installed_version: "0.1.1",
+        update,
+      })
+      .mockResolvedValueOnce({
+        plugin_id: "matrix",
+        availability: "disabled",
+        installed_version: "0.1.3",
+      });
+    renderDrawer({
+      activeKey: "matrix",
+      channelSchema: { plugin_id: "matrix", availability: "disabled", update },
+      onRuntimeChange: refresh,
+    });
+    fireEvent.click(screen.getByRole("button", { name: /更\s*新/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "重新检查" }));
+    expect(
+      await screen.findByText(/尚未确认频道插件已更新至 0.1.3/),
+    ).toBeInTheDocument();
+    expect(mockMessage.success).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "重新检查" }));
+    await waitFor(() =>
+      expect(mockMessage.success).toHaveBeenCalledWith(
+        "频道插件已更新至 0.1.3。",
+      ),
+    );
+    expect(install).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("blocks a channel update that points to another plugin", async () => {
+    const install = vi.spyOn(channelApi, "updateChannelPlugin");
+    renderDrawer({
+      activeKey: "matrix",
+      channelSchema: {
+        plugin_id: "matrix",
+        update: {
+          installed_version: "0.1.1",
+          version: "0.1.3",
+          source: "bundled:qq",
+        },
+      },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "channels.update.action" }),
+    );
+    expect(
+      await screen.findByText("channels.update.mismatch"),
+    ).toBeInTheDocument();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("preserves a Feishu draft and blocks stale actions when the plugin check fails", async () => {
+    langRef.current = "zh";
+    const refresh = vi.fn().mockResolvedValue(null);
+    const install = vi.spyOn(channelApi, "repairChannel");
+    const { form } = renderDrawer({
+      activeKey: "feishu",
+      initialValues: { enabled: false },
+      channelSchema: { ...schema, qrcode_available: true },
+      channelSchemaError: true,
+      onRuntimeChange: refresh,
+    });
+    expect(
+      screen.getByText(zh.channels.runtime.catalogFailed),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("选填，用于加密事件"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "启用频道" })).toBeDisabled();
+    expect(screen.getByTestId("qr-feishu")).toHaveAttribute(
+      "data-available",
+      "false",
+    );
+    expect(screen.queryByRole("button", { name: "安装插件" })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("cli_xxx"), {
+      target: { value: "pending-id" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "重新检查" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(form.getFieldValue("app_id")).toBe("pending-id");
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("shows the conflicting dependency in the Feishu drawer and retries only that channel", async () => {
+    langRef.current = "zh";
+    const install = vi
+      .spyOn(channelApi, "repairChannel")
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ id: "feishu" });
+    const refresh = vi.fn().mockResolvedValue(schema);
+    const { form } = renderDrawer({
+      activeKey: "feishu",
+      channelSchema: schema,
+      initialValues: { enabled: false, app_id: "saved-id" },
+      onRuntimeChange: refresh,
+    });
+    expect(screen.getByRole("switch", { name: "启用频道" })).toBeDisabled();
+    expect(screen.getByTestId("qr-feishu")).toHaveAttribute(
+      "data-available",
+      "false",
+    );
+    const button = screen.getByRole("button", { name: "安装插件" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(/lark-oapi.*1\.7\.2.*1\.7\.3/),
+    ).toBeInTheDocument();
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(mockMessage.error).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "重试安装" }));
+    expect(
+      await screen.findByText(zh.channels.runtime.unchanged),
+    ).toBeInTheDocument();
+    expect(install.mock.calls).toEqual([[repair], [repair]]);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(form.getFieldValue("app_id")).toBe("saved-id");
+    expect(form.getFieldValue("enabled")).toBe(false);
+  });
+
+  it("rechecks an unconfirmed install without repeating the mutation", async () => {
+    langRef.current = "zh";
+    const install = vi
+      .spyOn(channelApi, "repairChannel")
+      .mockResolvedValue({ id: "feishu" });
+    const refresh = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ availability: "validated" });
+    renderDrawer({
+      activeKey: "feishu",
+      channelSchema: schema,
+      onRuntimeChange: refresh,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "安装插件" }));
+    fireEvent.click(await screen.findByRole("button", { name: "重新检查" }));
+    await waitFor(() =>
+      expect(screen.queryByText(zh.channels.runtime.checkFailed)).toBeNull(),
+    );
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(install).toHaveBeenCalledOnce();
+  });
+
+  it("ignores a late channel refusal after switching agents", async () => {
+    langRef.current = "zh";
+    let fail!: (reason: unknown) => void;
+    vi.spyOn(channelApi, "repairChannel").mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const refresh = vi.fn();
+    renderDrawer({
+      activeKey: "feishu",
+      channelSchema: schema,
+      onRuntimeChange: refresh,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "安装插件" }));
+    await act(async () => {
+      useAgentStore.setState({ selectedAgent: "agent-b" });
+      useAgentStore.setState({ selectedAgent: "agent-a" });
+      fail(failure);
+    });
+    expect(screen.queryByText(/lark-oapi/)).toBeNull();
+    expect(
+      await screen.findByRole("button", { name: "安装插件" }),
+    ).not.toBeDisabled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(mockMessage.error).not.toHaveBeenCalled();
+  });
+});
 
 describe("ChannelDrawer builtin channel rendering", () => {
   it.each([

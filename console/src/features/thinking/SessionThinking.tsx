@@ -1,5 +1,12 @@
 import { ModelPickerPopover } from "../../pages/Chat/ModelSelector/ModelPickerPopover";
-import { useCallback, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { Spin, Tooltip } from "antd";
 import { ChevronDown, ArrowLeft, RotateCcw, Layers2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -89,15 +96,23 @@ export function SessionThinking({
       }
     }
   }, [agentId, chatId, sessionId, identity, scope, onDecisionConfiguredChange]);
-  useImperativeHandle(modelControl, () => ({
-    open(target) {
-      if (target.agentId !== agentId || target.sessionId !== sessionId ||
-          (target.chatId ?? null) !== (chatId ?? null)) return;
-      setChoosing(true);
-      setOpen(true);
-      void load();
-    },
-  }), [agentId, chatId, sessionId, load]);
+  useImperativeHandle(
+    modelControl,
+    () => ({
+      open(target) {
+        if (
+          target.agentId !== agentId ||
+          target.sessionId !== sessionId ||
+          (target.chatId ?? null) !== (chatId ?? null)
+        )
+          return;
+        setChoosing(true);
+        setOpen(true);
+        void load();
+      },
+    }),
+    [agentId, chatId, sessionId, load],
+  );
   useEffect(() => {
     generation.current += 1;
     onDecisionConfiguredChange?.(undefined);
@@ -204,6 +219,10 @@ export function SessionThinking({
     displayedValue.level === "inherit"
       ? view?.effective ?? displayedValue
       : displayedValue;
+  const modelLabel =
+    view?.model_name ||
+    (view?.provider_id !== "hub-managed" ? view?.model : undefined) ||
+    t("modelSelector.selectModel");
   const showPicker = choosing || !view?.model;
   return (
     <ModelPickerPopover
@@ -222,7 +241,9 @@ export function SessionThinking({
           <div className={styles.scopeNote}>
             <strong>{t("thinkingControl.sessionScope")}</strong>
             {view?.model_source && (
-              <span>{t(`thinkingControl.modelSource.${view.model_source}`)}</span>
+              <span>
+                {t(`thinkingControl.modelSource.${view.model_source}`)}
+              </span>
             )}
           </div>
           {showPicker ? (
@@ -259,13 +280,7 @@ export function SessionThinking({
                   control={view.control}
                   value={displayedValue}
                   effective={view.effective}
-                  modelLabel={
-                    view.model_name ||
-                    (view.provider_id === "hub-managed"
-                      ? undefined
-                      : view.model) ||
-                    t("modelSelector.selectModel")
-                  }
+                  modelLabel={modelLabel}
                   resetAction={resetModelButton}
                   onChooseModel={() => setChoosing(true)}
                   onPreview={updatePreview}
@@ -282,14 +297,10 @@ export function SessionThinking({
         type="button"
         className={styles.trigger}
         aria-expanded={open}
-        aria-label={t("thinkingControl.title")}
+        aria-label={[modelLabel, t("thinkingControl.title")].join(" · ")}
       >
         <Layers2 size={18} strokeWidth={1.6} aria-hidden="true" />
-        <span>
-          {view?.model_name ||
-            (view?.provider_id !== "hub-managed" ? view?.model : undefined) ||
-            t("modelSelector.selectModel")}
-        </span>
+        <span>{modelLabel}</span>
         {view?.model && display.level !== "inherit" && (
           <ThinkingIndicator control={view.control} value={display} />
         )}

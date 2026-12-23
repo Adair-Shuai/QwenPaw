@@ -142,6 +142,14 @@ const suites = {
     "src/pages/Settings/Models/index.test.tsx",
     "src/layouts/MainLayout/MainLayout.settings.test.tsx",
   ],
+  channelInstallation: [
+    "src/pages/Control/Channels/index.test.tsx",
+    "src/pages/Control/Channels/components/ChannelCard.test.tsx",
+    "src/api/modules/channel.test.ts",
+    "src/pages/Control/Channels/components/ChannelDrawer.test.tsx",
+    "src/pages/Control/Channels/useChannels.test.ts",
+    "src/utils/pluginError.test.ts",
+  ],
   networkSettings: ["src/pages/Settings/Network/index.test.tsx"],
   sandboxStatus: [
     "src/pages/Settings/Security/components/ToolGuardTab.status.test.tsx",
@@ -260,6 +268,7 @@ const suites = {
     "src/pages/Chat/components/ContextUsageIndicator/ContextInspector.test.tsx",
   ],
   sessionThinkingLifecycle: [
+    "src/features/session-settings/sessionModel.test.ts",
     "src/features/thinking/SessionThinking.test.tsx",
     "src/features/thinking/SessionThinking.saving.test.tsx",
   ],
@@ -390,6 +399,9 @@ const suites = {
     "src/plugins/runCenterAdaptive.test.tsx",
     "src/plugins/openuiRunCenterIntegration.test.tsx",
     "src/features/user-input/InteractionPanel.integration.test.tsx",
+    "src/plugins/calculationCards.test.tsx",
+    "src/plugins/genui/__tests__/GenUiToolCall.test.tsx",
+    "src/plugins/genui/__tests__/GenUiInline.test.tsx",
     "src/plugins/simulationChat.test.tsx",
     "src/plugins/runCenterSimulation.test.tsx",
     "src/plugins/runCenterBundle.test.tsx",
@@ -456,6 +468,9 @@ const suites = {
     "src/plugins/capabilitiesWorkspace.test.tsx",
     "src/pages/Agent/ACP/components/ACPDrawer.test.tsx",
     "src/pages/Agent/ACP/index.test.tsx",
+    "src/pages/Control/CronJobs/components/columns.test.tsx",
+    "src/pages/Agent/ACP/readiness.test.tsx",
+    "src/pages/Chat/components/ComposerMetrics.test.tsx",
     "src/pages/Agent/MCP/index.test.tsx",
     "src/plugins/mcpCatalog.test.tsx",
     "src/plugins/marketLoading.test.tsx",
@@ -809,6 +824,9 @@ for (const [file, titles] of [
       "rejects delayed cell details after selecting a well or opening network analysis",
       "preserves isolate and show-all visibility when reopening cached analysis",
       "limits the footer reset to the selected current analysis without changing another layer",
+      "only offers restore for hidden examples and avoids duplicate empty catalog actions",
+      "resumes an interrupted import and scene load without uploading the same file again",
+      "stops polling on disposal even when the transport returns a late import result",
       "disables object visibility for empty catalogs and depth-only logs and clears playback on empty refresh",
       "stops grid time and slice playback when the refreshed catalog becomes empty",
     ],
@@ -1067,6 +1085,7 @@ requireCases("src/pages/Agent/ACP/components/ACPDrawer.test.tsx", [
 ]);
 // Native file behavior and fork panels must remain connected through the real host.
 requireCases("src/pages/Coding/TabbedEditor.test.tsx", [
+  "autosaves only opted-in versioned Markdown after editing stops",
   "applies a pending file reference after the destination tab becomes active",
 ]);
 requireCases("src/pages/Chat/components/BrowserSpeechButton.test.tsx", [
@@ -1228,6 +1247,7 @@ requireCases("src/layouts/Sidebar.test.tsx", [
   "registers Workflows after Experts against the optional FlowForge route",
 ]);
 requireCases("src/layouts/Sidebar.render.test.tsx", [
+  "moves secondary routes into More and restores the simplified rail after remount",
   "reuses the expanded history pane for the expert directory",
   "focuses the More panel without highlighting the first shortcut in %s",
   "keeps visualization full width through late registration and restores the saved sidebar in $pageStyle with collapse $savedCollapsed",
@@ -1290,7 +1310,50 @@ requireCases("src/hooks/useChatGroups.test.ts", [
   "recovers empty and rejected startup group reads without switching agents",
   "bounds retries and cancels the previous agent's pending retry",
 ]);
+requireCases("src/pages/Chat/components/ComposerMetrics.test.tsx", [
+  "labels per-turn totals separately from the session cache and estimated context",
+]);
+requireCases("src/pages/Agent/ACP/readiness.test.tsx", [
+  "tracks MCP removal and catalog recovery without changing saved switches",
+  "blocks unavailable ACP switches and restores saved preferences after rechecking the plugin",
+  "does not infer a missing dependency from a failed check",
+]);
+requireCases("src/pages/Control/CronJobs/components/columns.test.tsx", [
+  "renders localized delivery and runtime headers in the task table",
+]);
+requireCases("src/pages/Chat/components/ComposerTokenHighlights.test.tsx", [
+  "clears only a bare command prefix on Escape and preserves composing drafts",
+]);
+requireCases("src/pages/Chat/components/AgentMentionPopup.test.tsx", [
+  "shows a public bio without legacy instructions and still assigns the original agent",
+]);
+requireCases("src/plugins/oilgasViewerUi.test.ts", [
+  "names an empty companion or main file before sending any upload",
+]);
+requireCases("src/plugins/visualizationCatalog.test.ts", [
+  "offers both import paths only when the visualization catalog is empty",
+]);
+requireCases("src/plugins/uideas.test.tsx", [
+  "keeps export open on picker cancellation and verifies the chosen file after closing it",
+  "aborts an interrupted file write and offers a normal download without resubmitting",
+  "retains the export dialog after a failed download and reports the Markdown filename on retry",
+]);
+requireCases("src/plugins/calculationCards.test.tsx", [
+  "shows the localized name in the host tool header before results arrive",
+  "prioritizes inventories over counts and retries printing the named calculation in place",
+  "summarizes historical calculations in Chinese and mounts details only on demand",
+  "keeps mixed calculation results and opens the correct derivation without duplicating its tree",
+  "keeps separate runs of one calculation distinct and applies patches to the right run",
+  "keeps edited inputs when a historical derivation is collapsed and reopened",
+  "keeps progress compact and never calls a failed calculation verified",
+]);
+requireCases("src/plugins/genui/__tests__/GenUiToolCall.test.tsx", [
+  "renders loading state for in_progress status",
+  "renders success state with node count",
+  "keeps the card identifier in details outside the summary",
+]);
 requireCases("src/layouts/SidebarSessionList.test.tsx", [
+  "remembers folded history after remount and temporarily reveals results during search",
   "shows loaded conversations before source groups are ready and restores grouping in place",
   "opens minimal navigation search and preserves filtering when its presentation changes",
   "replaces the primary history header with focused search and restores it on Escape",
@@ -1371,6 +1434,7 @@ requireCases("src/features/files-workspace/TurnFileSummary.test.tsx", [
   "replaces misleading legacy hints even when the captured turn has no file changes",
 ]);
 requireCases("src/api/modules/turnFiles.test.ts", [
+  "isolates cached file lists by backend and project and releases idle entries",
   "normalizes legacy scan limits on list and get without altering archived evidence",
   "retains capacity errors for unavailable %s archive versions",
 ]);
@@ -1483,6 +1547,7 @@ requireCases("src/plugins/expertFilesWorkspace.test.tsx", [
   "preserves core prompt protection and rolls back failed immediate mount updates",
 ]);
 requireCases("src/plugins/expertAvatar.test.ts", [
+  "keeps legacy QA configuration private in expert summaries and details",
   "shares the expert center artwork and saved colors across mounted agent avatars",
   "reuses bounded SVG templates and invalidates every rendered recipe input",
   "evicts old templates by count and text budget and bypasses oversized entries",
@@ -1644,7 +1709,33 @@ requireCases("src/pages/Chat/chatInputDraft.sdk.test.tsx", [
   "uses the current stored revision for a replacement without rewriting the input still being edited",
 ]);
 
+requireCases("src/pages/Control/Channels/index.test.tsx", [
+  "retries the plugin catalogue without reloading the editable channels",
+]);
+requireCases("src/pages/Control/Channels/components/ChannelCard.test.tsx", [
+  "shows %s instead of enabled when the channel cannot run",
+]);
+requireCases("src/api/modules/channel.test.ts", [
+  "updates bundled channel code without changing channel settings",
+  "preserves dependency evidence when enabling a disabled channel",
+]);
+requireCases("src/pages/Control/Channels/components/ChannelDrawer.test.tsx", [
+  "preserves a Feishu draft and blocks stale actions when the plugin check fails",
+  "confirms a bundled channel update only after reading the actual installed version",
+  "blocks a channel update that points to another plugin",
+  "shows the conflicting dependency in the Feishu drawer and retries only that channel",
+  "rechecks an unconfirmed install without repeating the mutation",
+  "ignores a late channel refusal after switching agents",
+]);
+requireCases("src/pages/Control/Channels/useChannels.test.ts", [
+  "keeps draft field definitions on a failed refresh and clears the warning after recovery",
+  "refreshes plugin schemas without refetching or clearing the loaded config",
+]);
+requireCases("src/utils/pluginError.test.ts", [
+  "extracts safe legacy conflicts and keeps paths out of dependency hints",
+]);
 requireCases("src/api/modules/plugin.test.ts", [
+  "keeps the failed channel dependency separate from installation instructions",
   "keeps signed update queuing compatible with older backends",
   "preserves signed update endpoint errors (%s)",
   "preserves a signed shared-dependency operation for the existing confirmation flow",
@@ -1678,6 +1769,7 @@ requireCases("src/pages/AppCenter/AppCenter.updates.test.tsx", [
   "updates an unavailable app without falsely activating its frontend",
 ]);
 requireCases("src/pages/AppCenter/AppCard.test.tsx", [
+  "shows a useful description when the installed app translation is blank",
   "inspects the actual dependency source on demand for any app",
   "keeps duplicate dependency warnings in expandable details for an openable app",
   "keeps %s apps inspectable without opening them",
@@ -1739,6 +1831,7 @@ requireCases("src/pages/Chat/inputMessageHistory.test.ts", [
   "recalls the original group question from a historical coordination request",
 ]);
 requireCases("src/features/global-search/messageSearchIndex.test.ts", [
+  "evicts idle search bodies with one timer and cancels it on clear",
   "indexes each expert user block by its original text, preserving assistant text",
   "reuses full message text across queries only for the same authorized topic revision",
   "does not index a cancelled, failed or incomplete history as a complete scan",
@@ -1835,6 +1928,13 @@ requireCases("src/pages/Chat/components/ExpertModelRepair.test.tsx", [
   "can select an available model when the global model is disabled",
   "verifies inheritance even if a concurrent expert override selects the same model",
   "discards a late model save acknowledgement after the active owner changes",
+]);
+requireCases("src/features/session-settings/sessionModel.test.ts", [
+  "shares a synchronous thinking read only for the same agent and model endpoint",
+]);
+requireCases("src/pages/Chat/ChatUserMessageNavigation.test.tsx", [
+  "does not show or fetch the old directory while the SDK switches chats",
+  "coalesces the empty mount with restored users and cancels obsolete directory reads",
 ]);
 requireCases("src/features/thinking/SessionThinking.test.tsx", [
   "opens the current session model picker without saving or accepting another chat's failure",
@@ -1964,6 +2064,9 @@ requireCases("src/components/UgsciMotion/index.test.tsx", [
   "ships only twelve bounded vector assets with finite logo assembly and static fallbacks",
 ]);
 requireCases("src/components/UgsciMotion/BackendLoadingPage.test.tsx", [
+  "keeps the launch clock and wait hint live while the native port is pending",
+  "shows a timeout instead of a stale startup phase",
+  "shows a transition to the console when the service is ready",
   "uses the startup mark with actual progress and stops on failure while preserving retry",
 ]);
 
@@ -2148,6 +2251,7 @@ requireCases("src/plugins/flowForgeGraph.test.tsx", [
 ]);
 
 requireCases("src/layouts/useSidebarSessionListData.test.ts", [
+  "localizes the menu rename field without persisting the default title on blur",
   "restores history immediately after SDK initialization clears the shared list without switching agents",
   "repairs an incomplete shared list even when the backend result matches the last poll",
   "keeps a genuinely empty backend history empty after recovery without a request loop",
@@ -2320,9 +2424,13 @@ requireCases("src/stores/agentStore.test.ts", [
   "discards a late directory and reads fresh agents after the account changes",
 ]);
 requireCases("src/pages/Chat/hooks/useExpertChatWorkspace.test.tsx", [
+  "shows localized failures by expert name and rechecks only unresolved owners",
+  "keeps failed group creation local without exposing server details or replaying a write",
+  "shares a draft allocation across roster changes and reports its failure in the current locale",
   "keeps healthy conversations visible during a partial directory retry",
 ]);
 requireCases("src/pages/Chat/components/ExpertChatNavigation.test.tsx", [
+  "releases queued preview rows and cancels offscreen reads until visible again",
   "clears a filter on Escape without interrupting composition",
   "renders group member avatars, contact presence and the group action",
   "creates a group from selected collaborators and a suggested name",
@@ -2361,6 +2469,7 @@ requireCases("src/features/global-search/GlobalSearch.test.tsx", [
   "scopes message search to the active chat before reading histories",
 ]);
 requireCases("src/pages/AppCenter/AppMarket.test.tsx", [
+  "opens local details for an uninstalled signed app without a web page",
   "uses signed catalog installation state for QwenPaw app upgrades",
   "retries a failed app activation on its installed plugin ID",
 ]);

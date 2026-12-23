@@ -23,21 +23,28 @@ const GenericToolCard: React.FC<GenericToolCardProps> = ({
   isStreaming,
 }) => {
   const { t } = useTranslation();
-  const toolLabel = content.serverLabel
+  const rawLabel = content.serverLabel
     ? `${content.serverLabel} / ${content.name}`
     : content.name;
+  const toolLabel = /^ugsci_[a-z_]+$/.test(content.name)
+    ? t(`tool.calculationNames.${content.name}`, { defaultValue: rawLabel })
+    : rawLabel;
   const resultText = stringifyResult(content.result);
 
   return (
     <ToolCardShell
       icon={<ToolOutlined size="1em" />}
-      title={t("tool.execute", { tool: toolLabel })}
+      title={
+        toolLabel === rawLabel
+          ? t("tool.execute", { tool: toolLabel })
+          : toolLabel
+      }
       content={content}
       isStreaming={isStreaming}
     >
       {resultText && (
         <DefaultBlock
-          title="Output"
+          title={t("tool.sections.output", "Output")}
           content={resultText}
           workspaceTitle={toolLabel}
         />

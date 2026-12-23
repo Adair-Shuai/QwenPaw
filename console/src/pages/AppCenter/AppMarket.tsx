@@ -1,3 +1,4 @@
+import { cleanAppDescription, localizedAppDescription } from "./appDescription";
 import { UgsciAppIcon, ugsciAppIconUrls } from "@/components/UgsciAppIcon";
 import { UGSCI_BUTTON_LOADING } from "@/components/UgsciMotion";
 /**
@@ -74,6 +75,7 @@ interface AppCatalogEntry extends MarketPluginEntry {
   plugin_id?: string;
   install_url?: string;
   sha256?: string;
+  size?: string;
   upgrade_available?: boolean;
   catalog_channel?: "qwenpaw" | "ugsci";
 }
@@ -82,9 +84,16 @@ function toAppCatalogEntry(
   entry: OfficialPluginCatalogEntry,
   channel: "qwenpaw" | "ugsci",
 ): AppCatalogEntry {
-  const descriptions = entry.description_i18n ?? {
-    en: entry.description || "",
-  };
+  const descriptions = Object.fromEntries(
+    Object.entries(entry.description_i18n || {}).filter(
+      ([, value]) => value?.trim(),
+    ),
+  );
+  if (
+    !Object.keys(descriptions).some((key) => /^en(?:-|$)/i.test(key)) &&
+    entry.description
+  )
+    descriptions.en = entry.description;
   return {
     id: entry.id,
     plugin_id: entry.plugin_id,
@@ -107,6 +116,7 @@ function toAppCatalogEntry(
     upgrade_available: entry.upgrade_available,
     install_url: entry.install_url,
     sha256: entry.sha256,
+    size: entry.size,
     catalog_channel: channel,
     is_featured: true,
   };
@@ -175,21 +185,34 @@ const FEATURED_APP_DESCRIPTIONS: Record<string, Record<string, string>> = {
 };
 
 function pickDescription(entry: MarketPluginEntry, language: string): string {
+  return cleanAppDescription(
+    localizedDescription(entry, language),
+    entry.display_name,
+  );
+}
+
+function localizedDescription(
+  entry: MarketPluginEntry,
+  language: string,
+): string {
   const curated = FEATURED_APP_DESCRIPTIONS[entry.id];
   if (curated) {
     const prefix = language.split("-")[0].toLowerCase();
     if (curated[prefix]) return curated[prefix];
     if (curated.en) return curated.en;
   }
-  const locales = entry.locales;
-  if (!locales || Object.keys(locales).length === 0) return "";
-  if (locales[language]) return locales[language].description;
-  const prefix = language.split("-")[0].toLowerCase();
-  for (const key of Object.keys(locales)) {
-    if (key.toLowerCase().startsWith(prefix)) return locales[key].description;
-  }
-  if (locales.en) return locales.en.description;
-  return Object.values(locales)[0]?.description ?? "";
+  const descriptions = Object.fromEntries(
+    Object.entries(entry.locales ?? {}).map(([key, locale]) => [
+      key,
+      locale?.description,
+    ]),
+  );
+  return (
+    localizedAppDescription(descriptions, language) ||
+    localizedAppDescription(descriptions, "en") ||
+    Object.values(descriptions).find((value) => value?.trim()) ||
+    ""
+  );
 }
 
 export interface AppMarketInstallResult {
@@ -985,7 +1008,7 @@ export function AppMarket({
                         <Paragraph
                           type="secondary"
                           className={styles.cardDesc}
-                          ellipsis={{ rows: 2 }}
+                          ellipsis={{ rows: 3, tooltip: true }}
                         >
                           {pickDescription(entry, lang) ||
                             t("appCenter.noDescription", "No description")}
@@ -994,23 +1017,30 @@ export function AppMarket({
                           <span className={styles.cardMeta}>
                             {entry.developer || entry.owner || ""}
                           </span>
-                          {entry.downloads != null && (
-                            <span className={styles.metaDownloads}>
-                              <Download size={12} strokeWidth={2} />
-                              {entry.downloads}
-                            </span>
-                          )}
+                          {!entry.catalog_channel &&
+                            entry.downloads != null && (
+                              <span className={styles.metaDownloads}>
+                                <Download size={12} strokeWidth={2} />
+                                {entry.downloads}
+                              </span>
+                            )}
                         </div>
                         <div
                           className={`${styles.cardActions} ${styles.cardHoverActions}`}
                         >
                           {installButton(entry)}
                           <Button
-                            icon={<ExternalLink size={14} />}
-                            disabled={!entry.details_url}
+                            icon={
+                              entry.details_url ? (
+                                <ExternalLink size={14} />
+                              ) : undefined
+                            }
                             onClick={() => {
                               if (entry.details_url) {
                                 void openExternalLink(entry.details_url);
+                              } else {
+                                setPreview(entry);
+                                setPreviewOpen(true);
                               }
                             }}
                           >
@@ -1074,7 +1104,8 @@ export function AppMarket({
             <div className={styles.cardFooter}>
               <span className={styles.versionBadge}>v{preview.version}</span>
               <span>{preview.developer || preview.owner}</span>
-              {preview.downloads != null && (
+              {preview.size && <span>{preview.size}</span>}
+              {!preview.catalog_channel && preview.downloads != null && (
                 <span className={styles.metaDownloads}>
                   <Download size={14} />
                   {preview.downloads}

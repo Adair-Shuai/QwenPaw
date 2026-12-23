@@ -39,6 +39,34 @@
   margin-bottom: 28px;
 }
 
+@keyframes backend-waiting {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.waitingClock {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 160px;
+  height: 160px;
+  margin: 0 auto;
+  color: var(--app-text);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 8px solid var(--app-fill-subtle);
+    border-top-color: var(--app-accent);
+    border-radius: 50%;
+    animation: backend-waiting 1.6s linear infinite;
+  }
+}
+
 .progressLabel {
   color: var(--app-text);
 }
@@ -119,7 +147,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card {
+  .card,
+  .waitingClock::before {
     animation: none;
   }
 }

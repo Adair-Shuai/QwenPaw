@@ -451,6 +451,91 @@ describe("UIdeas shipped workspace", () => {
     await waitFor(() => expect(writes("/analyze")).toHaveLength(2));
   });
 
+  it("keeps export open on picker cancellation and verifies the chosen file after closing it", async () => {
+    let bytes = 0;
+    const write = vi.fn(async (blob: Blob) => {
+      bytes = blob.size;
+      expect(blob.type).toContain("application/json");
+    });
+    const close = vi.fn().mockResolvedValue(undefined);
+    const getFile = vi.fn().mockImplementation(async () => {
+      expect(close).toHaveBeenCalledTimes(1);
+      return { name: "项目灵感.json", size: bytes };
+    });
+    const picker = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException("cancel", "AbortError"))
+      .mockResolvedValue({
+        createWritable: async () => ({ write, close }),
+        getFile,
+      });
+    vi.stubGlobal("showSaveFilePicker", picker);
+    mount();
+    await screen.findByRole("heading", { name: /我的灵感/ });
+    await userEvent.click(screen.getByRole("button", { name: "导出笔记" }));
+    await userEvent.click(screen.getByRole("switch", { name: "选择保存位置" }));
+    const button = screen.getByRole("button", { name: "JSON 数据" });
+    await userEvent.click(button);
+    expect(write).not.toHaveBeenCalled();
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    expect(await screen.findByText(/已保存「项目灵感.json」/)).toBeVisible();
+    expect(picker).toHaveBeenCalledWith(
+      expect.objectContaining({
+        suggestedName: expect.stringMatching(/^uideas-.*\.json$/),
+      }),
+    );
+    expect(bytes).toBeGreaterThan(0);
+    expect(getFile).toHaveBeenCalledOnce();
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+  });
+
+  it("aborts an interrupted file write and offers a normal download without resubmitting", async () => {
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const picker = vi.fn().mockResolvedValue({
+      createWritable: async () => ({
+        write: vi
+          .fn()
+          .mockRejectedValue(new DOMException("full", "QuotaExceededError")),
+        abort,
+      }),
+    });
+    vi.stubGlobal("showSaveFilePicker", picker);
+    mount();
+    await screen.findByRole("heading", { name: /我的灵感/ });
+    await userEvent.click(screen.getByRole("button", { name: "导出笔记" }));
+    const location = screen.getByRole("switch", { name: "选择保存位置" });
+    await userEvent.click(location);
+    const button = screen.getByRole("button", { name: "Markdown 笔记" });
+    await userEvent.click(button);
+    expect(await screen.findByText(/可用空间不足/)).toBeVisible();
+    expect(abort).toHaveBeenCalledOnce();
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+    await userEvent.click(location);
+    await userEvent.click(button);
+    expect(await screen.findByText(/已发起下载：uideas-.*\.md/)).toBeVisible();
+    expect(picker).toHaveBeenCalledOnce();
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce();
+  });
+
+  it("retains the export dialog after a failed download and reports the Markdown filename on retry", async () => {
+    mount();
+    await screen.findByRole("heading", { name: /我的灵感/ });
+    await userEvent.click(screen.getByRole("button", { name: "导出笔记" }));
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementationOnce(() => {
+      throw new Error("blocked");
+    });
+    const download = screen.getByRole("button", { name: "Markdown 笔记" });
+    await userEvent.click(download);
+    expect(await screen.findByText(/未能开始下载/)).toBeVisible();
+    expect(download).toBeVisible();
+    expect(document.querySelector("a[download]")).toBeNull();
+    await userEvent.click(download);
+    expect(
+      await screen.findByText(/已发起下载：uideas-.*\.md.*下载文件夹/),
+    ).toBeVisible();
+  });
+
   it("retries loading errors and exports all records including archived ideas", async () => {
     ideas.push(makeIdea("archived", { status: "archived" }));
     failLoad = true;
@@ -464,6 +549,9 @@ describe("UIdeas shipped workspace", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "导出笔记" }));
     await userEvent.click(screen.getByRole("button", { name: "JSON 数据" }));
+    expect(
+      await screen.findByText(/已发起下载：uideas-.*\.json/),
+    ).toBeVisible();
     expect(blobs).toHaveLength(1);
     const text = await new Promise<string>((resolve) => {
       const reader = new FileReader();

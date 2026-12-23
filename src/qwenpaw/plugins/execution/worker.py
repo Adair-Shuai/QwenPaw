@@ -160,7 +160,7 @@ def _configure(
         raise RuntimeError("SDK_BOOTSTRAP_UNAVAILABLE")
     plugins = importlib.util.module_from_spec(plugin_spec)
     sys.modules["qwenpaw.plugins"] = plugins
-    # The trusted SDK initializer only declares lazy exports, not host services.
+    # The trusted SDK initializer only declares lazy exports.
     plugin_spec.loader.exec_module(plugins)
     # Direct path assignment never executes additional .pth files.
     boot._clean_environment(environment_passthrough)
@@ -419,11 +419,17 @@ async def _report_error(
     reason = getattr(exc, "reason_code", "WORKER_START_FAILED")
     if reason not in PluginProcess.startup_errors:
         reason = "WORKER_START_FAILED"
-    try:
-        await peer.notify(
-            runtime.control_prefix + "error",
-            {**identity.to_mapping(), "reason_code": reason},
+    params = {**identity.to_mapping(), "reason_code": reason}
+    if reason == "DEPENDENCY_ENVIRONMENT_AMBIGUOUS":
+        from .dependencies import safe_dependency_conflict
+
+        conflict = safe_dependency_conflict(
+            getattr(exc, "dependency_conflict", None),
         )
+        if conflict:
+            params["dependency_conflict"] = conflict
+    try:
+        await peer.notify(runtime.control_prefix + "error", params)
     except Exception:
         pass
 
@@ -453,6 +459,62 @@ def _guard_inspection(boot):
             )
 
     sys.addaudithook(guard)
+
+
+def _startup_diagnostics(packet, worker_logs, log_writer):
+    diagnostics = _sibling("diagnostics").StartupDiagnostics(
+        packet,
+        clean=worker_logs._clean,
+        write=(
+            (lambda text, _event, _critical: log_writer.submit(text))
+            if log_writer is not None
+            else None
+        ),
+    )
+    diagnostics.mark(
+        "bootstrap",
+        executable=sys.executable,
+        worker=__file__,
+    )
+    return diagnostics
+
+
+def _report_failure(exc, diagnostics, log_writer):
+    if diagnostics is not None:
+        diagnostics.failure(exc)
+    reason = getattr(exc, "reason_code", None)
+    if reason is None:
+        reason = (
+            str(exc).split(":", 1)[0]
+            if str(exc).startswith("DEPENDENCY_")
+            else type(exc).__name__
+        )
+    error = json.dumps({f"error": reason})
+    if log_writer is not None:
+        log_writer.submit(error)
+    else:
+        sys.stderr.write(f"{error}\n")
+        sys.stderr.flush()
+
+
+def _close_worker_streams(
+    diagnostics,
+    log_writer,
+    protocol_input,
+    input_transferred,
+    output,
+):
+    if diagnostics is not None:
+        diagnostics.cancel_watch()
+    if log_writer is not None:
+        log_writer.close()
+    # A Windows reader may hold the buffer lock in a blocking read.
+    # Once transferred, it closes its stream or process exit reclaims it.
+    if os.name == "nt" and protocol_input is not None:
+        if not input_transferred:
+            protocol_input.close()
+    if output is not None:
+        output.close()
 
 
 def main(
@@ -487,20 +549,7 @@ def main(
             log_writer = worker_logs.configure_channel_logging(
                 packet[f"channel_log_level"],
             )
-        diagnostics = _sibling("diagnostics").StartupDiagnostics(
-            packet,
-            clean=worker_logs._clean,
-            write=(
-                (lambda text, _event, _critical: log_writer.submit(text))
-                if log_writer is not None
-                else None
-            ),
-        )
-        diagnostics.mark(
-            "bootstrap",
-            executable=sys.executable,
-            worker=__file__,
-        )
+        diagnostics = _startup_diagnostics(packet, worker_logs, log_writer)
         if not isinstance(mode, str) or mode not in {
             "run",
             "manage",
@@ -565,34 +614,16 @@ def main(
         asyncio.run(enter())
         return 0
     except BaseException as exc:
-        if diagnostics is not None:
-            diagnostics.failure(exc)
-        reason = getattr(exc, "reason_code", None)
-        if reason is None:
-            reason = (
-                str(exc).split(":", 1)[0]
-                if str(exc).startswith("DEPENDENCY_")
-                else type(exc).__name__
-            )
-        error = json.dumps({f"error": reason})
-        if log_writer is not None:
-            log_writer.submit(error)
-        else:
-            sys.stderr.write(f"{error}\n")
-            sys.stderr.flush()
+        _report_failure(exc, diagnostics, log_writer)
         return 70
     finally:
-        if diagnostics is not None:
-            diagnostics.cancel_watch()
-        if log_writer is not None:
-            log_writer.close()
-        # A Windows reader may hold the buffer lock in a blocking read.
-        # Once transferred, it closes its stream or process exit reclaims it.
-        if os.name == "nt" and protocol_input is not None:
-            if not input_transferred:
-                protocol_input.close()
-        if output is not None:
-            output.close()
+        _close_worker_streams(
+            diagnostics,
+            log_writer,
+            protocol_input,
+            input_transferred,
+            output,
+        )
 
 
 if __name__ == "__main__":

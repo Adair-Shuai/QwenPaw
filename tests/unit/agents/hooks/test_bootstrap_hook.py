@@ -246,3 +246,15 @@ class TestBootstrapHookCallException:
         """Return value is always None regardless of kwargs."""
         result = await hook(mock_agent, {"irrelevant": "kwargs"})
         assert result is None
+
+
+def test_first_contact_answers_the_request_without_identity_interview():
+    from qwenpaw.agents.prompt import build_bootstrap_guidance
+
+    guidance = build_bootstrap_guidance("zh")
+    assert "直接完成用户下面的请求" in guidance
+    assert "UGSci 智能助手" in guidance
+    assert "只有用户明确要求" in guidance
+    assert "BOOTSTRAP.md" in guidance
+    assert "引导用户完成设置" not in guidance
+    assert "explicitly asks" in build_bootstrap_guidance("en")

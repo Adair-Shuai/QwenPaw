@@ -283,6 +283,7 @@ function TokenUsagePage() {
           )}
         </div>
 
+        <div className={styles.scopeHint}>{t("tokenUsage.scopeHint")}</div>
         {loading ? (
           <LoadingState message={t("common.loading", "Loading...")} />
         ) : error ? (

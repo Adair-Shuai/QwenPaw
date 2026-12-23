@@ -2,6 +2,8 @@ self-hosted-runner:
   labels: []
 config-variables:
   - tauri_updater_pubkey
+  - ugsci_windows_signing_thumbprint
+  - qwenpaw_require_platform_signing
   - tauri_updater_endpoints
   - oss_bucket
   - oss_public_base_url

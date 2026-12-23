@@ -130,11 +130,18 @@ const ToolCardShell: React.FC<ToolCardShellProps> = ({
 
   const hasKillCountdown = control.killRemaining !== null;
   const staticMetadata = useMemo(() => {
-    if (!content.params || Object.keys(content.params).length === 0)
+    if (
+      !bodyMounted ||
+      !isLoading ||
+      !content.params ||
+      Object.keys(content.params).length === 0
+    )
       return null;
     const lines: string[] = [];
-    if (content.id) lines.push(`tool_call_id: ${content.id}`);
-    if (content.name) lines.push(`tool: ${content.name}`);
+    if (content.id)
+      lines.push(`${t("tool.sections.call", "tool_call_id")}: ${content.id}`);
+    if (content.name)
+      lines.push(`${t("tool.sections.name", "tool")}: ${content.name}`);
     for (const [k, v] of Object.entries(content.params)) {
       if (k === "timeout" && hasKillCountdown) continue;
       const val = typeof v === "string" ? v : JSON.stringify(v, null, 2);
@@ -143,18 +150,34 @@ const ToolCardShell: React.FC<ToolCardShellProps> = ({
     return lines.join("\n");
     // control.killRemaining only gates whether to hide static "timeout" param;
     // coerce to boolean so the memo doesn't rerun every second.
-  }, [content.id, content.name, content.params, hasKillCountdown]);
+  }, [
+    bodyMounted,
+    isLoading,
+    content.id,
+    content.name,
+    content.params,
+    hasKillCountdown,
+    t,
+  ]);
 
   const dynamicMetadata = useMemo(() => {
     const lines: string[] = [];
     if (control.offloadRemaining !== null) {
-      lines.push(`offload_remaining: ${Math.ceil(control.offloadRemaining)}s`);
+      lines.push(
+        `${t("tool.sections.offload", "offload_remaining")}: ${Math.ceil(
+          control.offloadRemaining,
+        )}s`,
+      );
     }
     if (control.killRemaining !== null) {
-      lines.push(`timeout: ${Math.ceil(control.killRemaining)}s`);
+      lines.push(
+        `${t("tool.sections.timeout", "timeout")}: ${Math.ceil(
+          control.killRemaining,
+        )}s`,
+      );
     }
     return lines.length > 0 ? lines.join("\n") : null;
-  }, [control.offloadRemaining, control.killRemaining]);
+  }, [control.offloadRemaining, control.killRemaining, t]);
   const showRaw = expanded && showRawInputOutput;
   const shouldFormatRaw = bodyMounted && showRaw;
   const rawInput = useMemo(
@@ -227,15 +250,21 @@ const ToolCardShell: React.FC<ToolCardShellProps> = ({
         {bodyMounted &&
           (showRawInputOutput ? (
             <>
-              <DefaultBlock title="Input" content={rawInput} />
+              <DefaultBlock
+                title={t("tool.sections.input", "Input")}
+                content={rawInput}
+              />
               {content.result !== undefined && (
-                <DefaultBlock title="Output" content={rawOutput} />
+                <DefaultBlock
+                  title={t("tool.sections.output", "Output")}
+                  content={rawOutput}
+                />
               )}
             </>
           ) : isError ? (
             <>
               <DefaultBlock
-                title="Input"
+                title={t("tool.sections.input", "Input")}
                 content={JSON.stringify(content.params, null, 2)}
               />
               {content.interrupted && (
@@ -244,7 +273,12 @@ const ToolCardShell: React.FC<ToolCardShellProps> = ({
                   content={t("tool.interrupted")}
                 />
               )}
-              {errorText && <DefaultBlock title="Error" content={errorText} />}
+              {errorText && (
+                <DefaultBlock
+                  title={t("tool.sections.error", "Error")}
+                  content={errorText}
+                />
+              )}
             </>
           ) : (
             <>
@@ -257,10 +291,16 @@ const ToolCardShell: React.FC<ToolCardShellProps> = ({
               {isLoading && (staticMetadata || dynamicMetadata) && (
                 <div className={styles.toolCallMetadata}>
                   {staticMetadata && (
-                    <DefaultBlock title="Parameters" content={staticMetadata} />
+                    <DefaultBlock
+                      title={t("tool.sections.parameters", "Parameters")}
+                      content={staticMetadata}
+                    />
                   )}
                   {dynamicMetadata && (
-                    <DefaultBlock title="Runtime" content={dynamicMetadata} />
+                    <DefaultBlock
+                      title={t("tool.sections.runtime", "Runtime")}
+                      content={dynamicMetadata}
+                    />
                   )}
                 </div>
               )}

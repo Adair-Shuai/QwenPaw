@@ -34,7 +34,7 @@ function missingPageRoute(error: unknown) {
 
 export class ExpertPreviewCache {
   private values = new Map<string, { text: string; until: number }>();
-  private waiting: Array<() => Promise<void>> = [];
+  private waiting = new Set<() => Promise<void>>();
   private active = 0;
   private readonly route: { paged?: boolean };
 
@@ -53,9 +53,10 @@ export class ExpertPreviewCache {
     // legacy reads can be much larger than a single-message page.
     while (
       this.active < (this.route.paged === true ? 2 : 1) &&
-      this.waiting.length
+      this.waiting.size
     ) {
-      const job = this.waiting.shift()!;
+      const job = this.waiting.values().next().value!;
+      this.waiting.delete(job);
       this.active++;
       void job().finally(() => {
         this.active--;
@@ -69,8 +70,14 @@ export class ExpertPreviewCache {
     key: string,
     signal: AbortSignal,
   ): Promise<string> {
+    if (signal.aborted) return Promise.resolve("");
     return new Promise((resolve) => {
-      this.waiting.push(async () => {
+      // Release offscreen and unmounted rows even if the first read stalls.
+      const cancel = () => {
+        if (this.waiting.delete(job)) resolve("");
+      };
+      const job = async () => {
+        signal.removeEventListener("abort", cancel);
         let text = this.get(key);
         if (signal.aborted || text !== undefined) {
           resolve(text || "");
@@ -113,7 +120,9 @@ export class ExpertPreviewCache {
           });
         }
         resolve(text || "");
-      });
+      };
+      this.waiting.add(job);
+      signal.addEventListener("abort", cancel, { once: true });
       this.drain();
     });
   }
@@ -142,20 +151,28 @@ export function ExpertMessagePreview({
       typeof IntersectionObserver === "undefined"
     )
       return;
-    const controller = new AbortController();
+    let controller: AbortController | undefined;
     const observer = new IntersectionObserver(([row]) => {
-      if (!row.isIntersecting) return;
-      observer.disconnect();
+      if (!row.isIntersecting) {
+        controller?.abort();
+        controller = undefined;
+        return;
+      }
+      if (controller) return;
+      controller = new AbortController();
+      const { signal } = controller;
       void cache
-        .read({ agentId, id, updatedAt, title }, key, controller.signal)
+        .read({ agentId, id, updatedAt, title }, key, signal)
         .then((text) => {
-          if (!controller.signal.aborted) setPreview({ cache, key, text });
+          if (signal.aborted) return;
+          observer.disconnect();
+          setPreview({ cache, key, text });
         });
     });
     observer.observe(node);
     return () => {
       observer.disconnect();
-      controller.abort();
+      controller?.abort();
     };
   }, [id, agentId, updatedAt, title, key, cache]);
   return (

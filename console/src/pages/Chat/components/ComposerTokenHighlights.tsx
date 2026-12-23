@@ -74,6 +74,21 @@ export default function ComposerTokenHighlights({
       if (!(textarea instanceof HTMLTextAreaElement)) return;
       if (!textarea.closest('[class*="sender"]')) return;
 
+      // Let the SDK dismiss its suggestion menu. Only remove the standalone
+      // trigger, never a typed command, selected text or IME composition.
+      if (
+        event.key === "Escape" &&
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        !event.defaultPrevented &&
+        textarea.selectionStart === textarea.selectionEnd &&
+        textarea.value.length === 1 &&
+        isCommandInput(textarea.value)
+      ) {
+        setTextareaValue(textarea, "");
+        return;
+      }
+
       if (event.key === "Backspace" || event.key === "Delete") {
         const selectionStart = textarea.selectionStart;
         const selectionEnd = textarea.selectionEnd;

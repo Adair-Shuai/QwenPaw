@@ -73,6 +73,7 @@ def _read_prompt_file(workspace_dir: Path, filename: str) -> str | None:
         from ..agents.utils.file_handling import (
             decode_text_bytes_with_encoding_fallback,
         )
+        from ..agents.utils.prompt_templates import omit_starter_questions
         from ..utils.file_snapshot_cache import get_file_snapshot_cache
 
         snapshot = get_file_snapshot_cache().get_bytes(path)
@@ -84,7 +85,7 @@ def _read_prompt_file(workspace_dir: Path, filename: str) -> str | None:
             parts = content.split("---", 2)
             if len(parts) >= 3:
                 content = parts[2].strip()
-        return content or None
+        return omit_starter_questions(filename, content) or None
     except Exception:
         logger.warning("Failed to read %s, skipping", filename)
         return None

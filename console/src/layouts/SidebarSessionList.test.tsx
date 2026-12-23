@@ -655,6 +655,21 @@ describe("SidebarSessionList", () => {
     window.removeEventListener("qwenpaw:sidebar-new-chat", listener);
   });
 
+  it("remembers folded history after remount and temporarily reveals results during search", async () => {
+    mockData([sessionA]);
+    const view = renderWithProviders(<SidebarSessionList minimal />);
+    const toggle = () => screen.getByRole("button", { name: "Conversation History" });
+    fireEvent.click(toggle());
+    view.unmount();
+    renderWithProviders(<SidebarSessionList minimal />);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Search conversations" }));
+    expect(await screen.findByTestId("session-item-sess-a")).toBeVisible();
+    fireEvent.keyDown(screen.getByPlaceholderText("Search…"), { key: "Escape" });
+    expect(screen.queryByTestId("virtual-list")).toBeNull();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("collapses and expands the conversation history section", async () => {
     mockData([sessionA]);
     renderWithProviders(<SidebarSessionList />);

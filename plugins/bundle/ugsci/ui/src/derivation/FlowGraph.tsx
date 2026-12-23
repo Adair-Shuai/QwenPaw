@@ -1,3 +1,4 @@
+import { calculationNote } from "./calculationLabels";
 import { getHost } from "../core/runtime";
 export function FlowGraph({ payload }: { payload: any }) {
   const React = getHost().React;
@@ -13,7 +14,7 @@ export function FlowGraph({ payload }: { payload: any }) {
     })),
     ...steps.map((s: any, i: number) => ({
       id: s.id,
-      label: s.title,
+      label: calculationNote(String(s.title || "计算步骤")),
       x: 380,
       y: 30 + i * 54,
       kind: "step",

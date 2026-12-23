@@ -11,9 +11,6 @@ from typing import Any, List
 
 import httpx
 from agentscope.model import ChatModelBase
-from google import genai
-from google.genai import errors as genai_errors
-from google.genai import types as genai_types
 from pydantic import Field
 
 from qwenpaw.providers.multimodal_prober import (
@@ -37,6 +34,30 @@ from ..utils.io_utils import run_sync_io
 from ..utils.logging import sanitize_log_value
 from .capping_formatter import _CappingGeminiFormatter
 from .capping_formatter import MAX_INLINE_MEDIA_BYTES
+
+
+def _sdk_errors():
+    # A connection probe constructs the SDK client on an I/O worker.
+    # Resolve error classes only when handling an exception.
+    from google.genai import errors
+
+    return errors
+
+
+def __getattr__(name: str) -> Any:
+    """Expose original SDK aliases on demand, including for client hooks."""
+    if name == "genai":
+        from google import genai
+
+        return genai
+    if name == "genai_errors":
+        return _sdk_errors()
+    if name == "genai_types":
+        from google.genai import types
+
+        return types
+    raise AttributeError(name)
+
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +233,9 @@ class GeminiProvider(Provider):
         return dict(self.custom_headers) if self.custom_headers else {}
 
     def _client(self, timeout: float = 10) -> Any:
+        from google import genai
+        from google.genai import types as genai_types
+
         headers = self._build_default_headers() or None
         http_options_kwargs: dict[str, Any] = {
             "timeout": int(timeout * 1000),
@@ -278,7 +302,7 @@ class GeminiProvider(Provider):
             async for _ in response:
                 break
             return True, ""
-        except genai_errors.APIError:
+        except _sdk_errors().APIError:
             return (
                 False,
                 "Failed to connect to Google Gemini API. "
@@ -335,7 +359,7 @@ class GeminiProvider(Provider):
             async for _ in response:
                 break
             return ModelConnectionResult(success=True)
-        except genai_errors.APIError as exc:
+        except _sdk_errors().APIError as exc:
             status = getattr(exc, "code", None) or getattr(
                 exc,
                 "status_code",
@@ -483,6 +507,8 @@ class GeminiProvider(Provider):
         )
         start_time = time.monotonic()
         client = await run_sync_io(self._client, timeout=timeout)
+        from google.genai import types as genai_types
+
         try:
             image_bytes = base64.b64decode(_PROBE_IMAGE_B64)
             response = await client.aio.models.generate_content(
@@ -506,7 +532,7 @@ class GeminiProvider(Provider):
                 model_id,
                 start_time,
             )
-        except genai_errors.APIError as e:
+        except _sdk_errors().APIError as e:
             elapsed = time.monotonic() - start_time
             logger.warning(
                 "Image probe error: model=%s type=%s msg=%s %.2fs",
@@ -547,6 +573,8 @@ class GeminiProvider(Provider):
         )
         start_time = time.monotonic()
         client = await run_sync_io(self._client, timeout=timeout)
+        from google.genai import types as genai_types
+
         try:
             response = await client.aio.models.generate_content(
                 model=model_id,
@@ -591,7 +619,7 @@ class GeminiProvider(Provider):
                 elapsed,
             )
             return result
-        except genai_errors.APIError as e:
+        except _sdk_errors().APIError as e:
             elapsed = time.monotonic() - start_time
             logger.warning(
                 "Video probe error: model=%s type=%s msg=%s %.2fs",
@@ -622,6 +650,7 @@ class _GeminiChatModelCompat:
 
     def __new__(cls, **kwargs: Any) -> Any:
         from agentscope.model import GeminiChatModel
+        from google.genai import types as genai_types
 
         default_headers = kwargs.pop("default_headers", None)
         extra_config_kwargs = kwargs.pop("extra_config_kwargs", None) or {}
