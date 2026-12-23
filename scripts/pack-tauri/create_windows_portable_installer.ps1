@@ -1436,7 +1436,7 @@ if (Test-Path -LiteralPath $cleanupScript) {
   $cleanupProcess = Start-Process powershell.exe -ArgumentList @(
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$cleanupScript`"",
     "-InstallDir", "`"$installDir`"", "-WaitPids", "`"$waitPidValue`""
-  ) -WindowStyle Hidden -PassThru
+  ) -WorkingDirectory ([IO.Path]::GetTempPath()) -WindowStyle Hidden -PassThru
   if (-not $cleanupProcess) { throw "UGSci cleanup process did not start" }
 } else {
   throw "UGSci cleanup script is missing"
@@ -1451,6 +1451,10 @@ param(
 $installDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 $installRoot = [IO.Path]::GetPathRoot($installDir).TrimEnd('\')
 if ($installDir.Equals($installRoot, [StringComparison]::OrdinalIgnoreCase)) { exit 2 }
+# The helper must not hold a directory handle inside the tree it removes.
+Set-Location -LiteralPath ([IO.Path]::GetTempPath()) -ErrorAction Stop
+[Environment]::CurrentDirectory = [IO.Path]::GetTempPath()
+if ([IO.File]::GetAttributes($installDir) -band [IO.FileAttributes]::ReparsePoint) { exit 2 }
 $versionPath = Join-Path $installDir "version.json"
 try {
   $installedVersion = Get-Content -LiteralPath $versionPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -1465,14 +1469,36 @@ foreach ($pidText in @($WaitPids -split ',')) {
     Wait-Process -Id $waitPid -ErrorAction SilentlyContinue
   }
 }
+function Clear-ReadOnlyPayloadFiles([string]$directory) {
+  foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($directory)) {
+    $attributes = [IO.File]::GetAttributes($entry)
+    # Never traverse junctions or change attributes of linked targets.
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+    if ($attributes -band [IO.FileAttributes]::Directory) {
+      Clear-ReadOnlyPayloadFiles $entry
+    } elseif ($attributes -band [IO.FileAttributes]::ReadOnly) {
+      [IO.File]::SetAttributes($entry, ($attributes -bxor [IO.FileAttributes]::ReadOnly))
+    }
+  }
+}
+$ErrorActionPreference = 'Stop'
+$lastFailure = 'Application tree still exists'
 for ($attempt = 0; $attempt -lt 5 -and (Test-Path -LiteralPath $installDir); $attempt++) {
   try {
     $ioPath = if ($installDir.StartsWith('\\')) {
       '\\?\UNC\' + $installDir.Substring(2)
     } else { '\\?\' + $installDir }
-    if ([IO.Directory]::Exists($ioPath)) { [IO.Directory]::Delete($ioPath, $true) }
-  } catch { }
+    if ([IO.File]::GetAttributes($ioPath) -band [IO.FileAttributes]::ReparsePoint) { exit 2 }
+    # Normally no second traversal is needed. A read-only runtime file
+    # can survive Directory.Delete even on an elevated install.
+    if ($attempt -eq 1) { Clear-ReadOnlyPayloadFiles $ioPath }
+    [IO.Directory]::Delete($ioPath, $true)
+  } catch { $lastFailure = $_.Exception.GetBaseException().Message }
   if (Test-Path -LiteralPath $installDir) { Start-Sleep -Seconds 1 }
+}
+if (Test-Path -LiteralPath $installDir) {
+  $lastFailure | Set-Content -LiteralPath ($MyInvocation.MyCommand.Path + '.log') -Encoding UTF8
+  exit 1
 }
 Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
 '@ | Set-Content -LiteralPath $uninstallCleanupPs1 -Encoding UTF8

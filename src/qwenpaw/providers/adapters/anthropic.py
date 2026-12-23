@@ -72,7 +72,14 @@ def build_anthropic_http_client(**kwargs: Any) -> Any:
         # of httpx's trust_env flag unless given an explicit transport.
         import httpx
 
-        kwargs["transport"] = httpx.AsyncHTTPTransport(trust_env=False)
+        # The SDK has used both httpx and httpx2. An installed client
+        # only accepts transports from the same implementation.
+        if issubclass(anthropic.DefaultAsyncHttpxClient, httpx.AsyncClient):
+            kwargs["transport"] = httpx.AsyncHTTPTransport(trust_env=False)
+        else:
+            import httpx2
+
+            kwargs["transport"] = httpx2.AsyncHTTPTransport(trust_env=False)
     return anthropic.DefaultAsyncHttpxClient(**kwargs)
 
 

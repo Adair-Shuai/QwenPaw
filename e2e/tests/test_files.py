@@ -280,7 +280,10 @@ class TestFileContentEditAndSave:
         try:
             log_test_step("4. Append a Markdown section in Monaco")
             monaco.click(position={"x": 200, "y": 60})
-            page.keyboard.press("ControlOrMeta+End")
+            # Monaco chooses its keymap from the browser user agent. Our
+            # Chromium fixture emulates a Mac even on a Linux runner.
+            mac_keymap = page.evaluate("navigator.userAgent.includes('Macintosh')")
+            page.keyboard.press("Meta+ArrowDown" if mac_keymap else "Control+End")
             page.keyboard.type(marker)
 
             log_test_step("5. Save through the workspace toolbar")

@@ -383,7 +383,7 @@ describe("upstream collapse in the real host response", () => {
     const details = openNativeDetails(container);
     // GenericToolCard also has its original Output disclosure inside details.
     expect(screen.queryByText("合成工具输出")).not.toBeInTheDocument();
-    fireEvent.click(within(details).getByText("Output"));
+    fireEvent.click(within(details).getByText("输出"));
     expect(screen.getByText("合成工具输出")).toBeVisible();
     fireEvent.click(thinking);
     expect(screen.queryByText("合成思考内容")).not.toBeInTheDocument();
@@ -404,7 +404,7 @@ describe("upstream collapse in the real host response", () => {
       ]),
     );
     const details = openNativeDetails(container);
-    fireEvent.click(within(details).getByText("Output"));
+    fireEvent.click(within(details).getByText("输出"));
     expect(screen.getByText("Thinking")).toBeVisible();
     await act(async () => setShowThinkingPreference(false));
     expect(screen.queryByText("Thinking")).not.toBeInTheDocument();

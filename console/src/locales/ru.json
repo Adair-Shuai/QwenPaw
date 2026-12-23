@@ -1553,16 +1553,44 @@
     "everyMinutes": "Каждые {{count}} мин",
     "monthDay": "День месяца",
     "shortMonthHint": "Месяцы без указанного дня пропускаются.",
-    "selectAtLeastOneDay": "Выберите хотя бы один день."
+    "selectAtLeastOneDay": "Выберите хотя бы один день.",
+    "dispatchType": "Тип доставки",
+    "channelDelivery": "Сообщение в канале",
+    "streamDelivery": "Потоковая передача",
+    "finalDelivery": "Только итоговый ответ"
   },
   "channels": {
     "update": {
       "action": "Обновить",
-      "available": "Доступна новая версия: {{version}}"
+      "available": "Доступна новая версия: {{version}}",
+      "stale": "Версия канала изменилась. Проверьте её перед обновлением.",
+      "unconfirmed": "Не удалось подтвердить обновление до {{version}}. Проверьте ещё раз.",
+      "installed": "Плагин канала обновлён до версии {{version}}.",
+      "mismatch": "Обновление не подходит для этого канала. Ничего не изменено."
     },
     "qrcodeInstallRequired": "Установите плагин для сканирования QR-кода",
     "runtime": {
-      "missing_code": "Плагин не установлен"
+      "missing_code": "Плагин не установлен",
+      "checking": "Проверка…",
+      "unknown": "Статус неизвестен",
+      "catalogFailed": "Не удалось проверить плагины каналов. Настройки сохранены.",
+      "install": "Установить плагин",
+      "enable": "Включить плагин",
+      "repair": "Исправить зависимости",
+      "retryInstall": "Повторить установку",
+      "retryEnable": "Повторить включение",
+      "retryRepair": "Повторить исправление",
+      "enableChannel": "Включить канал",
+      "disabled": "Плагин отключён",
+      "missing_runtime": "Среда выполнения канала недоступна",
+      "validation_pending": "Плагин ожидает проверки",
+      "validated": "Плагин готов",
+      "running": "Канал подключён",
+      "stopping": "Остановка канала",
+      "failed": "Не удалось запустить канал",
+      "checkFailed": "Операция завершена, но статус плагина не подтверждён. Проверьте ещё раз.",
+      "checkAgain": "Проверить ещё раз",
+      "unchanged": "Плагин по-прежнему недоступен. Проверьте статус и повторите попытку."
     },
     "title": "Каналы",
     "description": "Управление и настройка каналов сообщений",
@@ -1858,7 +1886,26 @@
     "requiredField": "Введите {{field}}",
     "portRange": "Порт должен быть от 1 до 65535",
     "developmentMode": "Разработка (pyVoIP)",
-    "productionMode": "Эксплуатация (LiveKit)"
+    "productionMode": "Эксплуатация (LiveKit)",
+    "hints": {
+      "robotCode": "Код бота (по умолчанию client_id)",
+      "encryptKey": "Необязательно, для шифрования событий",
+      "optional": "Необязательно",
+      "telegramToken": "Токен бота Telegram от BotFather",
+      "unused": "Оставьте пустым, чтобы не использовать",
+      "caFile": "Путь к файлу сертификатов ЦС",
+      "clientCert": "Путь к файлу клиентского сертификата",
+      "privateKey": "Путь к файлу закрытого ключа клиента",
+      "mattermostToken": "Токен бота Mattermost",
+      "wecomId": "ID бота из панели WeCom",
+      "wecomSecret": "Секрет из панели WeCom",
+      "huaweiAccess": "Ключ доступа с платформы разработчиков Huawei",
+      "huaweiSecret": "Секретный ключ с платформы разработчиков Huawei",
+      "xiaoyiAgent": "ID агента на платформе XiaoYi",
+      "yuanbaoId": "ID приложения на платформе Yuanbao",
+      "yuanbaoSecret": "Секрет приложения на платформе Yuanbao",
+      "accessToken": "Токен доступа для аутентификации"
+    }
   },
   "sessions": {
     "title": "Сессии",

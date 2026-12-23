@@ -268,7 +268,7 @@ class TestDiscordEnableDisable:
     """
 
     @pytest.mark.test_id("CHAN-003")
-    def test_discord_enable_disable_ui(self, channels_page: ChannelsPage, request: pytest.FixtureRequest):
+    def test_discord_enable_disable_ui(self, channels_page: ChannelsPage, api_context, request: pytest.FixtureRequest):
         """
         Verify Discord channel enable/disable switch UI toggling.
 
@@ -294,7 +294,17 @@ class TestDiscordEnableDisable:
         logger.info(f"Drawer title: {drawer_title}")
 
         log_test_step("3. Read the current switch state")
-        switch = channels_page.page.locator('.qwenpaw-switch, .ant-switch').first
+        drawer = channels_page.page.locator(channels_page.CHANNEL_DRAWER)
+        switch = drawer.locator('button[role="switch"]#enabled')
+        expect(switch).to_be_visible()
+        catalog = api_context.get("/api/config/channels/schemas")
+        assert catalog.ok, f"Channel catalog returned HTTP {catalog.status}"
+        state = catalog.json()["discord"]["availability"]
+        if state in {"missing_code", "disabled"}:
+            expect(switch).to_be_disabled()
+            label = "Install plugin" if state == "missing_code" else "Enable plugin"
+            drawer.get_by_role("button", name=label, exact=True).click()
+        expect(switch).to_be_enabled(timeout=120000)
         initial_checked = switch.get_attribute('aria-checked')
         logger.info(f"Initial switch aria-checked: {initial_checked}")
 
@@ -319,7 +329,7 @@ class TestDiscordEnableDisable:
             logger.warning("Save did not produce validation errors; Discord may already have defaults")
 
         channels_page.toggle_enable(initial_checked == 'true')
-        channels_page.page.wait_for_timeout(1000)
+        expect(switch).to_have_attribute('aria-checked', initial_checked)
 
         log_test_step("6. Close the editor after restoring the switch")
         channels_page.close_drawer()

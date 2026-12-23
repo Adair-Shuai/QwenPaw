@@ -275,12 +275,13 @@ class TestACPToggleSwitch:
     3. Restore original state
     """
 
+    @pytest.mark.usefixtures("ready_mcp_plugin")
     @pytest.mark.test_id("ACP-003")
     def test_acp_toggle_switch(self, page: Page, request: pytest.FixtureRequest):
         """Verify ACP enable/disable toggle."""
         test_name = request.node.name
-        initial_checked = None
-        target_switch = None
+        restore_url = None
+        payload = None
 
         try:
             # 1. Navigate to ACP page
@@ -289,21 +290,8 @@ class TestACPToggleSwitch:
 
             # 2. Find toggle on ACP card
             log_test_step("2. Find toggle on ACP card")
-            cards = page.locator(ACP_CARD_SELECTOR).all()
-
-            if len(cards) == 0:
-                logger.info("No ACP cards found, skipping validation")
-                log_test_result(test_name, True, 0)
-                return
-
-            # Find switch in the first card
-            first_card = cards[0]
-            target_switch = first_card.locator('.qwenpaw-switch').first
-
-            if not target_switch.is_visible(timeout=3000):
-                logger.info("No switch found on card, skipping validation")
-                log_test_result(test_name, True, 0)
-                return
+            target_switch = page.locator(ACP_CARD_SELECTOR).first.get_by_role("switch").first
+            expect(target_switch).to_be_enabled(timeout=15000)
 
             # 3. Record initial state
             log_test_step("3. Record initial state")
@@ -315,13 +303,21 @@ class TestACPToggleSwitch:
 
             # 4. Toggle state
             log_test_step("4. Toggle switch state")
-            with page.expect_request(
-                lambda request: request.method == "PUT"
-                and "/config/acp/" in request.url
-            ) as request_info:
+            with page.expect_response(
+                lambda response: response.request.method == "PUT"
+                and "/config/acp/" in response.url
+            ) as response_info:
                 target_switch.click()
-            request = request_info.value
-            payload = request.post_data_json
+            response = response_info.value
+            assert response.ok, f"ACP toggle failed: HTTP {response.status}"
+            restore_url = response.url
+            payload = response.request.post_data_json
+            # Enabled entries sort first, so the toggled card can move.
+            key = response.url.split("?", 1)[0].rsplit("/", 1)[-1]
+            updated = page.get_by_role("switch", name=re.compile(rf":\s*{re.escape(key)}$"))
+            expect(updated).to_have_attribute(
+                "aria-checked", str(not initial_checked).lower()
+            )
             new_checked = payload["enabled"]
             logger.info(f"Switch state after toggle: {'enabled' if new_checked else 'disabled'}")
             assert new_checked != initial_checked, \
@@ -336,15 +332,11 @@ class TestACPToggleSwitch:
             log_test_result(test_name, False, 1)
             raise
         finally:
-            # Restore original state
-            try:
-                if initial_checked is not None and "request" in locals():
-                    payload["enabled"] = initial_checked
-                    response = page.request.put(request.url, data=payload)
-                    assert response.ok
-                    logger.info("Switch restored to original state")
-            except Exception as restore_err:
-                logger.warning(f"Failed to restore original state: {restore_err}")
+            if restore_url and payload is not None:
+                response = page.request.put(
+                    restore_url, data={**payload, "enabled": initial_checked}
+                )
+                assert response.ok, f"ACP restore failed: HTTP {response.status}"
 
 
 # ============================================================================

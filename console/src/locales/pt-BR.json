@@ -1821,16 +1821,44 @@
     "everyMinutes": "A cada {{count}} min",
     "monthDay": "Dia do mês",
     "shortMonthHint": "Meses sem essa data serão ignorados.",
-    "selectAtLeastOneDay": "Selecione pelo menos um dia."
+    "selectAtLeastOneDay": "Selecione pelo menos um dia.",
+    "dispatchType": "Tipo de entrega",
+    "channelDelivery": "Mensagem no canal",
+    "streamDelivery": "Transmissão contínua",
+    "finalDelivery": "Somente a resposta final"
   },
   "channels": {
     "update": {
       "action": "Atualizar",
-      "available": "Nova versão disponível: {{version}}"
+      "available": "Nova versão disponível: {{version}}",
+      "stale": "A versão do canal mudou. Verifique novamente antes de atualizar.",
+      "unconfirmed": "Não foi possível confirmar a atualização para {{version}}. Verifique novamente.",
+      "installed": "Plugin do canal atualizado para {{version}}.",
+      "mismatch": "A atualização não corresponde a este canal. Nada foi alterado."
     },
     "qrcodeInstallRequired": "Instale o plugin para escanear um código QR",
     "runtime": {
-      "missing_code": "Plugin não instalado"
+      "missing_code": "Plugin não instalado",
+      "checking": "Verificando…",
+      "unknown": "Status desconhecido",
+      "catalogFailed": "Não foi possível verificar os plugins dos canais. Suas configurações foram mantidas.",
+      "install": "Instalar plugin",
+      "enable": "Ativar plugin",
+      "repair": "Reparar dependências",
+      "retryInstall": "Tentar instalar novamente",
+      "retryEnable": "Tentar ativar novamente",
+      "retryRepair": "Tentar reparar novamente",
+      "enableChannel": "Ativar canal",
+      "disabled": "Plugin desativado",
+      "missing_runtime": "Ambiente de execução do canal indisponível",
+      "validation_pending": "Plugin aguardando validação",
+      "validated": "Plugin pronto",
+      "running": "Canal conectado",
+      "stopping": "Parando canal",
+      "failed": "Falha ao iniciar o canal",
+      "checkFailed": "Operação concluída, mas não foi possível confirmar o status do plugin. Verifique novamente.",
+      "checkAgain": "Verificar novamente",
+      "unchanged": "O plugin continua indisponível. Verifique o status e tente novamente."
     },
     "title": "Canais",
     "description": "Manage and configure message channels",
@@ -2126,7 +2154,26 @@
     "requiredField": "Informe {{field}}",
     "portRange": "A porta deve estar entre 1 e 65535",
     "developmentMode": "Desenvolvimento (pyVoIP)",
-    "productionMode": "Produção (LiveKit)"
+    "productionMode": "Produção (LiveKit)",
+    "hints": {
+      "robotCode": "Código do robô (por padrão, client_id)",
+      "encryptKey": "Opcional, para criptografar eventos",
+      "optional": "Opcional",
+      "telegramToken": "Token do bot do Telegram fornecido pelo BotFather",
+      "unused": "Deixe em branco para desativar",
+      "caFile": "Caminho do arquivo de certificados de CA",
+      "clientCert": "Caminho do arquivo de certificado do cliente",
+      "privateKey": "Caminho do arquivo de chave privada do cliente",
+      "mattermostToken": "Token do bot do Mattermost",
+      "wecomId": "ID do bot no painel do WeCom",
+      "wecomSecret": "Segredo no painel do WeCom",
+      "huaweiAccess": "Chave de acesso da plataforma de desenvolvedores da Huawei",
+      "huaweiSecret": "Chave secreta da plataforma de desenvolvedores da Huawei",
+      "xiaoyiAgent": "ID do agente na plataforma XiaoYi",
+      "yuanbaoId": "ID do aplicativo na plataforma Yuanbao",
+      "yuanbaoSecret": "Segredo do aplicativo na plataforma Yuanbao",
+      "accessToken": "Token de acesso para autenticação"
+    }
   },
   "sessions": {
     "title": "Sessoes",

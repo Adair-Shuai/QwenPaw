@@ -1551,16 +1551,44 @@
     "everyMinutes": "{{count}} 分ごと",
     "monthDay": "毎月の日付",
     "shortMonthHint": "指定日がない月はスキップされます。",
-    "selectAtLeastOneDay": "曜日を少なくとも1つ選択してください。"
+    "selectAtLeastOneDay": "曜日を少なくとも1つ選択してください。",
+    "dispatchType": "配信の種類",
+    "channelDelivery": "チャンネルメッセージ",
+    "streamDelivery": "ストリーミング",
+    "finalDelivery": "最終回答のみ"
   },
   "channels": {
     "update": {
       "action": "更新",
-      "available": "新しいバージョン：{{version}}"
+      "available": "新しいバージョン：{{version}}",
+      "stale": "チャンネルのバージョンが変わりました。更新前に再確認してください。",
+      "unconfirmed": "{{version}} への更新を確認できませんでした。再確認してください。",
+      "installed": "チャンネルプラグインを {{version}} に更新しました。",
+      "mismatch": "更新対象がこのチャンネルと一致しないため、変更は行われませんでした。"
     },
     "qrcodeInstallRequired": "QR コードをスキャンするには、プラグインをインストールしてください",
     "runtime": {
-      "missing_code": "プラグインがインストールされていません"
+      "missing_code": "プラグインがインストールされていません",
+      "checking": "確認中…",
+      "unknown": "状態不明",
+      "catalogFailed": "チャンネルプラグインを確認できませんでした。設定は保持されています。",
+      "install": "プラグインをインストール",
+      "enable": "プラグインを有効化",
+      "repair": "依存関係を修復",
+      "retryInstall": "インストールを再試行",
+      "retryEnable": "有効化を再試行",
+      "retryRepair": "修復を再試行",
+      "enableChannel": "チャンネルを有効化",
+      "disabled": "プラグインは無効です",
+      "missing_runtime": "チャンネルの実行環境を利用できません",
+      "validation_pending": "プラグインの検証待ち",
+      "validated": "プラグインの準備完了",
+      "running": "チャンネルに接続済み",
+      "stopping": "チャンネルを停止中",
+      "failed": "チャンネルの起動に失敗しました",
+      "checkFailed": "操作は完了しましたが、プラグインの状態を確認できませんでした。再確認してください。",
+      "checkAgain": "再確認",
+      "unchanged": "プラグインをまだ使用できません。現在の状態を確認して再試行してください。"
     },
     "title": "チャンネル",
     "description": "メッセージチャンネルの管理と設定",
@@ -1856,7 +1884,26 @@
     "requiredField": "{{field}}を入力してください",
     "portRange": "ポートは1〜65535で指定してください",
     "developmentMode": "開発（pyVoIP）",
-    "productionMode": "本番（LiveKit）"
+    "productionMode": "本番（LiveKit）",
+    "hints": {
+      "robotCode": "ロボットコード（既定は client_id）",
+      "encryptKey": "任意、イベントの暗号化用",
+      "optional": "任意",
+      "telegramToken": "BotFather が発行した Telegram ボットのトークン",
+      "unused": "使用しない場合は空欄にしてください",
+      "caFile": "CA 証明書ファイルのパス",
+      "clientCert": "クライアント証明書ファイルのパス",
+      "privateKey": "クライアント秘密鍵ファイルのパス",
+      "mattermostToken": "Mattermost ボットのトークン",
+      "wecomId": "WeCom 管理画面のボット ID",
+      "wecomSecret": "WeCom 管理画面のシークレット",
+      "huaweiAccess": "Huawei 開発者プラットフォームのアクセスキー",
+      "huaweiSecret": "Huawei 開発者プラットフォームのシークレットキー",
+      "xiaoyiAgent": "XiaoYi のエージェント ID",
+      "yuanbaoId": "Yuanbao のアプリ ID",
+      "yuanbaoSecret": "Yuanbao のアプリシークレット",
+      "accessToken": "認証用アクセストークン"
+    }
   },
   "sessions": {
     "title": "セッション",

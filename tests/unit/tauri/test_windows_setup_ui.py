@@ -206,7 +206,8 @@ internal static class InstallerUiProbe
                     label.Text, label.Font);
                 Check(measured.Width <= label.Width &&
                     measured.Height <= label.Height,
-                    "Text clipped: " + label.Text);
+                    "Text clipped: " + label.Text + " measured " + measured +
+                    " bounds " + label.Bounds + " scale " + scale);
             }
             var weight = formType.GetField("extractionWeight", Fields);
             weight.SetValue(form, 35);
@@ -561,3 +562,54 @@ def test_silent_uninstall_bootstrap_forwards_its_own_unicode_directory(
     assert forwarded == str(directory) + "\\"
     entry = next(tmp_path.glob("ugsci-desktop-bootstrap-*.log"))
     assert "mode=uninstall" in entry.read_text(encoding="utf-8-sig")
+
+
+@pytest.mark.parametrize("readonly", [False, True])
+def test_real_cleanup_removes_only_the_verified_app_tree(tmp_path, readonly):
+    """Run only the generated cleanup helper, never touch user registration."""
+    builder = SOURCE.with_name("create_windows_portable_installer.ps1")
+    code = (
+        builder.read_text(encoding="utf-8-sig")
+        .split(
+            "'@ | Set-Content -LiteralPath $uninstallCleanupPs1",
+            1,
+        )[0]
+        .rsplit("@'\n", 1)[1]
+    )
+    helper = tmp_path / "test-cleanup.ps1"
+    helper.write_text(code, encoding="utf-8-sig")
+    root = tmp_path / "UGSci 测试"
+    root.mkdir()
+    (root / "version.json").write_text(
+        json.dumps({"product": "UGSci Desktop"}),
+        encoding="utf-8",
+    )
+    (root / "Uninstall.exe").write_bytes(b"marker")
+    sibling = tmp_path / "keep.txt"
+    sibling.write_text("keep", encoding="utf-8")
+    extended = Path("\\\\?\\" + str(root.resolve()))
+    target = extended.joinpath(*(["nested-package"] * 18), "resource.txt")
+    target.parent.mkdir(parents=True)
+    target.write_text("fixture", encoding="utf-8")
+    if readonly:
+        target.chmod(0o444)
+    assert root.resolve().parent == tmp_path.resolve()
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(helper),
+            "-InstallDir",
+            str(root),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        timeout=45,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not root.exists()
+    assert sibling.read_text(encoding="utf-8") == "keep"

@@ -35,6 +35,18 @@ def pytest_sessionstart(session):
     _ = config.working_dir  # raises RuntimeError on misconfiguration
 
 
+@pytest.fixture(scope="module")
+def ready_mcp_plugin(api_context):
+    """Prepare the optional MCP runtime for tests that manage clients."""
+    response = api_context.get("/api/mcp-plugin")
+    assert response.ok, f"MCP status returned HTTP {response.status}"
+    if not response.json()["available"]:
+        response = api_context.post("/api/mcp-plugin/install", timeout=60000)
+        assert response.ok, f"Bundled MCP installation returned HTTP {response.status}"
+        state = response.json()
+        assert state["available"], f"MCP unavailable after installation: {state['diagnostics']}"
+
+
 _DEFAULT_PROVIDER = os.getenv("QWENPAW_MODEL_PROVIDER", "dashscope")
 _DEFAULT_MODEL = os.getenv("QWENPAW_DEFAULT_MODEL", "qwen3.6-plus")
 

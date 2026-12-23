@@ -1184,7 +1184,10 @@ internal static partial class PortableSetup
             }
             else if (pageIndex == 1)
             {
-                installPercent.Width = (int)(110 * scale);
+                // Font fallback on machines without YaHei changes the amount
+                // of space needed for both the count and the total progress.
+                installPercent.Width = TextRenderer.MeasureText("总进度 100%", installPercent.Font).Width
+                    + (int)Math.Ceiling(4 * scale);
                 installPercent.Left = scroll.X + right - installPercent.Width;
                 installMetrics.Width = installPercent.Left - installMetrics.Left - (int)(6 * scale);
             }
@@ -1420,8 +1423,12 @@ internal static partial class PortableSetup
                     75 + (percent - 20) * 25 / 80;
             installProgress.Value = percent; installPercent.Text = "总进度 " + percent + "%";
             installMetrics.Text = progress.Total > 0 ? (phase == 3 ? "已复制 " + FormatBytes(progress.Done) + " / " + FormatBytes(progress.Total) :
-                "已校验 " + progress.Done + " / " + progress.Total + " 个文件（" +
-                (int)(100d * progress.Done / progress.Total) + "%）") : "安装进度（按阶段）";
+                "已校验 " + progress.Done + " / " + progress.Total + " (" +
+                (int)(100d * progress.Done / progress.Total) + "%)") : "安装进度（按阶段）";
+            if (progress.Total > 0 && phase != 3 &&
+                TextRenderer.MeasureText(installMetrics.Text, installMetrics.Font).Width > installMetrics.Width)
+                installMetrics.Text = progress.Done + " / " + progress.Total + " (" +
+                    (int)(100d * progress.Done / progress.Total) + "%)";
             installNext.Text = phase < 0 ? "下一步：校验安装包" :
                 (phase + 1 < InstallProgressState.PhaseLabels.Length ?
                 "下一步：" + InstallProgressState.PhaseLabels[phase + 1] : "正在完成安装");
@@ -1431,7 +1438,12 @@ internal static partial class PortableSetup
             {
                 installEstimate.Text = EstimateRemaining(phase == 1 ? "校验" : "复制", progress.Done, progress.Total, seconds);
                 if (phase == 1 && seconds >= 2 && progress.Done > 0 && progress.Done < progress.Total)
-                    installEstimate.Text += "  ·  平均 " + (progress.Done / seconds).ToString("0.#") + " 个文件/秒";
+                {
+                    string rate = (progress.Done / seconds).ToString("0.#") + " 个文件/秒";
+                    string full = installEstimate.Text + "  ·  平均 " + rate;
+                    installEstimate.Text = TextRenderer.MeasureText(full, installEstimate.Font).Width <= installEstimate.Width
+                        ? full : installEstimate.Text + " · " + rate;
+                }
             }
             else installEstimate.Text = phase == 5 ? "正在等待系统组件配置，最多约 5 分钟" : "正在处理当前步骤，请稍候";
         }

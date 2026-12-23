@@ -3606,11 +3606,35 @@
   "channels": {
     "update": {
       "action": "Cập nhật",
-      "available": "Có phiên bản mới: {{version}}"
+      "available": "Có phiên bản mới: {{version}}",
+      "stale": "Phiên bản kênh đã thay đổi. Hãy kiểm tra lại trước khi cập nhật.",
+      "unconfirmed": "Không thể xác nhận bản cập nhật lên {{version}}. Hãy kiểm tra lại.",
+      "installed": "Đã cập nhật plugin kênh lên {{version}}.",
+      "mismatch": "Bản cập nhật không khớp với kênh này. Không có thay đổi nào."
     },
     "qrcodeInstallRequired": "Cài đặt plugin để quét mã QR",
     "runtime": {
-      "missing_code": "Chưa cài đặt plugin"
+      "missing_code": "Chưa cài đặt plugin",
+      "checking": "Đang kiểm tra…",
+      "unknown": "Không rõ trạng thái",
+      "catalogFailed": "Không thể kiểm tra plugin kênh. Các cài đặt của bạn vẫn được giữ nguyên.",
+      "install": "Cài đặt plugin",
+      "enable": "Bật plugin",
+      "repair": "Sửa các phần phụ thuộc",
+      "retryInstall": "Thử cài đặt lại",
+      "retryEnable": "Thử bật lại",
+      "retryRepair": "Thử sửa lại",
+      "enableChannel": "Bật kênh",
+      "disabled": "Plugin đã tắt",
+      "missing_runtime": "Môi trường chạy kênh không khả dụng",
+      "validation_pending": "Plugin đang chờ xác thực",
+      "validated": "Plugin đã sẵn sàng",
+      "running": "Kênh đã kết nối",
+      "stopping": "Đang dừng kênh",
+      "failed": "Không thể khởi động kênh",
+      "checkFailed": "Thao tác đã hoàn tất nhưng không thể xác nhận trạng thái plugin. Hãy kiểm tra lại.",
+      "checkAgain": "Kiểm tra lại",
+      "unchanged": "Plugin vẫn không khả dụng. Hãy kiểm tra trạng thái hiện tại và thử lại."
     },
     "title": "Kênh",
     "description": "Quản lý và cấu hình các kênh nhắn tin",
@@ -3906,7 +3930,26 @@
     "requiredField": "Nhập {{field}}",
     "portRange": "Cổng phải từ 1 đến 65535",
     "developmentMode": "Phát triển (pyVoIP)",
-    "productionMode": "Triển khai (LiveKit)"
+    "productionMode": "Triển khai (LiveKit)",
+    "hints": {
+      "robotCode": "Mã robot (mặc định là client_id)",
+      "encryptKey": "Không bắt buộc, dùng để mã hóa sự kiện",
+      "optional": "Không bắt buộc",
+      "telegramToken": "Mã thông báo bot Telegram từ BotFather",
+      "unused": "Để trống để tắt",
+      "caFile": "Đường dẫn tệp chứng chỉ CA",
+      "clientCert": "Đường dẫn tệp chứng chỉ máy khách",
+      "privateKey": "Đường dẫn tệp khóa riêng của máy khách",
+      "mattermostToken": "Mã thông báo bot Mattermost",
+      "wecomId": "ID bot từ bảng quản trị WeCom",
+      "wecomSecret": "Mã bí mật từ bảng quản trị WeCom",
+      "huaweiAccess": "Khóa truy cập từ nền tảng nhà phát triển Huawei",
+      "huaweiSecret": "Khóa bí mật từ nền tảng nhà phát triển Huawei",
+      "xiaoyiAgent": "ID tác nhân từ nền tảng XiaoYi",
+      "yuanbaoId": "ID ứng dụng từ nền tảng Yuanbao",
+      "yuanbaoSecret": "Mã bí mật ứng dụng từ nền tảng Yuanbao",
+      "accessToken": "Mã thông báo truy cập để xác thực"
+    }
   },
   "cronJobs": {
     "agentTask": "Tác vụ tác nhân",
@@ -4155,7 +4198,11 @@
     "everyMinutes": "Mỗi {{count}} phút",
     "monthDay": "Ngày trong tháng",
     "shortMonthHint": "Bỏ qua tháng không có ngày này.",
-    "selectAtLeastOneDay": "Chọn ít nhất một ngày."
+    "selectAtLeastOneDay": "Chọn ít nhất một ngày.",
+    "dispatchType": "Kiểu gửi",
+    "channelDelivery": "Tin nhắn kênh",
+    "streamDelivery": "Truyền trực tiếp",
+    "finalDelivery": "Chỉ phản hồi cuối cùng"
   },
   "backup": {
     "title": "Sao lưu",

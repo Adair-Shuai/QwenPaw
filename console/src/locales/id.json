@@ -1948,11 +1948,35 @@
   "channels": {
     "update": {
       "action": "Perbarui",
-      "available": "Versi baru tersedia: {{version}}"
+      "available": "Versi baru tersedia: {{version}}",
+      "stale": "Versi saluran berubah. Periksa kembali sebelum memperbarui.",
+      "unconfirmed": "Pembaruan ke {{version}} tidak dapat dikonfirmasi. Periksa kembali.",
+      "installed": "Plugin saluran diperbarui ke {{version}}.",
+      "mismatch": "Pembaruan tidak sesuai dengan saluran ini. Tidak ada perubahan."
     },
     "qrcodeInstallRequired": "Instal plugin untuk memindai kode QR",
     "runtime": {
-      "missing_code": "Plugin belum diinstal"
+      "missing_code": "Plugin belum diinstal",
+      "checking": "Memeriksa…",
+      "unknown": "Status tidak diketahui",
+      "catalogFailed": "Plugin saluran tidak dapat diperiksa. Pengaturan Anda tetap tersimpan.",
+      "install": "Instal plugin",
+      "enable": "Aktifkan plugin",
+      "repair": "Perbaiki dependensi",
+      "retryInstall": "Coba instal lagi",
+      "retryEnable": "Coba aktifkan lagi",
+      "retryRepair": "Coba perbaiki lagi",
+      "enableChannel": "Aktifkan saluran",
+      "disabled": "Plugin dinonaktifkan",
+      "missing_runtime": "Lingkungan eksekusi saluran tidak tersedia",
+      "validation_pending": "Plugin menunggu validasi",
+      "validated": "Plugin siap",
+      "running": "Saluran terhubung",
+      "stopping": "Menghentikan saluran",
+      "failed": "Saluran gagal dimulai",
+      "checkFailed": "Operasi selesai, tetapi status plugin tidak dapat dikonfirmasi. Periksa kembali.",
+      "checkAgain": "Periksa kembali",
+      "unchanged": "Plugin masih tidak tersedia. Periksa status saat ini dan coba lagi."
     },
     "title": "Saluran",
     "description": "Kelola dan konfigurasi saluran pesan",
@@ -2248,7 +2272,26 @@
     "requiredField": "Masukkan {{field}}",
     "portRange": "Port harus antara 1 dan 65535",
     "developmentMode": "Pengembangan (pyVoIP)",
-    "productionMode": "Produksi (LiveKit)"
+    "productionMode": "Produksi (LiveKit)",
+    "hints": {
+      "robotCode": "Kode robot (default client_id)",
+      "encryptKey": "Opsional, untuk enkripsi peristiwa",
+      "optional": "Opsional",
+      "telegramToken": "Token bot Telegram dari BotFather",
+      "unused": "Kosongkan untuk menonaktifkan",
+      "caFile": "Lokasi berkas sertifikat CA",
+      "clientCert": "Lokasi berkas sertifikat klien",
+      "privateKey": "Lokasi berkas kunci privat klien",
+      "mattermostToken": "Token bot Mattermost",
+      "wecomId": "ID bot dari panel WeCom",
+      "wecomSecret": "Rahasia dari panel WeCom",
+      "huaweiAccess": "Kunci akses dari platform pengembang Huawei",
+      "huaweiSecret": "Kunci rahasia dari platform pengembang Huawei",
+      "xiaoyiAgent": "ID agen dari platform XiaoYi",
+      "yuanbaoId": "ID aplikasi dari platform Yuanbao",
+      "yuanbaoSecret": "Rahasia aplikasi dari platform Yuanbao",
+      "accessToken": "Token akses untuk autentikasi"
+    }
   },
   "tools": {
     "title": "Alat",
@@ -2922,7 +2965,11 @@
     "everyMinutes": "Setiap {{count}} menit",
     "monthDay": "Tanggal setiap bulan",
     "shortMonthHint": "Bulan tanpa tanggal ini akan dilewati.",
-    "selectAtLeastOneDay": "Pilih setidaknya satu hari."
+    "selectAtLeastOneDay": "Pilih setidaknya satu hari.",
+    "dispatchType": "Jenis pengiriman",
+    "channelDelivery": "Pesan saluran",
+    "streamDelivery": "Streaming",
+    "finalDelivery": "Hanya jawaban akhir"
   },
   "heartbeat": {
     "title": "Heartbeat",
