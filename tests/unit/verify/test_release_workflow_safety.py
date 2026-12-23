@@ -589,6 +589,25 @@ def test_macos_release_gates_use_the_supported_desktop_runner():
     assert 'macos)   [ "$OS" = "macos-15"' in nightly
 
 
+def test_core_release_can_select_only_supported_desktop_images():
+    core = yaml.load(_workflow("release-resume.yml"), Loader=yaml.BaseLoader)
+    desktop = yaml.load(_workflow("desktop-build.yml"), Loader=yaml.BaseLoader)
+    selector = core["on"]["workflow_dispatch"]["inputs"]["macos_runner"]
+    allowed = desktop["on"]["workflow_dispatch"]["inputs"]["macos_runner"]
+    assert selector["type"] == "choice"
+    assert selector["default"] == allowed["default"] == "macos-15"
+    assert (
+        selector["options"] == allowed["options"] == ["macos-15", "macos-26"]
+    )
+    job = core["jobs"]["build-desktop"]
+    assert job["uses"] == "./.github/workflows/desktop-build.yml"
+    assert job["with"]["macos_runner"] == (
+        "${{ inputs.macos_runner == 'macos-26' && 'macos-26' || 'macos-15' }}"
+    )
+    assert job["with"]["ref"] == "${{ needs.resolve.outputs.sha }}"
+    assert job["with"]["require_updater_assets"] == "true"
+
+
 def test_standalone_macos_build_can_select_supported_arm64_images():
     workflow = yaml.load(
         _workflow("desktop-build.yml"),

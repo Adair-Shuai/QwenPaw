@@ -21,6 +21,12 @@ on:
         required: false
         type: boolean
         default: false
+      macos_runner:
+        description: "Apple Silicon image for a fresh desktop build"
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
+        required: false
       artifacts_run_id:
         description: "Reuse artifacts from a completed Release run ID and skip all builds"
         required: false
@@ -639,6 +645,7 @@ jobs:
     with:
       ref: ${{ needs.resolve.outputs.sha }}
       require_updater_assets: true
+      macos_runner: ${{ inputs.macos_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
     secrets:
       UGSCI_WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.UGSCI_WINDOWS_SIGNING_PFX_BASE64 }}
       UGSCI_WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.UGSCI_WINDOWS_SIGNING_PFX_PASSWORD }}
