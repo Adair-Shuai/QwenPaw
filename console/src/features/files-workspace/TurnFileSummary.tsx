@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -33,6 +34,7 @@ import {
 import { DownloadCancelledError } from "../../utils/downloadFileFromUrl";
 import { filesWorkspaceScopeKey } from "./filesWorkspaceScope";
 import { openFilePreview } from "./openFilePreview";
+import { usePublishReplyFiles } from "./ReplyFileReferences";
 import { turnFileTarget } from "./turnFileTarget";
 import TurnFileReviewHeader from "./TurnFileReviewHeader";
 import DeliveryFileActions from "./DeliveryFileActions";
@@ -771,9 +773,10 @@ export default function TurnFileSummary({
     responseId,
     clientMessageId,
   ]);
+  const publish = usePublishReplyFiles();
   const [resolved, setResolved] = useState<{
     key: string;
-    turn: TurnFileManifest;
+    turn: TurnFileManifest | null;
   }>();
   const [revision, setRevision] = useState(0);
   const [captureState, setCaptureState] = useState<{
@@ -819,7 +822,10 @@ export default function TurnFileSummary({
         );
         if (!active) return;
         // A truncated recent page cannot prove that a client ID is unique.
-        if (legacyId && clientMessageId && result.has_more) return;
+        if (legacyId && clientMessageId && result.has_more) {
+          setResolved({ key: scopeKey, turn: null });
+          return;
+        }
         let turn = find(result.turns);
         // Recent results are shared by all cards. Older turns need an exact
         // query because the history can exceed the server's recent-page limit.
@@ -855,6 +861,8 @@ export default function TurnFileSummary({
       } catch {
         failed = true;
       }
+      if (active && !latestTurn && !attempt)
+        setResolved({ key: scopeKey, turn: null });
       if (active && attempt < RETRY_DELAYS.length)
         timer = setTimeout(() => {
           attempt += 1;
@@ -889,20 +897,34 @@ export default function TurnFileSummary({
   // Older snapshots watched the shared workspace even for plain conversation.
   // Preserve their immutable records, but only present proven deliveries when
   // neither saved tool calls nor capture metadata establish tool activity.
-  const displayTurn =
-    turn && !includeObservedChanges && !turn.tool_activity
-      ? {
-          ...turn,
-          files: turn.files.filter((file) => file.delivered),
-          incomplete: turn.files.some(
-            (file) => file.delivered && !file.after_available,
-          ),
-          warnings: (turn.warnings ?? []).filter((warning) =>
-            /deliver|archiv/i.test(warning),
-          ),
-          overlap: false,
-        }
-      : turn;
+  const displayTurn = useMemo(
+    () =>
+      turn && !includeObservedChanges && !turn.tool_activity
+        ? {
+            ...turn,
+            files: turn.files.filter((file) => file.delivered),
+            incomplete: turn.files.some(
+              (file) => file.delivered && !file.after_available,
+            ),
+            warnings: (turn.warnings ?? []).filter((warning) =>
+              /deliver|archiv/i.test(warning),
+            ),
+            overlap: false,
+          }
+        : turn,
+    [turn, includeObservedChanges],
+  );
+  useEffect(() => {
+    if (!publish || !completed) return;
+    if (!responseId && !clientMessageId) publish(null);
+    else if (
+      displayTurn !== undefined &&
+      (displayTurn?.status !== "running" ||
+        status === "timeout" ||
+        status === "error")
+    )
+      publish(displayTurn);
+  }, [publish, completed, responseId, clientMessageId, displayTurn, status]);
   return (
     <>
       {showTurn ? (

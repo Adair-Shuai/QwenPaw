@@ -476,6 +476,81 @@ async def _resolve_files_root(
     )
 
 
+class FileReferencesRequest(BaseModel):
+    """Already decoded Markdown paths, never URLs or arbitrary roots."""
+
+    paths: list[Annotated[str, Field(min_length=1, max_length=4096)]] = Field(
+        max_length=64,
+    )
+
+
+def _existing_references(
+    paths: list[str],
+    roots: dict[Path, str],
+) -> list[dict[str, str | bool]]:
+    """Only stat paths inside the same roots used by the Files viewer."""
+    matches = []
+    primary = next(iter(roots))
+    by_depth = sorted(roots, key=lambda root: len(root.parts), reverse=True)
+    for raw in dict.fromkeys(paths):
+        if (
+            raw.startswith("//")
+            or "\\" in raw
+            or any(ord(char) < 32 for char in raw)
+            or ".." in raw.split("/")
+        ):
+            continue
+        try:
+            path = Path(raw)
+            if path.is_absolute():
+                # Check membership lexically before doing any filesystem I/O.
+                root = next(
+                    (p for p in by_depth if path.is_relative_to(p)),
+                    None,
+                )
+                if root is None:
+                    continue
+                relative = path.relative_to(root).as_posix()
+            else:
+                root, relative = primary, raw
+            if ":" in relative:
+                continue
+            target = resolve_workspace_path(root, relative)
+            directory = target.is_dir()
+            if directory or target.is_file():
+                matches.append(
+                    {
+                        "requested": raw,
+                        "root": roots[root],
+                        "path": relative,
+                        "directory": directory,
+                    },
+                )
+        except (OSError, ValueError, RuntimeError):
+            # A broken symlink or malformed mention cannot poison its peers.
+            continue
+    return matches
+
+
+@router.post("/file-references")
+async def resolve_file_references(
+    request: Request,
+    body: FileReferencesRequest,
+) -> list[dict[str, str | bool]]:
+    """Verify reply links without reading contents or searching disks."""
+    workspace = await get_agent_for_request(request)
+    resolved = await get_project_dirs_for_request(request, workspace)
+    roots = {resolved.primary_path: "project"}
+    for entry in resolved.dirs:
+        roots.setdefault(
+            entry.path,
+            f"{_EXTRA_PROJECT_ROOT_PREFIX}{entry.path}",
+        )
+    roots.setdefault(Path(workspace.workspace_dir), "workspace")
+    async with _FILESYSTEM_SEMAPHORE:
+        return await asyncio.to_thread(_existing_references, body.paths, roots)
+
+
 @router.get(
     "/tree",
     summary="List one workspace directory page",

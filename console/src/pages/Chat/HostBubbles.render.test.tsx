@@ -28,6 +28,7 @@ import { ExpertRetryContext } from "./expertRetry";
 import styles from "./HostBubbles.module.less";
 import { TurnFilesScopeProvider } from "../../features/files-workspace/TurnFilesScope";
 import { SessionModelControlContext } from "../../features/thinking/sessionModelControl";
+import { workspaceApi } from "../../api/modules/workspace";
 import { turnFilesApi } from "../../api/modules/turnFiles";
 import { toolCallsApi } from "../../api/modules/toolCalls";
 import { getApiUrl } from "../../api/config";
@@ -717,6 +718,17 @@ it("turns a historical inline PROFILE.md mention in the real assistant response 
 });
 
 it("opens a file citation from the actual assistant response with its original session and line range", async () => {
+  const verify = vi
+    .spyOn(workspaceApi, "resolveFileReferences")
+    .mockResolvedValue([
+      {
+        requested: "src/app.ts",
+        path: "src/app.ts",
+        root: "project",
+        directory: false,
+      },
+    ]);
+  const list = vi.spyOn(turnFilesApi, "list").mockResolvedValue({ turns: [] });
   const scope = {
     kind: "session" as const,
     agentId: "agent",
@@ -769,7 +781,13 @@ it("opens a file citation from the actual assistant response with its original s
         endLine: 18,
       },
     });
+    expect(verify).toHaveBeenCalledWith(
+      ["src/app.ts"],
+      expect.objectContaining(scope),
+    );
   } finally {
+    list.mockRestore();
+    verify.mockRestore();
     window.removeEventListener("qwenpaw:open-file-preview", open);
   }
 });
@@ -828,6 +846,236 @@ function mockArchivedFiles() {
   });
   return { scope, list };
 }
+
+function fileAnswer(
+  text: string,
+  status = AgentScopeRuntimeRunStatus.Completed,
+  chatId = "chat",
+) {
+  return provider(
+    <TurnFilesScopeProvider
+      value={{
+        kind: "session",
+        agentId: "agent",
+        sessionId: "session",
+        chatId,
+      }}
+    >
+      <HostResponseCard
+        id="answer"
+        data={{
+          id: "response_archive",
+          status,
+          output: [
+            {
+              id: "answer-text",
+              role: "assistant",
+              type: AgentScopeRuntimeMessageType.MESSAGE,
+              status,
+              content: [{ type: "text", text, status }],
+            },
+          ],
+        }}
+        isLast
+      />
+    </TurnFilesScopeProvider>,
+  );
+}
+
+it("verifies Chinese reply links in a single scoped batch only after streaming and downloads the real ZIP", async () => {
+  const list = vi.spyOn(turnFilesApi, "list").mockResolvedValue({ turns: [] });
+  const paths = [
+    "大港-驴驹河-河库9.vol",
+    "河库9_THP-BHP对照.csv",
+    "河库9_THP-BHP.png",
+    "out/插件 1.1.zip",
+  ];
+  const verify = vi
+    .spyOn(workspaceApi, "resolveFileReferences")
+    .mockResolvedValue(
+      paths.map((path) => ({
+        requested: path,
+        path,
+        root: "project",
+        directory: false,
+      })),
+    );
+  const downloads = await import("../../utils/downloadFileFromUrl");
+  const save = vi.spyOn(downloads, "downloadFileFromUrl").mockResolvedValue();
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  try {
+    const text = [
+      paths.slice(0, 3).join(" / "),
+      paths[0],
+      "[下载插件](<out/插件 1.1.zip>)",
+      "[不存在](out/missing.zip) 与 [越界](../bad.zip)",
+      "[打开该飞书会话](https://applink.feishu.cn/client/chat/open?openChatId=oc_demo)",
+    ].join("\n\n");
+    const view = render(
+      fileAnswer(text, AgentScopeRuntimeRunStatus.InProgress),
+    );
+    expect(view.container.querySelector("[data-file-reference]")).toBeNull();
+    expect(verify).not.toHaveBeenCalled();
+    view.rerender(fileAnswer(text));
+    await screen.findByRole("link", { name: "下载插件" });
+    // The history layout can immediately remount the exact same answer.
+    view.unmount();
+    render(fileAnswer(text));
+    const zip = await screen.findByRole("link", { name: "下载插件" });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(verify).toHaveBeenCalledWith(
+      [...paths, "out/missing.zip"],
+      expect.objectContaining({ agentId: "agent", chatId: "chat" }),
+    );
+    for (const name of paths.slice(0, 3)) {
+      const links = screen.getAllByRole("link", { name });
+      expect(links[0]).toHaveAttribute("data-file-reference", name);
+    }
+    for (const name of ["不存在", "越界"]) {
+      expect(screen.getByText(name, { exact: false })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    }
+    fireEvent.click(zip);
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.stringContaining("/workspace/file-download?"),
+        "插件 1.1.zip",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            "X-Agent-Id": "agent",
+            "X-Chat-Id": "chat",
+          }),
+        }),
+      ),
+    );
+    const external = screen.getByRole("link", { name: "打开该飞书会话" });
+    expect(external.querySelector(".lucide-globe")).toBeInTheDocument();
+    fireEvent.click(external);
+    expect(open).toHaveBeenCalledWith(
+      "https://applink.feishu.cn/client/chat/open?openChatId=oc_demo",
+      "_blank",
+      "noopener,noreferrer",
+    );
+  } finally {
+    open.mockRestore();
+    save.mockRestore();
+    verify.mockRestore();
+    list.mockRestore();
+  }
+});
+
+it("ignores late file verification after a chat switch and fails closed on lookup errors", async () => {
+  const list = vi.spyOn(turnFilesApi, "list").mockResolvedValue({ turns: [] });
+  let complete!: () => void;
+  const verify = vi
+    .spyOn(workspaceApi, "resolveFileReferences")
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = () =>
+            resolve([
+              {
+                requested: "same.csv",
+                path: "same.csv",
+                directory: false,
+                root: "project",
+              },
+            ]);
+        }),
+    )
+    .mockRejectedValue(new Error("lookup unavailable"));
+  try {
+    const view = render(fileAnswer("same.csv"));
+    await waitFor(() => expect(verify).toHaveBeenCalledTimes(1));
+    view.rerender(
+      fileAnswer(
+        "same.csv",
+        AgentScopeRuntimeRunStatus.Completed,
+        "other-chat",
+      ),
+    );
+    await waitFor(() =>
+      expect(verify).toHaveBeenCalledWith(
+        ["same.csv"],
+        expect.objectContaining({ chatId: "other-chat" }),
+      ),
+    );
+    await act(async () => complete());
+    expect(screen.getByText("same.csv")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "same.csv" })).toBeNull();
+  } finally {
+    verify.mockRestore();
+    list.mockRestore();
+  }
+});
+
+it("opens only unique available archived reply files and never substitutes a mutable namesake", async () => {
+  const { list } = mockArchivedFiles();
+  const verify = vi
+    .spyOn(workspaceApi, "resolveFileReferences")
+    .mockResolvedValue([]);
+  const open = vi.fn();
+  window.addEventListener("qwenpaw:open-file-preview", open);
+  try {
+    const manifest = await turnFilesApi.list({
+      kind: "session",
+      agentId: "agent",
+      sessionId: "session",
+    });
+    const files = manifest.turns[0].files;
+    files.push(
+      { ...files[1], id: "other", path: "another/preview.png" },
+      {
+        ...files[0],
+        id: "gone",
+        path: "gone.txt",
+        name: "gone.txt",
+        status: "deleted",
+        after_available: false,
+      },
+      {
+        ...files[0],
+        id: "missing",
+        path: "lost.txt",
+        name: "lost.txt",
+        after_available: false,
+      },
+    );
+    list.mockClear();
+    render(
+      fileAnswer(
+        "report.txt 与 preview.png 和 gone.txt，另见 [不可用](lost.txt) 和 [版本](output/report.txt#L5)。",
+      ),
+    );
+    const link = await screen.findByRole("link", { name: "版本 L5" });
+    expect(screen.getByRole("link", { name: "report.txt" })).toHaveAttribute(
+      "data-file-reference",
+      "output/report.txt",
+    );
+    for (const name of ["preview.png", "gone.txt", "不可用"])
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    fireEvent.keyDown(link, { key: "Enter" });
+    expect(open.mock.calls[0][0].detail.target).toMatchObject({
+      source: "artifact",
+      path: "output/report.txt",
+      line: 5,
+      artifact: {
+        meta: {
+          turnFileArchive: true,
+          turnId: "turn",
+          fileId: "report",
+          version: "after",
+        },
+      },
+    });
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(verify).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("qwenpaw:open-file-preview", open);
+    verify.mockRestore();
+    list.mockRestore();
+  }
+});
 
 it("mounts the persisted turn file summary in the real response and opens an immutable scoped version", async () => {
   const { scope, list } = mockArchivedFiles();

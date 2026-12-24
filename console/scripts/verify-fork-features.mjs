@@ -83,6 +83,9 @@ requireCases("src/features/files-workspace/DeliveryFileActions.test.tsx", [
   "opens floating preview from the card and copies the exact image target",
 ]);
 requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "verifies Chinese reply links in a single scoped batch only after streaming and downloads the real ZIP",
+  "ignores late file verification after a chat switch and fails closed on lookup errors",
+  "opens only unique available archived reply files and never substitutes a mutable namesake",
   "shows one file card only after a steered reply completes and restores it from history",
 ]);
 requireCases("src/features/files-workspace/TurnFileSummary.test.tsx", [
@@ -1140,6 +1143,7 @@ requireCases("src/features/files-workspace/internalFileLinks.test.ts", [
   "opts into directory roots and trailing separators without weakening file parsing",
 ]);
 requireCases("src/pages/Chat/fileReferenceMarkdown.test.ts", [
+  "keeps Chinese engineering filenames whole without linking URL tails or code blocks",
   "preserves every byte and reference in a large mixed file list",
   "keeps slash-separated prose literal across Unicode words and inline formatting",
   "recognizes separated and explicitly formatted paths while excluding joined prose",

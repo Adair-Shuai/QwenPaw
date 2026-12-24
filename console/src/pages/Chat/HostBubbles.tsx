@@ -90,6 +90,7 @@ import type {
 import { DownloadableAudios } from "../../components/Chat/MediaDownload";
 import { ToolCallTurnBoundary } from "./turnEndedProvider";
 import ResponseArtifactList from "../../features/files-workspace/ResponseArtifactList";
+import { ReplyFileProvider } from "../../features/files-workspace/ReplyFileReferences";
 import TurnFileSummary from "../../features/files-workspace/TurnFileSummary";
 import { useTurnFilesScope } from "../../features/files-workspace/TurnFilesScope";
 import { SessionModelControlContext } from "../../features/thinking/sessionModelControl";
@@ -1134,13 +1135,18 @@ function HostResponseCardContent(props: {
     <DeferHistoryContentContext.Provider
       value={deferHistoryContent && !renderedLive && !running}
     >
-      <SteerResponseCard
-        data={props.data as unknown as IAgentScopeRuntimeResponse}
-        messageId={props.id}
-        isLast={props.isLast}
-        contentPrepend={contentPrepend}
-        contentAppend={contentAppend}
-      />
+      <ReplyFileProvider
+        settled={!running}
+        responseId={String(props.data.id || props.id)}
+      >
+        <SteerResponseCard
+          data={props.data as unknown as IAgentScopeRuntimeResponse}
+          messageId={props.id}
+          isLast={props.isLast}
+          contentPrepend={contentPrepend}
+          contentAppend={contentAppend}
+        />
+      </ReplyFileProvider>
     </DeferHistoryContentContext.Provider>
   );
 

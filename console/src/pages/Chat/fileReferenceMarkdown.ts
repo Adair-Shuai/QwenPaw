@@ -29,7 +29,7 @@ const TEXT_FILE_PATTERN = new RegExp(
     String.raw`[“"‘']([^“”"‘’'\r\n]+)[”"’']`,
     String.raw`(?<![\w@:/\\.%+~-])(?:[a-z]:[\\/]|/)(?:${PATH_SEGMENT}[\\/])*${PATH_SEGMENT}[\\/]?${LINE_SUFFIX}`,
     String.raw`(?<![\w@:/\\.%+~-])(?:\./)?(?:${PATH_SEGMENT}/)+(?![\p{L}\p{N}_./\\%+~-])`,
-    String.raw`(?<![\w@:/\\.%+~-])(?:[a-z]:[\\/]|\./|/)?(?:[\w.%+~-]+[\\/])*[\w.%+~-]+\.[a-z\d]+${LINE_SUFFIX}`,
+    String.raw`(?<![\p{L}\p{M}\p{N}_@:/\\.%+~-])(?:\./)?(?:[\w.%+~-]+[\\/])*[\p{L}\p{M}\p{N}_.%+~-]+\.[a-z\d]+${LINE_SUFFIX}`,
   ].join("|"),
   "giu",
 );
@@ -44,6 +44,10 @@ function normalizeReferenceText(value: string): string | null {
   return text.replace(/\\/g, "/");
 }
 
+function isFileName(path: string) {
+  return Boolean(mimeFromExtension(path)) || /\.vol$/i.test(path);
+}
+
 /** Recognize a complete filename, keeping ordinary code and identifiers literal. */
 export function fileReferenceFromText(value: string): string | null {
   const normalized = normalizeReferenceText(value);
@@ -52,7 +56,7 @@ export function fileReferenceFromText(value: string): string | null {
     normalized.replace(/^\.\/(?=[^/])/, ""),
     true,
   );
-  if (!target || !mimeFromExtension(target.path)) return null;
+  if (!target || !isFileName(target.path)) return null;
   return normalized;
 }
 
@@ -68,7 +72,7 @@ export function directoryReferenceFromText(value: string): string | null {
   if (!target || target.line) return null;
   if (
     !normalized.endsWith("/") &&
-    (!isAbsoluteLocalFilePath(target.path) || mimeFromExtension(target.path))
+    (!isAbsoluteLocalFilePath(target.path) || isFileName(target.path))
   )
     return null;
   return normalized;

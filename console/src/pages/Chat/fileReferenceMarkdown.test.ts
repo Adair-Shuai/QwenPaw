@@ -9,6 +9,31 @@ import {
 } from "./fileReferenceMarkdown";
 
 describe("file reference Markdown adaptation", () => {
+  it("keeps Chinese engineering filenames whole without linking URL tails or code blocks", () => {
+    const names = [
+      "大港-驴驹河-河库9.vol",
+      "河库9_THP-BHP对照.csv",
+      "河库9_THP-BHP.png",
+      "out/插件.zip",
+    ];
+    const literal =
+      "\n\nhttps://example.com/河库9.png\n\n```py\n河库9_THP-BHP.png\n```";
+    const result = prepareFileReferenceMarkdown(names.join(" / ") + literal);
+    expect(result).toBe(
+      names
+        .map(
+          (name) =>
+            "[" +
+            name +
+            "](" +
+            FILE_REFERENCE_HREF_PREFIX +
+            encodeURIComponent(name) +
+            ")",
+        )
+        .join(" / ") + literal,
+    );
+  });
+
   it("preserves every byte and reference in a large mixed file list", () => {
     const rows = Array.from({ length: 1500 }, (_, i) => ({
       source: `查看 src/file${i}.ts:12，保留文字 ${i}。\n`,

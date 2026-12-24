@@ -57,6 +57,92 @@ def fixture_files_client(
     return TestClient(app)
 
 
+def test_reply_file_references_only_return_bound_existing_targets(
+    files_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Verify real names, duplicates, root scoping and missing files."""
+    project = files_client.app.state.project_dir
+    workspace = files_client.app.state.workspace_dir
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    (project / "输出").mkdir()
+    name = "输出/大港-河库 9.vol"
+    (project / name).touch()
+    (extra / "report.zip").touch()
+    (workspace / "report.zip").touch()
+    outside = tmp_path / "private.txt"
+    outside.touch()
+    try:
+        (project / "escape.txt").symlink_to(outside)
+    except OSError:
+        # Windows can deny unprivileged symlink creation.
+        pass
+
+    async def get_dirs(_request, _workspace):
+        return SimpleNamespace(
+            primary_path=project,
+            dirs=[SimpleNamespace(path=p) for p in (project, extra)],
+        )
+
+    monkeypatch.setattr(
+        workspace_router,
+        "get_project_dirs_for_request",
+        get_dirs,
+    )
+    archive = (extra / "report.zip").as_posix()
+    local = (workspace / "report.zip").as_posix()
+    paths = [
+        name,
+        name,
+        "missing.txt",
+        "../private.txt",
+        outside.as_posix(),
+        "escape.txt",
+        "report.zip",
+        "//remote/share",
+        "https://site",
+        archive,
+        local,
+        "输出",
+    ]
+    url = "/api/workspace/file-references"
+    response = files_client.post(url, json={"paths": paths})
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "requested": name,
+            "root": "project",
+            "path": name,
+            "directory": False,
+        },
+        {
+            "requested": archive,
+            "root": f"project:{extra}",
+            "path": "report.zip",
+            "directory": False,
+        },
+        {
+            "requested": local,
+            "root": "workspace",
+            "path": "report.zip",
+            "directory": False,
+        },
+        {
+            "requested": "输出",
+            "root": "project",
+            "path": "输出",
+            "directory": True,
+        },
+    ]
+    assert (
+        files_client.post(url, json={"paths": [name] * 65}).status_code == 422
+    )
+    (project / name).unlink()
+    assert files_client.post(url, json={"paths": [name]}).json() == []
+
+
 def test_tree_metadata_and_chunk_contract(
     files_client: TestClient,
 ) -> None:

@@ -34,6 +34,8 @@ def test_file_references_are_in_the_actual_default_prompt(tmp_path):
     assert "src/app.py#L12-L18" in prompt
     assert "<docs/research notes.md#L8>" in prompt
     assert "Only cite paths and line numbers verified" in prompt
+    assert "Keep the exact directory and filename" in prompt
+    assert "Never invent a file path or download URL" in prompt
 
 
 def test_workspace_prompt_files_respects_disabled_files(tmp_path):

@@ -470,6 +470,9 @@ class FileReferenceContributor(SyncPromptContributor):
             "for example [notes](<docs/research notes.md#L8>). "
             "Only cite paths and line numbers verified from available file "
             "content or tool results. Omit line numbers when unknown. "
+            "Keep the exact directory and filename returned by the tool. "
+            "For a download link, verify the file was created or delivered "
+            "successfully first. Never invent a file path or download URL. "
             "File links open the file viewer in the user's current session."
         )
 

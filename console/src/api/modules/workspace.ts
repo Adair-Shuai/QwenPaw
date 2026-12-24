@@ -80,7 +80,24 @@ interface WorkspaceFileChunk {
   etag: string;
 }
 
+export interface VerifiedFileReference {
+  requested: string;
+  path: string;
+  root: WorkspaceRoot;
+  directory: boolean;
+}
+
 export const workspaceApi = {
+  resolveFileReferences: (
+    paths: string[],
+    scope: Parameters<typeof buildWorkspaceScopeHeaders>[0],
+  ) =>
+    request<VerifiedFileReference[]>("/workspace/file-references", {
+      method: "POST",
+      headers: buildWorkspaceScopeHeaders(scope),
+      body: JSON.stringify({ paths }),
+    }),
+
   listDirectory: (
     path = "",
     cursor?: string,

@@ -85,6 +85,8 @@ describe("parseInternalFileLink", () => {
 
   it.each([
     "javascript:alert(1)",
+    "javascript%3Aalert(1)",
+    "https%3A%2F%2Fexample.org/file.csv",
     "https://example.com/a.ts:12",
     "#section",
     "src/app.ts#L0",

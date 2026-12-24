@@ -107,7 +107,7 @@ export function parseInternalFileLink(
     ) ||
     path.startsWith("//") ||
     (absolute && !allowAbsolutePaths) ||
-    (!absolute && /^[a-z]:/i.test(path)) ||
+    (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:\//i.test(path)) ||
     (!directoryRoot && hasUnsafeSegment(checkedSegments))
   ) {
     return null;

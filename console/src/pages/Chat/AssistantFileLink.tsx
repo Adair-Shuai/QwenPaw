@@ -1,13 +1,25 @@
 import { createContext, useContext, useId } from "react";
 import type { ComponentProps } from "@ant-design/x-markdown";
 import MarkdownLink from "@agentscope-ai/chat/lib/Markdown/core/components/Link";
-import { Code2, FileText, FolderOpen } from "lucide-react";
+import {
+  Code2,
+  FileText,
+  FileImage,
+  FileSpreadsheet,
+  FolderOpen,
+  Globe,
+  Download,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { parseInternalFileLink } from "../../features/files-workspace/internalFileLinks";
 import {
   openFilePreview,
   type FilePreviewScope,
 } from "../../features/files-workspace/openFilePreview";
+import { useReplyFile } from "../../features/files-workspace/useReplyFile";
+import { useTurnFilesScope } from "../../features/files-workspace/TurnFilesScope";
+import { useAppMessage } from "../../hooks/useAppMessage";
+import { DownloadCancelledError } from "../../utils/downloadFileFromUrl";
 import styles from "./AssistantFileLink.module.less";
 import {
   DIRECTORY_REFERENCE_HREF_PREFIX,
@@ -30,21 +42,10 @@ export function AssistantFileLink(props: ComponentProps) {
   const id = useId();
   let href = typeof props.href === "string" ? props.href : "";
   const sources = useContext(WebSourceContext);
-  const url = sources.size ? sourceUrl(href) : undefined;
+  const turnScope = useTurnFilesScope();
+  const { message } = useAppMessage();
+  const url = sourceUrl(href);
   const source = url && sources.get(url.href);
-  if (source) {
-    return (
-      <ExternalMarkdownLink
-        href={source.url}
-        title={source.title}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {props.children}
-        <sup>[{source.number}]</sup>
-      </ExternalMarkdownLink>
-    );
-  }
   const prefix = [
     FILE_REFERENCE_HREF_PREFIX,
     DIRECTORY_REFERENCE_HREF_PREFIX,
@@ -67,7 +68,7 @@ export function AssistantFileLink(props: ComponentProps) {
     true,
     Boolean(directory),
   );
-  const target =
+  const candidate =
     inferred &&
     !directory &&
     parsed &&
@@ -75,8 +76,28 @@ export function AssistantFileLink(props: ComponentProps) {
     isDefaultWorkspaceMarkdown(parsed.path)
       ? { ...parsed, source: "profile" as const }
       : parsed;
+  const target = useReplyFile(
+    candidate,
+    Boolean(directory),
+    inferred && !href.startsWith("./"),
+  );
+  if (url) {
+    return (
+      <ExternalMarkdownLink
+        href={source?.url ?? href}
+        title={source?.title ?? href}
+        className={styles.reference}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <Globe size={14} aria-hidden="true" />
+        {props.children}
+        {source && <sup>[{source.number}]</sup>}
+      </ExternalMarkdownLink>
+    );
+  }
   if (
-    !target ||
+    /^(?:#|mailto:|tel:)/i.test(href) ||
     props["data-footnote-ref"] !== undefined ||
     props["data-footnote-backref"] !== undefined
   ) {
@@ -85,6 +106,7 @@ export function AssistantFileLink(props: ComponentProps) {
     void streamStatus;
     return <MarkdownLink {...linkProps} />;
   }
+  if (!target) return <>{props.children || href}</>;
   const filename = target.path.split("/").pop() || target.path;
   const label =
     !directory && (props.children === href || props.children === target.path)
@@ -111,14 +133,32 @@ export function AssistantFileLink(props: ComponentProps) {
           target.column ? ` C${target.column}` : ""
         }`
       : "";
-  const FileIcon =
-    /\.(?:[cm]?[jt]sx?|py|rs|go|c|cpp|h|java|css|less|sh)$/i.test(filename)
-      ? Code2
-      : FileText;
+  const download =
+    turnScope &&
+    (!inferred || label !== href) &&
+    !directory &&
+    typeof label === "string" &&
+    /^(?:下载|download\b)/i.test(label.trim());
+  const FileIcon = download
+    ? Download
+    : mimeFromExtension(filename)?.startsWith("image/")
+    ? FileImage
+    : /\.(?:csv|tsv|xlsx?|ods)$/i.test(filename)
+    ? FileSpreadsheet
+    : /\.(?:[cm]?[jt]sx?|py|rs|go|c|cpp|h|java|css|less|sh)$/i.test(filename)
+    ? Code2
+    : FileText;
   const Icon = directory ? FolderOpen : FileIcon;
   const link = (
     <a
-      href={href}
+      role="link"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      }}
       className={styles.reference}
       title={
         directory
@@ -138,6 +178,21 @@ export function AssistantFileLink(props: ComponentProps) {
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (download && turnScope) {
+          const owner = target.artifact?.sessionId;
+          void import("../../features/files-workspace/deliveryFileContent")
+            .then(({ downloadDeliveryContent }) =>
+              downloadDeliveryContent(
+                target,
+                owner ? { ...turnScope, sessionId: owner } : turnScope,
+              ),
+            )
+            .catch((error: unknown) => {
+              if (!(error instanceof DownloadCancelledError))
+                message.error(t("turnFiles.downloadFailed"));
+            });
+          return;
+        }
         if (directory) {
           window.dispatchEvent(
             new CustomEvent("qwenpaw:reveal-file", {
@@ -170,6 +225,7 @@ export function AssistantFileLink(props: ComponentProps) {
   if (
     !inferred &&
     !directory &&
+    !download &&
     !target.line &&
     typeof label === "string" &&
     mimeFromExtension(target.path)?.startsWith("image/")
