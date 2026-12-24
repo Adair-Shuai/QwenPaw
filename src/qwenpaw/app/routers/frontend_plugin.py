@@ -332,12 +332,14 @@ def _starting_navigation(request, records):
 async def list_frontend_plugins(
     request: Request,
     pawapp_id: str | None = None,
+    startup: bool = False,
 ):
     """Return every plugin that has a frontend entry point.
 
     Only fields required by the frontend loader are included.  Sensitive
     management data (install paths, etc.) is not exposed here.
     A targeted PawApp lookup may return 503 while discovery is pending.
+    Console startup requests include activation progress alongside the list.
     """
     state = request.app.state
     if (
@@ -351,6 +353,16 @@ async def list_frontend_plugins(
             detail={"code": "PAWAPP_DISCOVERING"},
             headers={"Cache-Control": "no-store"},
         )
+    # Read progress before filesystem checks yield to activation or rollback.
+    pending = getattr(state, "frontend_plugins_pending", False)
+    plugins = await _loaded_frontends(request)
+    if startup and not pawapp_id:
+        return {"plugins": plugins, "pending": pending}
+    return plugins
+
+
+async def _loaded_frontends(request: Request):
+    state = request.app.state
     loader = getattr(request.app.state, "plugin_loader", None)
     # Standalone hosts may have no loader. During incremental startup only
     # the verified bundled navigation entries can precede live discovery.

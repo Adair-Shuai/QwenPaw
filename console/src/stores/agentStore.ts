@@ -45,6 +45,14 @@ if (typeof window !== "undefined") {
   });
 }
 
+// Only server responses certify startup status. Keep the latest snapshot
+// separate from the persisted list, which can also change through local edits.
+let lastAgentRefresh = { version: 0, agents: [] as AgentSummary[] };
+
+export function getLastAgentRefresh() {
+  return lastAgentRefresh;
+}
+
 interface AgentStore {
   selectedAgent: string;
   agents: AgentSummary[];
@@ -161,6 +169,10 @@ export const useAgentStore = create<AgentStore>()(
         const request = agentsApi.listAgents().then((response) => {
           if (!isCurrent()) return;
           lastRead = { at: Date.now(), url, token };
+          lastAgentRefresh = {
+            version: lastAgentRefresh.version + 1,
+            agents: response.agents,
+          };
           const fetchedAgents = response.agents;
           const currentSelected = get().selectedAgent;
           // If the currently selected agent no longer exists in the backend,

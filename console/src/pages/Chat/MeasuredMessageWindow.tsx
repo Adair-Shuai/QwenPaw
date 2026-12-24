@@ -38,6 +38,7 @@ interface Props {
   children: (index: number) => ReactNode;
   gap?: number;
   estimate?: number;
+  fragmented?: boolean;
   initialEnd?: boolean;
   maxItems?: number;
 }
@@ -53,13 +54,17 @@ export class MeasuredMessageWindow extends Component<
 > {
   static contextType = MessageWindowStateContext;
   declare context: ContextType<typeof MessageWindowStateContext>;
-  state: { first?: string; count?: number } = {};
+  state: { first?: string; count?: number } = {
+    // A response can gain earlier blocks before the reader first scrolls.
+    first: this.props.fragmented ? this.props.ids[0] : undefined,
+  };
   private root: HTMLElement | null = null;
   private scroll: HTMLElement | null = null;
   private observer?: ResizeObserver;
   private viewportObserver?: ResizeObserver;
   private heights = new Map<string, number>();
   private offsets: number[] = [];
+  private fragmentEstimate?: number;
   private start = 0;
   private end = 0;
   private frame = 0;
@@ -75,7 +80,7 @@ export class MeasuredMessageWindow extends Component<
     ids.forEach((id, i) =>
       offsets.push(
         offsets[i] +
-          (this.heights.get(id) ?? estimate) +
+          (this.heights.get(id) ?? this.fragmentEstimate ?? estimate) +
           (i + 1 < ids.length ? gap : 0),
       ),
     );
@@ -91,6 +96,13 @@ export class MeasuredMessageWindow extends Component<
 
   private anchor(): Anchor | null {
     if (!this.scroll) return null;
+    // Reverse lists already keep the newest edge at zero. Restoring a row
+    // here pulls the reader away on each line break until bottom follow runs.
+    if (
+      this.scroll.className.includes("bubble-list-order-desc") &&
+      this.scroll.scrollTop >= -2
+    )
+      return null;
     const viewport = this.scroll.getBoundingClientRect();
     const top = viewport.top;
     const row = this.rows().find((node) => {
@@ -132,10 +144,29 @@ export class MeasuredMessageWindow extends Component<
           Math.abs(previousHeight - height) > 0.5)
       ) {
         this.heights.set(row.dataset.windowRow!, height);
-        changed = true;
+        // A newly mounted overscan row that matches its estimate does not
+        // move a spacer. Avoid scheduling a second frame after navigation.
+        const estimate =
+          previousHeight ?? this.fragmentEstimate ?? this.props.estimate ?? 240;
+        if (
+          (this.props.fragmented && this.fragmentEstimate === undefined) ||
+          height !== estimate
+        )
+          changed = true;
       }
     }
     if (!changed) return false;
+    // A first estimate changes every unmounted fragment's spacer, so
+    // restore the pre-commit anchor exactly once when we learn it.
+    if (this.props.fragmented && this.fragmentEstimate === undefined) {
+      const heights = Array.from(this.heights.values());
+      this.fragmentEstimate = Math.min(
+        this.props.estimate ?? 240,
+        heights.reduce((sum, height) => sum + height, 0) / heights.length,
+      );
+      this.forceUpdate(this.onScroll);
+      return true;
+    }
     // Mounted rows already occupy their real height. Neither spacer includes
     // them, so re-render only when the visible range actually changes.
     this.updateOffsets();

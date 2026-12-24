@@ -164,13 +164,13 @@ async def test_background_prefetch_notification_and_shutdown(monkeypatch):
             if owner._capability_cache is not None:
                 break
             await asyncio.sleep(0.005)
-        assert owner._capability_cache[0].name == "version_1"
+        assert owner._capability_cache[1][0].name == "version_1"
         owner._client.callback()
         for _ in range(200):
-            if owner._capability_cache[0].name == "version_2":
+            if owner._capability_cache[1][0].name == "version_2":
                 break
             await asyncio.sleep(0.005)
-        assert owner._capability_cache[0].name == "version_2"
+        assert owner._capability_cache[1][0].name == "version_2"
         maintenance = owner._maintenance
     finally:
         await owner.close()
@@ -220,7 +220,7 @@ async def test_stateful_catalog_pagination_is_complete_and_bounded(repeats):
     if repeats:
         with pytest.raises(RuntimeError, match="pagination"):
             await client.list_tools()
-        assert client._cached_tools is None
+        assert not hasattr(client, "_cached_tools")
     else:
         assert [item["name"] for item in await client.list_tools()] == [
             "first",

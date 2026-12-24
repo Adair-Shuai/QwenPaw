@@ -24,6 +24,9 @@ import {
   subscribe as registrySubscribe,
 } from "./registry/store";
 
+const STARTUP_RETRY_MS = 3_000;
+const STARTUP_TIMEOUT_MS = 5 * 60_000;
+
 /** Derive the legacy PluginRouteDeclaration[] shape from routeRegistry. */
 function derivePluginRoutes(): PluginRouteDeclaration[] {
   // Include both legacy (registerRoutes shim) routes and any new route.add
@@ -91,10 +94,13 @@ export function PluginProvider({
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  usePluginUpdateSync(!loading);
+  const [startupComplete, setStartupComplete] = useState(false);
+  usePluginUpdateSync(startupComplete);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let retryTimer: ReturnType<typeof setTimeout>;
     // Re-sync state whenever any plugin registers new capabilities — both
     // the legacy pluginSystem (toolRenderers) and the new registry
     // (routes via shim + direct route.add) notify on change.
@@ -127,7 +133,7 @@ export function PluginProvider({
     });
     const releaseNavigation = () => {
       clearTimeout(deadline);
-      if (!cancelled) setNavigationReady(true);
+      if (!signal.aborted) setNavigationReady(true);
       finishNavigation();
     };
     const deadline = setTimeout(
@@ -142,111 +148,60 @@ export function PluginProvider({
       return navigationReleased;
     };
 
-    let loadPromise: Promise<void> | null = null;
-    let reloadedAtRegistryReady = false;
-    let reloadedAtReady = false;
-    const load = (initial = false) => {
-      if (!loadPromise) {
-        const hostSdkReady = preparePluginHost();
-        // The manifest may arrive later than an SDK import failure. Handle
-        // that rejection now and propagate it to each queued plugin.
-        void hostSdkReady.catch(() => undefined);
-        loadPromise = loadAllPlugins(
+    const timeoutAt = Date.now() + STARTUP_TIMEOUT_MS;
+    let legacyPolls = 0;
+    const load = async (initial = false) => {
+      const hostSdkReady = preparePluginHost();
+      // The manifest may arrive later than an SDK import failure. Handle
+      // that rejection now and propagate it to each queued plugin.
+      void hostSdkReady.catch(() => undefined);
+      let retryScheduled = false;
+      try {
+        const { failed, pending } = await loadAllPlugins(
           hostSdkReady,
           initial ? waitForNavigation : undefined,
-        ).then(async ({ failed }) => {
-          if (initial) releaseNavigation();
-          if (cancelled) return;
-          setError(failed.length > 0 ? failed.join("; ") : null);
-          await reportPluginUiVerification();
-          setLoading(false);
-        });
-      }
-      return loadPromise;
-    };
+          signal,
+        );
+        if (signal.aborted) return;
+        setError(failed.length > 0 ? failed.join("; ") : null);
+        void reportPluginUiVerification();
 
-    // Load all installed plugins and PawApps (non-fatal: one bad module
-    // won’t block others). PawApps are 'app'-type plugins: the loader
-    // executes their ui bundle, which self-registers the /apps/{id} route
-    // so the App Center can render them inline.
+        let delay = STARTUP_RETRY_MS;
+        if (pending === undefined) {
+          // Older desktop backends still expose a bare list. Their bundled
+          // status is the only way to tell a partial startup from completion.
+          const status = await fetchBundledPluginStatus().catch(() => null);
+          if (status?.state === "ready") return;
+          delay = ++legacyPolls <= 10 ? 300 : 1500;
+        } else if (!pending) return;
+        if (!signal.aborted && Date.now() + delay <= timeoutAt) {
+          retryScheduled = true;
+          retryTimer = setTimeout(() => void load(), delay);
+        }
+      } catch (loadError) {
+        if (!signal.aborted) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : "Plugin initialization failed",
+          );
+        }
+      } finally {
+        if (initial) releaseNavigation();
+        if (!signal.aborted) {
+          setLoading(false);
+          // Startup already polls pending entries. Avoid racing it with the
+          // background update loop, but let the latter recover after timeout.
+          if (!retryScheduled) setStartupComplete(true);
+        }
+      }
+    };
     void load(true);
 
-    // The backend deliberately lets the core UI become interactive before
-    // bundled-plugin repair finishes. If the first plugin list was observed
-    // during that repair window, refresh once after the atomic sync completes
-    // so newly installed plugins appear without a full app restart.
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let syncAttempts = 0;
-    let pollCount = 0;
-    let observedFrontendCount = -1;
-
-    // Plugins are published by the backend shortly after the shell renders.
-    // Poll quickly at first so newly registered plugins surface within a few
-    // hundred ms instead of waiting up to a fixed 1.5s tick, then relax the
-    // cadence once the initial burst is over to keep idle cost low.
-    const nextPollDelay = () => (pollCount <= 10 ? 300 : 1500);
-
-    const refreshPluginManifest = async () => {
-      await load();
-      if (cancelled) return;
-      loadPromise = null;
-      await load();
-    };
-
-    const pollBundleSync = async () => {
-      pollCount += 1;
-      try {
-        const status = await fetchBundledPluginStatus();
-        if (cancelled) return;
-        if (status.state === "error") {
-          // A transient dependency/install error should not permanently leave
-          // the frontend with an empty plugin list. Retry a few times so a
-          // later atomic repair can become visible without a full restart.
-          syncAttempts += 1;
-          if (syncAttempts < 8)
-            timer = setTimeout(
-              pollBundleSync,
-              Math.min(5000, 1000 * syncAttempts),
-            );
-          return;
-        }
-        syncAttempts = 0;
-        let refreshedThisPoll = false;
-        const frontendCount =
-          status.active_frontend_count ?? status.loaded_count ?? 0;
-        if (frontendCount !== observedFrontendCount) {
-          observedFrontendCount = frontendCount;
-          await refreshPluginManifest();
-          refreshedThisPoll = true;
-        }
-        if (status.state === "registry_ready") {
-          if (!reloadedAtRegistryReady) {
-            reloadedAtRegistryReady = true;
-            if (!refreshedThisPoll) await refreshPluginManifest();
-          }
-          // Static plugin menus/routes are now available, but agent-dependent
-          // plugin services may still be starting. Keep polling for `ready`.
-        } else if (status.state === "ready") {
-          if (!reloadedAtReady) {
-            reloadedAtReady = true;
-            // Perform one final authoritative manifest refresh. This also
-            // keeps compatibility with backends that publish `ready` directly
-            // without the intermediate registry_ready state.
-            if (!refreshedThisPoll) await refreshPluginManifest();
-          }
-          return;
-        }
-      } catch {
-        // Backend may still be accepting requests; retry below.
-      }
-      if (!cancelled) timer = setTimeout(pollBundleSync, nextPollDelay());
-    };
-    void pollBundleSync();
-
     return () => {
-      cancelled = true;
+      controller.abort();
+      clearTimeout(retryTimer);
       releaseNavigation();
-      if (timer) clearTimeout(timer);
       unsubA();
       unsubB();
     };

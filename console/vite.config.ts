@@ -2,6 +2,9 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { pluginEntryPrelude } from "./src/plugins/pluginEntryPrelude";
 import { startupMonitorPlugin } from "./scripts/startup-monitor-plugin";
 import {
   chatScrollPolicyOptimizer,
@@ -12,6 +15,31 @@ import {
   chatSubmitGuardPlugin,
 } from "./scripts/chat-submit-guard-plugin";
 import { normalizeConsoleBasename } from "./src/utils/consoleBasename";
+
+// Some builds contain only the console. Missing bundles and updates still
+// use the normal runtime parser. Never embed a plugin script in the console.
+function navigationScopes() {
+  const scopes: Record<
+    string,
+    { length: number; sha256: string; prelude: string }
+  > = {};
+  for (const id of ["ugsci", "flowforge"]) {
+    const filename = path.join(
+      __dirname,
+      "../plugins/bundle",
+      id,
+      "ui/dist/index.js",
+    );
+    if (!existsSync(filename)) continue;
+    const source = readFileSync(filename, "utf8");
+    scopes[id] = {
+      length: source.length,
+      sha256: createHash("sha256").update(source).digest("hex"),
+      prelude: pluginEntryPrelude(source),
+    };
+  }
+  return scopes;
+}
 
 // Vitest-only plugin: transforms .css imports inside node_modules to empty
 // stubs. This prevents errors from packages like @agentscope-ai/icons that
@@ -50,6 +78,7 @@ export default defineConfig(({ command, mode }) => {
         ? "/"
         : "./",
     define: {
+      QWENPAW_NAVIGATION_SCOPES: JSON.stringify(navigationScopes()),
       VITE_API_BASE_URL: JSON.stringify(desktop ? "" : apiBaseUrl),
       TOKEN: JSON.stringify(env.TOKEN || ""),
       MOBILE: false,

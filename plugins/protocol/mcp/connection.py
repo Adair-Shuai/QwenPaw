@@ -13,7 +13,7 @@ from qwenpaw.plugins.drivers import DriverCapabilitySpec
 
 from .bindings import implicit_auth_headers, resolve_binding
 from .credentials import CredentialResolver
-from .diagnostics import MCPLogger
+from .diagnostics import MCPLogger, error_summary
 from .mcp_stateful_client import (
     HttpStatefulClient,
     StdIOStatefulClient,
@@ -21,11 +21,34 @@ from .mcp_stateful_client import (
     _restore_cancel,
     _wait_task_uncancelled,
 )
-from .mcp_streamable_http import HttpAutoClient
+from .mcp_streamable_http import HttpAutoClient, _JsonRpcError
 from .results import call_result, plain
 
-_CAPABILITY_CACHE_TTL_SECONDS = 30.0
 _REFRESH_LIMITS = WeakKeyDictionary()
+# Pre-warm busy connections while keeping idle prefetch at the fork's cadence.
+_BACKGROUND_REFRESH_SECONDS = 30.0
+_CAPABILITY_CACHE_TTL_SECONDS = 10.0
+_REFRESH_AHEAD_SECONDS = 2.0
+_MAX_STALE_AGE_SECONDS = 60.0
+_DISCOVERY_RETRY_SECONDS = 3.0
+_TRANSIENT_HTTP_STATUSES = (408, 500, 502, 503, 504)
+
+
+def _transient_discovery_error(exc):
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in _TRANSIENT_HTTP_STATUSES
+    if isinstance(exc, _JsonRpcError):
+        return exc.http_status in _TRANSIENT_HTTP_STATUSES
+    return isinstance(
+        exc,
+        (
+            TimeoutError,
+            ConnectionError,
+            httpx.TimeoutException,
+            httpx.NetworkError,
+            httpx.RemoteProtocolError,
+        ),
+    )
 
 
 def _build_capabilities(tools, source_id):
@@ -65,7 +88,7 @@ class _CredentialAuth(httpx.Auth):
         self._termination = None
 
     def prepare_termination(self, url, session_id):
-        """Lease only this transport's existing session for its final DELETE."""
+        """Lease this transport's own session for its final DELETE."""
         if session_id:
             self._termination = (
                 httpx.URL(url),
@@ -227,21 +250,32 @@ class MCPConnection:
                 **connect_kwargs,
             )
         # The host installs this connection's close owner before entering open.
-        subscribe = getattr(self._client, "set_tools_changed_callback", None)
-        if subscribe:
-            subscribe(self._tools_changed)
+        self._subscribe_to_changes(self._client)
         await self._client.connect(**connect_kwargs)
         self._maintenance = asyncio.create_task(self._maintain_catalog())
+
+    def _subscribe_to_changes(self, client):
+        subscribe = getattr(client, "set_tools_changed_callback", None)
+        if callable(subscribe):
+            subscribe(self._tools_changed)
 
     async def discover(self, request):
         request.check_cancelled()
         if self._discovery_token is None:
             return ()
-        if self._capability_cache is not None:
-            if time.monotonic() >= self._refresh_after:
+        cached = self._cached_capabilities()
+        if cached is not None:
+            if time.monotonic() >= self._refresh_after and not getattr(
+                self._client,
+                "is_reconnecting",
+                False,
+            ):
                 self._start_refresh()
-            return self._capability_cache
-        return await asyncio.shield(self._start_refresh())
+            return cached
+        # A cancelled chat must not abort a second chat's discovery.
+        specs = await asyncio.shield(self._start_refresh())
+        request.check_cancelled()
+        return specs
 
     def _tools_changed(self):
         self._discovery_token = object()
@@ -264,7 +298,7 @@ class MCPConnection:
             try:
                 await asyncio.wait_for(
                     self._catalog_changed.wait(),
-                    _CAPABILITY_CACHE_TTL_SECONDS,
+                    _BACKGROUND_REFRESH_SECONDS,
                 )
             except asyncio.TimeoutError:
                 pass
@@ -274,30 +308,79 @@ class MCPConnection:
             asyncio.get_running_loop(),
             asyncio.Semaphore(8),
         )
+        while self._discovery_token is not None:
+            client, token = self._client, self._discovery_token
+            async with limit:
+                if token is not self._discovery_token:
+                    continue
+                specs = await self._load_capabilities(client, token)
+            if token is self._discovery_token and client is self._client:
+                return specs
+        return ()
+
+    async def _load_capabilities(self, client, token):
+        started = time.monotonic()
         try:
-            while self._discovery_token is not None:
-                client, token = self._client, self._discovery_token
-                async with limit:
-                    tools = await client.list_tools()
-                worker = asyncio.create_task(
-                    asyncio.to_thread(
-                        _build_capabilities, tools, self.source.source_id
-                    ),
+            tools = await client.list_tools()
+        except Exception as exc:
+            if token is not self._discovery_token:
+                raise
+            if not _transient_discovery_error(exc):
+                # A failed early refresh may retain a still-fresh directory
+                # on a transport outage, never after an authorization error.
+                if (
+                    type(exc) is not RuntimeError
+                    or self._cached_capabilities() is None
+                ):
+                    self._capability_cache = None
+                raise
+            cached = self._cached_capabilities(on_error=True)
+            if cached is not None:
+                self._logger.warning(
+                    "Using cached MCP tools after discovery failed: %s",
+                    error_summary(exc),
                 )
-                cancelled = await _wait_task_uncancelled(worker)
-                _restore_cancel(asyncio.current_task(), cancelled)
-                if cancelled:
-                    _discard_task_result(worker)
-                    raise asyncio.CancelledError
-                specs = worker.result()
-                if self._discovery_token is token and self._client is client:
-                    self._capability_cache = specs
-                    return specs
-            return ()
-        finally:
+                return cached
+            # Only retry a fast failure. Never replay tools/call.
+            remaining = _DISCOVERY_RETRY_SECONDS - (time.monotonic() - started)
+            if remaining <= 0:
+                raise
+            async with asyncio.timeout(remaining):
+                tools = await client.list_tools()
+        worker = asyncio.create_task(
+            asyncio.to_thread(
+                _build_capabilities,
+                tools,
+                self.source.source_id,
+            ),
+        )
+        cancelled = await _wait_task_uncancelled(worker)
+        _restore_cancel(asyncio.current_task(), cancelled)
+        if cancelled:
+            _discard_task_result(worker)
+            raise asyncio.CancelledError
+        specs = worker.result()
+        if token is self._discovery_token and client is self._client:
+            now = time.monotonic()
+            self._capability_cache = (now, specs)
             self._refresh_after = (
-                time.monotonic() + _CAPABILITY_CACHE_TTL_SECONDS
+                now + _CAPABILITY_CACHE_TTL_SECONDS - _REFRESH_AHEAD_SECONDS
             )
+        return specs
+
+    def _cached_capabilities(self, *, on_error=False):
+        if self._capability_cache is None:
+            return None
+        timestamp, specs = self._capability_cache
+        age = time.monotonic() - timestamp
+        if age <= _CAPABILITY_CACHE_TTL_SECONDS:
+            return specs
+        # Avoid queuing behind a reconnect without extending the cache age.
+        if age <= _MAX_STALE_AGE_SECONDS and (
+            on_error or getattr(self._client, "is_reconnecting", False)
+        ):
+            return specs
+        return None
 
     async def invoke(self, name, arguments, request):
         request.check_cancelled()
@@ -308,7 +391,9 @@ class MCPConnection:
     async def close(self):
         self._discovery_token = None
         tasks = [
-            task for task in (self._maintenance, self._catalog_refresh) if task
+            task
+            for task in (self._maintenance, self._catalog_refresh)
+            if task and task is not asyncio.current_task()
         ]
         for task in tasks:
             task.cancel()

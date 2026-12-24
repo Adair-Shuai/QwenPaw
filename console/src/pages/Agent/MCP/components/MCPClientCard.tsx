@@ -8,7 +8,7 @@ import { Button, Tag, Tooltip } from "@agentscope-ai/design";
 import type { MCPAccessPolicy, MCPClientInfo } from "../../../../api/types";
 import { useTranslation } from "react-i18next";
 import React, { useId, useState } from "react";
-import { Trash2, Wrench as ToolOutlined } from "lucide-react";
+import { RefreshCw, Trash2, Wrench as ToolOutlined } from "lucide-react";
 import { ShieldCheck, ShieldAlert, ShieldX, KeyRound } from "lucide-react";
 import { MCPAccessModal } from "./MCPAccessModal";
 import { MCPOAuthSection } from "./MCPOAuthSection";
@@ -35,6 +35,8 @@ interface MCPClientCardProps {
   onUpdate: (key: string, updates: MCPClientUpdate) => Promise<boolean>;
   onUpdatePolicy: (key: string, policy: MCPAccessPolicy) => Promise<boolean>;
   onRefresh?: () => Promise<void>;
+  onRefreshConnection?: (client: MCPClientInfo) => Promise<void>;
+  onReconnect?: (key: string) => Promise<MCPClientInfo["connection_status"]>;
   readOnly?: boolean;
 }
 
@@ -45,6 +47,8 @@ export const MCPClientCard = React.memo(function MCPClientCard({
   onUpdate,
   onUpdatePolicy,
   onRefresh,
+  onRefreshConnection,
+  onReconnect,
   readOnly = false,
 }: MCPClientCardProps) {
   const { t } = useTranslation();
@@ -87,7 +91,10 @@ export const MCPClientCard = React.memo(function MCPClientCard({
   };
 
   const handleCardClick = () => {
-    const jsonStr = JSON.stringify(client, null, 2);
+    const config = { ...client };
+    delete config.connection_status;
+    delete config.connection_error;
+    const jsonStr = JSON.stringify(config, null, 2);
     setEditedJson(jsonStr);
     setJsonModalOpen(true);
   };
@@ -124,18 +131,45 @@ export const MCPClientCard = React.memo(function MCPClientCard({
                 <Tag>{t("mcp.headerAuth")}</Tag>
               </Tooltip>
             )}
+            {client.connection_status && !readOnly && (
+              <span role="status">
+                {t(`mcp.connection.${client.connection_status}`)}
+                {client.connection_error && (
+                  <> · {t(`mcp.connection.${client.connection_error}`)}</>
+                )}
+              </span>
+            )}
             {readOnly && <span>{t("mcp.readOnly")}</span>}
           </>
         }
         actions={
           <>
+            {!readOnly &&
+              onReconnect &&
+              client.enabled &&
+              (client.connection_status === "failed" ||
+                client.connection_status === "inactive") && (
+                <Tooltip title={t("mcp.connection.retry")}>
+                  <Button
+                    type="text"
+                    aria-label={t("mcp.connection.retry")}
+                    icon={<RefreshCw size={16} />}
+                    onClick={() => void onReconnect(client.key)}
+                  />
+                </Tooltip>
+              )}
             <Tooltip title={t("mcp.tools")}>
               <Button
                 disabled={readOnly}
                 type="text"
                 aria-label={t("mcp.tools")}
                 icon={<ToolOutlined size={16} />}
-                onClick={() => setAccessModalOpen(true)}
+                onClick={() => {
+                  setAccessModalOpen(true);
+                  if (client.connection_status !== "inactive") {
+                    void onRefreshConnection?.(client);
+                  }
+                }}
               />
             </Tooltip>
             {isRemote && !usesHeaderAuth && (
@@ -223,6 +257,8 @@ export const MCPClientCard = React.memo(function MCPClientCard({
 
           <MCPAccessModal
             client={client}
+            onRefreshConnection={onRefreshConnection}
+            onReconnect={onReconnect}
             open={accessModalOpen}
             onClose={() => setAccessModalOpen(false)}
             onSave={(policy) => onUpdatePolicy(client.key, policy)}

@@ -97,7 +97,8 @@ for name in ("@types/react", "@types/prop-types", "csstype"):
     )
     shutil.copytree(source, root / "node_modules" / name)
 shutil.copytree(
-    args.dependencies / "typescript", root / "node_modules/typescript"
+    args.dependencies / "typescript",
+    root / "node_modules/typescript",
 )
 (root / "author.ts").write_text(
     """
@@ -148,7 +149,8 @@ const localizedRoute: PluginRouteDeclaration = {
   label: locale => locale.startsWith("zh") ? "插件" : "Plugin",
   title: locale => locale.startsWith("zh") ? "插件页面" : "Plugin page",
 };
-host.registerRoutes?.("author", [legacyRoute, localizedRoute]);
+const legacyHandle = host.registerRoutes?.("author", [legacyRoute, localizedRoute]);
+legacyHandle?.dispose();
 async function check() {
   const feature = await capabilities("author-app");
   const task: TaskSnapshot = await tasks("author-app").start({message:"hello"});

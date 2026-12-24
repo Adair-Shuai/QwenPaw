@@ -6,6 +6,7 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react";
+import { webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import "./hostSdk/install";
@@ -115,6 +116,7 @@ describe("background plugin UI synchronization", () => {
   it("mounts the shell with both bundled navigation routes before a slow unrelated app", async () => {
     vi.useRealTimers();
     await loadHostUiDependencies();
+    vi.stubGlobal("crypto", webcrypto);
     const originalUrl = window.location.href;
     window.history.replaceState({}, "", "/?desktop=1");
     installHostExternals();
@@ -129,13 +131,19 @@ describe("background plugin UI synchronization", () => {
     const scripts: Blob[] = [];
     vi.stubGlobal(
       "__runStartupBundle",
-      (index: number) =>
+      (index: number, entryUrl: string) =>
         new Promise<void>((done, reject) => {
           const reader = new FileReader();
           reader.onerror = () => reject(reader.error);
           reader.onload = () => {
             try {
-              new Function(String(reader.result))();
+              // jsdom reads the production blob as text. Supply its module
+              // identity to the generated scope prelude, just as import()
+              // does in a WebView, without modifying the bundle itself.
+              new Function(
+                "entryUrl",
+                String(reader.result).replace("import.meta.url", "entryUrl"),
+              )(entryUrl);
               done();
             } catch (error) {
               reject(error);
@@ -162,6 +170,10 @@ describe("background plugin UI synchronization", () => {
                 : "ui/dist/index.js?bundled=1",
           })),
         );
+      if (url.includes("/ugsci/genui/config"))
+        return Response.json({ enabled: true });
+      if (url.endsWith("/agents/backends"))
+        return Response.json({ backends: [] });
       if (url.endsWith("/bundled/status"))
         return Response.json({ state: "ready", loaded_count: 3 });
       const id = url.split("/frontend_plugin/")[1]?.split("/")[0];
@@ -175,7 +187,7 @@ describe("background plugin UI synchronization", () => {
     });
     URL.createObjectURL = vi.fn((blob: Blob) => {
       const index = scripts.push(blob) - 1;
-      return `data:text/javascript,await globalThis.__runStartupBundle(${index})`;
+      return `data:text/javascript,await globalThis.__runStartupBundle(${index}, import.meta.url)`;
     });
     try {
       render(

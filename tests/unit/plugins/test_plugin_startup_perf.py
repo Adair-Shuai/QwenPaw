@@ -198,6 +198,24 @@ async def test_registered_plugins_are_not_rechecked_on_second_boot_phase(
 
 
 @pytest.mark.asyncio
+async def test_channel_startup_ignores_unrelated_install_lock(
+    tmp_path,
+    fresh_registry,
+):
+    """A general plugin's installer must not delay early channel discovery."""
+    _plugin(tmp_path, "unrelated")
+    loader = PluginLoader([tmp_path])
+    loader.registry = fresh_registry
+    assert [item[0].id for item in loader.discover_plugins()] == ["unrelated"]
+    async with loader.plugin_lifecycle("unrelated"):
+        # Enter on another task so the lifecycle lock is not reentrant.
+        startup = asyncio.create_task(
+            loader.load_all_plugins(types=["channel"]),
+        )
+        assert await asyncio.wait_for(startup, timeout=5) == {}
+
+
+@pytest.mark.asyncio
 @pytest.mark.usefixtures("bounded_dependency_environment")
 async def test_startup_ranks_only_current_unloaded_plugin_candidates(
     tmp_path,

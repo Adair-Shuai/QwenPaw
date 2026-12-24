@@ -32,6 +32,7 @@ import { turnFilesApi } from "../../api/modules/turnFiles";
 import { toolCallsApi } from "../../api/modules/toolCalls";
 import { getApiUrl } from "../../api/config";
 import { contentToRequestParts, type CopyableResponse } from "./utils";
+import * as lazyAccordion from "./LazyAccordion";
 import * as assistantMarkdown from "./AssistantMarkdown";
 import { ChatScalar, ChatList } from "../../plugins/registry/slotKeys";
 import {
@@ -1216,6 +1217,74 @@ describe("merged host bubbles behavior", () => {
     },
   );
 
+  it("retains the same step group and expansion key when history prepends reasoning", () => {
+    setAssistantMessageDisplayPreference("result-collapsed");
+    setShowThinkingPreference(true);
+    const output = [
+      {
+        id: "reason",
+        type: AgentScopeRuntimeMessageType.REASONING,
+        role: "assistant",
+        status: "completed",
+        content: [{ type: "text", text: "earlier" }],
+      },
+      {
+        id: "tool",
+        type: AgentScopeRuntimeMessageType.FUNCTION_CALL,
+        role: "assistant",
+        status: "completed",
+        content: [
+          {
+            type: "data",
+            data: {
+              name: "execute_shell_command",
+              call_id: "T",
+              arguments: "{}",
+            },
+          },
+        ],
+      },
+    ];
+    const card = (start: number) =>
+      provider(
+        <EagerHistoryContent>
+          <HostResponseCard
+            id="history-turn:B"
+            data={
+              {
+                id: "B",
+                metadata: { turn_id: "B", qwenpaw_history: true },
+                status: "completed",
+                output: output.slice(start),
+              } as never
+            }
+          />
+        </EagerHistoryContent>,
+      );
+    const accordion = vi.spyOn(lazyAccordion, "default");
+    try {
+      const view = render(card(1));
+      const group = screen.getByRole("button", {
+        name: "chat.messageDisplay.stepsCompleted",
+      });
+      const key = accordion.mock.lastCall?.[0].stateKey;
+      expect(key).toBeTruthy();
+      fireEvent.click(group);
+      view.rerender(card(0));
+      expect(screen.getByText("earlier")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", {
+          name: "chat.messageDisplay.stepsCompleted",
+        }),
+      ).toBe(group);
+      expect(accordion.mock.lastCall?.[0].stateKey).toEqual(
+        expect.arrayContaining(key as string[]),
+      );
+    } finally {
+      accordion.mockRestore();
+    }
+  });
+
   it.each(["expanded", "result-collapsed", "process-collapsed"] as const)(
     "keeps a truncation warning visible with %s messages",
     (preference) => {
@@ -2131,6 +2200,7 @@ it("keeps streaming content and all attachment previews through steer receipt st
   expect(previousLinks.map((a) => a.getAttribute("href"))).toEqual(
     expectedUrls,
   );
+  let steerNode: HTMLElement | undefined;
   for (const [revision, status] of [
     "submitting",
     "unknown",
@@ -2154,6 +2224,33 @@ it("keeps streaming content and all attachment previews through steer receipt st
       ]),
     );
     const row = view.getByLabelText("chat.steer.user");
+    if (steerNode) expect(row).toBe(steerNode);
+    steerNode = row;
+    for (const delta of ["first delta", "second delta"]) {
+      view.rerender(
+        chat(
+          <HostResponseCard
+            id="t-stable"
+            data={
+              {
+                ...data,
+                output: [
+                  {
+                    ...data.output[0],
+                    content: [{ type: "text", text: delta }],
+                  },
+                ],
+              } as never
+            }
+          />,
+        ),
+      );
+      expect(view.getByLabelText("chat.steer.user")).toBe(row);
+      expect(view.getByText(delta)).toBe(original);
+    }
+    view.rerender(
+      chat(<HostResponseCard id="t-stable" data={data as never} />),
+    );
     expect(
       Array.from(row.querySelectorAll("a"), (a) => a.getAttribute("href")),
     ).toEqual(expectedUrls);

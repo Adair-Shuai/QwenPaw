@@ -23,12 +23,12 @@ import {
 import { compareVersions } from "@/layouts/constants";
 import { marketPluginMatches } from "@/utils/marketPluginIdentity";
 import {
+  ensureEnabledPlugin,
   reloadFrontendPlugin,
   reloadPawApp,
-  unloadFrontendPlugin,
+  unloadPluginRuntime,
 } from "@/plugins/usePluginLoader";
 import { refreshHarnessCatalog } from "@/plugins/harnesses";
-import { removePluginRuntime } from "@/plugins/pluginRuntimeCleanup";
 import { removePluginAppState } from "@/os/osCleanup";
 import { isUGSciCatalogPlugin } from "@/distribution";
 import { runPluginInstall, runPluginUpgrade } from "../dependencyUpgrade";
@@ -64,6 +64,14 @@ async function reloadInstalledPluginRuntime(plugin: PluginInfo): Promise<void> {
     return;
   }
   await reloadFrontendPlugin(plugin.id);
+}
+
+async function ensureInstalledPluginRuntime(plugin: PluginInfo): Promise<void> {
+  if (!plugin.frontend_entry) return;
+  await ensureEnabledPlugin(
+    plugin.id,
+    plugin.plugin_type === "app" ? { expectedType: "app" } : {},
+  );
 }
 
 export function usePluginManager() {
@@ -231,7 +239,7 @@ export function usePluginManager() {
           setQueuedIds(new Set(queuedVersions.current.keys()));
           message.success(t("pluginManager.ugsciUpgradeQueued"));
         } else if (result.method === "replaced") {
-          if (result.loaded === false) await unloadFrontendPlugin(plugin.id);
+          if (result.loaded === false) unloadPluginRuntime(plugin.id);
           else await reloadInstalledPluginRuntime(plugin);
           message.success(
             t(
@@ -289,7 +297,7 @@ export function usePluginManager() {
             setQueuedIds(new Set(queuedVersions.current.keys()));
           } else if (result.method === "replaced") {
             needsRestart ||= Boolean(result.restart_required);
-            if (result.loaded === false) await unloadFrontendPlugin(plugin.id);
+            if (result.loaded === false) unloadPluginRuntime(plugin.id);
             else await reloadInstalledPluginRuntime(plugin);
           }
           completedIds.add(plugin.id);
@@ -383,7 +391,9 @@ export function usePluginManager() {
               throw new Error(result.errors?.join("\n") || t(failureKey));
           }
         }
-        if (action === "disable") removePluginRuntime(plugin.id);
+        if (action === "disable") unloadPluginRuntime(plugin.id);
+        else if (action === "enable")
+          await ensureInstalledPluginRuntime(plugin);
         else await reloadInstalledPluginRuntime(plugin);
         message.success(
           t(
@@ -430,7 +440,7 @@ export function usePluginManager() {
             if (plugin.plugin_type === "app") {
               await removePluginAppState(plugin.id);
             } else {
-              await unloadFrontendPlugin(plugin.id);
+              unloadPluginRuntime(plugin.id);
             }
             message.success(t("pluginManager.uninstallSuccess"));
             await refresh();

@@ -363,7 +363,10 @@ export async function setPluginEnabled(
       `Activation failed (${response.status})`,
     );
   const result = await response.json();
-  notifyPluginChange();
+  notifyPluginChange({
+    pluginId,
+    reason: enabled ? "enabled" : "disabled",
+  });
   return result;
 }
 
@@ -732,7 +735,11 @@ export async function installPlugin(
   }
 
   const result = await response.json();
-  notifyPluginChange();
+  notifyPluginChange({
+    pluginId: result.id,
+    reason: "installed",
+    localReloadHandled: true,
+  });
   return result;
 }
 
@@ -768,7 +775,11 @@ export async function uploadPlugin(file: File): Promise<InstallPluginResult> {
   }
 
   const result = await response.json();
-  notifyPluginChange();
+  notifyPluginChange({
+    pluginId: result.id,
+    reason: "installed",
+    localReloadHandled: true,
+  });
   return result;
 }
 
@@ -786,7 +797,10 @@ export async function repairPluginDependencies(
     );
   }
   const result = await response.json();
-  notifyPluginChange();
+  notifyPluginChange({
+    pluginId: result.id,
+    reason: "changed",
+  });
   return result;
 }
 
@@ -815,7 +829,10 @@ export async function uninstallPlugin(pluginId: string): Promise<void> {
       ),
     );
   }
-  notifyPluginChange();
+  notifyPluginChange({
+    pluginId,
+    reason: "uninstalled",
+  });
 }
 
 /**

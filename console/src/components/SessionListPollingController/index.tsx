@@ -35,6 +35,7 @@ export function SessionListPollingController() {
           // SessionApi preserves this reference when metadata is unchanged.
           if (
             list !== lastSessions ||
+            useSessionListStore.getState().loadFailed ||
             JSON.stringify(useSessionListStore.getState().sessions) !==
               JSON.stringify(list)
           ) {
@@ -43,6 +44,9 @@ export function SessionListPollingController() {
           }
         }
       } catch (error) {
+        if (!cancelled && sessionApi.isActiveOwner(owner)) {
+          useSessionListStore.setState({ loadFailed: true });
+        }
         if (showLoading)
           console.error(
             "SessionListPollingController: failed to fetch sessions",

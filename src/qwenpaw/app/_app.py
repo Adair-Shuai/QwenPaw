@@ -17,7 +17,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -36,14 +35,12 @@ from ..constant import (
     DOCS_ENABLED,
     LOG_LEVEL_ENV,
     PROJECT_NAME,
-    SECRET_DIR,
     WORKING_DIR,
 )
 from ..envs import load_envs_into_environ
 from ..providers.provider_manager import ProviderManager
 from ..process_ownership import backend_instance
 from ..remote_access.run_state import RelayRuns
-from ..remote_access.runtime import PlatformRuntimeConnection
 from ..shutdown import WORKSPACE_SHUTDOWN_SECONDS
 from ..utils.daily_telemetry import start_daily_telemetry
 from ..utils.io_utils import run_sync_io
@@ -60,7 +57,6 @@ from .auth import (
     TrustedProxySchemeMiddleware,
     auto_register_from_env,
     check_proxy_config_sanity,
-    platform_runtime_headers,
 )
 from .exception_handlers import register_exception_handlers
 from .response_compression import ResponseCompressionMiddleware
@@ -85,6 +81,8 @@ from .startup_state import startup_state
 from .startup_receipt import publish_startup_outcome
 from .routers.remote_access import (
     callback_router as platform_callback_router,
+    create_local_platform_connection,
+    hosted_platform_origin,
     runtime_router as platform_runtime_router,
 )
 from .routers.console_frontend import create_console_frontend_router
@@ -546,6 +544,7 @@ async def _application_lifespan(
     app.state.automatic_plugin_updates = None
     app.state.plugin_registry = None
     app.state.pawapp_scan_pending = True
+    app.state.frontend_plugins_pending = True
     app.state.channel_management = None
     app.state.channel_qrcode_sessions = None
 
@@ -609,11 +608,20 @@ async def _application_lifespan(
 
     startup_display = AgentStartupDisplay(read_last_api()).start()
 
+    async def _watch_startup_loop():
+        while True:
+            started = time.monotonic()
+            await asyncio.sleep(1)
+            lag = time.monotonic() - started - 1
+            if lag >= 1:
+                logger.warning("Startup event loop lag: %.3fs", lag)
+
     # Keep phase ordering visible to the desktop startup regression gate.
     # pylint: disable-next=too-many-statements,too-many-branches
     async def _background_startup():
         # Startup keeps activation rollback inside its owning phase.
         # pylint: disable=too-many-nested-blocks
+        watcher = asyncio.create_task(_watch_startup_loop())
         try:
             # ---- Plugin System (phase 1: startup-critical plugins) ----
             # Channels, memory backends and Hubs register before readiness.
@@ -808,6 +816,7 @@ async def _application_lifespan(
             )
             from .mcp_plugin_upgrade import prepare_startup_plugins
 
+            registration_start = time.monotonic()
             await prepare_startup_plugins(
                 plugin_loader,
                 workspace_registry,
@@ -815,6 +824,12 @@ async def _application_lifespan(
                 startup=mcp_startup,
             )
             startup_plugins_ready.set_result(None)
+            registration_time = time.monotonic() - registration_start
+            logger.info(
+                "Workspace plugins ready in %.3fs (startup elapsed %.3fs)",
+                registration_time,
+                time.time() - startup_start_time,
+            )
             logger.info(
                 "Startup updates and workspace plugin preparation took %.3fs",
                 time.monotonic() - phase_start,
@@ -846,6 +861,10 @@ async def _application_lifespan(
                 "and providers activated",
             )
             app.state.market_ready.set()
+            logger.info(
+                "Providers ready after %.3fs",
+                time.time() - startup_start_time,
+            )
 
             plugin_configs = load_config(get_config_path()).plugins
             # Publish frontend registrations and validate newly activated
@@ -1021,6 +1040,7 @@ async def _application_lifespan(
             # A new installation or update follows the full health and
             # rollback path before releasing its desktop startup manifest.
             app.state.navigation_plugins_ready.set()
+            app.state.frontend_plugins_pending = False
 
             def _mark_core_agents_ready(_results: dict[str, bool]) -> None:
                 """Publish readiness after the core agent phase."""
@@ -1164,6 +1184,7 @@ async def _application_lifespan(
             )
         finally:
             app.state.navigation_plugins_ready.set()
+            watcher.cancel()
             if not startup_plugins_ready.done():
                 startup_plugins_ready.set_exception(
                     RuntimeError(
@@ -1173,12 +1194,16 @@ async def _application_lifespan(
                 # Observe failure even when no request is waiting for it.
                 startup_plugins_ready.exception()
             app.state.pawapp_scan_pending = False
+            app.state.frontend_plugins_pending = False
             if not app.state.market_ready.is_set():
                 app.state.market_startup_failed = True
                 app.state.market_ready.set()
+            with suppress(asyncio.CancelledError):
+                await watcher
 
     from .community_connection import CommunityConnectionService
 
+    app.state.hosted_platform_origin = hosted_platform_origin()
     community_service = CommunityConnectionService()
     app.state.community_connection_service = community_service
     community_task = asyncio.create_task(community_service.poll_loop())
@@ -1197,14 +1222,12 @@ async def _application_lifespan(
     api_address = read_last_api()
     app.state.relay_runs = RelayRuns()
     app.state.platform_connection = None
-    if api_address is not None:
+    if api_address is not None and not app.state.hosted_platform_origin:
         host, port = api_address
-        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
-        base_url = str(httpx.URL(scheme="http", host=host, port=port))
-        app.state.platform_connection = PlatformRuntimeConnection(
-            SECRET_DIR,
-            lambda: (base_url, platform_runtime_headers()),
-            runs=app.state.relay_runs,
+        app.state.platform_connection = create_local_platform_connection(
+            host,
+            port,
+            app.state.relay_runs,
         )
         await app.state.platform_connection.start()
 

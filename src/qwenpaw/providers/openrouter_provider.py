@@ -488,8 +488,7 @@ class OpenRouterProvider(Provider):
                     **build_httpx_proxy_kwargs(self.base_url),
                 ),
             }
-        disable_kwargs = self.get_agent_thinking_kwargs(model_id, "off")
-        disable_kwargs.pop("disable_thinking", None)
+        disable_kwargs = self.get_disable_thinking_kwargs(model_id)
         return OpenAIChatModelCompat(
             credential=credential,
             provider_id=self.id,

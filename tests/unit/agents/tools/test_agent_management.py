@@ -14,6 +14,7 @@ from agentscope.tool import FunctionTool
 from agentscope.tool import Toolkit
 
 from qwenpaw.agents.tools import agent_management
+from qwenpaw.config.utils import LastApiEndpoint
 
 
 class _FakeResponse:
@@ -178,8 +179,8 @@ def test_extract_agent_ids_normalizes_values():
 def test_resolve_agent_api_base_url_uses_last_api(monkeypatch):
     monkeypatch.setattr(
         agent_management,
-        "read_last_api",
-        lambda: ("192.168.1.8", 18088),
+        "read_last_api_record",
+        lambda: LastApiEndpoint("192.168.1.8", 18088),
     )
 
     result = agent_management.resolve_agent_api_base_url()
@@ -187,12 +188,93 @@ def test_resolve_agent_api_base_url_uses_last_api(monkeypatch):
     assert result == "http://192.168.1.8:18088"
 
 
+def test_standalone_agent_api_base_url_uses_configured_base_path(monkeypatch):
+    monkeypatch.setattr("qwenpaw.app.base_path._server_base_path", None)
+    monkeypatch.setenv("QWENPAW_BASE_PATH", "/app")
+    monkeypatch.setattr(agent_management, "read_runtime_api", lambda: None)
+    monkeypatch.setattr(
+        agent_management,
+        "read_last_api_record",
+        lambda: LastApiEndpoint("127.0.0.1", 18088),
+    )
+
+    assert agent_management.resolve_agent_api_base_url() == (
+        "http://127.0.0.1:18088/app"
+    )
+
+
 def test_resolve_agent_api_base_url_falls_back_to_default(monkeypatch):
-    monkeypatch.setattr(agent_management, "read_last_api", lambda: None)
+    monkeypatch.setattr(agent_management, "read_last_api_record", lambda: None)
 
     result = agent_management.resolve_agent_api_base_url()
 
     assert result == agent_management.DEFAULT_AGENT_API_BASE_URL
+
+
+@pytest.mark.parametrize(
+    ("host", "port", "expected"),
+    [
+        ("127.0.0.1", 18765, "http://127.0.0.1:18765"),
+        ("localhost", 18765, "http://localhost:18765"),
+        ("::1", 18765, "http://[::1]:18765"),
+        ("[::1]", 18765, "http://[::1]:18765"),
+        ("2001:db8::5", 18765, "http://[2001:db8::5]:18765"),
+    ],
+)
+def test_resolve_agent_api_base_url_brackets_ipv6_host(
+    monkeypatch,
+    host,
+    port,
+    expected,
+):
+    monkeypatch.setattr(agent_management, "read_runtime_api", lambda: None)
+    monkeypatch.setattr(
+        agent_management,
+        "read_last_api_record",
+        lambda: LastApiEndpoint(host, port, ""),
+    )
+
+    result = agent_management.resolve_agent_api_base_url()
+
+    assert result == expected
+
+
+@pytest.mark.parametrize("base_path", ["", "/app", "/app/api"])
+def test_create_agent_api_client_accepts_recorded_ipv6_host(
+    monkeypatch,
+    base_path,
+):
+    monkeypatch.setattr("qwenpaw.app.base_path._server_base_path", None)
+    monkeypatch.setattr(agent_management, "read_runtime_api", lambda: None)
+    monkeypatch.setattr(
+        agent_management,
+        "read_last_api_record",
+        lambda: LastApiEndpoint("::1", 18765, base_path),
+    )
+
+    with agent_management.create_agent_api_client(None) as client:
+        assert str(client.base_url) == f"http://[::1]:18765{base_path}/api/"
+
+
+def test_agent_api_inherits_serving_mount_and_brackets_ipv6(monkeypatch):
+    from qwenpaw.config import utils as config_utils
+
+    monkeypatch.setattr("qwenpaw.app.base_path._server_base_path", None)
+    monkeypatch.setattr(config_utils, "_runtime_last_api", None)
+    monkeypatch.setattr(agent_management, "read_runtime_api", lambda: None)
+    monkeypatch.setenv("QWENPAW_INTERNAL_HOST_API_HOST", "::1")
+    monkeypatch.setenv("QWENPAW_INTERNAL_HOST_API_PORT", "18765")
+    monkeypatch.setenv("QWENPAW_INTERNAL_HOST_API_BASE_PATH", "/live/")
+    monkeypatch.setenv("QWENPAW_BASE_PATH", "/next")
+    assert config_utils.read_last_api() == ("::1", 18765)
+    assert agent_management.resolve_agent_api_base_url() == (
+        "http://[::1]:18765/live"
+    )
+    config_utils.cache_last_api("::1", 18088, "")
+    assert config_utils.read_last_api() == ("::1", 18088)
+    assert agent_management.resolve_agent_api_base_url() == (
+        "http://[::1]:18088"
+    )
 
 
 def test_collect_final_agent_chat_response_keeps_last_sse_payload(monkeypatch):
@@ -2677,7 +2759,8 @@ def test_task_ownership_fields_are_empty_without_a_turn(monkeypatch):
         task_id=None,
     )
 
-    assert agent_management._task_ownership_fields() == {}
+    fields = agent_management._task_ownership_fields()
+    assert isinstance(fields, dict) and not fields
 
 
 async def test_submit_to_agent_sends_ownership_and_parent(monkeypatch):
@@ -2685,6 +2768,7 @@ async def test_submit_to_agent_sends_ownership_and_parent(monkeypatch):
     captured: dict = {}
 
     def fake_submit(_base, payload, _agent, _timeout, task_timeout=None):
+        del task_timeout
         captured["payload"] = payload
         return {"task_id": "task-child", "timeout": 3600}
 

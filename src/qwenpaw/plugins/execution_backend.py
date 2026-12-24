@@ -178,7 +178,11 @@ class ExecutionBackend(Protocol):
     ) -> None:
         """Check execution-specific update constraints."""
 
-    def capture_restore_state(self, record: PluginRecord) -> object | None:
+    def capture_restore_state(
+        self,
+        record: PluginRecord,
+        ignored_files=(),
+    ) -> object | None:
         """Capture backend execution state for transaction recovery."""
 
     def restore_state(self, state: object | None) -> None:
@@ -266,10 +270,10 @@ class BackendBinding:
                 in_place=in_place,
             )
 
-    def capture_restore_state(self, record):
+    def capture_restore_state(self, record, ignored_files=()):
         return (
-            self.backend.capture_restore_state(record),
-            self.registration.capture_restore_state(record)
+            self.backend.capture_restore_state(record, ignored_files),
+            self.registration.capture_restore_state(record, ignored_files)
             if self.registration is not None
             else None,
         )
@@ -283,7 +287,7 @@ class BackendBinding:
             self.registration.restore_state(registration)
 
     async def load_definition(self, config, saved_definition=None):
-        """Keep public registration alongside an executable runtime definition."""
+        """Keep the runtime definition and its public registration together."""
         from .settings import is_plugin_enabled
 
         saved = saved_definition
@@ -358,7 +362,7 @@ class PluginDefinition:
 
 
 class BackendResolver:
-    """Resolve runtime definitions and their public registration without imports."""
+    """Resolve runtimes and their registrations without importing them."""
 
     def __init__(self, python_backend: ExecutionBackend):
         self._python_backend = python_backend
@@ -396,7 +400,7 @@ class BackendResolver:
         )
 
     def describe_candidates(self, source_path, manifest):
-        """Read the package declarations for each installed execution environment."""
+        """Read package declarations for each installed environment."""
         backend = self.select(manifest)
         if manifest.entry.descriptor:
             describe = getattr(backend, "describe_candidate", backend.describe)
@@ -447,7 +451,7 @@ class BackendResolver:
 
 @contextmanager
 def registration_scope(binding: BackendBinding):
-    """Retain every definition's import custody through registration rollback."""
+    """Keep import ownership intact during registration rollback."""
     with ExitStack() as scopes:
         scope = getattr(binding.backend, "registration_scope", None)
         if scope is not None:

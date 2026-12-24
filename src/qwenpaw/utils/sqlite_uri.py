@@ -32,6 +32,22 @@ def sqlite_uri(
         raise ValueError(
             f"sqlite_uri() needs an absolute path, got {text!r}.",
         )
+    if (
+        isinstance(path, PureWindowsPath)
+        and len(
+            str(path).encode("utf-16-le", errors="surrogatepass"),
+        )
+        >= 248 * 2
+    ):
+        # Leave room for SQLite's journal suffixes. On hosts without Win32
+        # long paths, SQLite also needs the extended path for its sidecars.
+        # URI-encode the backslashes and '?' so this is never an authority.
+        filename = str(path)
+        if filename.startswith("\\\\"):
+            filename = _UNC_VERBATIM_PREFIX + filename[2:]
+        else:
+            filename = _VERBATIM_PREFIX + filename
+        return f"file:{quote_from_bytes(fsencode(filename))}?mode={mode}"
     filename = path.as_posix()
     if isinstance(path, PureWindowsPath) and not filename.startswith("/"):
         filename = "/" + filename

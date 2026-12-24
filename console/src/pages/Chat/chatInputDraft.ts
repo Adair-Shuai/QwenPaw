@@ -35,6 +35,7 @@ import { useLoopStore } from "../../stores/loopStore";
 import { setTextareaValue } from "./utils";
 
 export const DRAFT_STORAGE_KEY_PREFIX = "qwenpaw_chat_input_draft";
+const PREFILL_CONSUMED_PREFIX = "qwenpaw_chat_prefill_consumed";
 
 /** Sidebar sets this before navigating to /chat from another page. */
 const PENDING_NEW_CHAT_FLAG = "qwenpaw_pending_new_chat";
@@ -251,6 +252,7 @@ export function useChatInputDraft(
   active: boolean,
   agentId?: string,
   sessionId?: string,
+  prefillText?: string,
   pendingKey?: string,
 ) {
   const blank = isBlankDraftSession(sessionId);
@@ -261,13 +263,16 @@ export function useChatInputDraft(
     storageKey: string;
     visit: number;
     handoffKey?: string;
+    edited?: boolean;
     lastSaved?: string | null;
   }>({ storageKey, visit: 0 });
+  const lastEffectStorageKey = useRef<string>();
   useLayoutEffect(() => {
     const previous = submitScope.current;
     if (previous.storageKey === storageKey) return;
     submitScope.current = {
       storageKey,
+      edited: previous.handoffKey === storageKey && previous.edited,
       lastSaved:
         previous.handoffKey === storageKey ? previous.lastSaved : undefined,
       // Allocating a session for the current draft is not a new visit.
@@ -375,8 +380,25 @@ export function useChatInputDraft(
 
     // Read before listening so a session switch cannot capture the previous
     // conversation's value. New SDK nodes re-read authoritative storage below.
-    const stored = localStorage.getItem(storageKey);
-    const storedDraft = parseDraft(stored);
+    const existingTextarea = getTextarea();
+    const sessionChanged = lastEffectStorageKey.current !== storageKey;
+    lastEffectStorageKey.current = storageKey;
+    const prefillKey = `${PREFILL_CONSUMED_PREFIX}_${storageKey}`;
+    let stored = localStorage.getItem(storageKey);
+    let storedDraft = parseDraft(stored);
+    const keepLocalEdit =
+      !sessionChanged &&
+      (submitScope.current.edited || !!existingTextarea?.value);
+    if (prefillText?.trim() && !localStorage.getItem(prefillKey)) {
+      // Never copy the previous session's textarea, overwrite a local edit,
+      // or replay a consumed prompt when the SDK remounts.
+      if (!storedDraft && !keepLocalEdit) {
+        onDraftChange(prefillText);
+        stored = localStorage.getItem(storageKey);
+        storedDraft = parseDraft(stored);
+      }
+      localStorage.setItem(prefillKey, "1");
+    }
     let restoring = false;
     let disposed = false;
     const restoredTextareas = new WeakSet<HTMLTextAreaElement>();
@@ -391,7 +413,8 @@ export function useChatInputDraft(
 
       if (!restoring) {
         const textarea = target as HTMLTextAreaElement;
-        // Even an intentional empty edit wins over an older stored snapshot.
+        // Even an intentional empty edit wins over a late metadata prefill.
+        submitScope.current.edited = true;
         restoredTextareas.add(textarea);
         editedTextareas.add(textarea);
         const draft = onDraftChange(
@@ -483,8 +506,8 @@ export function useChatInputDraft(
 
     // Session navigation reuses the existing sender; replace the previous
     // session's content before another keystroke can reach it.
-    const existingTextarea = getTextarea();
-    if (existingTextarea) applyStoredDraft(existingTextarea, true);
+    if (existingTextarea && !keepLocalEdit)
+      applyStoredDraft(existingTextarea, true);
 
     // SDK initialization and remounts have no fixed time limit. Discover each
     // new input once; DOM updates on an existing input never rewrite its draft.
@@ -515,7 +538,7 @@ export function useChatInputDraft(
       // Input events already saved the draft. Cleanup must not overwrite it
       // with a cleared/remounted composer (including another browser tab).
     };
-  }, [active, agentId, storageKey, onDraftChange]);
+  }, [active, agentId, storageKey, onDraftChange, prefillText]);
 
   return {
     getSubmitScope,

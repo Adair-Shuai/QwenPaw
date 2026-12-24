@@ -84,6 +84,23 @@ function asArray<T>(x: T | T[]): T[] {
   return Array.isArray(x) ? x : [x];
 }
 
+function registerAll<T>(items: T[], add: (item: T) => Disposable): Disposable {
+  const disposables: Disposable[] = [];
+  try {
+    for (const item of items) disposables.push(add(item));
+  } catch (error) {
+    for (const disposable of disposables.reverse()) {
+      try {
+        disposable.dispose();
+      } catch {
+        // Keep the original registration error.
+      }
+    }
+    throw error;
+  }
+  return combineDisposables(...disposables);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Factories
 // ─────────────────────────────────────────────────────────────────────────────
@@ -92,8 +109,7 @@ export function buildMenuNamespace(): QwenPawMenuNamespace {
   return {
     add: (pluginId, item) => {
       const items = asArray(item);
-      const ds = items.map((i) => menuRegistry.add(pluginId, i));
-      return combineDisposables(...ds);
+      return registerAll(items, (i) => menuRegistry.add(pluginId, i));
     },
     replace: (pluginId, targetId, item) =>
       menuRegistry.replace(pluginId, targetId, item),
@@ -106,8 +122,7 @@ export function buildRouteNamespace(): QwenPawRouteNamespace {
   return {
     add: (pluginId, route) => {
       const routes = asArray(route);
-      const ds = routes.map((r) => routeRegistry.add(pluginId, r));
-      return combineDisposables(...ds);
+      return registerAll(routes, (r) => routeRegistry.add(pluginId, r));
     },
     replace: (pluginId, targetId, component) =>
       routeRegistry.replace(pluginId, targetId, component),

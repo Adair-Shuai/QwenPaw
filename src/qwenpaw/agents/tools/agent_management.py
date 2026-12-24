@@ -14,8 +14,9 @@ from agentscope.message import TextBlock
 from agentscope.tool import ToolChunk
 from agentscope.message import ToolResultState
 
+from ...app.base_path import get_runtime_base_path
 from ...config.config import load_agent_config
-from ...config.utils import read_last_api
+from ...config.utils import read_last_api_record
 from ...exceptions import ProviderDisabledError
 from ...constant import (
     DEFAULT_SPAWN_FOREGROUND_TIMEOUT_SECONDS,
@@ -49,25 +50,34 @@ def resolve_agent_api_base_url(base_url: Optional[str] = None) -> str:
     Priority:
     1. Explicit ``base_url`` argument
     2. Hub-managed runtime endpoint
-    3. Last recorded API host/port from config
+    3. Last recorded API host, port and mount from config
     4. Built-in localhost fallback
     """
     if base_url:
         return base_url.rstrip("/")
 
-    last_api = read_runtime_api() or read_last_api()
-    if last_api:
-        host, port = last_api
-        return f"http://{host}:{port}"
-
-    return DEFAULT_AGENT_API_BASE_URL
+    runtime = read_runtime_api()
+    if runtime:
+        host, port = runtime
+        base_path = get_runtime_base_path()
+    else:
+        record = read_last_api_record()
+        if record is None:
+            return f"{DEFAULT_AGENT_API_BASE_URL}{get_runtime_base_path()}"
+        host, port = record.host, record.port
+        base_path = get_runtime_base_path(record.base_path)
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"http://{host}:{port}{base_path}"
 
 
 def _normalize_api_base_url(base_url: Optional[str]) -> str:
     base = resolve_agent_api_base_url(base_url).rstrip("/")
-    if not base.endswith("/api"):
-        base = f"{base}/api"
-    return base
+    # Explicit overrides may already name the API. A discovered address
+    # always names the deployment, even when its mount ends with /api.
+    if base_url and base.endswith("/api"):
+        return base
+    return f"{base}/api"
 
 
 def _tool_text_response(
@@ -1421,26 +1431,21 @@ async def wait_agent_tasks(
             "ERROR: unable to resolve the caller session",
         )
     try:
-        normalized_ids = _normalize_str_list(task_ids, "task_ids") or []
-    except ValueError as exc:
-        return _tool_text_response(f"ERROR: {exc}")
-    normalized_ids = [item for item in normalized_ids if item.strip()]
-    if not normalized_ids:
-        return _tool_text_response(
-            "ERROR: 'task_ids' must contain at least one task ID",
-        )
-    normalized_mode = normalize_id(mode) or "all"
-    if normalized_mode not in {"all", "any"}:
-        return _tool_text_response("ERROR: 'mode' must be 'all' or 'any'")
-    try:
+        ids = _normalize_str_list(task_ids, "task_ids") or []
+        normalized_ids = [item for item in ids if item.strip()]
+        if not normalized_ids:
+            raise ValueError("'task_ids' must contain at least one task ID")
+        normalized_mode = normalize_id(mode) or "all"
+        if normalized_mode not in {"all", "any"}:
+            raise ValueError("'mode' must be 'all' or 'any'")
         parsed_timeout = _parse_positive_timeout_seconds(
             timeout,
             field_name="timeout",
         )
+        if parsed_timeout > 60:
+            raise ValueError("'timeout' must be at most 60s")
     except ValueError as exc:
         return _tool_text_response(f"ERROR: {exc}")
-    if parsed_timeout > 60:
-        return _tool_text_response("ERROR: 'timeout' must be at most 60s")
 
     try:
         result = await asyncio.to_thread(

@@ -156,6 +156,7 @@ const suites = {
   ],
   webSearchSettings: ["src/pages/Agent/Tools/WebSearchConfigModal.test.tsx"],
   upstreamWeek20261109: [
+    "src/api/desktopStartup.test.ts",
     "src/api/modules/agent.test.ts",
     "src/api/modules/harness.test.ts",
     "src/api/modules/plugin.test.ts",
@@ -353,6 +354,8 @@ const suites = {
     "src/pages/Chat/components/AnswerQuoteComposer.test.tsx",
     "src/pages/Chat/requestEditSnapshot.test.ts",
     "src/pages/Chat/chatInputDraft.test.ts",
+    "src/pages/Chat/chatInputDraft.prefill.test.tsx",
+    "src/pages/Chat/userMessageNavigation.test.ts",
     "src/pages/Chat/useChatInputDraft.test.tsx",
     "src/pages/Chat/chatInputDraft.sdk.test.tsx",
     "src/pages/Chat/components/MessageEditResend.inline.test.tsx",
@@ -1703,6 +1706,14 @@ requireCases("src/pages/Chat/components/MessageQueuePanel.keyboard.test.tsx", [
   "preserves explicit blur saving and resets composition state before the next edit",
 ]);
 
+requireCases("src/pages/Chat/chatInputDraft.prefill.test.tsx", [
+  "keeps a local clear when prefill arrives after another window edited storage",
+  "does not replace text the user typed before a slow prefill arrives",
+]);
+requireCases("src/pages/Chat/userMessageNavigation.test.ts", [
+  "merges persisted and optimistic user identities exactly once",
+  "keeps receipts scoped to the response turn and owning history fragment",
+]);
 requireCases("src/pages/Chat/chatInputDraft.sdk.test.tsx", [
   "keeps another tab's draft when the visible sender only moves its cursor",
   "consumes only the accepted draft when the first send changes route and replaces the sender (retyped %s)",
@@ -1771,9 +1782,16 @@ requireCases("src/plugins/registry/pluginSdk.test.ts", [
 requireCases("src/plugins/themeTokens.test.ts", [
   "emits the extended semantic roles into their own scheme block",
 ]);
+requireCases("src/api/desktopStartup.test.ts", [
+  "recovers the desktop WebView after navigation when only the session marker remains",
+  "does not replay an old chat directory when another account selects the same agent",
+  "never replays a chat creation",
+]);
 requireCases("src/plugins/usePluginLoader.test.ts", [
   "cleans partial registrations after evaluation failure without executing fallback",
   "serializes startup and deduplicates concurrent forced reloads",
+  "keeps verified navigation across pending startup and reuses the exact active revision",
+  "reuses navigation scope only for identical source and rolls back an invalid replacement",
   "removes a disabled plugin after an in-flight startup and rejects stale manifests",
   "does not remove a newly loaded app when an older manifest arrives late",
   "preserves a new load requested after an intervening unload",

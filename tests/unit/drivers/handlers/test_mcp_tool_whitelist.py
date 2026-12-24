@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi import HTTPException
 
@@ -35,13 +37,21 @@ from tests.integration.driver_mcp_fakes import (
 mcp_runtime_host = _mcp_runtime_host
 
 
-async def _handler(tools_config, host, tmp_path, monkeypatch, *, names=None):
+async def _handler(
+    tools_config,
+    host,
+    tmp_path,
+    monkeypatch,
+    *,
+    names=None,
+    listing=None,
+):
     patch_mcp_runtime_clients(monkeypatch)
 
     async def tools(_self):
         return [Tool(name) for name in (names or ["read", "write"])]
 
-    monkeypatch.setattr(FakeStdIOClient, "list_tools", tools)
+    monkeypatch.setattr(FakeStdIOClient, "list_tools", listing or tools)
     manager = await sdk_mcp_manager(host, tmp_path)
     await manager.upsert_driver(
         DriverCard(
@@ -53,6 +63,108 @@ async def _handler(tools_config, host, tmp_path, monkeypatch, *, names=None):
         ),
     )
     return manager._handlers["fs"]  # test-only cache/metadata observation
+
+
+async def test_cached_discovery_respects_current_whitelist(
+    tmp_path,
+    monkeypatch,
+    mcp_runtime_host,
+):
+    handler = await _handler(None, mcp_runtime_host, tmp_path, monkeypatch)
+    await handler.list_capabilities()
+    connection = handler.connection
+    timestamp, specs = connection._capability_cache
+    connection._capability_cache = (timestamp - 11, specs)
+    client = connection._client
+    client.list_tools = AsyncMock(side_effect=httpx.ReadTimeout("private"))
+    card = await handler.manager.card_store.load("fs", protocol="mcp")
+    card.config["tools"] = ["read"]
+    await handler.manager.card_store.save(card)
+    await handler.manager.refresh_driver("fs")
+
+    tools, _ = await build_driver_agent_tools(handler.manager, {})
+    assert [tool.name for tool in tools] == ["fs__read"]
+    await tools[0]()
+    assert client.calls == [("read", {})]
+    assert connection._capability_cache == (timestamp - 11, specs)
+    client.list_tools = AsyncMock(return_value=[])
+    assert await handler.list_capabilities() == []
+
+
+async def test_discovery_cache_expires_and_auth_failure_invalidates(
+    tmp_path,
+    monkeypatch,
+    mcp_runtime_host,
+):
+    handler = await _handler(None, mcp_runtime_host, tmp_path, monkeypatch)
+    await handler.list_capabilities()
+    connection = handler.connection
+    timestamp, specs = connection._capability_cache
+    connection._capability_cache = (timestamp - 61, specs)
+    client = connection._client
+    client.list_tools = AsyncMock(side_effect=TimeoutError)
+    with pytest.raises(TimeoutError):
+        await handler.list_capabilities()
+    connection._capability_cache = (timestamp - 11, specs)
+    denied = httpx.HTTPStatusError(
+        "denied",
+        request=httpx.Request("GET", "https://example.org"),
+        response=httpx.Response(403),
+    )
+    client.list_tools = AsyncMock(side_effect=denied)
+    with pytest.raises(httpx.HTTPStatusError):
+        await handler.list_capabilities()
+    client.list_tools.assert_awaited_once()
+    client.list_tools = AsyncMock(side_effect=TimeoutError)
+    with pytest.raises(TimeoutError):
+        await handler.list_capabilities()
+
+
+async def test_first_discovery_retries_only_the_listing(
+    tmp_path,
+    monkeypatch,
+    mcp_runtime_host,
+):
+    # open() can begin prefetch before upsert_driver returns. Make the
+    # first real listing fail, regardless of which reader wins the race.
+    listing = AsyncMock(
+        side_effect=[httpx.ConnectError("offline"), [Tool("read")]],
+    )
+    handler = await _handler(
+        None,
+        mcp_runtime_host,
+        tmp_path,
+        monkeypatch,
+        listing=listing,
+    )
+    client = handler.connection._client
+    tools, _ = await build_driver_agent_tools(handler.manager, {})
+    assert [tool.name for tool in tools] == ["fs__read"]
+    assert client.list_tools.await_count == 2
+    assert client.calls == []
+
+
+async def test_close_during_discovery_does_not_reuse_cached_tools(
+    tmp_path,
+    monkeypatch,
+    mcp_runtime_host,
+):
+    handler = await _handler(None, mcp_runtime_host, tmp_path, monkeypatch)
+    await handler.list_capabilities()
+    connection = handler.connection
+    timestamp, specs = connection._capability_cache
+    connection._capability_cache = (timestamp - 11, specs)
+    client = connection._client
+
+    async def disconnect():
+        await connection.close()
+        raise TimeoutError
+
+    client.list_tools = AsyncMock(side_effect=disconnect)
+    with pytest.raises(TimeoutError):
+        await handler.list_capabilities()
+    client.list_tools.assert_awaited_once()
+    assert connection._capability_cache is None
 
 
 @pytest.mark.parametrize(

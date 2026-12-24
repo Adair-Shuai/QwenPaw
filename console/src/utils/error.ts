@@ -1,3 +1,9 @@
+export const MEMORY_REINDEX_CONFLICT_CODE = "memory_reindex_conflict";
+
+export function isMemoryReindexConflict(error: unknown): boolean {
+  return parseErrorDetail(error)?.code === MEMORY_REINDEX_CONFLICT_CODE;
+}
+
 export function parseErrorDetail(
   error: unknown,
 ): Record<string, unknown> | null {

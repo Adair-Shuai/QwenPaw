@@ -1565,7 +1565,7 @@ async def execute_shell_command(
     # (``~/.local/bin`` etc.) are added first so that daemon subprocesses can
     # locate user-installed CLIs — see ``_ensure_user_bins_on_path``.
     env = _ensure_user_bins_on_path(officecli_environment())
-    env["PATH"] = shell_execution_path(env.get("PATH"))
+    env["PATH"] = await run_sync_io(shell_execution_path, env.get("PATH"))
     from ...tauri.execution_runtime import task_site_overrides
 
     env.update(task_site_overrides(env))

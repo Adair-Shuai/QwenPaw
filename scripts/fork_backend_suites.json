@@ -331,6 +331,7 @@
       "tests/unit/agents/context/test_history_sqlite_paths.py",
       "tests/unit/agents/context/test_history_store.py",
       "tests/unit/app/chats/test_api.py",
+      "tests/unit/app/chats/test_transcript_catalog.py",
       "tests/unit/app/chats/test_api_project_dirs_and_crud.py",
       "tests/unit/app/chats/test_attachment_history.py",
       "tests/unit/app/chats/test_message_search.py",
@@ -962,6 +963,7 @@
       "test_registered_plugins_are_not_rechecked_on_second_boot_phase",
       "test_missing_boot_dependency_can_be_repaired_explicitly",
       "test_installs_serialised_through_shared_target_lock",
+      "test_channel_startup_ignores_unrelated_install_lock",
       "test_startup_ranks_only_current_unloaded_plugin_candidates",
       "test_startup_metadata_probe_keeps_event_loop_responsive"
     ],
@@ -1615,6 +1617,10 @@
       "test_disabled_provider_reaches_only_its_expert_tool_call",
       "test_empty_expert_output_does_not_imply_disabled_provider",
       "test_expert_receipt_omits_unconfirmed_provider"
+    ],
+    "tests/unit/app/chats/test_transcript_catalog.py": [
+      "test_cold_snapshot_preserves_missing_binding",
+      "test_restart_with_missing_legacy_database"
     ],
     "tests/unit/app/chats/test_api.py": [
       "test_cold_chat_directory_is_read_only_and_owner_scoped",

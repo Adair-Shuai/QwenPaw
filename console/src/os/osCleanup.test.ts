@@ -147,7 +147,7 @@ describe("osCleanup (transactional)", () => {
     };
     const create = URL.createObjectURL;
     const revoke = URL.revokeObjectURL;
-    runtime.__lateOffice = () => {
+    const registerOffice = () => {
       routeRegistry.add("late-office", {
         id: "late-office.page",
         path: "/apps/late-office",
@@ -156,6 +156,7 @@ describe("osCleanup (transactional)", () => {
       w().open("late-office.page");
       useOsDock.getState().pin("late-office.page");
     };
+    runtime.__lateOffice = vi.fn(registerOffice);
     URL.createObjectURL = () =>
       `data:text/javascript,${encodeURIComponent("globalThis.__lateOffice()")}`;
     URL.revokeObjectURL = vi.fn();
@@ -172,6 +173,9 @@ describe("osCleanup (transactional)", () => {
           ]),
         ),
       )
+      // A legacy app record without harnesses requires a backend lookup
+      // before the loader fetches the actual script.
+      .mockResolvedValueOnce(Response.json({ backends: [] }))
       .mockReturnValueOnce(
         new Promise((resolve) => {
           release = resolve;
@@ -179,10 +183,25 @@ describe("osCleanup (transactional)", () => {
       );
     try {
       const loading = loadPawApp("late-office");
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      expect(fetchMock.mock.calls[1][0]).toContain("/agents/backends");
+      expect(fetchMock.mock.calls[2][0]).toContain(
+        "/frontend_plugin/late-office/files/index.js",
+      );
+      // An existing desktop registration can appear while the bundle is
+      // downloading. Prove that cleanup removes real state, not an empty list.
+      registerOffice();
+      expect(w().windows["late-office.page"]).toBeDefined();
+      expect(useOsDock.getState().pinned).toContain("late-office.page");
       const removing = removePluginAppState("late-office");
       release(new Response("bundle"));
-      await Promise.all([loading, removing]);
+      // Confirmed uninstall invalidates pending imports immediately. A late
+      // response cannot re-register a route after desktop cleanup completes.
+      await Promise.all([
+        expect(loading).rejects.toThrow(/superseded.*late-office/),
+        removing,
+      ]);
+      expect(runtime.__lateOffice).not.toHaveBeenCalled();
       expect(
         routeRegistry
           .snapshot()
