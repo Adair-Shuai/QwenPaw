@@ -107,6 +107,7 @@ REQUIRED_CASES = {
         "test_compiled_assistant_protected_install_and_cleanup_receipt",
         "test_compiled_interactive_installer_handoff",
         "test_compiled_automatic_update_health",
+        "test_windows_update_style_and_scaled_controls",
         "test_protected_setup_commit_and_restore",
         "test_protected_update_launches_setup_directly",
         "test_compiled_assistant_wait_and_rollback_cleanup",

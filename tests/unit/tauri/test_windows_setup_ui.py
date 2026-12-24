@@ -298,10 +298,12 @@ def _compile(source: Path, output: Path, target: str) -> None:
         / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     )
     assert compiler.is_file(), "Windows UI validation requires csc.exe"
+    style = SOURCE.with_name("windows_installer_style.cs")
     result = subprocess.run(
         [
             str(compiler),
             "/nologo",
+            "/codepage:65001",
             f"/target:{target}",
             f"/out:{output}",
             f"/win32icon:{ROOT / 'scripts/pack/assets/icon.ico'}",
@@ -311,6 +313,7 @@ def _compile(source: Path, output: Path, target: str) -> None:
             "/reference:System.Windows.Forms.dll",
             "/reference:System.Web.Extensions.dll",
             str(source),
+            *([str(style)] if source == SOURCE else []),
         ],
         capture_output=True,
         text=True,

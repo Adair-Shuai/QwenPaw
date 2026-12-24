@@ -358,7 +358,7 @@ def test_compiled_interactive_installer_handoff(tmp_path, compiled_assistant):
         )
 
 
-def _run_windows_probe(shell, probe, source, workspace):
+def _run_windows_probe(shell, probe, source, workspace, timeout=90):
     subprocess.run(
         [
             shell,
@@ -373,7 +373,7 @@ def _run_windows_probe(shell, probe, source, workspace):
             str(workspace),
         ],
         check=True,
-        timeout=90,
+        timeout=timeout,
     )
 
 
@@ -385,6 +385,26 @@ def test_compiled_automatic_update_health(tmp_path, compiled_assistant):
         exe,
         tmp_path,
     )
+
+
+def test_windows_update_style_and_scaled_controls(
+    tmp_path,
+    compiled_assistant,
+):
+    shell, exe = compiled_assistant
+    _run_windows_probe(
+        shell,
+        "windows_update_style_probe.ps1",
+        exe,
+        tmp_path,
+        # One Windows process renders both languages at four scales and
+        # checks all three palettes, including on a busy build machine.
+        timeout=600,
+    )
+    images = list((tmp_path / "previews").glob("*.png"))
+    assert len(images) == 8
+    for image in images:
+        assert image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_protected_setup_commit_and_restore(tmp_path, compiled_assistant):

@@ -1677,8 +1677,12 @@ Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction Silent
 } | ConvertTo-Json | Set-Content -LiteralPath $versionManifest -Encoding UTF8
 
 $bootstrapSource = Join-Path $PSScriptRoot "windows_portable_bootstrap.cs"
+$styleSource = Join-Path $PSScriptRoot "windows_installer_style.cs"
 if (-not (Test-Path -LiteralPath $bootstrapSource -PathType Leaf)) {
   throw "Portable Setup bootstrap source not found: $bootstrapSource"
+}
+if (-not (Test-Path -LiteralPath $styleSource -PathType Leaf)) {
+  throw "Installer style source is missing: $styleSource"
 }
 Remove-Item -LiteralPath $setupExe -Force -ErrorAction SilentlyContinue
 $frameworkCompilers = @(
@@ -1695,11 +1699,11 @@ $setupManifest = Join-Path $PSScriptRoot "windows_portable_setup.manifest"
 if (-not (Test-Path -LiteralPath $setupManifest -PathType Leaf)) {
   throw "Portable Setup elevation manifest was not found: $setupManifest"
 }
-& $csc /nologo /target:winexe /optimize+ "/out:$setupExe" `
+& $csc /nologo /codepage:65001 /target:winexe /optimize+ "/out:$setupExe" `
   "/win32icon:$iconPath" `
   "/win32manifest:$setupManifest" "/resource:$installPs1,UGSci.Install.ps1" `
   /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
-  $bootstrapSource
+  $bootstrapSource $styleSource
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setupExe -PathType Leaf)) {
   throw "Portable Setup bootstrap compilation failed (exit $LASTEXITCODE)"
 }

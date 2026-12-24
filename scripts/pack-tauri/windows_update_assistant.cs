@@ -121,7 +121,11 @@ internal static class UGSciUpdateAssistant
         private readonly Label title;
         private readonly Label stageLabel;
         private readonly Label detailLabel;
-        private readonly ProgressBar progress;
+        private readonly InstallerStyle.Sidebar sidebar;
+        private readonly InstallerStyle.Progress progress;
+        private readonly Label percentLabel, versionLabel, footerNote;
+        private readonly Panel rule;
+        private InstallerStyle theme;
         private readonly Button logButton;
         private readonly Button closeButton;
         private Button locateInstaller;
@@ -153,45 +157,137 @@ internal static class UGSciUpdateAssistant
                 "yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ".log");
             journalPath = Path.Combine(stateRoot, "update-journal.json");
 
+            SuspendLayout();
             Text = Localized("UGSci 更新", "UGSci Update");
             Icon = TryLoadIcon();
+            Font = InstallerStyle.BodyFont();
+            AutoScaleDimensions = new SizeF(96, 96);
+            AutoScaleMode = AutoScaleMode.Dpi;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(610, 270);
-
+            ClientSize = new Size(740, 374);
+            sidebar = new InstallerStyle.Sidebar(Icon, Localized("准备更新", "Prepare"),
+                Localized("安装更新", "Install"), Localized("重新启动", "Restart"));
             title = new Label {
-                Text = Localized("正在更新 UGSci", "Updating UGSci"),
-                Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 16, FontStyle.Bold),
-                AutoSize = true, Location = new Point(32, 30)
+                Text = Localized("正在更新 UGSci", "Updating UGSci"), UseMnemonic = false,
+                Font = InstallerStyle.HeadingFont(), AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft
+            };
+            versionLabel = new Label {
+                Text = Localized("目标版本  ", "Target version  ") + options.TargetVersion,
+                Tag = "muted", AutoEllipsis = true, UseMnemonic = false
             };
             stageLabel = new Label {
-                Text = Localized("正在准备更新…", "Preparing update..."), AutoSize = true,
-                Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
-                Location = new Point(35, 88)
+                Text = Localized("正在准备更新…", "Preparing update..."), AutoEllipsis = true,
+                TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false
             };
             detailLabel = new Label {
                 Text = Localized("准备完成后将自动关闭旧版 UGSci。", "UGSci will close after this update window is ready."),
-                AutoSize = false, AutoEllipsis = true, Size = new Size(535, 42), Location = new Point(35, 118)
+                AutoEllipsis = true, UseMnemonic = false, Tag = "muted"
             };
-            progress = new ProgressBar {
-                Location = new Point(35, 166), Size = new Size(535, 22),
-                Minimum = 0, Maximum = 100, Style = ProgressBarStyle.Continuous
+            progress = new InstallerStyle.Progress { AccessibleName = Localized("更新进度", "Update progress") };
+            percentLabel = new Label { Text = "0%", Tag = "accent", TextAlign = ContentAlignment.MiddleRight };
+            rule = new Panel { Tag = "rule" };
+            footerNote = new Label {
+                Tag = "muted", AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight,
+                Text = Localized("更新期间请保持窗口打开。", "Keep this window open during the update.")
             };
-            logButton = new Button { Text = "Open log", Location = new Point(377, 214), Width = 92, Enabled = false };
-            closeButton = new Button { Text = "Close", Location = new Point(478, 214), Width = 92, Enabled = false };
+            logButton = new InstallerStyle.ActionButton { Name = "openLog", Text = Localized("查看日志", "Open log"),
+                Quiet = true, Cursor = Cursors.Hand, Enabled = false, Visible = false };
+            closeButton = new InstallerStyle.ActionButton { Text = Localized("关闭", "Close"), Enabled = false, Visible = false };
             logButton.Click += delegate { OpenLog(); };
             closeButton.Click += delegate { allowClose = true; Close(); };
-            Controls.AddRange(new Control[] { title, stageLabel, detailLabel, progress, logButton, closeButton });
+            Controls.AddRange(new Control[] { sidebar, title, versionLabel, stageLabel, detailLabel, progress,
+                percentLabel, rule, footerNote, logButton, closeButton });
+            ApplyPalette(InstallerStyle.WindowsDark(), SystemInformation.HighContrast);
+            logButton.EnabledChanged += delegate { logButton.Visible = logButton.Enabled; };
+            closeButton.EnabledChanged += delegate {
+                closeButton.Visible = closeButton.Enabled;
+                footerNote.Visible = !closeButton.Enabled;
+                ArrangeContent();
+            };
+            progress.VisibleChanged += delegate { ArrangeContent(); };
+            Resize += delegate { ArrangeContent(); };
+            Shown += delegate { FitToWorkingArea(Screen.FromControl(this).WorkingArea); };
+            ResumeLayout(true);
+            ArrangeContent();
             FormClosing += delegate(object sender, FormClosingEventArgs e) {
                 if (!allowClose)
                 {
                     e.Cancel = true;
-                    MessageBox.Show(this, "Please wait for the update to finish.", Text,
+                    MessageBox.Show(this, Localized("更新进行中，请等待完成后再关闭。", "Please wait for the update to finish."), Text,
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             };
+        }
+
+        private void ApplyPalette(bool dark, bool contrast)
+        {
+            theme = new InstallerStyle(dark, contrast);
+            theme.Apply(this);
+        }
+
+        private void FitToWorkingArea(Rectangle area)
+        {
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            Location = new Point(Math.Max(area.Left, Math.Min(Left, area.Right - Width)),
+                Math.Max(area.Top, Math.Min(Top, area.Bottom - Height)));
+            ArrangeContent();
+        }
+
+        private void ArrangeContent()
+        {
+            // Use actual scaled bounds, including controls added after the DPI pass.
+            if (sidebar == null || sidebar.Width == 0 || closeButton == null || IsDisposed) return;
+            double scale = sidebar.Width / 160d;
+            Func<int, int> px = delegate(int n) { return (int)Math.Round(n * scale); };
+            int left = sidebar.Width + px(30), right = ClientSize.Width - px(30);
+            int width = Math.Max(1, right - left);
+            int footer = ClientSize.Height - px(72);
+            bool compact = footer < px(278);
+            int stageTop = px(compact ? 88 : 111);
+            int barY = stageTop + px(43);
+            int detailTop = progress.Visible ? barY + px(26) : stageTop + px(43);
+            title.SetBounds(left, px(compact ? 10 : 22), width, px(46));
+            versionLabel.SetBounds(left, px(compact ? 56 : 70), width, px(24));
+            percentLabel.Visible = progress.Visible;
+            percentLabel.SetBounds(right - px(73), stageTop, px(73), px(32));
+            stageLabel.SetBounds(left, stageTop, width - (progress.Visible ? px(78) : 0), px(32));
+            progress.SetBounds(left, barY, width, px(8));
+            detailLabel.SetBounds(left, detailTop, width, Math.Max(px(42), footer - detailTop - px(10)));
+            rule.SetBounds(sidebar.Width, footer, ClientSize.Width - sidebar.Width, Math.Max(1, px(1)));
+            int y = footer + px(17), h = px(38);
+            logButton.SetBounds(left, y, px(103), h);
+            footerNote.SetBounds(left + px(115), y, width - px(115), h);
+            var primary = Controls["continueInstall"] ?? Controls["retryUpdate"];
+            int actionWidth = px(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? 113 : 148);
+            int closeRight = right;
+            if (primary != null)
+            {
+                primary.SetBounds(right - actionWidth, y, actionWidth, h);
+                if (primary.Visible && primary.Enabled) closeRight -= actionWidth + px(10);
+            }
+            closeButton.SetBounds(closeRight - px(96), y, px(96), h);
+            if (locateInstaller != null)
+            {
+                int available = closeButton.Left - logButton.Right - px(20);
+                int locateWidth = Math.Min(px(136), available);
+                locateInstaller.SetBounds(logButton.Right + px(10), y, Math.Max(1, locateWidth), h);
+                if (locateWidth < px(112) && locateInstaller.Visible)
+                    locateInstaller.Text = Localized("定位", "File");
+            }
+        }
+
+        private Button AddAction(string name, string caption, bool primary)
+        {
+            var action = new InstallerStyle.ActionButton { Name = name, Text = caption, Primary = primary };
+            action.VisibleChanged += delegate { ArrangeContent(); };
+            action.EnabledChanged += delegate { ArrangeContent(); };
+            Controls.Add(action);
+            theme.Apply(action);
+            ArrangeContent();
+            return action;
         }
 
         private void SignalReadyAndStart()
@@ -465,7 +561,8 @@ internal static class UGSciUpdateAssistant
             {
                 try
                 {
-                    SetStage("Restoring previous version", "The new version did not pass its health check.", 0);
+                    SetStage("Restoring previous version", "The new version did not pass its health check.", 0,
+                        "正在恢复原版本", "新版本未通过启动检查。");
                     WithSetupIdle(delegate { RollbackTransaction(transaction, launchedApplication, true, payloadHashes, AppendLog); });
                     rollback = " The previous UGSci version was restored and restarted.";
                     outcome = "rolled-back";
@@ -483,13 +580,22 @@ internal static class UGSciUpdateAssistant
             BeginInvoke((MethodInvoker)delegate {
                 ResultCode = UpdateFailed;
                 progress.Value = 0;
-                stageLabel.Text = setupPending ? "Setup still running" : "Update failed";
+                progress.Visible = false;
+                title.Text = Localized("UGSci 更新", "UGSci Update");
+                stageLabel.Text = setupPending ? Localized("安装程序仍在运行", "Setup still running") :
+                    Localized("更新未完成", "Update failed");
                 detailLabel.Text = error.Message + rollback;
-                if (error is SetupRestoredException)
+                if (outcome == "rolled-back")
                 {
                     stageLabel.Text = Localized("已恢复原版本", "Previous version restored");
-                    detailLabel.Text = Localized("新版本启动检查未通过。请查看更新日志了解详情。",
-                        "Startup verification failed. See the update log for details.");
+                    detailLabel.Text = Localized("更新未完成，原版本已恢复。可查看日志了解详情。",
+                        "The update did not finish. The previous installation is available. See the log for details.");
+                }
+                if (outcome == "rollback-failed")
+                {
+                    stageLabel.Text = Localized("原版本恢复失败", "Could not restore the previous version");
+                    detailLabel.Text = Localized("请保留原安装目录和备份。查看更新日志，联系管理员恢复安装。",
+                        "Keep the installation folder and backup. See the update log and ask your administrator to recover the installation.");
                 }
                 if (cancelled)
                 {
@@ -498,12 +604,11 @@ internal static class UGSciUpdateAssistant
                     var retry = Controls["retryUpdate"] as Button;
                     if (retry == null)
                     {
-                        retry = new Button { Name = "retryUpdate", Text = Localized("重试更新", "Retry update"),
-                            Size = new Size(164, 32), Location = new Point(32, 210) };
-                        Controls.Add(retry);
+                        retry = AddAction("retryUpdate", Localized("重试更新", "Retry update"), true);
                         retry.Click += delegate {
                             if (!retry.Visible) return;
                             retry.Visible = allowClose = closeButton.Enabled = false;
+                            title.Text = Localized("正在更新 UGSci", "Updating UGSci");
                             progress.Visible = true;
                             new Thread(RunUpdate) { IsBackground = true }.Start();
                         };
@@ -523,6 +628,12 @@ internal static class UGSciUpdateAssistant
                 stageLabel.Text = Localized(chineseStage ?? stage, stage);
                 detailLabel.Text = Localized(chineseDetail ?? detail, detail);
                 progress.Value = Math.Max(progress.Minimum, Math.Min(progress.Maximum, percent));
+                percentLabel.Text = progress.Value.ToString(CultureInfo.InvariantCulture) + "%";
+                sidebar.Step = progress.Value >= 96 ? 2 : progress.Value >= 76 ? 1 : 0;
+                if (fullInstallerPath == null)
+                    title.Text = progress.Value == 100 ? Localized("UGSci 已更新", "UGSci updated") :
+                        Localized("正在更新 UGSci", "Updating UGSci");
+                logButton.Enabled = true;
             });
             AppendLog(stage + ": " + detail);
         }
@@ -642,47 +753,30 @@ internal static class UGSciUpdateAssistant
             TryWriteFinalJournal("full-installer-offered", "Automatic recovery requires directory permissions at " + blocked);
             BeginInvoke((MethodInvoker)delegate {
                 Text = Localized("UGSci 更新", "UGSci Update");
-                title.Text = Localized("安装 UGSci ", "Install UGSci ") + options.TargetVersion;
+                title.Text = Localized("安装 UGSci", "Install UGSci");
                 stageLabel.Text = Localized("更新包已验证，需要管理员确认", "Download verified. Administrator approval needed");
-                detailLabel.Font = SystemFonts.MessageBoxFont;
-                detailLabel.UseMnemonic = false;
-                detailLabel.Height = 88;
                 detailLabel.Text = Localized(
                     "请点击“继续安装”，在 Windows 提示中确认，然后按向导完成安装。",
                     "Choose Continue, approve the Windows prompt, then finish in Setup.") +
-                    Environment.NewLine + Localized("安装目录  ", "Install folder  ") + blocked +
                     Environment.NewLine + Localized("安装后若启动失败，无法自动回滚。",
-                        "If the app fails to start after installation, it cannot roll back automatically.");
+                        "Startup rollback is unavailable with this package.") +
+                    Environment.NewLine + Localized("安装目录  ", "Install folder  ") + blocked;
                 progress.Visible = false;
                 allowClose = closeButton.Enabled = logButton.Enabled = true;
                 logButton.Text = Localized("查看日志", "Open log");
                 closeButton.Text = Localized("暂不更新", "Not now");
-                var full = new Button {
-                    Name = "continueInstall", Text = Localized("继续安装", "Continue to Setup"),
-                    Font = SystemFonts.MessageBoxFont, Size = new Size(164, 32), Location = new Point(32, 210)
-                };
-                if (!SystemInformation.HighContrast)
-                {
-                    full.FlatStyle = FlatStyle.Flat;
-                    full.FlatAppearance.BorderSize = 0;
-                    full.BackColor = Color.FromArgb(0, 93, 166);
-                    full.ForeColor = Color.White;
-                }
-                locateInstaller = new Button {
-                    Text = Localized("定位安装文件", "Show Setup file"), Visible = false,
-                    Size = new Size(142, 32), Location = new Point(205, 210)
-                };
-                logButton.SetBounds(377, 210, 92, 32);
-                closeButton.SetBounds(478, 210, 92, 32);
-                Controls.AddRange(new Control[] { full, locateInstaller });
+                var full = AddAction("continueInstall", Localized("继续安装", "Continue to Setup"), true);
+                locateInstaller = AddAction("locateSetup", Localized("定位安装文件", "Show Setup file"), false);
+                locateInstaller.Visible = false;
+                ArrangeContent();
                 EventHandler onClick = delegate(object sender, EventArgs args) {
                     if (!full.Enabled) return;
                     bool locateOnly = sender == locateInstaller;
-                    full.Enabled = locateInstaller.Visible = allowClose = closeButton.Enabled = false;
-                    detailLabel.Height = 42;
+                    full.Visible = full.Enabled = locateInstaller.Visible = allowClose = closeButton.Enabled = false;
                     stageLabel.Text = Localized("正在准备安装向导", "Preparing Setup");
                     detailLabel.Text = Localized("正在复核本地更新包，无需重新下载。", "Checking the downloaded package again.");
                     progress.Value = 0;
+                    percentLabel.Text = "0%";
                     progress.Visible = true;
                     TryWriteFinalJournal("full-installer-selected", null);
                     var worker = new Thread(delegate() { StartInteractiveSetup(blocked, full, locateOnly); }) { IsBackground = true };
@@ -818,14 +912,15 @@ internal static class UGSciUpdateAssistant
             TryWriteFinalJournal(stage, stage == "full-installer-located" ? null : detail);
             BeginInvoke((MethodInvoker)delegate {
                 stageLabel.Text = Localized("更新尚未完成", "Update not completed");
-                detailLabel.Height = 86;
                 detailLabel.Text = detail;
                 progress.Visible = false;
                 progress.Value = 0;
+                full.Visible = true;
                 full.Text = Localized("重试安装", "Retry Setup");
                 locateInstaller.Visible = fullInstallerPath != null &&
                     stage != "full-installer-preparation-failed" && stage != "full-installer-busy";
                 full.Enabled = allowClose = closeButton.Enabled = true;
+                ArrangeContent();
             });
         }
 

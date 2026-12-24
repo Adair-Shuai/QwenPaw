@@ -8,6 +8,7 @@ Add-Type -AssemblyName System.Windows.Forms
 
 # Compile the shipping logic with isolated Windows boundaries. No process
 # may escape the probe, including a fallback launcher or a recovered app.
+$styleSource = Join-Path (Split-Path -Parent $Source) "windows_installer_style.cs"
 $code = [IO.File]::ReadAllText($Source)
 $local = [regex]'Environment\.GetFolderPath\(\s*Environment\.SpecialFolder\.LocalApplicationData\)'
 $install = [regex]'FindTrustedRegisteredInstallLocation\(\) \?\? Path\.Combine\(\s*Environment\.GetFolderPath\(Environment\.SpecialFolder\.ProgramFiles\), "UGSci"\)'
@@ -43,7 +44,7 @@ $compiler = @(
 $references = @("System", "System.Core", "System.Drawing", "System.Windows.Forms",
     "System.IO.Compression", "System.IO.Compression.FileSystem", "System.Web.Extensions") |
     ForEach-Object { "/reference:$_.dll" }
-& $compiler /nologo /optimize+ /target:library "/out:$Workspace\assistant.dll" @references "$Workspace\assistant.cs"
+& $compiler /nologo /codepage:65001 /optimize+ /target:library "/out:$Workspace\assistant.dll" @references "$Workspace\assistant.cs" $styleSource
 if ($LASTEXITCODE -ne 0) { throw "Could not compile isolated update assistant" }
 $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$Workspace\assistant.dll"))
 $probe = $assembly.GetType("Probe", $true)

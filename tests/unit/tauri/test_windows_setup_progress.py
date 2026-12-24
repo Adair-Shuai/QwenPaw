@@ -88,14 +88,16 @@ def _setup_probe(tmp_path_factory):
     harness = tmp_path / "probe.cs"
     harness.write_text(HARNESS, encoding="utf-8")
     assembly, probe = tmp_path / "setup.dll", tmp_path / "probe.exe"
-    for output, source, target in (
-        (assembly, SOURCE, "library"),
-        (probe, harness, "exe"),
+    style = SOURCE.with_name("windows_installer_style.cs")
+    for output, sources, target in (
+        (assembly, (SOURCE, style), "library"),
+        (probe, (harness,), "exe"),
     ):
         result = subprocess.run(
             [
                 str(compiler),
                 "/nologo",
+                "/codepage:65001",
                 "/optimize+",
                 f"/target:{target}",
                 f"/out:{output}",
@@ -104,7 +106,7 @@ def _setup_probe(tmp_path_factory):
                 "/reference:System.Drawing.dll",
                 "/reference:System.Windows.Forms.dll",
                 "/reference:System.Web.Extensions.dll",
-                str(source),
+                *(str(path) for path in sources),
             ],
             capture_output=True,
             text=True,

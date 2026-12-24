@@ -892,78 +892,13 @@ internal static partial class PortableSetup
         }
     }
 
-    private sealed class ProgressStrip : Control
-    {
-        private int value;
-        public int Value {
-            get { return value; }
-            set { this.value = Math.Max(0, Math.Min(100, value)); AccessibleDescription = this.value + "%"; Invalidate(); }
-        }
-        public ProgressStrip()
-        {
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            AccessibleRole = AccessibleRole.ProgressBar;
-            AccessibleName = "安装进度";
-            Height = 6;
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            e.Graphics.Clear(Color.FromArgb(224, 224, 224));
-            using (var brush = new SolidBrush(ForeColor))
-                e.Graphics.FillRectangle(brush, 0, 0, Width * value / 100, Height);
-        }
-    }
-
-    private sealed class StepSidebar : Control
-    {
-        public int Step;
-        public Icon BrandIcon;
-        public StepSidebar()
-        {
-            Width = 160; Dock = DockStyle.Left; BackColor = Color.FromArgb(244, 244, 244);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            float scale = Width / 160f;
-            if (BrandIcon != null) e.Graphics.DrawIcon(BrandIcon, new Rectangle(
-                (int)(24 * scale), (int)(30 * scale), (int)(25 * scale), (int)(25 * scale)));
-            e.Graphics.ScaleTransform(scale, scale);
-            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var brand = new Font("Microsoft YaHei UI", 15, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var regular = new Font("Microsoft YaHei UI", 12, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (var active = new Font("Microsoft YaHei UI", 12, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var text = new SolidBrush(ForeColor))
-            using (var muted = new SolidBrush(BackColor.GetBrightness() < 0.5f ? Color.Silver : Color.DimGray))
-            using (var line = new Pen(Color.Gray))
-            {
-                e.Graphics.DrawString("UGSci", brand, text, 54, 32);
-                string[] labels = { "安装设置", "正在安装", "完成" };
-                for (int i = 0; i < labels.Length; i++)
-                {
-                    int y = 112 + i * 48;
-                    if (i < 2) e.Graphics.DrawLine(line, 32, y + 10, 32, y + 38);
-                    Brush dot = i == Step ? text : (i < Step ? muted : Brushes.Gray);
-                    e.Graphics.FillEllipse(dot, 26, y - 6, 12, 12);
-                    if (i < Step)
-                        using (var check = new Pen(Color.White, 1.4f))
-                            e.Graphics.DrawLines(check, new[] { new Point(29, y), new Point(31, y + 2), new Point(35, y - 2) });
-                    e.Graphics.DrawString(labels[i], i == Step ? active : regular,
-                        i == Step ? text : muted, 49, y - 9);
-                }
-            }
-        }
-    }
-
     private sealed class SetupForm : Form
     {
         private readonly string packageRoot;
         private readonly bool forceNoCliPath;
         private readonly Panel[] pages = new Panel[3];
-        private readonly StepSidebar sidebar;
+        private readonly InstallerStyle.Sidebar sidebar;
+        private readonly InstallerStyle.PathField locationField;
         private readonly Button nextButton;
         private readonly Button cancelButton;
         private readonly LinkLabel detailsButton;
@@ -980,7 +915,7 @@ internal static partial class PortableSetup
         private readonly Label installNext;
         private readonly Label installTime;
         private readonly Label installEstimate;
-        private readonly ProgressStrip installProgress;
+        private readonly InstallerStyle.Progress installProgress;
         private readonly Label completeStatus;
         private readonly CheckBox launchOnFinish;
         private readonly TextBox details;
@@ -1004,16 +939,15 @@ internal static partial class PortableSetup
             SuspendLayout();
             packageRoot = root; forceNoCliPath = noCliPath;
             Text = "UGSci 安装"; Icon = TryLoadIcon();
-            Font = new Font("Microsoft YaHei UI", 9.75f);
+            Font = InstallerStyle.BodyFont();
             AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = true;
             StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(740, 480);
-            BackColor = Color.White; ForeColor = Color.FromArgb(32, 32, 32);
-            sidebar = new StepSidebar { BrandIcon = Icon };
-            var body = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+            sidebar = new InstallerStyle.Sidebar(Icon, "安装设置", "正在安装", "完成");
+            var body = new Panel { Dock = DockStyle.Fill };
             Controls.Add(body); Controls.Add(sidebar);
-            var footer = new Panel { Dock = DockStyle.Bottom, Height = 62, BackColor = Color.FromArgb(250, 250, 250) };
-            footer.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Color.FromArgb(226, 226, 226) });
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = 72 };
+            footer.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, Tag = "rule" });
             body.Controls.Add(footer);
             var host = new Panel { Dock = DockStyle.Fill };
             body.Controls.Add(host); host.BringToFront();
@@ -1023,51 +957,62 @@ internal static partial class PortableSetup
                 host.Controls.Add(pages[i]);
             }
             pages[0].Controls.Add(PageTitle("安装 UGSci"));
-            pages[0].Controls.Add(TextLabel("使用推荐设置即可开始，也可以更改安装位置。", 30, 72, 510, 23, false));
-            pages[0].Controls.Add(TextLabel("安装位置", 30, 117, 500, 22, false));
-            location = new TextBox { Location = new Point(30, 147), Width = 405, Text = FindInstallLocation() };
+            pages[0].Controls.Add(TextLabel("确认安装位置和选项后，点击“安装”。", 30, 70, 520, 25, true));
+            pages[0].Controls.Add(TextLabel("安装位置", 30, 116, 520, 23, false));
+            location = new TextBox { Text = FindInstallLocation(), AccessibleName = "安装位置" };
+            locationField = new InstallerStyle.PathField(location) { Location = new Point(30, 144), Size = new Size(405, 38) };
             browse = ActionButton("浏览…", 447, 144, 103);
             browse.Click += BrowseClicked;
-            spaceStatus = TextLabel("正在计算安装空间…", 30, 183, 520, 23, true);
-            desktopShortcut = new CheckBox { Text = "创建桌面快捷方式", AutoSize = true, Location = new Point(30, 228), Checked = true };
-            addPath = new CheckBox { Text = "添加命令行工具到 PATH", AutoSize = true, Location = new Point(30, 262), Checked = !noCliPath, Enabled = !noCliPath };
-            pages[0].Controls.AddRange(new Control[] { location, browse, spaceStatus, desktopShortcut, addPath });
-            pages[0].Controls.Add(TextLabel("安装时需要管理员权限。", 30, 314, 520, 22, true));
-            locationStatus = TextLabel("", 30, 339, 520, 30, true); locationStatus.ForeColor = Color.Firebrick;
-            verifyStatus = TextLabel("", 30, 376, 520, 22, true);
+            spaceStatus = TextLabel("正在计算安装空间…", 30, 190, 520, 24, true);
+            pages[0].Controls.Add(TextLabel("安装选项", 30, 236, 520, 24, false));
+            desktopShortcut = new InstallerStyle.Option { Text = "创建桌面快捷方式", Size = new Size(280, 30),
+                Location = new Point(30, 265), Checked = true };
+            addPath = new InstallerStyle.Option { Text = "添加命令行工具到 PATH", Size = new Size(300, 30),
+                Location = new Point(30, 299), Checked = !noCliPath, Enabled = !noCliPath };
+            pages[0].Controls.AddRange(new Control[] { locationField, browse, spaceStatus, desktopShortcut, addPath });
+            pages[0].Controls.Add(TextLabel("安装时需要管理员权限。", 30, 345, 520, 24, true));
+            locationStatus = TextLabel("", 30, 371, 520, 30, true);
+            locationStatus.Tag = "error";
+            verifyStatus = TextLabel("", 30, 371, 520, 30, true);
+            verifyStatus.Tag = "error";
+            locationStatus.Visible = false;
+            locationStatus.TextChanged += delegate {
+                locationStatus.Visible = locationStatus.Text.Length > 0;
+                verifyStatus.Visible = locationStatus.Text.Length == 0;
+            };
             pages[0].Controls.AddRange(new Control[] { locationStatus, verifyStatus });
             location.TextChanged += delegate { UpdateAvailableSpace(); };
 
-            pages[1].Controls.Add(PageTitle("正在安装"));
-            installStatus = TextLabel("正在准备安装…", 30, 74, 520, 25, false);
-            installProgress = new ProgressStrip { Location = new Point(30, 113), Width = 520 };
-            installMetrics = TextLabel("安装进度（按阶段）", 30, 129, 350, 32, true);
-            installPercent = TextLabel("总进度 0%", 390, 129, 160, 32, false);
+            pages[1].Controls.Add(PageTitle("正在安装 UGSci"));
+            installStatus = TextLabel("正在准备安装…", 30, 92, 520, 28, false);
+            installProgress = new InstallerStyle.Progress { Location = new Point(30, 132), Width = 520, AccessibleName = "安装进度" };
+            installMetrics = TextLabel("安装进度（按阶段）", 30, 151, 350, 32, true);
+            installPercent = TextLabel("总进度 0%", 390, 151, 160, 32, false);
+            installPercent.Tag = "accent";
             installPercent.TextAlign = ContentAlignment.MiddleRight;
             installMetrics.TextAlign = ContentAlignment.MiddleLeft;
-            installNext = TextLabel("", 30, 254, 520, 32, false);
-            installTime = TextLabel("", 30, 174, 520, 32, true);
-            installEstimate = TextLabel("", 30, 210, 520, 32, true);
+            installNext = TextLabel("", 30, 275, 520, 30, false);
+            installTime = TextLabel("", 30, 192, 520, 30, true);
+            installEstimate = TextLabel("", 30, 224, 520, 30, true);
             pages[1].Controls.AddRange(new Control[] { installStatus, installProgress, installMetrics,
                 installPercent, installNext, installTime, installEstimate });
-            pages[1].Controls.Add(TextLabel("安装期间请保持窗口打开。", 30, 291, 520, 32, true));
+            pages[1].Controls.Add(TextLabel("安装期间请保持窗口打开。", 30, 315, 520, 26, true));
             details = new TextBox { Name = "installation-details", Location = new Point(30, 354), Width = 520, Height = 148,
-                ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Visible = false, BackColor = Color.FromArgb(250, 250, 250) };
+                ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Visible = false, Tag = "surface" };
             pages[1].Controls.Add(details);
 
-            pages[2].Controls.Add(PageTitle("UGSci 安装完成"));
-            completeStatus = TextLabel("", 30, 95, 520, 215, false);
-            launchOnFinish = new CheckBox { Text = "完成后打开 UGSci", Location = new Point(30, 330),
-                AutoSize = true, Checked = true };
+            var finished = PageTitle("UGSci 安装完成");
+            finished.Left = 84;
+            pages[2].Controls.Add(finished);
+            pages[2].Controls.Add(new InstallerStyle.CompletionMark { Location = new Point(30, 25), Size = new Size(40, 40) });
+            completeStatus = TextLabel("", 30, 94, 520, 225, false);
+            launchOnFinish = new InstallerStyle.Option { Text = "完成后打开 UGSci", Location = new Point(30, 330),
+                Size = new Size(300, 30), Checked = true };
             pages[2].Controls.AddRange(new Control[] { completeStatus, launchOnFinish });
-            detailsButton = new LinkLabel { Text = "安装说明", Location = new Point(30, 21), AutoSize = true,
-                LinkColor = ForeColor, ActiveLinkColor = ForeColor, VisitedLinkColor = ForeColor };
+            detailsButton = new LinkLabel { Text = "安装说明", Location = new Point(30, 26), AutoSize = true };
             detailsButton.LinkClicked += DetailsClicked;
-            nextButton = ActionButton("安装", 447, 16, 103); nextButton.BackColor = ForeColor;
-            nextButton.ForeColor = Color.White; nextButton.FlatAppearance.BorderSize = 0;
-            nextButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(55, 55, 55);
-            nextButton.FlatAppearance.MouseDownBackColor = Color.FromArgb(75, 75, 75);
-            cancelButton = ActionButton("取消", 332, 16, 103);
+            nextButton = ActionButton("安装", 447, 17, 103, true);
+            cancelButton = ActionButton("取消", 332, 17, 103);
             nextButton.Click += NextClicked; cancelButton.Click += delegate { Close(); };
             footer.Controls.AddRange(new Control[] { detailsButton, nextButton, cancelButton });
             AcceptButton = nextButton; CancelButton = cancelButton;
@@ -1084,6 +1029,7 @@ internal static partial class PortableSetup
             nextButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             cancelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             ShowPage(0);
+            ActiveControl = nextButton;
             Shown += delegate {
                 FitToWorkingArea(Screen.FromControl(this).WorkingArea);
                 UpdateAvailableSpace();
@@ -1093,58 +1039,30 @@ internal static partial class PortableSetup
 
         private void ApplyWindowsTheme()
         {
-            object light = null;
-            try { light = Microsoft.Win32.Registry.GetValue(
-                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1); }
-            catch (System.Security.SecurityException) { }
-            if (SystemInformation.HighContrast || object.Equals(light, 0)) ApplyDarkOrContrastPalette(SystemInformation.HighContrast);
+            new InstallerStyle(InstallerStyle.WindowsDark(), SystemInformation.HighContrast).Apply(this);
         }
 
         private void ApplyDarkOrContrastPalette(bool contrast)
         {
-            Color background = contrast ? SystemColors.Window : Color.FromArgb(32, 33, 35);
-            Color surface = contrast ? SystemColors.Control : Color.FromArgb(43, 44, 47);
-            Color ink = contrast ? SystemColors.WindowText : Color.FromArgb(241, 241, 243);
-            var pending = new Stack<Control>();
-            pending.Push(this);
-            while (pending.Count > 0)
-            {
-                Control item = pending.Pop();
-                item.ForeColor = ink;
-                item.BackColor = item == sidebar || item is TextBox || item is Button ? surface : background;
-                var link = item as LinkLabel;
-                if (link != null) link.LinkColor = link.ActiveLinkColor = link.VisitedLinkColor = ink;
-                var button = item as Button;
-                if (button != null)
-                {
-                    button.FlatAppearance.MouseOverBackColor = SystemColors.Highlight;
-                    button.FlatAppearance.MouseDownBackColor = SystemColors.Highlight;
-                }
-                foreach (Control child in item.Controls) pending.Push(child);
-            }
-            nextButton.BackColor = contrast ? SystemColors.Highlight : Color.FromArgb(212, 226, 255);
-            nextButton.ForeColor = contrast ? SystemColors.HighlightText : Color.FromArgb(22, 39, 65);
-            locationStatus.ForeColor = contrast ? ink : Color.LightSalmon;
+            new InstallerStyle(true, contrast).Apply(this);
         }
 
         private static Label TextLabel(string text, int x, int y, int width, int height, bool muted)
         {
-            return new Label { Text = text, UseMnemonic = false, Location = new Point(x, y), Size = new Size(width, height),
-                ForeColor = muted ? Color.DimGray : Color.FromArgb(32, 32, 32) };
+            return new Label { Text = text, UseMnemonic = false, AutoEllipsis = true,
+                Location = new Point(x, y), Size = new Size(width, height), Tag = muted ? "muted" : null };
         }
         private static Label PageTitle(string text)
         {
-            var label = TextLabel(text, 30, 20, 520, 46, false);
+            var label = TextLabel(text, 30, 22, 520, 46, false);
             label.TextAlign = ContentAlignment.MiddleLeft;
-            label.Font = new Font("Microsoft YaHei UI", 14, FontStyle.Bold); return label;
+            label.Font = InstallerStyle.HeadingFont();
+            return label;
         }
-        private static Button ActionButton(string text, int x, int y, int width)
+        private static Button ActionButton(string text, int x, int y, int width, bool primary = false)
         {
-            var button = new Button { Text = text, Location = new Point(x, y), Size = new Size(width, 31),
-                FlatStyle = FlatStyle.Flat, BackColor = Color.White, UseVisualStyleBackColor = false };
-            button.FlatAppearance.BorderColor = Color.FromArgb(185, 185, 185);
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(245, 245, 245);
-            return button;
+            return new InstallerStyle.ActionButton { Text = text, Location = new Point(x, y),
+                Size = new Size(width, 38), Primary = primary };
         }
         private void PostUi(MethodInvoker action)
         {
@@ -1166,7 +1084,7 @@ internal static partial class PortableSetup
             Panel page = pages[pageIndex];
             double scale = sidebar.Width / 160d;
             int margin = (int)Math.Round(30 * scale);
-            int gutter = page.Height < 410 * scale || detailsExpanded ?
+            int gutter = page.Height < 405 * scale || detailsExpanded ?
                 SystemInformation.VerticalScrollBarWidth : 0;
             int right = Math.Max((int)(340 * scale), page.Width - margin - gutter);
             Point scroll = page.AutoScrollPosition;
@@ -1175,12 +1093,12 @@ internal static partial class PortableSetup
             {
                 if (child == installMetrics || child == installPercent) continue;
                 if (child is Label || child == installProgress || child == details)
-                    child.Width = right - margin;
+                    child.Width = right + scroll.X - child.Left;
             }
             if (pageIndex == 0)
             {
                 browse.Left = scroll.X + right - browse.Width;
-                location.Width = browse.Left - location.Left - (int)(12 * scale);
+                locationField.Width = browse.Left - locationField.Left - (int)(12 * scale);
             }
             else if (pageIndex == 1)
             {
@@ -1379,7 +1297,7 @@ internal static partial class PortableSetup
                         installProgress.Value = 0; installPercent.Text = "0%"; installStatus.Text = "安装未完成";
                         MessageBox.Show(this, "安装未完成（退出码 " + code + "）。\n" + error + "\n\n安装日志：\n" + installLog,
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        ShowPage(0); verifyStatus.Text = "上次安装未完成。日志：" + installLog;
+                        ShowPage(0); verifyStatus.Text = "上次安装未完成，可查看安装日志后重试。";
                     }
                     else
                     {
@@ -1461,7 +1379,7 @@ internal static partial class PortableSetup
         }
         private static string GetInstallCompleteMessage(string installDir, bool desktopShortcut)
         {
-            string success = "UGSci 已安装完成。\n\n可以从开始菜单" + (desktopShortcut ? "或桌面快捷方式" : "") +
+            string success = "可以从开始菜单" + (desktopShortcut ? "或桌面快捷方式" : "") +
                 "启动应用。\n\n安装位置：\n" + installDir + "\n\n现在可以删除下载的安装包。";
             if (string.IsNullOrWhiteSpace(installDir) || !File.Exists(Path.Combine(installDir, "webview2-missing.txt"))) return success;
             return success + "\n\nWebView2 尚未安装成功。请运行安装目录中的 WebView2 安装程序，或使用 Windows 离线安装包补齐运行库，再启动桌面窗口。命令行与后台服务可正常使用。";
