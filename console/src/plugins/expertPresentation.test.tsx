@@ -194,6 +194,45 @@ describe.each([
     return screen.findByRole("dialog", { name: "专家设置" });
   }
 
+  it("shows the roster before MCP completes and retries only the failed expert request", async () => {
+    const serve = fetchHost.getMockImplementation()!;
+    let reject!: (reason: Error) => void;
+    const held = new Promise<Response>((_, fail) => {
+      reject = fail;
+    });
+    let blocked = true;
+    fetchHost.mockImplementation((url, options) => {
+      const owner = new Headers(options?.headers).get("X-Agent-Id");
+      if (url === "/mcp" && owner === "inventory" && blocked) return held;
+      return serve(url, options);
+    });
+    mount();
+    expect(await screen.findByText(/共 3 位专家/)).toBeTruthy();
+    expect(screen.getByText("库存评价专家")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        fetchHost.mock.calls.filter(([url]) => url === "/mcp"),
+      ).toHaveLength(3),
+    );
+    blocked = false;
+    reject(new Error("do not expose transport internals"));
+    const retry = await screen.findByRole("button", {
+      name: "重试加载 库存评价专家 的详情",
+    });
+    expect(document.body.textContent).not.toContain("do not expose");
+    fetchHost.mockClear();
+    await userEvent.click(retry);
+    await waitFor(() =>
+      expect(screen.getByText(/共 3 位专家.*3 个技能/)).toBeTruthy(),
+    );
+    expect(
+      fetchHost.mock.calls.map(([url, options]) => [
+        url,
+        new Headers(options?.headers).get("X-Agent-Id"),
+      ]),
+    ).toEqual([["/mcp", "inventory"]]);
+  });
+
   it("assigns and persists an identity-matched avatar through actual blank expert creation", async () => {
     mount();
     await screen.findByRole("button", { name: "库存评价专家" });

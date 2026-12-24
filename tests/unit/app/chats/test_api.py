@@ -34,6 +34,95 @@ def _chat(chat_id: str, *, app_id: str | None = None) -> ChatSpec:
 
 
 @pytest.mark.asyncio
+async def test_cold_chat_directory_is_read_only_and_owner_scoped(
+    tmp_path,
+    monkeypatch,
+):
+    """The real list endpoint must work before plugin boot unblocks agents."""
+    import json
+    from datetime import datetime, timezone
+
+    import httpx
+    from fastapi import FastAPI
+    from qwenpaw.app import agent_context
+    from qwenpaw.app.workspace_registry import WorkspaceRegistry
+
+    pending = asyncio.get_running_loop().create_future()
+    manager = WorkspaceRegistry(startup_plugins_ready=pending)
+    app = FastAPI()
+    app.include_router(chats_api.router)
+    app.state.multi_agent_manager = manager
+    app.state.startup_ready = asyncio.Event()
+    path = tmp_path / "chats.json"
+    rows = [
+        _chat("real"),
+        _chat("owned", app_id="datapaw"),
+        _chat("archive").model_copy(
+            update={"archived_at": datetime.now(timezone.utc)},
+        ),
+    ]
+    source = json.dumps(
+        {
+            "version": 1,
+            "chats": [
+                c.model_dump(mode="json", exclude={"storage_id"}) for c in rows
+            ],
+        },
+    )
+    path.write_text(source, encoding="utf-8")
+    profiles = {
+        "test": SimpleNamespace(enabled=True, workspace_dir=str(tmp_path)),
+        "off": SimpleNamespace(enabled=False, workspace_dir=str(tmp_path)),
+    }
+    config = SimpleNamespace(
+        agents=SimpleNamespace(profiles=profiles, active_agent="test"),
+    )
+    monkeypatch.setattr(agent_context, "load_config", lambda: config)
+    url = "/chats?archived=false&include_app_owned=false"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        result = await asyncio.wait_for(
+            client.get(url, headers={"X-Agent-Id": "test"}),
+            2,
+        )
+        assert result.status_code == 200
+        assert result.headers["X-QwenPaw-Chat-Directory"] == "starting"
+        assert [c["id"] for c in result.json()] == ["real"]
+        assert (await client.get(url + "&user_id=someone-else")).json() == []
+        assert (await client.get(url + "&channel=other")).json() == []
+        assert path.read_text(encoding="utf-8") == source
+        assert not pending.done()
+        assert not manager.list_loaded_agents()
+        for key, code in [("off", 403), ("missing", 404)]:
+            result = await client.get(url, headers={"X-Agent-Id": key})
+            assert result.status_code == code
+        with manager.restore_guard(["test"]):
+            assert (await client.get(url)).status_code == 503
+        app.state.startup_ready.set()
+        workspace = SimpleNamespace(
+            chat_manager=SimpleNamespace(
+                list_chats=AsyncMock(return_value=[_chat("live")]),
+            ),
+            task_tracker=SimpleNamespace(
+                get_status=AsyncMock(return_value="running"),
+            ),
+        )
+        monkeypatch.setattr(
+            manager,
+            "get_agent",
+            AsyncMock(return_value=workspace),
+        )
+        result = await client.get(url)
+        assert "X-QwenPaw-Chat-Directory" not in result.headers
+        live = result.json()
+        assert [(row["id"], row["status"]) for row in live] == [
+            ("live", "running"),
+        ]
+
+
+@pytest.mark.asyncio
 async def test_list_chats_can_exclude_app_owned_dialogues():
     normal = _chat("normal")
     app_owned = _chat("app-owned", app_id="datapaw")

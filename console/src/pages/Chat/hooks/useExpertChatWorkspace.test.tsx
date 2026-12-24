@@ -11,6 +11,58 @@ import { useAgentStore } from "../../../stores/agentStore";
 import * as directory from "../../../features/expert-chat/directoryPrefetch";
 import { useExpertChatWorkspace } from "./useExpertChatWorkspace";
 
+it("recovers failed directory reads when an expert finishes starting without reloading healthy owners", async () => {
+  const original = useAgentStore.getState();
+  const agents = [
+    {
+      id: "default",
+      name: "Default",
+      enabled: true,
+      startup_status: "running",
+    },
+    {
+      id: "warming",
+      name: "Warming",
+      enabled: true,
+      startup_status: "starting",
+    },
+  ] as AgentSummary[];
+  useAgentStore.setState({ agents, selectedAgent: "default" });
+  let ready = false;
+  const read = vi
+    .spyOn(directory, "listExpertChats")
+    .mockImplementation(async (owner) => {
+      if (owner === "warming" && !ready) throw new ApiError(503, "booting");
+      return [
+        { id: "chat-" + owner, name: owner, session_id: owner } as ChatSpec,
+      ];
+    });
+  const view = renderHook(() => useExpertChatWorkspace(true).navigationProps, {
+    wrapper: MemoryRouter,
+  });
+  try {
+    await waitFor(() => expect(view.result.current.loadError).toBeTruthy());
+    expect(view.result.current.sessions).toHaveLength(1);
+    ready = true;
+    act(() =>
+      useAgentStore.setState({
+        agents: [agents[0], { ...agents[1], startup_status: "running" }],
+      }),
+    );
+    await waitFor(() => expect(view.result.current.sessions).toHaveLength(2));
+    expect(view.result.current.loadError).toBeUndefined();
+    expect(read.mock.calls.map(([owner]) => owner)).toEqual([
+      "default",
+      "warming",
+      "warming",
+    ]);
+  } finally {
+    view.unmount();
+    read.mockRestore();
+    useAgentStore.setState(original);
+  }
+});
+
 it("keeps healthy conversations visible during a partial directory retry", async () => {
   const original = useAgentStore.getState();
   const agents = ["default", "peer"].map((id) => ({

@@ -187,7 +187,7 @@ export async function apiFetch<T>(
   if (response.status === 204) return null as T;
 
   const data = (await response.json()) as T;
-  if (method === "GET") {
+  if (method === "GET" && !fetchOptions.signal?.aborted) {
     apiCache.set(cacheKey, {
       data,
       ts: Date.now(),

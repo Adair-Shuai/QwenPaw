@@ -162,6 +162,7 @@ export const chatApi = {
     include_app_owned?: boolean;
     agentId?: string;
     signal?: AbortSignal;
+    timeout?: number;
   }) => {
     const searchParams = new URLSearchParams();
     if (params?.user_id) searchParams.append("user_id", params.user_id);
@@ -175,8 +176,9 @@ export const chatApi = {
       );
     const query = searchParams.toString();
     const path = `/chats${query ? `?${query}` : ""}`;
-    return params?.agentId || params?.signal
+    return params?.agentId || params?.signal || params?.timeout !== undefined
       ? request<ChatSpec[]>(path, {
+          ...(params.timeout !== undefined && { timeout: params.timeout }),
           ...(params.agentId && { headers: { "X-Agent-Id": params.agentId } }),
           ...(params.signal && { signal: params.signal }),
         })

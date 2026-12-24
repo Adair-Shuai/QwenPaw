@@ -1523,6 +1523,7 @@ requireCases("src/features/files-workspace/useSessionDeliverables.test.tsx", [
   "ignores a pending response while hidden and reloads from the server when reopened",
 ]);
 requireCases("src/plugins/expertPresentation.test.tsx", [
+  "shows the roster before MCP completes and retries only the failed expert request",
   "renders the approved compact single-page avatar workshop without duplicate role previews",
   "retains inline avatar colors across expert settings tabs and resets the palette independently",
   "opens a read-only full introduction from the expert name and keeps configuration in settings",
@@ -2424,6 +2425,7 @@ requireCases("src/stores/agentStore.test.ts", [
   "discards a late directory and reads fresh agents after the account changes",
 ]);
 requireCases("src/pages/Chat/hooks/useExpertChatWorkspace.test.tsx", [
+  "recovers failed directory reads when an expert finishes starting without reloading healthy owners",
   "shows localized failures by expert name and rechecks only unresolved owners",
   "keeps failed group creation local without exposing server details or replaying a write",
   "shares a draft allocation across roster changes and reports its failure in the current locale",

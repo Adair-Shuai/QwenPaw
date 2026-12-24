@@ -15,6 +15,7 @@ from ..config.utils import load_config
 from ..utils.io_utils import run_sync_io
 
 if TYPE_CHECKING:
+    from ..config.config import AgentProfileRef
     from .workspace import Workspace
     from ..services.project_directory import ResolvedProjectDirs
 
@@ -74,29 +75,11 @@ def _normalize_agent_id(value: object) -> Optional[str]:
     return None
 
 
-# pylint: disable=too-many-branches
-async def get_agent_for_request(
+async def resolve_agent_profile(
     request: Request,
     agent_id: Optional[str] = None,
-) -> "Workspace":
-    """Get agent workspace for current request.
-
-    Priority:
-    1. agent_id parameter (explicit override)
-    2. request.state.agent_id (from agent-scoped router)
-    3. X-Agent-Id header (from frontend)
-    4. Active agent from config
-
-    Args:
-        request: FastAPI request object
-        agent_id: Agent ID override (highest priority)
-
-    Returns:
-        Workspace for the specified or active agent
-
-    Raises:
-        HTTPException: If agent not found
-    """
+) -> tuple[str, "AgentProfileRef"]:
+    """Resolve and validate the request owner without starting a workspace."""
     from fastapi import HTTPException
 
     # Determine which agent to use
@@ -134,6 +117,18 @@ async def get_agent_for_request(
             status_code=403,
             detail=f"Agent '{target_agent_id}' is disabled",
         )
+
+    return target_agent_id, agent_ref
+
+
+async def get_agent_for_request(
+    request: Request,
+    agent_id: Optional[str] = None,
+) -> "Workspace":
+    """Get the enabled workspace for the explicit, scoped or active agent."""
+    from fastapi import HTTPException
+
+    target_agent_id, _ = await resolve_agent_profile(request, agent_id)
 
     # Get MultiAgentManager
     if not hasattr(request.app.state, "multi_agent_manager"):

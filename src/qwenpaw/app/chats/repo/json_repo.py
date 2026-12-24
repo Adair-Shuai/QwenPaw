@@ -46,7 +46,12 @@ class JsonChatRepository(BaseChatRepository):
         """Get the repository file path."""
         return self._path
 
-    def _load_sync(self, *, verify_bindings: bool = False) -> ChatsFile:
+    def _load_sync(
+        self,
+        *,
+        verify_bindings: bool = False,
+        persist_recovery: bool = True,
+    ) -> ChatsFile:
         """Load and validate chat specs as one worker-thread operation."""
         if not self._path.exists():
             return ChatsFile(version=1, chats=[])
@@ -79,7 +84,7 @@ class JsonChatRepository(BaseChatRepository):
             previous = identities.setdefault(chat.storage_id, identity)
             if previous != identity:
                 raise ValueError("duplicate chat storage_id")
-        if changed:
+        if changed and persist_recovery:
             if recovered:
                 backup = self._path.with_name(
                     self._path.name + "." + uuid.uuid4().hex + ".recovery.bak",
@@ -164,6 +169,10 @@ class JsonChatRepository(BaseChatRepository):
             chat["storage_id"] = storage_id
             changed = True
         return changed
+
+    async def read_snapshot(self) -> ChatsFile:
+        """Read a startup snapshot without racing the owner's migration."""
+        return await run_sync_io(self._load_sync, persist_recovery=False)
 
     def load_sync(self, *, verify_bindings: bool = False) -> ChatsFile:
         """Read the catalog when the caller already runs off the event loop."""

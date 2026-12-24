@@ -17,20 +17,32 @@ import type {
 
 // ─── Agent & Skill API ────────────────────────────────────────────────────────
 
-export async function fetchAgents(): Promise<AgentSummary[]> {
-  const data = await apiFetch<{ agents: AgentSummary[] }>("/agents");
+export async function fetchAgents(
+  signal?: AbortSignal,
+): Promise<AgentSummary[]> {
+  const data = await apiFetch<{ agents: AgentSummary[] }>("/agents", {
+    signal,
+  });
   return data?.agents || [];
 }
 
 export async function fetchAgentConfig(
   agentId: string,
+  signal?: AbortSignal,
 ): Promise<AgentProfileConfig> {
-  return apiFetch<AgentProfileConfig>(`/agents/${encodeURIComponent(agentId)}`);
+  return apiFetch<AgentProfileConfig>(
+    `/agents/${encodeURIComponent(agentId)}`,
+    { signal },
+  );
 }
 
-export async function fetchAgentSkills(agentId: string): Promise<SkillSpec[]> {
+export async function fetchAgentSkills(
+  agentId: string,
+  signal?: AbortSignal,
+): Promise<SkillSpec[]> {
   const data = await apiFetch<SkillSpec[]>(
     `/agents/${encodeURIComponent(agentId)}/skills`,
+    { signal },
   );
   return data || [];
 }

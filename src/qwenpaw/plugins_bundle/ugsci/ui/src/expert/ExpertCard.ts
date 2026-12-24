@@ -39,12 +39,14 @@ export function ExpertCard({
   expert,
   onClick,
   onSummon,
+  onRetry,
   onConfigure,
   onEditAvatar,
 }: {
   expert: ExpertData;
   onClick: () => void;
   onSummon?: () => void;
+  onRetry?: () => void;
   onConfigure?: () => void;
   onEditAvatar?: () => void;
 }) {
@@ -123,7 +125,30 @@ export function ExpertCard({
     React.createElement(
       "div",
       { className: "ugsci-expert-tags" },
-      display.tags.length
+      expert.loading
+        ? "详情加载中…"
+        : expert.unavailable?.length
+        ? React.createElement(
+            Button,
+            {
+              type: "link",
+              size: "small",
+              onClick: onRetry,
+              "aria-label": `重试加载 ${display.name} 的详情`,
+            },
+            `${expert.unavailable
+              .map(
+                (key) =>
+                  ({
+                    config: "配置",
+                    skills: "技能",
+                    mcps: "MCP",
+                    presentation: "简介",
+                  })[key],
+              )
+              .join("、")} 加载失败，重试`,
+          )
+        : display.tags.length
         ? display.tags.map((tag) =>
             React.createElement(
               "span",
@@ -147,6 +172,7 @@ export function ExpertCard({
           icon: SettingOutlined
             ? React.createElement(SettingOutlined)
             : undefined,
+          disabled: expert.loading,
           onClick: onConfigure,
         },
         "设置",

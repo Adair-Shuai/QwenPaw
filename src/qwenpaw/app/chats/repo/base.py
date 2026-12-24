@@ -169,9 +169,22 @@ class BaseChatRepository(ABC):
         Returns:
             Filtered list of chat specs
         """
-        cf = await self.load()
-        results = cf.chats
+        return self.filter_snapshot(
+            await self.load(),
+            user_id,
+            channel,
+            archived,
+        )
 
+    @staticmethod
+    def filter_snapshot(
+        catalog: ChatsFile,
+        user_id: Optional[str],
+        channel: Optional[str],
+        archived: Optional[bool],
+    ) -> list[ChatSpec]:
+        """Apply the same list filters to live and boot-time catalogs."""
+        results = catalog.chats
         if user_id is not None:
             results = [c for c in results if c.user_id == user_id]
         if channel is not None:

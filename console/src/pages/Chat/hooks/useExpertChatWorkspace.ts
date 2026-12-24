@@ -474,6 +474,29 @@ export function useExpertChatWorkspace(
     };
   }, [ownerKey, enabled, version, focusRevision]);
 
+  // Startup can outlast the first directory read. Revisit a failed owner
+  // once on readiness, without disturbing healthy rows or replaying a write.
+  const startingOwners = useRef(new Set<string>());
+  useEffect(() => {
+    const pending = startingOwners.current;
+    const owners = new Set(agents.map((agent) => agent.id));
+    for (const id of pending) if (!owners.has(id)) pending.delete(id);
+    for (const { id, startup_status: status } of agents) {
+      if (status === "starting" || status === "pending") pending.add(id);
+      else if (
+        status === "running" &&
+        pending.has(id) &&
+        (failed.has(id) || catalog.has(id))
+      ) {
+        pending.delete(id);
+        const code = failed.get(id);
+        if (code !== undefined && (code === 0 || code >= 500)) {
+          void directory.current?.(id).catch(() => undefined);
+        }
+      }
+    }
+  }, [agents, failed, catalog]);
+
   // Each owner arrives independently. Reuse the unchanged immutable batches
   // until a locale/name change, and let navigation sort the combined list once.
   const entriesForOwner = useMemo(() => {

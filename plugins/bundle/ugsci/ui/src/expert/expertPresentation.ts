@@ -12,10 +12,14 @@ export const EXPERT_CATEGORIES = [
   "应用专家",
 ] as const;
 
-export function fetchExpertPresentation(id: string, refresh = false) {
+export function fetchExpertPresentation(
+  id: string,
+  refresh = false,
+  signal?: AbortSignal,
+) {
   return apiFetch<ExpertPresentation>(
     `/ugsci/experts/${encodeURIComponent(id)}/presentation`,
-    { headers: { "X-Agent-Id": id }, bypassCache: refresh },
+    { headers: { "X-Agent-Id": id }, bypassCache: refresh, signal },
   );
 }
 

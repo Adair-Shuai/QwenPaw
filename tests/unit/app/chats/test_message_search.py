@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from qwenpaw.app.chats.api import get_chat_manager, get_workspace, router
+from qwenpaw.app.chats.api import get_directory_source
 from qwenpaw.app.chats.api import MessageSearchRequest, search_chat_messages
 from qwenpaw.app.chats.history_store import ConversationHistoryError
 from qwenpaw.app.chats.models import ChatSpec
@@ -104,6 +105,7 @@ def test_scoped_batch_search_reads_older_text_and_excludes_other_surfaces(
 
     app.dependency_overrides[get_chat_manager] = manager
     app.dependency_overrides[get_workspace] = workspace
+    app.dependency_overrides[get_directory_source] = workspace
     with TestClient(app) as client:
 
         def topic(owner, session, **extra):

@@ -22,6 +22,62 @@ from qwenpaw.plugins import api as plugins_api
 from qwenpaw.plugins.api import PluginApi
 
 
+def test_tool_startup_skips_unchanged_agent_files(tmp_path, monkeypatch):
+    """Re-register a tool over an upgraded multi-agent installation."""
+    from qwenpaw.config import config as configs, utils
+
+    monkeypatch.setattr("qwenpaw.constant.WORKING_DIR", tmp_path / "work")
+    profiles = {}
+    for i in range(14):
+        key = f"agent{i}"
+        profiles[key] = configs.AgentProfileRef(
+            id=key,
+            workspace_dir=str(tmp_path / key),
+        )
+        (tmp_path / key).mkdir()
+    root = configs.Config(
+        agents=configs.AgentsConfig(active_agent="agent0", profiles=profiles),
+    )
+    monkeypatch.setattr(utils, "load_config", lambda: root)
+    monkeypatch.setattr(utils, "_agent_config_cache", {})
+    for key in profiles:
+        configs.save_agent_config(
+            key,
+            configs.AgentProfileConfig(id=key, name=key),
+        )
+
+    def register(description):
+        plugins_api._write_tool_config(
+            "startup_probe",
+            True,
+            description,
+            "icon",
+            "probe",
+        )
+
+    register("before")
+    edited = configs.load_agent_config("agent8")
+    tool = edited.tools.builtin_tools["startup_probe"]
+    tool.enabled = False
+    tool.config = {"option": "custom"}
+    configs.save_agent_config("agent8", edited)
+    with patch.object(
+        configs,
+        "save_agent_config",
+        wraps=configs.save_agent_config,
+    ) as save:
+        register("before")
+        assert save.call_count == 0
+        register("updated")
+        assert save.call_count == len(profiles)
+    tool = configs.load_agent_config("agent8").tools.builtin_tools[
+        "startup_probe"
+    ]
+    assert tool.enabled is False
+    assert tool.config == {"option": "custom"}
+    assert tool.description == "updated"
+
+
 @pytest.mark.parametrize("continuous_conflict", [False, True, "deleted"])
 def test_tool_projection_rebases_concurrent_config_edits(
     tmp_path,

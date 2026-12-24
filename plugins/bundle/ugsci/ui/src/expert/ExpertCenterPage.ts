@@ -1,10 +1,7 @@
 import { ExpertIcon, ExpertTeamIcon, WorkflowIcon } from "../navigationIcons";
 import { EXPERT_STYLES } from "./expertStyles";
-import {
-  EXPERT_CATEGORIES,
-  expertPresentation,
-  fetchExpertPresentation,
-} from "./expertPresentation";
+import { EXPERT_CATEGORIES, expertPresentation } from "./expertPresentation";
+import { readExpertDetails, readRoster } from "./expertDirectory";
 /**
  * Expert center page with knowledge base tab and preset prompts tab.
  */
@@ -16,12 +13,7 @@ import {
   apiFetch,
 } from "../core/runtime";
 import { PRIMARY_BTN_STYLE, renderMarkdown, PageHeader } from "../core/shared";
-import type {
-  AgentSummary,
-  SkillSpec,
-  MCPClientInfo,
-  ExpertData,
-} from "../core/types";
+import type { AgentSummary, ExpertData } from "../core/types";
 import {
   type ExpertBundle,
   type ExpertTemplate,
@@ -42,7 +34,6 @@ import {
   installSkillFromPool,
   enableSkillForAgent,
   deleteSkillForAgent,
-  fetchAgentMCPClients,
   deleteMCPForAgent,
   createMCPForAgent,
   toggleMCPForAgent,
@@ -66,12 +57,7 @@ import {
   ExpertTeamCard,
   ExpertTeamSection,
 } from "./TeamBuilder";
-import {
-  fetchAgents,
-  fetchAgentConfig,
-  fetchAgentSkills,
-  fetchPoolSkills,
-} from "../core/api";
+import { fetchPoolSkills } from "../core/api";
 import {
   fetchPresetTeamsFromBackend,
   TeamWorkflowCard,
@@ -169,58 +155,43 @@ export function ExpertCenterPage() {
   // Cache the raw agent list for team matching
   const [rawAgents, setRawAgents] = useState<AgentSummary[]>([]);
 
-  const loadExperts = useCallback(async () => {
-    setLoading(true);
-    try {
-      const agents = await fetchAgents();
-
-      // Fetch detailed data for each agent in parallel
-      const expertDataList: ExpertData[] = await Promise.all(
-        agents.map(async (agent): Promise<ExpertData> => {
-          try {
-            const [config, skills, agentMCPs, presentation] = await Promise.all(
-              [
-                fetchAgentConfig(agent.id).catch(() => null),
-                fetchAgentSkills(agent.id).catch(() => [] as SkillSpec[]),
-                fetchAgentMCPClients(agent.id).catch(
-                  () => [] as MCPClientInfo[],
-                ),
-                fetchExpertPresentation(agent.id).catch(() => null),
-              ],
-            );
-
-            return {
-              agent,
-              config,
-              skills,
-              mcps: agentMCPs,
-              presentation,
-              loading: false,
-            };
-          } catch {
-            return {
-              agent,
-              config: null,
-              skills: [],
-              mcps: [],
-              loading: false,
-            };
-          }
-        }),
-      );
-
-      setExperts(expertDataList);
-      setRawAgents(agents);
-    } catch (err: any) {
-      antdMsg.error(err.message || "加载专家列表失败");
-      setExperts([]);
-    } finally {
-      setLoading(false);
-    }
+  const currentLoad = React.useRef<AbortController | null>(null);
+  const [rosterError, setRosterError] = useState(false);
+  const publishExpert = useCallback((updated: ExpertData) => {
+    setExperts((rows) =>
+      rows.map((row) => (row.agent.id === updated.agent.id ? updated : row)),
+    );
   }, []);
+  const loadExperts = useCallback(async () => {
+    currentLoad.current?.abort();
+    const controller = new AbortController();
+    currentLoad.current = controller;
+    const { signal } = controller;
+    setLoading(true);
+    setRosterError(false);
+    try {
+      const rows = await readRoster(signal);
+      if (signal.aborted) return;
+      setExperts(rows);
+      setRawAgents(rows.map((row) => row.agent));
+      void readExpertDetails(rows, signal, publishExpert);
+    } catch {
+      if (!signal.aborted) setRosterError(true);
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, [publishExpert]);
+
+  const retryDetails = (row: ExpertData) => {
+    const signal = currentLoad.current?.signal;
+    if (!signal || signal.aborted || row.loading) return;
+    publishExpert({ ...row, loading: true });
+    void readExpertDetails([row], signal, publishExpert);
+  };
 
   useEffect(() => {
-    loadExperts();
+    void loadExperts();
+    return () => currentLoad.current?.abort();
   }, [loadExperts]);
 
   useEffect(() => {
@@ -465,13 +436,21 @@ export function ExpertCenterPage() {
             ),
           ),
         ),
+        rosterError &&
+          React.createElement(
+            "p",
+            { role: "alert" },
+            "专家名单加载失败，请点击刷新重试。",
+          ),
         // Content
-        loading
+        loading && !experts.length
           ? React.createElement(
               "div",
               { style: { textAlign: "center", padding: 60 } },
               React.createElement(Spin, { size: "large" }),
             )
+          : rosterError && !experts.length
+          ? null
           : filteredExperts.length === 0
           ? React.createElement(Empty, {
               description:
@@ -494,6 +473,7 @@ export function ExpertCenterPage() {
                   },
                   React.createElement(ExpertCard, {
                     expert,
+                    onRetry: () => retryDetails(expert),
                     onClick: () => handleCardClick(expert),
                     onSummon: () => handleSummonExpert(expert),
                     onConfigure: () => handleConfigureExpert(expert),
@@ -539,7 +519,16 @@ export function ExpertCenterPage() {
       title: "专家·协作",
       subtitle:
         activeTab === "experts"
-          ? `共 ${experts.length} 位专家（${enabledCount} 位启用）· ${totalSkills} 个技能 · ${totalMCPs} 个 MCP 客户端`
+          ? !experts.length && (loading || rosterError)
+            ? loading
+              ? "正在读取专家名单…"
+              : "专家名单暂不可用"
+            : `共 ${experts.length} 位专家（${enabledCount} 位启用）· ` +
+              (experts.some((e) => e.loading)
+                ? "正在读取技能和 MCP 信息…"
+                : experts.some((e) => e.unavailable?.length)
+                ? "部分详情暂不可用"
+                : `${totalSkills} 个技能 · ${totalMCPs} 个 MCP 客户端`)
           : activeTab === "teams"
           ? "开放式多专家讨论、联合研判与 OMP 动态协作"
           : "流程化、可观测、可验证的油气与储气库协作流程",
@@ -578,7 +567,9 @@ export function ExpertCenterPage() {
     // Drawer
     React.createElement(ExpertDrawer, {
       onSummon: handleSummonExpert,
-      expert: activeExpert,
+      expert:
+        experts.find((row) => row.agent.id === activeExpert?.agent.id) ??
+        activeExpert,
       open: drawerOpen,
       onClose: () => setDrawerOpen(false),
     }),

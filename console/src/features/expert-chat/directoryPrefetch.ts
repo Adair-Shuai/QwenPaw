@@ -3,14 +3,18 @@ import { chatApi } from "../../api/modules/chat";
 import type { ChatSpec } from "../../api/types";
 
 export function listExpertChats(agentId: string, signal: AbortSignal) {
-  return chatApi.listChats({ agentId, include_app_owned: false, signal }).then(
-    // Older servers can ignore include_app_owned on the list endpoint.
-    (items) =>
-      items.filter(
-        (chat) =>
-          !(chat.meta?.pawapp as { app_id?: string } | undefined)?.app_id,
-      ),
-  );
+  // A warm-up stall must not occupy all four directory workers for the
+  // full generic API timeout. The UI keeps retry scoped to these owners.
+  return chatApi
+    .listChats({ agentId, include_app_owned: false, signal, timeout: 8_000 })
+    .then(
+      // Older servers can ignore include_app_owned on the list endpoint.
+      (items) =>
+        items.filter(
+          (chat) =>
+            !(chat.meta?.pawapp as { app_id?: string } | undefined)?.app_id,
+        ),
+    );
 }
 
 interface PreparedDirectory {

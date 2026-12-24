@@ -260,9 +260,11 @@ export async function batchDeleteSkillsForAgent(
 /** List all MCP clients for a specific agent. */
 export async function fetchAgentMCPClients(
   agentId: string,
+  signal?: AbortSignal,
 ): Promise<MCPClientInfo[]> {
   const data = await apiFetch<MCPClientInfo[]>("/mcp", {
     headers: { "X-Agent-Id": agentId },
+    signal,
   });
   return data || [];
 }

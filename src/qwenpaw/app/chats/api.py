@@ -38,6 +38,7 @@ from .models import (
     ChatGroupOrderUpdate,
     ChatGroupUpdate,
     ChatSpec,
+    ChatsFile,
     ChatUpdate,
     ChatHistory,
     ChatContextState,
@@ -1085,8 +1086,59 @@ async def resolve_chat(
     return matches[0]
 
 
-@router.get("", response_model=list[ChatSpec])
-async def list_chats(
+async def get_directory_source(request: Request):
+    """Only GET /chats may list saved chats without an active workspace."""
+    snapshot = await _startup_directory(request)
+    if snapshot is not None:
+        return snapshot
+    return await get_workspace(request)
+
+
+async def _startup_directory(request: Request) -> ChatsFile | None:
+    """Allow catalog reads while workspace activation waits for plugins."""
+    from ..agent_context import resolve_agent_profile
+    from ..agent_startup import AgentStartupStatus
+    from ..multi_agent_manager import MultiAgentManager
+    from .repo.json_repo import JsonChatRepository
+
+    state = request.app.state
+    ready = getattr(state, "startup_ready", None)
+    manager = getattr(state, "multi_agent_manager", None)
+    if (
+        ready is None
+        or ready.is_set()
+        or getattr(state, "startup_failed", False)
+        or not isinstance(manager, MultiAgentManager)
+    ):
+        return None
+    agent_id, profile = await resolve_agent_profile(request)
+    waiting = {AgentStartupStatus.PENDING, AgentStartupStatus.STARTING}
+    if manager.get_agent_startup_status(agent_id) not in waiting:
+        return None
+    try:
+        manager.assert_agent_available(agent_id)
+        repo = JsonChatRepository(Path(profile.workspace_dir) / "chats.json")
+        snapshot = await repo.read_snapshot()
+        # A restore, owner change or activation may have completed during I/O.
+        current_id, current = await resolve_agent_profile(request)
+        manager.assert_agent_available(agent_id)
+    except RuntimeError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    if (
+        ready.is_set()
+        or getattr(state, "startup_failed", False)
+        or current_id != agent_id
+        or current.workspace_dir != profile.workspace_dir
+        or manager.get_agent_startup_status(agent_id) not in waiting
+    ):
+        return None
+    return snapshot
+
+
+@router.get("", response_model=list[ChatSpec], name="list_chats")
+async def list_chat_directory(
+    response: Response,
+    workspace=Depends(get_directory_source),
     user_id: Optional[str] = Query(None, description="Filter by user ID"),
     channel: Optional[str] = Query(None, description="Filter by channel"),
     archived: Optional[bool] = Query(
@@ -1104,8 +1156,42 @@ async def list_chats(
             "keep the full catalog by default; the main Chat surface opts out."
         ),
     ),
-    mgr: ChatManager = Depends(get_chat_manager),
-    workspace=Depends(get_workspace),
+):
+    """List saved conversations without starting agents for sidebar reads."""
+    if isinstance(workspace, ChatsFile):
+        from .repo.base import BaseChatRepository
+
+        response.headers["X-QwenPaw-Chat-Directory"] = "starting"
+        chats = BaseChatRepository.filter_snapshot(
+            workspace,
+            user_id,
+            channel,
+            archived,
+        )
+        return [
+            chat.model_copy(update={"status": "idle"})
+            for chat in chats
+            if include_app_owned or not _is_app_owned_chat(chat)
+        ]
+    return await list_chats(
+        user_id=user_id,
+        channel=channel,
+        archived=archived,
+        include_app_owned=include_app_owned,
+        mgr=workspace.chat_manager,
+        workspace=workspace,
+        response=response,
+    )
+
+
+async def list_chats(
+    *,
+    user_id: Optional[str],
+    channel: Optional[str],
+    archived: Optional[bool],
+    include_app_owned: bool,
+    mgr: ChatManager,
+    workspace,
     response: Response = None,
 ):
     """List all chats with optional filters.

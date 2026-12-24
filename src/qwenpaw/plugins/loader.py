@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from contextlib import (
     AsyncExitStack,
@@ -6282,6 +6283,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
     ) -> None:
         """Activate every registered plugin that has not been activated yet."""
         for plugin_id in list(self._loaded_plugins):
+            started = time.monotonic()
             try:
                 async with self.plugin_lifecycle(plugin_id):
                     # Unload or reload may finish while we wait for the lock.
@@ -6306,6 +6308,13 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     exc_info=True,
                 )
             finally:
+                elapsed = time.monotonic() - started
+                if elapsed >= 1.0:
+                    logger.info(
+                        "Startup activation for plugin %s took %.3fs",
+                        plugin_id,
+                        elapsed,
+                    )
                 if on_settled is not None:
                     on_settled(plugin_id)
 

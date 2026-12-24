@@ -600,6 +600,7 @@ async def _application_lifespan(
             # ---- Plugin System (phase 1: startup-critical plugins) ----
             # Channels, memory backends and Hubs register before readiness.
             logger.debug("Initializing plugin system...")
+            phase_start = time.monotonic()
             startup_state.update("components", "正在检查已安排的更新…", 12)
             from ..config.utils import get_plugins_dir
 
@@ -796,6 +797,11 @@ async def _application_lifespan(
                 startup=mcp_startup,
             )
             startup_plugins_ready.set_result(None)
+            logger.info(
+                "Startup updates and workspace plugin preparation took %.3fs",
+                time.monotonic() - phase_start,
+            )
+            phase_start = time.monotonic()
             try:
                 seed_errors = await provision_bundled_channels(plugin_loader)
                 for plugin_id, reason in seed_errors.items():
@@ -857,8 +863,17 @@ async def _application_lifespan(
 
             if not navigation_pending and not validate_navigation:
                 app.state.navigation_plugins_ready.set()
+            logger.info(
+                "Startup provider and plugin registration took %.3fs",
+                time.monotonic() - phase_start,
+            )
+            phase_start = time.monotonic()
             await plugin_loader.activate_all_loaded(
                 on_settled=navigation_settled,
+            )
+            logger.info(
+                "Startup plugin activation took %.3fs",
+                time.monotonic() - phase_start,
             )
             from ..plugins._providers import restore_selected_providers
 

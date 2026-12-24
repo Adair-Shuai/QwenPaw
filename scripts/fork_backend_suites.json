@@ -324,6 +324,7 @@
       "plugins/harness/qoder/tests/test_qoder_harness.py",
       "tests/unit/agents/context/test_history_sqlite_paths.py",
       "tests/unit/agents/context/test_history_store.py",
+      "tests/unit/app/chats/test_api.py",
       "tests/unit/app/chats/test_api_project_dirs_and_crud.py",
       "tests/unit/app/chats/test_attachment_history.py",
       "tests/unit/app/chats/test_message_search.py",
@@ -823,6 +824,7 @@
       "test_end_node_without_value_preserves_collected_outputs"
     ],
     "tests/unit/plugins/test_plugin_api_helpers.py": [
+      "test_tool_startup_skips_unchanged_agent_files",
       "test_tool_projection_rebases_concurrent_config_edits"
     ],
     "tests/unit/plugins/flowforge/test_llm_adapter.py": [
@@ -1584,6 +1586,10 @@
       "test_disabled_provider_reaches_only_its_expert_tool_call",
       "test_empty_expert_output_does_not_imply_disabled_provider",
       "test_expert_receipt_omits_unconfirmed_provider"
+    ],
+    "tests/unit/app/chats/test_api.py": [
+      "test_cold_chat_directory_is_read_only_and_owner_scoped",
+      "test_list_chats_can_exclude_app_owned_dialogues"
     ],
     "tests/unit/app/chats/test_api_project_dirs_and_crud.py": [
       "test_resolves_completed_first_turn_assignment_from_placeholder"

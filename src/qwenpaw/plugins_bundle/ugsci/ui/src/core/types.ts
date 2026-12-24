@@ -116,8 +116,11 @@ export interface ExpertData {
   skills: SkillSpec[];
   mcps: MCPClientInfo[];
   loading: boolean;
+  unavailable?: ExpertDetail[];
   presentation?: ExpertPresentation | null;
 }
+
+export type ExpertDetail = "config" | "skills" | "mcps" | "presentation";
 
 export interface ExpertPresentation {
   revision: number;

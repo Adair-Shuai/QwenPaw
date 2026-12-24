@@ -398,7 +398,7 @@ def _write_tool_config(
     persisted = False
     previous_factory: dict | None = None
 
-    def write_agent(agent_id: str) -> bool:
+    def write_agent(agent_id: str, *, first_attempt: bool) -> bool:
         nonlocal persisted, previous_factory
         # Serialize host writers. External processes can still replace the
         # file, so callers rebase only this tool's fields on a fresh snapshot.
@@ -447,10 +447,15 @@ def _write_tool_config(
                     previous_factory,
                 )
             merged.pop("name", None)
-            agent_config.tools.builtin_tools[tool_name] = BuiltinToolConfig(
-                name=tool_name,
-                **merged,
-            )
+            updated = BuiltinToolConfig(name=tool_name, **merged)
+            # Activation runs for every tool and every configured profile.
+            # An identical row needs neither a full agent.json publication
+            # nor credential persistence or a configuration reload.
+            # After a conflict the fresh candidate must still pass the
+            # optimistic write check before the transaction can commit.
+            if first_attempt and existing == updated:
+                return False
+            agent_config.tools.builtin_tools[tool_name] = updated
             save_agent_config(agent_id, agent_config)
             # A failed attempt wrote nothing. Rollback must restore the
             # successful attempt's input, including intervening user edits.
@@ -464,7 +469,7 @@ def _write_tool_config(
     for agent_id in agent_ids:
         for attempt in range(3):
             try:
-                if write_agent(agent_id):
+                if write_agent(agent_id, first_attempt=attempt == 0):
                     logger.info(
                         "Wrote tool '%s' into agent '%s' config",
                         tool_name,
