@@ -26,6 +26,13 @@ from qwenpaw.app.task_tracker import TaskTracker
 from qwenpaw.constant import DEFAULT_STREAM_TASK_TIMEOUT_SECONDS
 from qwenpaw.schemas import AgentRequest
 
+from . import conftest as router_fixtures
+
+# Keep the shared router fixtures available when app and plugin tests
+# are collected together, just as in test_console_chat_task_timeout.
+workspace_mock = router_fixtures.workspace_mock
+manager_mock = router_fixtures.manager_mock
+
 
 @pytest.fixture(autouse=True)
 def _isolated_task_store(tmp_path, monkeypatch):
@@ -649,7 +656,7 @@ async def test_cancel_wait_is_bounded_when_runner_swallows_cancel(
                 wait=True,
             ),
         )
-        done, pending = await asyncio.wait({cancel}, timeout=1.0)
+        _, pending = await asyncio.wait({cancel}, timeout=1.0)
         if pending:
             release.set()
             cancel.cancel()

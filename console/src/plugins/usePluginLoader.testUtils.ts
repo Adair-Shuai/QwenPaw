@@ -5,7 +5,7 @@ import { menuRegistry, routeRegistry } from "./registry/store";
 import { harnessRegistry } from "./harnesses";
 import { loadHostUiDependencies } from "./hostUiDependencies";
 import { __flushLoads, resetPawAppLoaderForTests } from "./usePluginLoader";
-import { wrapPluginEntrySource } from "./pluginEntryScope";
+import { wrapPluginEntrySource } from "./pluginEntryPrelude";
 import { clearPluginSdkDeclarations } from "./registry/pluginSdk";
 import { installHostSdk } from "./hostSdk/install";
 import { installHostExternals } from "./hostExternals";

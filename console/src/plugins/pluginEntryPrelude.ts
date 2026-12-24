@@ -1,7 +1,7 @@
 /** Shared by the Vite build and the runtime loader. No DOM dependencies. */
 import { parse } from "acorn";
+import { SCOPE_MAP_KEY } from "./pluginEntryScopeKey";
 
-export const SCOPE_MAP_KEY = "__qwenpawPluginEntryScopes";
 const ENTRY_SCOPE_SENTINEL = "/* qwenpaw-entry-scope */\n";
 
 interface AstNode {
@@ -227,4 +227,29 @@ export function pluginEntryPrelude(source: string): string {
     lines.push(`const window = ${entryName}.window;`);
   }
   return `${lines.join("\n")}\n`;
+}
+
+export function wrapPluginEntrySource(source: string): string {
+  return pluginEntryPrelude(source) + source;
+}
+
+/**
+ * Ensure an entry URL carries the scoping prelude.
+ *
+ * Production blob URLs already contain the wrapped blob. Tests (and any caller
+ * that supplies a data URL directly) may hand back the raw module source; wrap
+ * that URL too so the same generation guard applies.
+ */
+export function ensureScopedEntryUrl(url: string): string {
+  const match = /^data:(?:text|application)\/javascript(?:;[^,]*)?,/.exec(url);
+  if (!match) return url;
+  const header = url.slice(0, match[0].length);
+  let source: string;
+  try {
+    source = decodeURIComponent(url.slice(header.length));
+  } catch {
+    return url;
+  }
+  if (source.startsWith(PLUGIN_ENTRY_PREFIX)) return url;
+  return `${header}${encodeURIComponent(wrapPluginEntrySource(source))}`;
 }

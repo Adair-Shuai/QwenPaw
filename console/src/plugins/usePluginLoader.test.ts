@@ -2,10 +2,8 @@
 import { webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  cachedNavigationEntry,
-  wrapPluginEntrySource,
-} from "./pluginEntryScope";
+import { cachedNavigationEntry } from "./pluginEntryScope";
+import { wrapPluginEntrySource } from "./pluginEntryPrelude";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -15,7 +15,7 @@ import {
   resetPawAppLoaderForTests,
   unloadPluginRuntime,
 } from "./usePluginLoader";
-import { wrapPluginEntrySource } from "./pluginEntryScope";
+import { wrapPluginEntrySource } from "./pluginEntryPrelude";
 import { clearPluginSdkDeclarations } from "./registry/pluginSdk";
 import { installHostSdk } from "./hostSdk/install";
 import { installHostExternals } from "./hostExternals";

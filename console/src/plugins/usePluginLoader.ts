@@ -18,10 +18,8 @@ import { loadHostUiDependencies } from "./hostUiDependencies";
 import {
   cachedNavigationEntry,
   createScopedPluginScope,
-  ensureScopedEntryUrl,
   registerPluginEntryScope,
   unregisterPluginEntryScope,
-  wrapPluginEntrySource,
 } from "./pluginEntryScope";
 import {
   clearPluginSdkDeclaration,
@@ -1482,6 +1480,12 @@ async function executePluginScript(
   const cachedEntry = navigationPlugin(plugin)
     ? await cachedNavigationEntry(plugin.id, source)
     : undefined;
+  // Keep Acorn out of the chat shell. Finish loading it before the final
+  // ownership checks so an uninstall during the import still wins.
+  const parser =
+    cachedEntry === undefined
+      ? await import("./pluginEntryPrelude")
+      : undefined;
   if (options.beforeExecute) await options.beforeExecute;
   // A second startup snapshot may already be decoding an uninstall while
   // the host SDK is starting. Wait for that response before evaluating the
@@ -1522,7 +1526,7 @@ async function executePluginScript(
   // this attempt fails without replacing the runtime.
   // Parse and wrap before touching the running runtime or declaration: a
   // syntax error in the new entry must leave the old build exactly as it was.
-  const wrappedSource = cachedEntry ?? wrapPluginEntrySource(source);
+  const wrappedSource = cachedEntry ?? parser!.wrapPluginEntrySource(source);
   const previous = getPluginSdkDeclaration(plugin.id);
   const previousOwner = declarationOwners.get(plugin.id);
   // `route.add` refuses a duplicate id, so a forced reload has to clear the old
@@ -1698,7 +1702,13 @@ async function executePluginScript(
         type: "application/javascript",
       }),
     );
-    blobUrl = ensureScopedEntryUrl(createdUrl);
+    // Native blob URLs already point to the wrapped source. Some hosts
+    // provide a data URL instead, whose contents need their own check.
+    blobUrl = createdUrl.startsWith("data:")
+      ? (parser ?? (await import("./pluginEntryPrelude"))).ensureScopedEntryUrl(
+          createdUrl,
+        )
+      : createdUrl;
     registerPluginEntryScope(blobUrl, scopedScope);
     await import(/* @vite-ignore */ blobUrl);
     // An entry can await while it evaluates, long enough for a disable to

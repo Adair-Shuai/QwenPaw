@@ -580,6 +580,9 @@ async def main():
             backend.services = replace(
                 backend.services,
                 dependency_environment=lambda *_args: context,
+                # Read-only admission and installation must use the same
+                # isolated host, never the developer's desktop installation.
+                admission_identity=lambda: context.runtime_identity,
             )
             xml_before = importlib.metadata.version("lxml")
             runtime_before = {
@@ -839,7 +842,7 @@ def test_desktop_install_reuses_host_xml_with_a_separate_installer_runtime(
 
 
 @pytest.mark.asyncio
-async def test_channel_registration_prepares_only_declared_host_capability_groups(
+async def test_channel_registration_prepares_only_declared_host_groups(
     tmp_path,
 ):
     """Send only the public entry's dependencies to the host installer."""

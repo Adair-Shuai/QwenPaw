@@ -9,13 +9,7 @@
  * registrations once that entry's generation is no longer usable.
  */
 
-import {
-  PLUGIN_ENTRY_PREFIX,
-  SCOPE_MAP_KEY,
-  pluginEntryPrelude,
-} from "./pluginEntryPrelude";
-export { PLUGIN_ENTRY_PREFIX };
-
+import { SCOPE_MAP_KEY } from "./pluginEntryScopeKey";
 import {
   withPluginSdkDeclarationContext,
   type PluginSdkDeclaration,
@@ -43,10 +37,6 @@ function scopeMap(): ScopeMap {
   const host = globalThis as ScopeHost;
   if (!host[SCOPE_MAP_KEY]) host[SCOPE_MAP_KEY] = new Map();
   return host[SCOPE_MAP_KEY]!;
-}
-
-export function wrapPluginEntrySource(source: string): string {
-  return pluginEntryPrelude(source) + source;
 }
 
 declare const QWENPAW_NAVIGATION_SCOPES: Record<
@@ -90,27 +80,6 @@ export function registerPluginEntryScope(
 
 export function unregisterPluginEntryScope(url: string): void {
   scopeMap().delete(url);
-}
-
-/**
- * Ensure an entry URL carries the scoping prelude.
- *
- * Production blob URLs already contain the wrapped blob. Tests (and any caller
- * that supplies a data URL directly) may hand back the raw module source; wrap
- * that URL too so the same generation guard applies.
- */
-export function ensureScopedEntryUrl(url: string): string {
-  const match = /^data:(?:text|application)\/javascript(?:;[^,]*)?,/.exec(url);
-  if (!match) return url;
-  const header = url.slice(0, match[0].length);
-  let source: string;
-  try {
-    source = decodeURIComponent(url.slice(header.length));
-  } catch {
-    return url;
-  }
-  if (source.startsWith(PLUGIN_ENTRY_PREFIX)) return url;
-  return `${header}${encodeURIComponent(wrapPluginEntrySource(source))}`;
 }
 
 const noopDisposable = { dispose: () => undefined };
