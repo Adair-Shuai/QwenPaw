@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from qwenpaw.agents.tools import agent_management
-from qwenpaw.app import agent_context
+from qwenpaw.app import agent_context, task_store
 from qwenpaw.app.channels.console.channel import ConsoleChannel
 from qwenpaw.app.chats.manager import ChatManager
 from qwenpaw.app.chats.repo.json_repo import JsonChatRepository
@@ -63,7 +63,7 @@ def _expert_console(tmp_path, monkeypatch, process):
         "read_routed_console_state",
         AsyncMock(return_value={}),
     )
-    monkeypatch.setattr(console, "_bg_tasks", {})
+    monkeypatch.setattr(task_store, "_TASKS_PATH", tmp_path / "tasks.json")
     monkeypatch.setattr(agent_management, "agent_exists", lambda *_: True)
     monkeypatch.setattr(
         agent_context,
@@ -147,9 +147,34 @@ def test_internal_expert_chat_registration_through_console(
             },
         ).raise_for_status()
 
+        def verify_background(result, caller):
+            if tool is not agent_management.submit_to_agent:
+                return
+            text = result.content[0].text
+            assert "[TASK_ID: " in text
+            task_id = text.split("[TASK_ID: ", 1)[1].split("]", 1)[0]
+            response = client.post(
+                "/console/chat/tasks/wait",
+                json={
+                    "task_ids": [task_id],
+                    "caller_session_id": caller,
+                    "timeout": 5,
+                },
+            )
+            response.raise_for_status()
+            assert response.json()["satisfied"]
+            detail = client.get(
+                f"/console/chat/task/{task_id}",
+                params={"caller_session_id": caller},
+            )
+            detail.raise_for_status()
+            assert detail.json()["state"] == "completed"
+            assert detail.json()["result"]["status"] == "completed"
+
         for session_id in (None, "custom-expert-session", cli_id):
             result = client.portal.call(tool, "expert", "Question", session_id)
             assert "[SESSION: " in result.content[0].text
+            verify_background(result, "group-root")
         monkeypatch.setattr(
             agent_context,
             "get_current_root_session_id",
@@ -162,11 +187,8 @@ def test_internal_expert_chat_registration_through_console(
             "first-level-expert",
         )
         assert "[SESSION: first-level-expert]" in result.content[0].text
+        verify_background(result, "group-parent")
         chats = client.portal.call(workspace.chat_manager.list_chats)
-        # pylint: disable-next=protected-access
-        for background in console._bg_tasks.values():
-            client.portal.call(asyncio.shield, background.asyncio_task)
-            assert background.result["status"] == "completed"
 
     public = {chat.session_id: chat for chat in chats if chat.source == "chat"}
     internal = {
@@ -490,7 +512,32 @@ async def test_direct_assignment_streams_and_persists_in_origin_chat(
     assert (chat.session_id, chat.user_id) == ("assigned-session", "user")
     assert chat.last_finished_at is not None
 
+    # A wake turn belongs to the origin chat. Direct assignment must
+    # preempt it there, without moving the next run to the expert tracker.
+    wake_started = asyncio.Event()
+    wake_closed = asyncio.Event()
+
+    async def wake_stream(_payload):
+        wake_started.set()
+        try:
+            await asyncio.Event().wait()
+            yield "unexpected"
+        finally:
+            wake_closed.set()
+
+    wake_queue, started = await owner.task_tracker.attach_or_start(
+        chat.id,
+        None,
+        wake_stream,
+        owner=owner,
+        preemptible=True,
+        on_succeeded=owner.chat_manager.mark_chat_finished,
+    )
+    assert started
+    await asyncio.wait_for(wake_started.wait(), timeout=3)
     second = await submit("Follow-up")
+    assert wake_queue.preempted and wake_closed.is_set()
+    assert await asyncio.wait_for(wake_queue.get(), timeout=3) is None
     try:
         await asyncio.wait_for(second_started.wait(), timeout=3)
         assert await owner.task_tracker.get_status(chat.id) == "running"

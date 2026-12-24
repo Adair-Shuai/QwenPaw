@@ -287,6 +287,7 @@ def write_text_atomic(
     *,
     encoding: str = "utf-8",
     new_file_mode: int = 0o600,
+    retry_windows_replace: bool = True,
 ) -> None:
     """Synchronously replace a file with complete text content.
 
@@ -300,8 +301,8 @@ def write_text_atomic(
     mode is applied only after the complete content has been flushed and
     synced, immediately before atomic publication. Atomic replacement changes
     the destination directory entry, so hard links keep referring to the
-    previous inode. Transient Windows sharing violations are retried before
-    atomic publication.
+    previous inode. Transient Windows sharing and lock violations are retried
+    by default. Set ``retry_windows_replace=False`` to fail immediately.
 
     This guarantees complete-file visibility during normal operation. It
     does not promise power-loss durability because the parent directory is
@@ -326,12 +327,13 @@ def write_text_atomic(
             try:
                 os.replace(temp_path, target)
                 break
-            except PermissionError as exc:
+            except OSError as exc:
                 # Windows readers and scanners may briefly open the target
                 # without FILE_SHARE_DELETE. Keep the complete temp file and
                 # retry the atomic replacement while that handle closes.
                 if (
-                    getattr(exc, "winerror", None) not in (5, 32)
+                    not retry_windows_replace
+                    or getattr(exc, "winerror", None) not in (5, 32, 33)
                     or attempt == 6
                 ):
                     raise
@@ -388,6 +390,7 @@ def write_json_atomic(
     indent: int | None = 2,
     sort_keys: bool = False,
     new_file_mode: int = 0o600,
+    retry_windows_replace: bool = True,
 ) -> None:
     """Synchronously serialize and atomically replace one JSON file.
 
@@ -407,6 +410,7 @@ def write_json_atomic(
             sort_keys=sort_keys,
         ),
         new_file_mode=new_file_mode,
+        retry_windows_replace=retry_windows_replace,
     )
 
 

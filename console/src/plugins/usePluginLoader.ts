@@ -16,6 +16,10 @@ import { subscribeToPluginChanges } from "../utils/pluginChangeEvents";
 import { routeRegistry } from "./registry/store";
 import { notifyPluginChange } from "../utils/pluginChangeEvents";
 import { loadHostUiDependencies } from "./hostUiDependencies";
+import {
+  clearPluginSdkDeclarations,
+  replacePluginSdkDeclarations,
+} from "./registry/pluginSdk";
 
 export interface PluginLoadSummary {
   loaded: number;
@@ -32,6 +36,8 @@ interface FrontendPluginInfo {
   frontend_revision?: string;
   status?: string;
   harnesses?: string[];
+  sdk_version?: string;
+  sdk_capabilities?: string[];
 }
 
 // Plugin bundles register capabilities through global host APIs as a side
@@ -51,6 +57,7 @@ const pendingRequests = new Map<
   { intent: number; promise: Promise<void> }
 >();
 let manifestRequest = 0;
+let lastSdkManifest = 0;
 let intentSequence = 0;
 const pluginIntents = new Map<string, number>();
 
@@ -154,9 +161,10 @@ function resolveUrl(pluginId: string, apiPath: string): string {
   return getApiUrl(`frontend_plugin/${pluginId}/files/${apiPath}`);
 }
 
-async function fetchFrontendPlugins(
+export async function fetchFrontendPlugins(
   pawAppId?: string,
 ): Promise<FrontendPluginInfo[]> {
+  const request = ++intentSequence;
   const query = pawAppId ? `?pawapp_id=${encodeURIComponent(pawAppId)}` : "";
   const response = await fetch(getApiUrl(`/frontend_plugin${query}`), {
     headers: authHeaders(),
@@ -170,7 +178,19 @@ async function fetchFrontendPlugins(
     }
     throw new Error(`Failed to list frontend plugins (${response.status})`);
   }
-  return response.json();
+  const plugins: FrontendPluginInfo[] = await response.json();
+  // Startup, app discovery and hot updates fetch the same catalog. An older
+  // response must not revoke or restore capabilities after a newer one.
+  if (request < lastSdkManifest) return plugins;
+  lastSdkManifest = request;
+  replacePluginSdkDeclarations(
+    plugins.map((plugin) => ({
+      id: plugin.id,
+      sdkVersion: plugin.sdk_version,
+      sdkCapabilities: plugin.sdk_capabilities,
+    })),
+  );
+  return plugins;
 }
 
 /** Fetch authenticated scripts before evaluating them once. An evaluation
@@ -524,6 +544,8 @@ export function resetPawAppLoaderForTests(): void {
   loadedPluginRevisions.clear();
   observedManifestRevision = "";
   manifestRequest = 0;
+  lastSdkManifest = 0;
+  clearPluginSdkDeclarations();
   intentSequence = 0;
   pluginIntents.clear();
 }

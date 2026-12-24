@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { menuRegistry, slotRegistry, routeRegistry } from "./registry/store";
+import { getPluginSdkDeclaration } from "./registry/pluginSdk";
 import { harnessRegistry } from "./harnesses";
 import { loadHostUiDependencies } from "./hostUiDependencies";
 import {
@@ -493,7 +494,15 @@ describe("frontend plugin loader", () => {
           oldManifest = resolve;
         }),
       )
-      .mockResolvedValueOnce(jsonResponse([plugin("notes", "app")]))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            ...plugin("notes", "app"),
+            sdk_version: "1.2.0",
+            sdk_capabilities: ["themeTokens"],
+          },
+        ]),
+      )
       .mockResolvedValueOnce(new Response("bundle"));
     try {
       const startup = loadAllPlugins();
@@ -501,6 +510,10 @@ describe("frontend plugin loader", () => {
       oldManifest(jsonResponse([]));
       await startup;
       expect(routeRegistry.snapshot()).toHaveLength(1);
+      expect(getPluginSdkDeclaration("notes")).toEqual({
+        version: "1.2.0",
+        capabilities: ["themeTokens"],
+      });
     } finally {
       delete runtime.__freshApp;
     }

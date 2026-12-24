@@ -19,6 +19,7 @@ import yaml
 from qwenpaw.utils.io_utils import (
     append_text_async,
     read_bytes_async,
+    read_json,
     read_json_async,
     read_text_async,
     run_async_to_completion,
@@ -94,6 +95,32 @@ def test_write_text_atomic_retries_transient_windows_lock(
     assert sleep.call_count == 2
     assert path.read_text(encoding="utf-8") == "new"
     assert not list(tmp_path.glob(".state.txt.*.tmp"))
+
+
+def test_json_atomic_windows_retry_is_configurable(tmp_path: Path) -> None:
+    path = tmp_path / "record.json"
+    write_json_atomic(path, {"revision": 1})
+    locked = OSError("temporarily locked")
+    locked.winerror = 33
+    real_replace = os.replace
+    calls = []
+
+    def replace(source, target):
+        calls.append(target)
+        if len(calls) < 3:
+            raise locked
+        real_replace(source, target)
+
+    local_os = SimpleNamespace(**{**vars(os), "replace": replace})
+    with patch("qwenpaw.utils.io_utils.os", local_os):
+        with pytest.raises(OSError, match="temporarily locked"):
+            write_json_atomic(path, {}, retry_windows_replace=False)
+        assert len(calls) == 1
+        assert read_json(path) == {"revision": 1}
+        write_json_atomic(path, {"revision": 2}, retry_windows_replace=True)
+    assert len(calls) == 3
+    assert read_json(path) == {"revision": 2}
+    assert not list(tmp_path.glob(".record.json.*.tmp"))
 
 
 @pytest.mark.skipif(

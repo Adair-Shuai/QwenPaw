@@ -14,7 +14,10 @@ import asyncio
 import json
 
 from fastapi import APIRouter, HTTPException, Request
+
+from ...plugins.errors import SDKCompatibilityError
 from ...plugins.lifecycle import PluginState
+from ...plugins.sdk_version import validate_sdk
 from ...utils.io_utils import run_sync_io
 from .plugins import (
     _frontend_revision,
@@ -29,6 +32,40 @@ router = APIRouter(prefix="/frontend_plugin", tags=["frontend-plugin"])
 
 def _is_harness(manifest):
     return "harnesses" in (manifest.sdk or {}).get("capabilities", [])
+
+
+def _sdk_declaration(manifest):
+    """The SDK declaration, downgraded to "not declared" when it is invalid.
+
+    The loader rejects an incompatible declaration before a plugin loads, so
+    the loaded path only ever sees valid ones. The disk fallback has no loader
+    and used to forward whatever the manifest said, which made the console the
+    only judge: a pre-release spelling such as ``1.2.0rc1`` is below 1.2.0
+    under PEP 440 and may not carry ``themeTokens``, yet the console compared
+    the raw string numerically and accepted the extended roles. Asking the
+    same question on both paths keeps one decision in one place; the console
+    now reads only the capability this function returns.
+    """
+    sdk = manifest.sdk or {}
+    try:
+        # Pass the id: ``legacy_storage`` paths must stay inside the plugin's
+        # own namespace, and that check compares the path against this id.
+        # Omitting it made every valid legacy_storage declaration fail, which
+        # silently downgraded a plugin that declares 1.2.0 + themeTokens to
+        # "declares no SDK", so overrideTokens rejected its roles.
+        validate_sdk(sdk, manifest.id)
+    except SDKCompatibilityError:
+        return None, []
+    version = sdk.get("version")
+    capabilities = sdk.get("capabilities") or []
+    return (
+        version if isinstance(version, str) else None,
+        (
+            [item for item in capabilities if isinstance(item, str)]
+            if isinstance(capabilities, list)
+            else []
+        ),
+    )
 
 
 def _executable(loader, record):
@@ -47,13 +84,50 @@ def _executable(loader, record):
 
 def _disk_frontends():
     # A disk copy cannot prove an SDK Harness's live activation.
-    return [
-        row
+    public_fields = (
+        "id",
+        "name",
+        "version",
+        "description",
+        "author",
+        "enabled",
+        "loaded",
+        "plugin_type",
+        "frontend_entry",
+        "frontend_revision",
+    )
+    rows = [
+        {key: row[key] for key in public_fields}
         for row in _list_plugins_from_disk()
         if row["enabled"]
+        and row["frontend_entry"]
         and not row.get("sdk_harnesses")
         and row["plugin_type"] != "app"
+        and (row["id"] or "") not in ("", ".", "..")
+        and not any(char in row["id"] for char in "/\\:")
     ]
+    # This listing is shared with the management endpoint, whose response
+    # shape is already fixed; fill the SDK declaration in here instead.
+    from ...config.utils import get_plugins_dir
+    from ...plugins.architecture import PluginManifest
+
+    plugins_dir = get_plugins_dir()
+    for row in rows:
+        try:
+            manifest = PluginManifest.from_dict(
+                json.loads(
+                    (plugins_dir / row["id"] / "plugin.json").read_text(
+                        encoding="utf-8",
+                    ),
+                ),
+            )
+        except (OSError, ValueError):
+            continue
+        # Same compatibility question as the loaded path.
+        row["sdk_version"], row["sdk_capabilities"] = _sdk_declaration(
+            manifest,
+        )
+    return rows
 
 
 def _has_installed_pawapp(pawapp_id: str) -> bool:
@@ -64,7 +138,6 @@ def _has_installed_pawapp(pawapp_id: str) -> bool:
         is_disabled_plugin_dir,
         read_manifest,
     )
-    from ...plugins.errors import SDKCompatibilityError
     from ...plugins.settings import is_plugin_enabled, read_plugin_intent
 
     plugins_dir = get_plugins_dir()
@@ -279,6 +352,14 @@ async def list_frontend_plugins(
             headers={"Cache-Control": "no-store"},
         )
     loader = getattr(request.app.state, "plugin_loader", None)
+    # Standalone hosts may have no loader. During incremental startup only
+    # the verified bundled navigation entries can precede live discovery.
+    if (
+        loader is None
+        and getattr(state, "navigation_plugins_ready", None) is None
+        and not getattr(state, "pawapp_scan_pending", False)
+    ):
+        return await run_sync_io(_disk_frontends)
     records = loader.get_all_loaded_plugins() if loader is not None else {}
     starting = _starting_navigation(request, records)
     bundled = (
@@ -306,6 +387,7 @@ async def list_frontend_plugins(
             manifest.entry.frontend,
             manifest.version,
         )
+        sdk_version, sdk_capabilities = _sdk_declaration(manifest)
         result.append(
             {
                 "id": manifest.id,
@@ -319,6 +401,8 @@ async def list_frontend_plugins(
                 "frontend_entry": manifest.entry.frontend,
                 "frontend_revision": frontend_revision,
                 "status": getattr(record, "status", "active"),
+                "sdk_version": sdk_version,
+                "sdk_capabilities": sdk_capabilities,
                 "harnesses": (
                     [
                         item["id"]
