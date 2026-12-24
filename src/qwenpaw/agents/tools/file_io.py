@@ -34,6 +34,50 @@ from ...utils.io_utils import (
 _USER_FILE_MODE = 0o644
 
 
+def _file_error_code(exc: Exception, fallback: str) -> str:
+    if isinstance(exc, PermissionError):
+        return "FILE_PERMISSION_DENIED"
+    if isinstance(exc, FileNotFoundError):
+        return "FILE_NOT_FOUND"
+    if isinstance(exc, IsADirectoryError):
+        return "FILE_NOT_REGULAR"
+    return fallback
+
+
+async def _write_error_code(exc: Exception, path: str, fallback: str) -> str:
+    # Windows can signal access denied when the *filename* is a directory.
+    # Check only that object, and only after a failed write.
+    if isinstance(exc, (IsADirectoryError, PermissionError)):
+        if await run_sync_io(os.path.isdir, path):
+            return "FILE_IS_DIRECTORY"
+    return _file_error_code(exc, fallback)
+
+
+def _file_receipt(
+    operation: str,
+    path: str,
+    error_code: str | None = None,
+    *,
+    info: os.stat_result | None = None,
+) -> dict:
+    """Identify the tool's actual target without copying user data."""
+    receipt: dict[str, str | int] = {"operation": operation, "path": path}
+    if info is not None:
+        receipt.update(size=info.st_size, mtime_ns=info.st_mtime_ns)
+    if error_code:
+        return {"qwenpaw_file_receipt": receipt, "error_code": error_code}
+    return {"qwenpaw_file_receipt": receipt}
+
+
+async def _written_file_receipt(operation: str, path: str) -> dict:
+    """Sample under the writer lock. Never replay a write if stat failed."""
+    try:
+        info = await run_sync_io(os.stat, path)
+    except (OSError, ValueError):
+        info = None
+    return _file_receipt(operation, path, info=info)
+
+
 def _path_to_file_url(path: str) -> str:
     """Convert a local file path to a ``file://`` URL.
 
@@ -157,6 +201,7 @@ async def read_file(  # pylint: disable=too-many-return-statements
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata={"error_code": "FILE_RANGE_INVALID"},
                 content=[
                     TextBlock(
                         type="text",
@@ -172,6 +217,7 @@ async def read_file(  # pylint: disable=too-many-return-statements
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata={"error_code": "FILE_RANGE_INVALID"},
                 content=[
                     TextBlock(
                         type="text",
@@ -180,9 +226,8 @@ async def read_file(  # pylint: disable=too-many-return-statements
                 ],
             )
 
-    file_path = _resolve_file_path(file_path)
-
     try:
+        file_path = _resolve_file_path(file_path)
         content = await read_file_safe(file_path)
         all_lines = content.split("\n")
         total = len(all_lines)
@@ -195,6 +240,7 @@ async def read_file(  # pylint: disable=too-many-return-statements
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata={"error_code": "FILE_RANGE_INVALID"},
                 content=[
                     TextBlock(
                         type="text",
@@ -207,6 +253,7 @@ async def read_file(  # pylint: disable=too-many-return-statements
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata={"error_code": "FILE_RANGE_INVALID"},
                 content=[
                     TextBlock(
                         type="text",
@@ -256,6 +303,7 @@ async def read_file(  # pylint: disable=too-many-return-statements
         return ToolChunk(
             is_last=True,
             state=ToolResultState.ERROR,
+            metadata={"error_code": "FILE_NOT_FOUND"},
             content=[
                 TextBlock(
                     type="text",
@@ -267,6 +315,7 @@ async def read_file(  # pylint: disable=too-many-return-statements
         return ToolChunk(
             is_last=True,
             state=ToolResultState.ERROR,
+            metadata={"error_code": "FILE_NOT_REGULAR"},
             content=[
                 TextBlock(
                     type="text",
@@ -278,6 +327,7 @@ async def read_file(  # pylint: disable=too-many-return-statements
         return ToolChunk(
             is_last=True,
             state=ToolResultState.ERROR,
+            metadata={"error_code": _file_error_code(e, "FILE_READ_FAILED")},
             content=[
                 TextBlock(
                     type="text",
@@ -315,6 +365,11 @@ async def write_file(
         return ToolChunk(
             is_last=True,
             state=ToolResultState.ERROR,
+            metadata=_file_receipt(
+                "write_file",
+                file_path,
+                "FILE_PATH_INVALID",
+            ),
             content=[
                 TextBlock(
                     type="text",
@@ -323,8 +378,8 @@ async def write_file(
             ],
         )
 
-    file_path = _resolve_file_path(file_path)
     try:
+        file_path = _resolve_file_path(file_path)
         async with get_path_lock(file_path):
             encoding = await run_sync_io(_get_encoding_for_file, file_path)
             await write_text_atomic_async(
@@ -333,24 +388,43 @@ async def write_file(
                 encoding=encoding,
                 new_file_mode=_USER_FILE_MODE,
             )
+            metadata = await _written_file_receipt("write_file", file_path)
+        size = metadata["qwenpaw_file_receipt"].get("size")
+        amount = (
+            f"{size} bytes"
+            if size is not None
+            else f"{len(content)} characters"
+        )
         return ToolChunk(
             is_last=True,
             state=ToolResultState.SUCCESS,
+            metadata=metadata,
             content=[
                 TextBlock(
                     type="text",
-                    text=f"Wrote {len(content)} bytes to {file_path}.",
+                    text=f"Wrote {amount} to {file_path}.",
                 ),
             ],
         )
     except Exception as e:
+        code = await _write_error_code(e, file_path, "FILE_WRITE_FAILED")
+        detail = (
+            f"The requested file path is a directory: {file_path}"
+            if code == "FILE_IS_DIRECTORY"
+            else str(e)
+        )
         return ToolChunk(
             is_last=True,
             state=ToolResultState.ERROR,
+            metadata=_file_receipt(
+                "write_file",
+                file_path,
+                code,
+            ),
             content=[
                 TextBlock(
                     type="text",
-                    text=f"Error: Write file failed due to \n{e}",
+                    text=f"Error: Write file failed due to \n{detail}",
                 ),
             ],
         )
@@ -388,6 +462,11 @@ async def edit_file(
         return ToolChunk(
             is_last=True,
             state=ToolResultState.ERROR,
+            metadata=_file_receipt(
+                "edit_file",
+                file_path,
+                "FILE_PATH_INVALID",
+            ),
             content=[
                 TextBlock(
                     type="text",
@@ -396,9 +475,22 @@ async def edit_file(
             ],
         )
 
-    resolved_path = _resolve_file_path(file_path)
+    try:
+        resolved_path = _resolve_file_path(file_path)
+        lock = get_path_lock(resolved_path)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return ToolChunk(
+            is_last=True,
+            state=ToolResultState.ERROR,
+            metadata=_file_receipt(
+                "edit_file",
+                file_path,
+                "FILE_PATH_INVALID",
+            ),
+            content=[TextBlock(text=f"Error: {exc}")],
+        )
 
-    async with get_path_lock(resolved_path):
+    async with lock:
         try:
             original, encoding, lossy = await read_file_native_with_encoding(
                 resolved_path,
@@ -407,6 +499,11 @@ async def edit_file(
                 return ToolChunk(
                     is_last=True,
                     state=ToolResultState.ERROR,
+                    metadata=_file_receipt(
+                        "edit_file",
+                        resolved_path,
+                        "FILE_ENCODING_LOSSY",
+                    ),
                     content=[
                         TextBlock(
                             type="text",
@@ -423,6 +520,11 @@ async def edit_file(
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata=_file_receipt(
+                    "edit_file",
+                    resolved_path,
+                    "FILE_NOT_FOUND",
+                ),
                 content=[
                     TextBlock(
                         type="text",
@@ -437,6 +539,11 @@ async def edit_file(
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata=_file_receipt(
+                    "edit_file",
+                    resolved_path,
+                    "FILE_NOT_REGULAR",
+                ),
                 content=[
                     TextBlock(
                         type="text",
@@ -451,6 +558,11 @@ async def edit_file(
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata=_file_receipt(
+                    "edit_file",
+                    resolved_path,
+                    _file_error_code(e, "FILE_READ_FAILED"),
+                ),
                 content=[
                     TextBlock(
                         type="text",
@@ -472,6 +584,11 @@ async def edit_file(
                 return ToolChunk(
                     is_last=True,
                     state=ToolResultState.ERROR,
+                    metadata=_file_receipt(
+                        "edit_file",
+                        resolved_path,
+                        "FILE_TEXT_NOT_FOUND",
+                    ),
                     content=[
                         TextBlock(
                             type="text",
@@ -488,10 +605,20 @@ async def edit_file(
                 encoding=encoding,
                 new_file_mode=_USER_FILE_MODE,
             )
+            metadata = await _written_file_receipt("edit_file", resolved_path)
         except Exception as e:
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata=_file_receipt(
+                    "edit_file",
+                    resolved_path,
+                    await _write_error_code(
+                        e,
+                        resolved_path,
+                        "FILE_WRITE_FAILED",
+                    ),
+                ),
                 content=[
                     TextBlock(
                         type="text",
@@ -503,6 +630,7 @@ async def edit_file(
     return ToolChunk(
         is_last=True,
         state=ToolResultState.SUCCESS,
+        metadata=metadata,
         content=[
             TextBlock(
                 type="text",
@@ -540,6 +668,11 @@ async def append_file(
         return ToolChunk(
             is_last=True,
             state=ToolResultState.ERROR,
+            metadata=_file_receipt(
+                "append_file",
+                file_path,
+                "FILE_PATH_INVALID",
+            ),
             content=[
                 TextBlock(
                     type="text",
@@ -548,17 +681,19 @@ async def append_file(
             ],
         )
 
-    file_path = _resolve_file_path(file_path)
     try:
+        file_path = _resolve_file_path(file_path)
         async with get_path_lock(file_path):
             await run_sync_io(_append_file, file_path, content)
+            metadata = await _written_file_receipt("append_file", file_path)
         return ToolChunk(
             is_last=True,
             state=ToolResultState.SUCCESS,
+            metadata=metadata,
             content=[
                 TextBlock(
                     type="text",
-                    text=f"Appended {len(content)} bytes to {file_path}.",
+                    text=f"Appended {len(content)} characters to {file_path}.",
                 ),
             ],
         )
@@ -566,6 +701,11 @@ async def append_file(
         return ToolChunk(
             is_last=True,
             state=ToolResultState.ERROR,
+            metadata=_file_receipt(
+                "append_file",
+                file_path,
+                await _write_error_code(e, file_path, "FILE_APPEND_FAILED"),
+            ),
             content=[
                 TextBlock(
                     type="text",

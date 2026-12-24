@@ -1,5 +1,10 @@
 {
   "groups": {
+    "taskReliability": [
+      "tests/unit/agents/tools/test_tool_receipts.py",
+      "tests/unit/agents/test_delivery_reliability.py",
+      "tests/unit/agents/test_delivery_evidence.py"
+    ],
     "workspaceFileSafety": [
       "tests/unit/utils/test_http.py",
       "tests/unit/services/test_unified_workspace_files.py",
@@ -395,6 +400,30 @@
     ]
   },
   "required_cases": {
+    "tests/unit/agents/test_delivery_reliability.py": [
+      "test_delivery_claim_requires_evidence",
+      "test_delivery_claim_survives_verified_write",
+      "test_delivery_claim_can_be_repaired",
+      "test_delivery_claim_fails_on_rejected_send",
+      "test_delivery_claim_checks_download_rows",
+      "test_write_receipt_alone_does_not_prove_download",
+      "test_download_can_recover_after_a_content_mismatch",
+      "test_export_question_stays_conversational"
+    ],
+    "tests/unit/agents/test_delivery_evidence.py": [
+      "test_receipts_are_paired_and_match_the_current_version",
+      "test_scope_and_exclusions_apply_before_read",
+      "test_shell_requires_a_fresh_change_and_send_uses_frozen_version",
+      "test_interruption_cannot_save_an_unverified_claim",
+      "test_denial_is_not_a_retry_and_explanation_survives"
+    ],
+    "tests/unit/agents/tools/test_tool_receipts.py": [
+      "test_file_receipt_survives_coordinator_and_serialization",
+      "test_failed_process_retains_exit_code_and_output",
+      "test_host_timeout_has_a_distinct_receipt",
+      "test_missing_media_are_errors",
+      "test_delivery_rejects_a_source_changed_during_staging"
+    ],
     "tests/unit/agents/hooks/test_bootstrap_hook.py": [
       "test_first_contact_answers_the_request_without_identity_interview"
     ],

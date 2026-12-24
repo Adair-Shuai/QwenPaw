@@ -40,6 +40,7 @@ export function ToolCallTurnBoundary({
   // empty) stop signal short-circuit it.
   const turnEnded =
     AgentScopeRuntimeResponseBuilder.maybeDone(data) ||
+    data.status === "rejected" ||
     (stoppedSessionIds.size > 0 &&
       stoppedSessionIds.has(resolveBackendSessionId()));
 

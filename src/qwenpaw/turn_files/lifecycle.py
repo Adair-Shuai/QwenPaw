@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import Any
+
+from . import scanner
 
 logger = logging.getLogger(__name__)
 _current: ContextVar[TurnFileTracker | None] = ContextVar(
@@ -159,6 +162,46 @@ async def begin_turn_files(
     except Exception:
         logger.warning("Could not begin turn file capture", exc_info=True)
         return None
+
+
+def current_delivery(path: Path, metadata: str) -> scanner.FileState | None:
+    """Return only the version archived during this active request."""
+    tracker = _current.get()
+    if tracker is None:
+        return None
+    return tracker.store.delivered_version(tracker.capture, path, metadata)
+
+
+def current_file_change(
+    name: str,
+    budget: scanner.Snapshot,
+) -> scanner.FileState | None:
+    """Check a shell output against a complete, exclusive baseline."""
+    tracker = _current.get()
+    if tracker is None:
+        return None
+    capture = tracker.capture
+    if (
+        capture.finished
+        or capture.overlap
+        or capture.before.incomplete
+        or not capture.roots
+    ):
+        return None
+    root = capture.roots[0]
+    path = Path(os.path.abspath(root.directory / name))
+    if not path.is_relative_to(root.directory):
+        return None
+    relative = path.relative_to(root.directory)
+    if scanner.excluded(relative.parts, workspace=root.label == "workspace"):
+        return None
+    before = capture.before.files.get(root.key(relative.as_posix()))
+    after = scanner.read_file(path, budget, name)
+    if before and (
+        before.uncertain or before.fingerprint == after.fingerprint
+    ):
+        return None
+    return None if capture.overlap or after.uncertain else after
 
 
 def record_tool_activity() -> None:

@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, replace
+from enum import IntEnum
 from functools import wraps
 from pathlib import Path
 from typing import Any, BinaryIO, Optional
@@ -72,6 +73,7 @@ def _with_shell_guard(function):
             return ToolChunk(
                 is_last=True,
                 state=ToolResultState.ERROR,
+                metadata={"error_code": "SHELL_GUARD_CONFIG_INVALID"},
                 content=[TextBlock(type="text", text=str(error))],
             )
         except RuntimeError as error:
@@ -90,7 +92,10 @@ def _with_shell_guard(function):
             if guard.warning:
                 _logger.warning("%s", guard.warning)
         if guard.failure:
-            result.state = ToolResultState.ERROR
+            if result.state == ToolResultState.SUCCESS:
+                result.state = ToolResultState.ERROR
+                result.metadata["error_code"] = "SHELL_GUARD_FAILED"
+            result.metadata["resource_guard_failed"] = True
             result.content.append(
                 TextBlock(
                     type="text",
@@ -701,6 +706,12 @@ def _check_output_disk_size(
     return total
 
 
+class _HostExit(IntEnum):
+    # Preserve the host helpers' public -1 contract. Check identity, since
+    # an actual signal exit can also be -1 and stderr is untrusted output.
+    TIMEOUT = -1
+
+
 # pylint: disable=too-many-branches, too-many-statements, too-many-locals
 def _execute_subprocess_sync(
     cmd: str,
@@ -947,7 +958,7 @@ def _execute_subprocess_sync(
                 stderr_str = f"{stderr_str}\n{timeout_msg}"
             else:
                 stderr_str = timeout_msg
-            return -1, stdout_str, stderr_str
+            return _HostExit.TIMEOUT, stdout_str, stderr_str
 
         returncode = proc.returncode if proc.returncode is not None else -1
         return returncode, stdout_str, stderr_str
@@ -1365,7 +1376,7 @@ async def _execute_posix_host(
                 f"Please consider increasing the timeout value if this "
                 f"command requires more time to complete."
             )
-            returncode = -1
+            returncode = _HostExit.TIMEOUT
             await _cleanup_proc(proc)
         except asyncio.CancelledError:
             stderr_suffix = _cancel_stderr_message(timeout)
@@ -1397,7 +1408,7 @@ async def _execute_posix_host(
                 f"Please consider increasing the timeout value if this "
                 f"command requires more time to complete."
             )
-            returncode = -1
+            returncode = _HostExit.TIMEOUT
         except asyncio.CancelledError:
             stdout_str, stderr_str = await _drain_output_snapshot(
                 snapshot_task,
@@ -1436,6 +1447,117 @@ def resolve_shell_command_timeout(timeout: float = 60.0) -> float:
         if configured is not None:
             timeout = configured
     return timeout
+
+
+def _shell_result(
+    exit_code: int,
+    stdout: str,
+    stderr: str,
+    *,
+    timed_out: bool = False,
+    cancelled: bool = False,
+) -> ToolChunk:
+    """Report process outcome independently of text or transport success."""
+    from ...tool_calls import get_call_context
+    from ...tool_calls._context import CancelReason
+
+    ctx = get_call_context()
+    reason = ctx.cancel_reason if ctx is not None else None
+    metadata: dict[str, Any] = {"exit_code": exit_code}
+    if reason:
+        metadata["cancel_reason"] = reason.value
+
+    state = ToolResultState.ERROR
+    if timed_out or reason == CancelReason.TIMEOUT:
+        text = "Command timed out."
+        metadata["error_code"] = "SHELL_TIMEOUT"
+    elif cancelled or reason:
+        state = ToolResultState.INTERRUPTED
+        text = "Command was cancelled."
+        metadata["error_code"] = "SHELL_CANCELLED"
+    elif exit_code != 0:
+        text = f"Command failed with exit code {exit_code}."
+        metadata["error_code"] = "SHELL_NONZERO_EXIT"
+    else:
+        state = ToolResultState.SUCCESS
+        text = stdout or "Command executed successfully (no output)."
+
+    if state != ToolResultState.SUCCESS and stdout:
+        text += f"\n[stdout]\n{stdout}"
+    if stderr:
+        text += f"\n[stderr]\n{stderr}"
+    return ToolChunk(
+        is_last=True,
+        state=state,
+        metadata=metadata,
+        content=[TextBlock(type="text", text=text)],
+    )
+
+
+async def _sandbox_command_result(
+    cmd: str,
+    sandbox_config: SandboxConfig,
+    timeout: float,
+    working_dir: Path,
+    env: dict[str, str],
+) -> ToolChunk:
+    """Run a sandboxed command and preserve its terminal outcome."""
+    try:
+        # kill_deadline is armed inside _execute_in_sandbox after setup,
+        # so setup time does not consume the command timeout budget and
+        # offload_deadline keeps the coordinator's offload semantics.
+        result = await _execute_in_sandbox(
+            cmd,
+            sandbox_config,
+            timeout,
+            str(working_dir),
+            env,
+        )
+    except asyncio.CancelledError:
+        return _shell_result(
+            -1,
+            "",
+            _cancel_stderr_message(timeout),
+            cancelled=True,
+        )
+    except asyncio.TimeoutError:
+        return _shell_result(
+            -1,
+            "",
+            f"Command timed out after {timeout} seconds.",
+            timed_out=True,
+        )
+    except Exception as exc:
+        return ToolChunk(
+            is_last=True,
+            state=ToolResultState.ERROR,
+            metadata={"error_code": "SHELL_EXECUTION_FAILED"},
+            content=[TextBlock(text=f"Error: Sandbox failed: {exc}")],
+        )
+    # Sandbox violation: command tried to access something not permitted
+    if result.sandbox_violation:
+        return ToolChunk(
+            is_last=True,
+            state=ToolResultState.DENIED,
+            content=[
+                TextBlock(
+                    type="text",
+                    text=f"Sandbox violation: {result.sandbox_violation}\n"
+                    f"Command was blocked by sandbox security policy.",
+                ),
+            ],
+            metadata={
+                "error_code": "SHELL_SANDBOX_DENIED",
+                "sandbox_violation": result.sandbox_violation,
+                "exit_code": result.exit_code,
+            },
+        )
+    return _shell_result(
+        result.exit_code,
+        result.stdout,
+        result.stderr,
+        timed_out=result.timed_out,
+    )
 
 
 # TODO: Add dedicated support for long-running processes through a managed
@@ -1523,6 +1645,7 @@ async def execute_shell_command(
     if _is_dangerous_self_kill(cmd):
         return ToolChunk(
             is_last=True,
+            metadata={"error_code": "SHELL_SELF_TERMINATION_BLOCKED"},
             state=ToolResultState.ERROR,
             content=[
                 TextBlock(
@@ -1585,67 +1708,12 @@ async def execute_shell_command(
             shell_executable=shell_executable,
             timeout_seconds=int(timeout),
         )
-        try:
-            # kill_deadline is armed inside _execute_in_sandbox after setup,
-            # so setup time does not consume the command timeout budget and
-            # offload_deadline keeps the coordinator's offload semantics.
-            result = await _execute_in_sandbox(
-                cmd,
-                sandbox_config,
-                timeout,
-                str(working_dir),
-                env,
-            )
-        except asyncio.CancelledError:
-            stderr_msg = _cancel_stderr_message(timeout)
-            return ToolChunk(
-                is_last=True,
-                state=ToolResultState.SUCCESS,
-                content=[
-                    TextBlock(
-                        type="text",
-                        text=(
-                            f"Command failed with exit code -1.\n[stderr]\n{stderr_msg}"
-                        ),
-                    ),
-                ],
-            )
-        # Sandbox violation: command tried to access something not permitted
-        if result.sandbox_violation:
-            return ToolChunk(
-                is_last=True,
-                state=ToolResultState.DENIED,
-                content=[
-                    TextBlock(
-                        type="text",
-                        text=f"Sandbox violation: {result.sandbox_violation}\n"
-                        f"Command was blocked by sandbox security policy.",
-                    ),
-                ],
-                metadata={"sandbox_violation": result.sandbox_violation},
-            )
-        if result.exit_code == 0:
-            response_text = (
-                result.stdout or "Command executed successfully (no output)."
-            )
-            if result.stderr:
-                response_text += f"\n[stderr]\n{result.stderr}"
-        else:
-            parts = [f"Command failed with exit code {result.exit_code}."]
-            if result.stdout:
-                parts.append(f"\n[stdout]\n{result.stdout}")
-            if result.stderr:
-                parts.append(f"\n[stderr]\n{result.stderr}")
-            response_text = "".join(parts)
-        return ToolChunk(
-            is_last=True,
-            state=ToolResultState.SUCCESS,
-            content=[
-                TextBlock(
-                    type="text",
-                    text=response_text,
-                ),
-            ],
+        return await _sandbox_command_result(
+            cmd,
+            sandbox_config,
+            timeout,
+            working_dir,
+            env,
         )
 
     _logger.debug(
@@ -1677,36 +1745,17 @@ async def execute_shell_command(
                 shell_executable,
             )
 
-        if returncode == 0:
-            if stdout_str:
-                response_text = stdout_str
-            else:
-                response_text = "Command executed successfully (no output)."
-            if stderr_str:
-                response_text += f"\n[stderr]\n{stderr_str}"
-        else:
-            response_parts = [f"Command failed with exit code {returncode}."]
-            if stdout_str:
-                response_parts.append(f"\n[stdout]\n{stdout_str}")
-            if stderr_str:
-                response_parts.append(f"\n[stderr]\n{stderr_str}")
-            response_text = "".join(response_parts)
-
-        return ToolChunk(
-            is_last=True,
-            state=ToolResultState.SUCCESS,
-            content=[
-                TextBlock(
-                    type="text",
-                    text=response_text,
-                ),
-            ],
+        return _shell_result(
+            int(returncode),
+            stdout_str,
+            stderr_str,
+            timed_out=returncode is _HostExit.TIMEOUT,
         )
-
     except Exception as e:
         return ToolChunk(
             is_last=True,
-            state=ToolResultState.SUCCESS,
+            state=ToolResultState.ERROR,
+            metadata={"error_code": "SHELL_EXECUTION_FAILED"},
             content=[
                 TextBlock(
                     type="text",

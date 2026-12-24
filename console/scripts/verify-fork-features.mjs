@@ -1392,6 +1392,9 @@ requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
   "mounts the persisted turn file summary in the real response and opens an immutable scoped version",
 ]);
 requireCases("src/pages/Chat/HostBubbles.upstream-collapse.test.tsx", [
+  "keeps a failed write visible across streaming, completion and saved history",
+  "keeps failed attempts distinct from later successful calls and ordinary error prose",
+  "shows missing or interrupted tool results even before a later text-only group",
   "opens the current process while running and remounts it closed around the final answer",
   "applies %s to intermediate text and native process groups",
   "closes a %s turn and exposes a dangling native tool as interrupted",

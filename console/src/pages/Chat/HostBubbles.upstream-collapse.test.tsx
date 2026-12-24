@@ -20,6 +20,7 @@ import {
 import { HostResponseCard } from "./HostBubbles";
 import { adaptCardForV1 } from "../../components/Chat/ToolCards/adapters/v1Adapter";
 import ReadFileCard from "../../components/Chat/ToolCards/cards/ReadFileCard";
+import WriteFileCard from "../../components/Chat/ToolCards/cards/WriteFileCard";
 import GenericToolCard from "../../components/Chat/ToolCards/cards/GenericToolCard";
 import {
   setAssistantMessageDisplayPreference,
@@ -91,6 +92,7 @@ const HEADER_SELECTOR =
   '[class*="-accordion-group-header-open"], [class*="-accordion-group-header-close"]';
 const toolRenderers = {
   read_file: adaptCardForV1(ReadFileCard),
+  write_file: adaptCardForV1(WriteFileCard),
   inspect_synthetic: adaptCardForV1(GenericToolCard),
   approval_tool: adaptCardForV1(GenericToolCard),
 };
@@ -142,7 +144,11 @@ function reasoning(): IAgentScopeRuntimeMessage {
   };
 }
 
-function call(id = "read", name = "read_file"): IAgentScopeRuntimeMessage {
+function call(
+  id = "read",
+  name = "read_file",
+  args: string | Record<string, unknown> = { path: "synthetic.txt" },
+): IAgentScopeRuntimeMessage {
   return {
     id: `call-${id}`,
     type: AgentScopeRuntimeMessageType.FUNCTION_CALL,
@@ -153,7 +159,7 @@ function call(id = "read", name = "read_file"): IAgentScopeRuntimeMessage {
       {
         type: AgentScopeRuntimeContentType.DATA,
         status: AgentScopeRuntimeRunStatus.Completed,
-        data: { call_id: id, name, arguments: { path: "synthetic.txt" } },
+        data: { call_id: id, name, arguments: args },
       },
     ],
   };
@@ -162,6 +168,7 @@ function call(id = "read", name = "read_file"): IAgentScopeRuntimeMessage {
 function result(
   id = "read",
   output = "合成工具输出",
+  state = "done",
 ): IAgentScopeRuntimeMessage {
   return {
     id: `result-${id}`,
@@ -172,7 +179,7 @@ function result(
       {
         type: AgentScopeRuntimeContentType.DATA,
         status: AgentScopeRuntimeRunStatus.Completed,
-        data: { call_id: id, state: "done", output },
+        data: { call_id: id, state, output },
       },
     ],
   };
@@ -241,6 +248,103 @@ function openNativeDetails(container: HTMLElement) {
 }
 
 describe("upstream collapse in the real host response", () => {
+  it("keeps a failed write visible across streaming, completion and saved history", () => {
+    const input = call(
+      "csv",
+      "write_file",
+      JSON.stringify({
+        file_path: "C:\\private-dir\\out.csv",
+        content: "private data",
+      }),
+    );
+    const error = result("csv", "Cannot save file", "error");
+    const output = [input, error, text("answer", "已写入 out.csv")];
+    const { container, rerender, unmount } = render(
+      response([input, error], AgentScopeRuntimeRunStatus.InProgress),
+    );
+    const issue = () =>
+      screen.getByRole("button", { name: /写入文件 out.csv.*1 个步骤失败/ });
+    expect(issue()).toHaveAttribute("aria-expanded", "true");
+    rerender(response(output));
+    expect(issue()).toHaveAttribute("aria-expanded", "false");
+    expect(issue()).not.toHaveTextContent("private");
+    expect(screen.queryByText(stepsTitle("stepsCompleted", 1))).toBeNull();
+    expect(screen.getByText("已写入 out.csv")).toBeVisible();
+    expect(container.querySelector("details")).toBeNull();
+    fireEvent.click(issue());
+    expect(container.querySelector("details")?.className).toMatch(
+      /toolCallCompactError/,
+    );
+    openNativeDetails(container);
+    expect(screen.getByText("Cannot save file")).toBeVisible();
+    unmount();
+    render(
+      response(
+        output.map((message) => ({
+          ...message,
+          metadata: { qwenpaw_history: true },
+        })),
+      ),
+    );
+    expect(issue()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps failed attempts distinct from later successful calls and ordinary error prose", () => {
+    const answer = text("answer", "样本中的 Error: 不能当作工具失败");
+    const { rerender } = render(
+      response([call(), result("read", "Error: a sample"), answer]),
+    );
+    expect(screen.getByText(stepsTitle("stepsCompleted", 1))).toBeVisible();
+    rerender(
+      response([
+        call("1"),
+        result("1", "not found", "error"),
+        call("2"),
+        result("2"),
+        answer,
+      ]),
+    );
+    const button = screen.getByRole("button", {
+      name: /已完成 1 步.*读取文件 synthetic.txt.*1 个步骤失败/,
+    });
+    expect(button).not.toHaveTextContent("执行失败");
+    expect(button).not.toHaveTextContent(stepsTitle("stepsCompleted", 2));
+    fireEvent.click(button);
+    expect(document.querySelectorAll("details")).toHaveLength(2);
+  });
+
+  it("shows missing or interrupted tool results even before a later text-only group", () => {
+    setAssistantMessageDisplayPreference("process-collapsed");
+    const { rerender } = render(
+      response([
+        call(),
+        text("first", "说明"),
+        call("other"),
+        result("other"),
+        text("last", "答复"),
+      ]),
+    );
+    expect(
+      screen.getByRole("button", {
+        name: /读取文件 synthetic.txt.*1 个步骤中断/,
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(stepsTitle("stepsCompleted", 1))).toBeVisible();
+    rerender(
+      response([
+        call(),
+        result("read", "partial", "interrupted"),
+        text("last", "最终答复"),
+      ]),
+    );
+    expect(
+      screen.getByRole("button", {
+        name: /读取文件 synthetic.txt.*1 个步骤中断/,
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText(stepsTitle("stepsCompleted", 1))).toBeNull();
+  });
+
   it("opens the current process while running and remounts it closed around the final answer", () => {
     const { container, rerender } = render(
       response(
@@ -332,6 +436,7 @@ describe("upstream collapse in the real host response", () => {
 
   it.each([
     [AgentScopeRuntimeRunStatus.Canceled, "stepsCanceled"],
+    [AgentScopeRuntimeRunStatus.Rejected, "stepsCanceled"],
     [AgentScopeRuntimeRunStatus.Failed, "stepsFailed"],
   ] as const)(
     "closes a %s turn and exposes a dangling native tool as interrupted",
@@ -344,6 +449,7 @@ describe("upstream collapse in the real host response", () => {
       );
       rerender(response([call()], status));
       const header = outerHeader(container, stepsTitle(titleKey, 1));
+      expect(screen.queryByText(stepsTitle("stepsRunning", 1))).toBeNull();
       expect(header.className).toContain("-header-close");
       expect(container.querySelector("details")).toBeNull();
       fireEvent.click(header);
