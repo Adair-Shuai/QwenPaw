@@ -105,6 +105,7 @@ REQUIRED_CASES = {
     "tests/unit/tauri/test_windows_update_assistant_contract.py": {
         "test_compiled_assistant_accepts_deferred_setup_layout",
         "test_compiled_assistant_protected_install_and_cleanup_receipt",
+        "test_compiled_interactive_installer_handoff",
         "test_compiled_assistant_wait_and_rollback_cleanup",
     },
     "tests/unit/tauri/test_desktop_host_receipt.py": (

@@ -19,7 +19,7 @@ if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Update assist
 if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) { throw "Update assistant icon is missing: $icon" }
 New-Item -ItemType Directory -Path (Split-Path -Parent $OutputPath) -Force | Out-Null
 Remove-Item -LiteralPath $OutputPath -Force -ErrorAction SilentlyContinue
-& $compiler /nologo /target:winexe /optimize+ "/out:$OutputPath" "/win32icon:$icon" `
+& $compiler /nologo /codepage:65001 /target:winexe /optimize+ "/out:$OutputPath" "/win32icon:$icon" `
   /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll `
   /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll `
   /reference:System.IO.Compression.FileSystem.dll /reference:System.Web.Extensions.dll $source

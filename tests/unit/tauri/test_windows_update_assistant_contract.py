@@ -334,3 +334,25 @@ def test_compiled_assistant_protected_install_and_cleanup_receipt(
         check=True,
         timeout=45,
     )
+
+
+def test_compiled_interactive_installer_handoff(tmp_path, compiled_assistant):
+    shell, exe = compiled_assistant
+    probe = Path(__file__).with_name("windows_interactive_installer_probe.ps1")
+    for culture in ("zh-CN", "en-US"):
+        subprocess.run(
+            [
+                shell,
+                "-NoProfile",
+                "-Sta",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(probe),
+                str(exe),
+                str(tmp_path / culture),
+                culture,
+            ],
+            check=True,
+            timeout=60,
+        )
