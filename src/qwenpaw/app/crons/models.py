@@ -89,6 +89,7 @@ class ScheduleSpec(BaseModel):
         )
 
     @model_validator(mode="after")
+    # pylint: disable-next=too-many-branches
     def _validate_schedule_type(self) -> "ScheduleSpec":
         if self.type == "cron":
             if not (self.cron and self.cron.strip()):
@@ -175,6 +176,14 @@ class DispatchSpec(BaseModel):
     meta: Dict[str, Any] = Field(default_factory=dict)
 
 
+class LocalDispatchSpec(BaseModel):
+    """Record results in this workspace without a delivery destination."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["local"]
+    meta: Dict[str, Any] = Field(default_factory=dict)
+
+
 class JobRuntimeSpec(BaseModel):
     max_concurrency: int = Field(default=1, ge=1)
     timeout_seconds: int = Field(default=120, ge=1)
@@ -224,7 +233,7 @@ class CronJobSpec(BaseModel):
     task_type: TaskType = "agent"
     text: Optional[str] = None
     request: Optional[CronJobRequest] = None
-    dispatch: DispatchSpec
+    dispatch: DispatchSpec | LocalDispatchSpec
     save_result_to_inbox: Optional[bool] = None
 
     runtime: JobRuntimeSpec = Field(default_factory=JobRuntimeSpec)
@@ -232,10 +241,18 @@ class CronJobSpec(BaseModel):
 
     @model_validator(mode="after")
     def _validate_task_type_fields(self) -> "CronJobSpec":
+        local = self.dispatch.type == "local"
+        if local:
+            # No shared chat and no inherited recipient from a channel job.
+            self.runtime = self.runtime.model_copy(
+                update={"share_session": False},
+            )
+            if "tool_safety" not in self.runtime.model_fields_set:
+                self.runtime.tool_safety = True
         if self.task_type == "text":
             if not (self.text and self.text.strip()):
                 raise ValueError("task_type is text but text is empty")
-            if self.dispatch.silent:
+            if self.dispatch.type == "channel" and self.dispatch.silent:
                 raise ValueError(
                     "silent delivery is only supported for agent tasks",
                 )
@@ -243,19 +260,26 @@ class CronJobSpec(BaseModel):
         elif self.task_type == "agent":
             if self.request is None:
                 raise ValueError("task_type is agent but request is missing")
-            # Keep request.user_id and request.session_id in sync with target
-            target = self.dispatch.target
+            if local:
+                prompt = self.request.input
+                if not prompt or (
+                    isinstance(prompt, str) and not prompt.strip()
+                ):
+                    raise ValueError("Local automation needs instructions")
+            target = (
+                self.dispatch.target
+                if self.dispatch.type == "channel"
+                else None
+            )
             self.request = self.request.model_copy(
                 update={
-                    "user_id": target.user_id,
-                    "session_id": target.session_id,
+                    "user_id": target.user_id if target else None,
+                    "session_id": target.session_id if target else None,
                 },
             )
         if self.save_result_to_inbox is None:
-            # Product rule:
-            # - text + recurring(cron) => default OFF
-            # - all other combinations => default ON
-            self.save_result_to_inbox = not (
+            # Only recurring channel messages default to inbox opt-out.
+            self.save_result_to_inbox = local or not (
                 self.task_type == "text" and self.schedule.type == "cron"
             )
         return self
@@ -276,6 +300,7 @@ class CronJobState(BaseModel):
 
 
 class CronExecutionRecord(BaseModel):
+    result_preview: Optional[str] = None
     run_at: datetime
     status: Literal["success", "error", "running", "skipped", "cancelled"]
     error: Optional[str] = None

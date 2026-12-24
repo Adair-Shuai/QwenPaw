@@ -96,6 +96,7 @@ class _ReloadAwareExecutor(AsyncIOExecutor):
         }
 
 
+# pylint: disable-next=too-many-public-methods
 class CronManager(ManagerBase):
     endpoint_prefix = "crons"
 
@@ -842,13 +843,10 @@ class CronManager(ManagerBase):
             raise KeyError(f"Job not found: {job_id}")
         self._assert_review_complete(job)
         logger.info(
-            "cron run_job (async): job_id=%s channel=%s task_type=%s "
-            "target_user_id=%s target_session_id=%s",
+            "cron run_job (async): job_id=%s dispatch=%s task_type=%s",
             job_id,
-            job.dispatch.channel,
+            job.dispatch.type,
             job.task_type,
-            (job.dispatch.target.user_id or "")[:40],
-            (job.dispatch.target.session_id or "")[:40],
         )
         task = asyncio.create_task(
             self._execute_once(
@@ -879,6 +877,8 @@ class CronManager(ManagerBase):
                 repr(exc),
             )
             # Push error to the console for the frontend to display
+            if job.dispatch.type == "local":
+                return
             session_id = job.dispatch.target.session_id
             if session_id:
                 error_text = f"❌ Cron job [{job.name}] failed: {exc}"
@@ -1302,11 +1302,41 @@ class CronManager(ManagerBase):
                     job.id,
                     repr(e),
                 )
+                if job.dispatch.type == "local" and job.save_result_to_inbox:
+                    try:
+                        await append_inbox_event(
+                            agent_id=self._agent_id,
+                            source_type="cron",
+                            source_id=job.id,
+                            event_type="cron_failed",
+                            status="error",
+                            severity="error",
+                            title=f"Cron task failed: {job.name}",
+                            body="See execution history for error details.",
+                            payload={
+                                "job_id": job.id,
+                                "job_name": job.name,
+                                "task_type": job.task_type,
+                                "trigger": trigger,
+                            },
+                        )
+                    except Exception:  # pylint: disable=broad-except
+                        logger.exception("failed to append cron error event")
                 raise
             finally:
                 st.last_run_at = self._now_in_job_timezone(job)
                 self._states[job.id] = st
+                result = (
+                    execution_result.get("final_text")
+                    if job.dispatch.type == "local"
+                    else None
+                )
                 record = CronExecutionRecord(
+                    result_preview=(
+                        result[:2000] + ("…" if len(result) > 2000 else "")
+                        if result
+                        else None
+                    ),
                     run_at=st.last_run_at,
                     status=st.last_status or "error",
                     error=st.last_error,
@@ -1352,7 +1382,10 @@ class CronManager(ManagerBase):
                         if job.task_type == "text":
                             body = (job.text or "").strip()
                         else:
-                            body = "Agent cron task finished successfully."
+                            body = (
+                                record.result_preview
+                                or "Agent cron task finished successfully."
+                            )
                         try:
                             await append_inbox_event(
                                 agent_id=self._agent_id,

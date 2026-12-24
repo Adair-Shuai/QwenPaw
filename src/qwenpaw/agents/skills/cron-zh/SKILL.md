@@ -2,7 +2,7 @@
 name: cron
 description: 仅在需要未来定时执行或周期执行任务时，使用本 skill。使用 qwenpaw cron list/create/get/state/update/pause/resume/delete/run 管理任务，并始终显式传入 --agent-id。
 metadata:
-  builtin_skill_version: "1.8"
+  builtin_skill_version: "1.9"
   qwenpaw:
     emoji: "⏰"
 ---
@@ -22,16 +22,16 @@ metadata:
 - 只是要**现在立即执行一次**
 - 只是当前会话中的正常回复
 - 用户没有明确执行时间或周期
-- 目标 channel / user / session 还不明确
+- 用户明确要求发送到频道，但收件人还不明确
 
 ## 决策规则
 
 1. **只有在未来定时执行或周期执行时才使用 cron**
 2. **如果只是立即做一次，通常不要创建 cron**
-3. **创建前必须确认执行时间/周期、目标 channel、target-user、target-session**
+3. **普通自动化和提醒默认用 `--local`。根据指令拟定简短名称，时间和内容明确就可以创建，无需询问频道或收件人。**
 4. **所有 cron 命令都必须显式传 `--agent-id`**
 5. **不要依赖默认 agent，否则任务可能落到 default workspace**
-6. **如果 agent 任务只需后台执行、不向渠道输出，添加 `--silent`；执行、会话历史、追踪和可选收件箱记录仍会继续**
+6. **仅在用户要求发送到频道时确认频道、用户和会话。`--silent` 只用于保留频道上下文的静默 agent 任务，不与 `--local` 同用。**
 7. **迁入任务的 `requires_review` 未清除时，不得运行或恢复；必须先在 Console 中完成人工复核和批准**
 
 ---
@@ -85,8 +85,8 @@ qwenpaw cron update <job_id> --agent-id <agent_id> ...
 ## 创建任务
 
 支持两种类型：
-- **text**：定时发送固定消息
-- **agent**：定时向 agent 提问，并把回复发送到目标 channel
+- **text** 用于固定提醒，不调用模型
+- **agent** 定时让当前专家执行指令，适合检查、总结、研究等需要生成内容的任务
 
 支持两种调度形态：
 - **cron**（`--schedule-type cron`）：经典 cron 周期（如每天 9 点、每 2 小时），与循环任务相对应
@@ -124,16 +124,26 @@ qwenpaw cron update <job_id> --agent-id <agent_id> ...
 - `--schedule-type`
 - `--cron`（当 `--schedule-type cron`）
 - `--run-at`（当 `--schedule-type scheduled`）
-- `--channel`
-- `--target-user`
-- `--target-session`
+- 默认 `--local`，定时运行需要 QwenPaw 服务保持运行
+- 仅频道投递需要 `--channel`、`--target-user`、`--target-session`
+- 本地任务默认启用工具安全检查，结果保存在执行记录和收件箱
 - `--text`
 - `--agent-id`
 - `--timeout`（对于 agent 类型任务，根据预期执行时间设置合适的超时）
 
-如果缺少这些信息，应先向用户确认，再创建任务。
+内容或时间不清楚时先追问，创建后告知执行时间、时区和查看结果的位置。
 
-### 创建示例
+### 应用内自动化示例
+
+```bash
+# 每天早上汇总工作
+qwenpaw cron create --local --type agent --name "工作简报" --cron "0 9 * * *" --text "总结昨天的工作，列出今天的待办" --agent-id <agent_id>
+
+# 一次性提醒，先将日期替换为用户所在时区的实际日期
+qwenpaw cron create --local --type text --name "开会提醒" --schedule-type scheduled --run-at "YYYY-MM-DDT14:00:00" --text "准备开会" --agent-id <agent_id>
+```
+
+### 频道投递示例
 
 ```bash
 # 循环任务（对应 --schedule-type cron）
@@ -212,7 +222,7 @@ qwenpaw cron create --agent-id <agent_id> -f job_spec.json
 ```
 1. 判断是否真的是"未来定时"或"周期执行"
 2. 确认执行时间/周期
-3. 确认 channel、target-user、target-session
+3. 默认用 `--local`，仅外发时确认收件人
 4. 显式带上 --agent-id
 5. qwenpaw cron create 创建任务
 6. 后续用 list / state / pause / resume / delete 管理
@@ -250,7 +260,7 @@ qwenpaw cron create --agent-id <agent_id> -f job_spec.json
 
 ### 错误 3：信息没补全就创建
 
-如果用户没说明时间、周期、目标 channel 或目标 session，应先追问。
+如果用户未说明时间或任务内容，应先追问。没有指定频道时使用 `--local`。
 
 ### 错误 4：操作已有任务前不先查
 
@@ -271,7 +281,7 @@ qwenpaw cron list --agent-id <agent_id>
 - 排查问题时，用 `qwenpaw cron state <job_id> --agent-id <agent_id>`
 - 给用户展示命令时，提供完整、可直接复制的版本
 - 用户提到“结果进收件箱/不进收件箱”时，显式加 `--save-result-to-inbox` 或 `--no-save-result-to-inbox`，否则不要添加该项。
-- 用户要求后台或静默执行且不向渠道回复时，对 `agent` 任务添加 `--silent`。
+- 不要为普通自动化任务查询频道或自行构造会话 ID。
 
 ---
 

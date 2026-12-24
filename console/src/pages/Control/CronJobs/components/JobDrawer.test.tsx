@@ -217,6 +217,12 @@ vi.mock("@/components/interaction/DurationWheel", () => ({
 }));
 
 import { JobDrawer } from "./JobDrawer";
+import { newAutomation } from "./constants";
+import utc from "dayjs/plugin/utc";
+import timezone from "dayjs/plugin/timezone";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
 
 // ---- Fixtures --------------------------------------------------------------
 
@@ -228,6 +234,7 @@ const TARGET_ITEMS: CronDispatchTargetItem[] = [
 
 interface DrawerOverrides {
   searchTarget?: SettingsSearchTarget;
+  local?: boolean;
   editingJob?: CronJobSpecOutput | null;
   targetItems?: CronDispatchTargetItem[];
   targetChannels?: string[];
@@ -244,13 +251,18 @@ function Harness({
   onReady?: (form: FormInstance) => void;
 }) {
   const [form] = Form.useForm();
+  const [ready, setReady] = React.useState(!overrides.local);
   React.useEffect(() => {
+    if (overrides.local) {
+      form.setFieldsValue(newAutomation("Asia/Shanghai"));
+      setReady(true);
+    }
     onReady?.(form as unknown as FormInstance);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <JobDrawer
-      open
+      open={ready}
       editingJob={overrides.editingJob ?? null}
       form={form as never}
       saving={false}
@@ -868,5 +880,55 @@ describe("visual recurring schedules", () => {
     expect(screen.getByText("cronJobs.shortMonthHint")).toBeInTheDocument();
     expect(getForm().getFieldValue("cronMonthDay")).toBe(1);
     expect(screen.queryByPlaceholderText("0 9 * * *")).not.toBeInTheDocument();
+  });
+});
+
+describe("Standalone automation", () => {
+  it("creates a local automation with just instructions and no recipient lookup", async () => {
+    const onSubmit = vi.fn();
+    const { onReloadTargets } = renderDrawer({ local: true, onSubmit });
+    const prompt = await screen.findByPlaceholderText(
+      "cronJobs.requestTextPlaceholder",
+    );
+    expect(screen.queryByText("cronJobs.dispatchTargetSessionId")).toBeNull();
+    expect(screen.queryByText("heartbeat.target")).toBeNull();
+    fireEvent.change(prompt, {
+      target: { value: "Summarize yesterday's work" },
+    });
+    fireEvent.click(screen.getByText("common.create"));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onReloadTargets).not.toHaveBeenCalled();
+    const job = onSubmit.mock.calls[0][0];
+    expect(job.dispatch.type).toBe("local");
+    expect(job.enabled).toBe(true);
+    expect(job.save_result_to_inbox).toBe(true);
+    expect(job.runtime.tool_safety).toBe(true);
+    expect(job.schedule.timezone).toBe("Asia/Shanghai");
+    expect(JSON.parse(job.request.input)[0].content[0].text).toBe(
+      "Summarize yesterday's work",
+    );
+  });
+
+  it("keeps recurring local reminders in the inbox and loads targets only on channel opt-in", async () => {
+    const onSubmit = vi.fn();
+    const { onReloadTargets } = renderDrawer({ local: true, onSubmit });
+    fireEvent.click(await screen.findByText("cronJobs.remindOnly"));
+    fireEvent.change(
+      await screen.findByPlaceholderText("cronJobs.reminderPlaceholder"),
+      {
+        target: { value: "Stretch" },
+      },
+    );
+    fireEvent.click(screen.getByText("common.create"));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      task_type: "text",
+      text: "Stretch",
+      save_result_to_inbox: true,
+    });
+    expect(onReloadTargets).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("cronJobs.channelTask"));
+    await waitFor(() => expect(onReloadTargets).toHaveBeenCalledOnce());
+    expect(screen.getByText("heartbeat.target")).toBeTruthy();
   });
 });

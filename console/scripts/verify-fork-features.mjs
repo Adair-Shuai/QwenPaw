@@ -472,6 +472,8 @@ const suites = {
     "src/pages/Agent/ACP/components/ACPDrawer.test.tsx",
     "src/pages/Agent/ACP/index.test.tsx",
     "src/pages/Control/CronJobs/components/columns.test.tsx",
+    "src/pages/Control/CronJobs/components/JobDrawer.test.tsx",
+    "src/pages/Control/CronJobs/index.test.tsx",
     "src/pages/Agent/ACP/readiness.test.tsx",
     "src/pages/Chat/components/ComposerMetrics.test.tsx",
     "src/pages/Agent/MCP/index.test.tsx",
@@ -1321,8 +1323,17 @@ requireCases("src/pages/Agent/ACP/readiness.test.tsx", [
   "blocks unavailable ACP switches and restores saved preferences after rechecking the plugin",
   "does not infer a missing dependency from a failed check",
 ]);
+requireCases("src/pages/Control/CronJobs/components/JobDrawer.test.tsx", [
+  "creates a local automation with just instructions and no recipient lookup",
+  "keeps recurring local reminders in the inbox and loads targets only on channel opt-in",
+]);
+requireCases("src/pages/Control/CronJobs/index.test.tsx", [
+  "drops stale channel routing and derives the title for a local task",
+  "loads and displays execution history with error expansion",
+]);
 requireCases("src/pages/Control/CronJobs/components/columns.test.tsx", [
   "renders localized delivery and runtime headers in the task table",
+  "keeps local task actions visible without channel and runtime columns",
 ]);
 requireCases("src/pages/Chat/components/ComposerTokenHighlights.test.tsx", [
   "clears only a bare command prefix on Escape and preserves composing drafts",

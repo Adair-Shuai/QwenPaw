@@ -96,6 +96,10 @@ export function JobDrawer({
     });
     return () => cancelAnimationFrame(frame);
   }, [form, invalidField, activeTab]);
+  const dispatchType = Form.useWatch(["dispatch", "type"], form);
+  const local =
+    (dispatchType ?? form.getFieldValue(["dispatch", "type"])) === "local";
+  const scheduleType = Form.useWatch("scheduleType", form);
   const selectedChannel = Form.useWatch(["dispatch", "channel"], form);
   const selectedTaskType = Form.useWatch("task_type", form);
   const selectedTargetUserId = Form.useWatch(
@@ -114,19 +118,48 @@ export function JobDrawer({
   useEffect(() => {
     if (open) {
       setSaveInboxTouched(false);
-      setActiveTab(searchRequest?.tabId ?? "schedule");
+      const requested = searchRequest?.tabId ?? "schedule";
+      setActiveTab(
+        local && requested === "delivery"
+          ? "runtime"
+          : local && requested === "content"
+          ? "schedule"
+          : requested,
+      );
       setInvalidField(null);
+    }
+  }, [open, editingJob?.id, searchRequest?.tabId, local]);
+
+  useEffect(() => {
+    if (open && dispatchType === "channel") {
       onReloadTargets().catch((error) =>
         console.error("Failed to reload cron dispatch targets", error),
       );
     }
-  }, [open, editingJob?.id, onReloadTargets, searchRequest?.tabId]);
+  }, [open, dispatchType, onReloadTargets]);
 
   useEffect(() => {
-    if (selectedTaskType === "text") {
+    if (!open || isEdit || saveInboxTouched) return;
+    const save =
+      local || selectedTaskType !== "text" || scheduleType !== "cron";
+    if (form.getFieldValue("save_result_to_inbox") !== save) {
+      form.setFieldValue("save_result_to_inbox", save);
+    }
+  }, [
+    open,
+    form,
+    isEdit,
+    local,
+    selectedTaskType,
+    scheduleType,
+    saveInboxTouched,
+  ]);
+
+  useEffect(() => {
+    if (!local && selectedTaskType === "text") {
       form.setFieldValue(["dispatch", "silent"], false);
     }
-  }, [form, selectedTaskType]);
+  }, [form, selectedTaskType, local]);
 
   const mergeOptions = (
     values: Iterable<string>,
@@ -180,6 +213,146 @@ export function JobDrawer({
     return mergeOptions(options, selectedSessionId);
   }, [form, selectedChannel, selectedTargetUserId, targetItems]);
 
+  const contentFields = (
+    <>
+      <Form.Item
+        name="task_type"
+        label={t("cronJobs.taskType")}
+        rules={[
+          {
+            required: true,
+            message: t("cronJobs.pleaseSelectTaskType"),
+          },
+        ]}
+        tooltip={local ? undefined : t("cronJobs.taskTypeTooltip")}
+      >
+        {local ? (
+          <Segmented
+            block
+            options={[
+              { value: "agent", label: t("cronJobs.runAgent") },
+              { value: "text", label: t("cronJobs.remindOnly") },
+            ]}
+          />
+        ) : (
+          <Select>
+            <Select.Option value="text">
+              {t("cronJobs.text", "Message")}
+            </Select.Option>
+            <Select.Option value="agent">
+              {t("cronJobs.agentTask", "Agent task")}
+            </Select.Option>
+          </Select>
+        )}
+      </Form.Item>
+
+      <Form.Item
+        noStyle
+        shouldUpdate={(prev, cur) => prev.task_type !== cur.task_type}
+      >
+        {({ getFieldValue }) => {
+          const taskType = getFieldValue("task_type");
+          const textRequired = taskType === "text";
+          const agentRequired = taskType === "agent";
+
+          return (
+            <>
+              {(!local || textRequired) && (
+                <Form.Item
+                  name="text"
+                  label={t(local ? "cronJobs.reminderText" : "cronJobs.text")}
+                  required={textRequired}
+                  rules={
+                    textRequired
+                      ? [
+                          {
+                            required: true,
+                            whitespace: true,
+                            message: t("cronJobs.pleaseInputMessageContent"),
+                          },
+                        ]
+                      : []
+                  }
+                  tooltip={local ? undefined : t("cronJobs.textTooltip")}
+                >
+                  <Input.TextArea
+                    rows={3}
+                    placeholder={t(
+                      local
+                        ? "cronJobs.reminderPlaceholder"
+                        : "cronJobs.taskDescriptionPlaceholder",
+                    )}
+                  />
+                </Form.Item>
+              )}
+
+              {(!local || agentRequired) && (
+                <Form.Item
+                  name={["request", "input"]}
+                  label={t(
+                    local ? "cronJobs.instructions" : "cronJobs.requestInput",
+                  )}
+                  required={agentRequired}
+                  rules={[
+                    ...(agentRequired
+                      ? [
+                          {
+                            required: true,
+                            message: t("cronJobs.pleaseInputRequest"),
+                          },
+                        ]
+                      : []),
+                    {
+                      validator: (_, value) => {
+                        if (!value) return Promise.resolve();
+                        try {
+                          JSON.parse(value);
+                          return Promise.resolve();
+                        } catch {
+                          return Promise.reject(
+                            new Error(t("cronJobs.invalidJsonFormat")),
+                          );
+                        }
+                      },
+                    },
+                  ]}
+                  tooltip={
+                    local ? undefined : t("cronJobs.requestInputTooltip")
+                  }
+                >
+                  <RequestInput compact={local} />
+                </Form.Item>
+              )}
+            </>
+          );
+        }}
+      </Form.Item>
+    </>
+  );
+  const resultFields = (
+    <>
+      <Form.Item
+        name="save_result_to_inbox"
+        data-settings-target="cronJobs.saveResultToInbox"
+        label={t("cronJobs.saveResultToInbox")}
+        valuePropName="checked"
+        tooltip={local ? undefined : t("cronJobs.saveResultToInboxTooltip")}
+      >
+        <Switch onChange={() => setSaveInboxTouched(true)} />
+      </Form.Item>
+      {selectedTaskType === "agent" && (
+        <Form.Item
+          name={["request", "model_slot_override"]}
+          data-settings-target="cronJobs.executionModel"
+          label={t("cronJobs.executionModel")}
+          tooltip={t("cronJobs.executionModelTooltip")}
+        >
+          <ExecutionModelSelect />
+        </Form.Item>
+      )}
+    </>
+  );
+
   return (
     <Drawer
       width={760}
@@ -212,13 +385,13 @@ export function JobDrawer({
             root === "task_type" ||
             (root === "request" && field[1] === "input")
           ) {
-            setActiveTab("content");
+            setActiveTab(local ? "schedule" : "content");
           } else if (
             root === "dispatch" ||
             root === "save_result_to_inbox" ||
             (root === "request" && field[1] === "model_slot_override")
           ) {
-            setActiveTab("delivery");
+            setActiveTab(local ? "runtime" : "delivery");
           } else if (root === "runtime") {
             setActiveTab("runtime");
           } else if (root !== "name" && root !== "request") {
@@ -233,12 +406,39 @@ export function JobDrawer({
         </Form.Item>
 
         <Form.Item
+          name={["dispatch", "type"]}
+          label={t("cronJobs.taskDestination")}
+        >
+          <Segmented
+            block
+            onChange={(value) => {
+              setActiveTab("schedule");
+              if (value === "local") {
+                form.setFieldValue(["runtime", "tool_safety"], true);
+                form.setFieldValue("save_result_to_inbox", true);
+              }
+            }}
+            options={[
+              { value: "local", label: t("cronJobs.localTask") },
+              { value: "channel", label: t("cronJobs.channelTask") },
+            ]}
+          />
+        </Form.Item>
+        {local && (
+          <div className={styles.localHint}>{t("cronJobs.localHint")}</div>
+        )}
+
+        <Form.Item
           name="name"
           label={t("cronJobs.name")}
-          rules={[{ required: true, message: t("cronJobs.pleaseInputName") }]}
+          rules={[{ required: !local, message: t("cronJobs.pleaseInputName") }]}
           tooltip={t("cronJobs.nameTooltip")}
         >
-          <Input placeholder={t("cronJobs.jobNamePlaceholder")} />
+          <Input
+            placeholder={t(
+              local ? "cronJobs.automaticTitle" : "cronJobs.jobNamePlaceholder",
+            )}
+          />
         </Form.Item>
 
         <Form.Item
@@ -277,29 +477,7 @@ export function JobDrawer({
           </Form.Item>
         )}
 
-        <Form.Item
-          noStyle
-          shouldUpdate={(prev, cur) =>
-            prev.task_type !== cur.task_type ||
-            prev.scheduleType !== cur.scheduleType ||
-            prev.save_result_to_inbox !== cur.save_result_to_inbox
-          }
-        >
-          {({ getFieldValue, setFieldValue }) => {
-            if (!isEdit && !saveInboxTouched) {
-              const taskType = getFieldValue("task_type");
-              const scheduleType = getFieldValue("scheduleType");
-              const expectedDefault = !(
-                taskType === "text" && scheduleType === "cron"
-              );
-              if (getFieldValue("save_result_to_inbox") !== expectedDefault) {
-                setFieldValue("save_result_to_inbox", expectedDefault);
-              }
-            }
-            return null;
-          }}
-        </Form.Item>
-
+        {local && contentFields}
         {searchRequest?.targetId === "cronJobs.executionModel" &&
           selectedTaskType !== "agent" && (
             <Alert
@@ -722,107 +900,7 @@ export function JobDrawer({
               key: "content",
               label: t("cronJobs.taskType"),
               forceRender: true,
-              children: (
-                <>
-                  <Form.Item
-                    name="task_type"
-                    label={t("cronJobs.taskType")}
-                    rules={[
-                      {
-                        required: true,
-                        message: t("cronJobs.pleaseSelectTaskType"),
-                      },
-                    ]}
-                    tooltip={t("cronJobs.taskTypeTooltip")}
-                  >
-                    <Select>
-                      <Select.Option value="text">
-                        {t("cronJobs.text", "Message")}
-                      </Select.Option>
-                      <Select.Option value="agent">
-                        {t("cronJobs.agentTask", "Agent task")}
-                      </Select.Option>
-                    </Select>
-                  </Form.Item>
-
-                  <Form.Item
-                    noStyle
-                    shouldUpdate={(prev, cur) =>
-                      prev.task_type !== cur.task_type
-                    }
-                  >
-                    {({ getFieldValue }) => {
-                      const taskType = getFieldValue("task_type");
-                      const textRequired = taskType === "text";
-                      const agentRequired = taskType === "agent";
-
-                      return (
-                        <>
-                          <Form.Item
-                            name="text"
-                            label={t("cronJobs.text")}
-                            required={textRequired}
-                            rules={
-                              textRequired
-                                ? [
-                                    {
-                                      required: true,
-                                      message: t(
-                                        "cronJobs.pleaseInputMessageContent",
-                                      ),
-                                    },
-                                  ]
-                                : []
-                            }
-                            tooltip={t("cronJobs.textTooltip")}
-                          >
-                            <Input.TextArea
-                              rows={3}
-                              placeholder={t(
-                                "cronJobs.taskDescriptionPlaceholder",
-                              )}
-                            />
-                          </Form.Item>
-
-                          <Form.Item
-                            name={["request", "input"]}
-                            label={t("cronJobs.requestInput")}
-                            required={agentRequired}
-                            rules={[
-                              ...(agentRequired
-                                ? [
-                                    {
-                                      required: true,
-                                      message: t("cronJobs.pleaseInputRequest"),
-                                    },
-                                  ]
-                                : []),
-                              {
-                                validator: (_, value) => {
-                                  if (!value) return Promise.resolve();
-                                  try {
-                                    JSON.parse(value);
-                                    return Promise.resolve();
-                                  } catch {
-                                    return Promise.reject(
-                                      new Error(
-                                        t("cronJobs.invalidJsonFormat"),
-                                      ),
-                                    );
-                                  }
-                                },
-                              },
-                            ]}
-                            tooltip={t("cronJobs.requestInputTooltip")}
-                          >
-                            <RequestInput />
-                          </Form.Item>
-                        </>
-                      );
-                    }}
-                  </Form.Item>
-                </>
-              ),
+              children: contentFields,
             },
             {
               key: "delivery",
@@ -830,23 +908,7 @@ export function JobDrawer({
               forceRender: true,
               children: (
                 <>
-                  <Form.Item
-                    name="save_result_to_inbox"
-                    data-settings-target="cronJobs.saveResultToInbox"
-                    label={t("cronJobs.saveResultToInbox")}
-                    valuePropName="checked"
-                    tooltip={t("cronJobs.saveResultToInboxTooltip")}
-                  >
-                    <Switch onChange={() => setSaveInboxTouched(true)} />
-                  </Form.Item>
-                  <Form.Item
-                    name={["dispatch", "type"]}
-                    label={t("cronJobs.dispatchType")}
-                    hidden
-                  >
-                    <Input disabled value="channel" />
-                  </Form.Item>
-
+                  {resultFields}
                   <Form.Item
                     name={["dispatch", "channel"]}
                     data-settings-target="cronJobs.dispatchChannel"
@@ -925,17 +987,6 @@ export function JobDrawer({
                     />
                   </Form.Item>
 
-                  {selectedTaskType === "agent" && (
-                    <Form.Item
-                      name={["request", "model_slot_override"]}
-                      data-settings-target="cronJobs.executionModel"
-                      label={t("cronJobs.executionModel")}
-                      tooltip={t("cronJobs.executionModelTooltip")}
-                    >
-                      <ExecutionModelSelect />
-                    </Form.Item>
-                  )}
-
                   <Form.Item
                     name={["dispatch", "mode"]}
                     label={t("cronJobs.dispatchMode")}
@@ -974,16 +1025,19 @@ export function JobDrawer({
               forceRender: true,
               children: (
                 <>
-                  <Form.Item
-                    name={["runtime", "share_session"]}
-                    data-settings-target="cronJobs.runtimeShareSession"
-                    label={t("cronJobs.runtimeShareSession")}
-                    valuePropName="checked"
-                    tooltip={t("cronJobs.shareSessionTooltip")}
-                  >
-                    <Switch defaultChecked />
-                  </Form.Item>
-
+                  {local ? (
+                    resultFields
+                  ) : (
+                    <Form.Item
+                      name={["runtime", "share_session"]}
+                      data-settings-target="cronJobs.runtimeShareSession"
+                      label={t("cronJobs.runtimeShareSession")}
+                      valuePropName="checked"
+                      tooltip={t("cronJobs.shareSessionTooltip")}
+                    >
+                      <Switch defaultChecked />
+                    </Form.Item>
+                  )}
                   <Form.Item
                     name={["runtime", "tool_safety"]}
                     label={t("cronJobs.runtimeToolSafety")}
@@ -1021,7 +1075,9 @@ export function JobDrawer({
                 </>
               ),
             },
-          ]}
+          ].filter(
+            ({ key }) => !local || key === "schedule" || key === "runtime",
+          )}
         />
       </Form>
     </Drawer>

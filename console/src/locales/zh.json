@@ -2210,6 +2210,17 @@
     "instructionsLoadFailed": "指令加载失败，请重试。"
   },
   "cronJobs": {
+    "taskDestination": "任务方式",
+    "localTask": "应用内自动化",
+    "channelTask": "发送到频道",
+    "localHint": "由当前专家执行，默认将结果保存到收件箱。到点时需保持 QwenPaw 服务运行。",
+    "automaticTitle": "选填，留空将根据内容命名",
+    "runAgent": "让专家执行",
+    "remindOnly": "仅提醒我",
+    "instructions": "任务指令",
+    "reminderPlaceholder": "例如，准备参加项目例会",
+    "reminderText": "提醒内容",
+    "viewResult": "查看结果",
     "agentTask": "智能体任务",
     "executionModel": "执行模型",
     "executionModelDefault": "默认",

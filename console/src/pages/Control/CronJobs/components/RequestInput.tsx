@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Input } from "@agentscope-ai/design";
 import { useTranslation } from "react-i18next";
+import { taskText } from "./taskText";
 import styles from "../index.module.less";
 
 const wrapText = (text: string) =>
@@ -10,39 +11,28 @@ const wrapText = (text: string) =>
     2,
   );
 
-// Only unwrap messages that can round-trip without losing other fields.
 function readText(value: string): string | null {
   if (!value) return "";
   try {
-    const input = JSON.parse(value);
-    if (typeof input === "string") return input;
-    if (!Array.isArray(input) || input.length !== 1) return null;
-    const entry = input[0];
-    if (
-      entry?.role !== "user" ||
-      Object.keys(entry).some((key) => !["role", "content"].includes(key)) ||
-      !Array.isArray(entry.content) ||
-      entry.content.length !== 1
-    )
-      return null;
-    const block = entry.content[0];
-    return block?.type === "text" &&
-      typeof block.text === "string" &&
-      Object.keys(block).every((key) => ["type", "text"].includes(key))
-      ? block.text
-      : null;
+    return taskText(JSON.parse(value));
   } catch {
     return null;
   }
 }
 
 interface RequestInputProps {
+  compact?: boolean;
   value?: string;
   onChange?: (value: string) => void;
   id?: string;
 }
 
-export function RequestInput({ value = "", onChange, id }: RequestInputProps) {
+export function RequestInput({
+  value = "",
+  onChange,
+  id,
+  compact,
+}: RequestInputProps) {
   const { t } = useTranslation();
   const [jsonMode, setJsonMode] = useState(() => readText(value) === null);
   const [text, setText] = useState(() => readText(value) ?? "");
@@ -80,6 +70,7 @@ export function RequestInput({ value = "", onChange, id }: RequestInputProps) {
     setJsonMode(!jsonMode);
   };
 
+  const height = compact && !jsonMode ? 96 : 160;
   return (
     <div>
       <Input.TextArea
@@ -88,9 +79,9 @@ export function RequestInput({ value = "", onChange, id }: RequestInputProps) {
         value={jsonMode ? jsonDraft : text}
         placeholder={t("cronJobs.requestTextPlaceholder")}
         style={{
-          height: 160,
-          minHeight: 160,
-          maxHeight: 160,
+          height,
+          minHeight: height,
+          maxHeight: height,
           resize: "none",
           overflowY: "auto",
           fontSize: 14,
@@ -109,11 +100,13 @@ export function RequestInput({ value = "", onChange, id }: RequestInputProps) {
           }
         }}
       />
-      <div className={styles.requestInputMode}>
-        <Button type="link" size="small" onClick={toggleMode}>
-          {t(jsonMode ? "cronJobs.textMode" : "cronJobs.jsonMode")}
-        </Button>
-      </div>
+      {(!compact || jsonMode) && (
+        <div className={styles.requestInputMode}>
+          <Button type="link" size="small" onClick={toggleMode}>
+            {t(jsonMode ? "cronJobs.textMode" : "cronJobs.jsonMode")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
