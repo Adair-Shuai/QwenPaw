@@ -395,6 +395,31 @@ fn ensure_macos_update_location(app: &AppHandle) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+fn stage_windows_assistant(
+    source: &std::path::Path,
+    cache: &std::path::Path,
+) -> Result<(std::path::PathBuf, std::fs::File), String> {
+    use std::io::Write;
+
+    // Setup stops processes and swaps folders under the installation root.
+    // Keep the assistant (including its working directory) with the cached
+    // update instead. Recheck the copy and deny writes through CreateProcess.
+    let bytes =
+        std::fs::read(source).map_err(|err| format!("cannot read update assistant: {err}"))?;
+    let path = cache.join(format!("UGSciUpdateAssistant-{}.exe", uuid::Uuid::new_v4()));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|err| format!("cannot stage update assistant: {err}"))?;
+    file.write_all(&bytes)
+        .map_err(|err| format!("cannot copy update assistant: {err}"))?;
+    drop(file);
+    let (lock, _) = lock_verified_windows_artifact(&path, &bytes)?;
+    Ok((path, lock))
+}
+
+#[cfg(windows)]
 fn launch_windows_update_assistant(
     app: &AppHandle,
     artifact_path: &std::path::Path,
@@ -422,10 +447,17 @@ fn launch_windows_update_assistant(
             assistant.display()
         ));
     }
+    let cache = artifact_path
+        .parent()
+        .ok_or_else(|| "cached update directory is missing".to_string())?;
+    let (runner, _runner_lock) = stage_windows_assistant(&assistant, cache)?;
+    let restart = uuid::Uuid::new_v4().to_string();
     let ready_file =
         artifact_path.with_file_name(format!(".update-assistant-ready-{}", uuid::Uuid::new_v4()));
     let _ = std::fs::remove_file(&ready_file);
-    let mut child = std::process::Command::new(&assistant)
+    let mut child = std::process::Command::new(&runner)
+        .current_dir(cache)
+        .env(coordination::RESTART_TOKEN, &restart)
         .arg("--package")
         .arg(artifact_path)
         .arg("--sha256")
@@ -442,7 +474,7 @@ fn launch_windows_update_assistant(
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if ready_file.is_file() {
-            if let Err(error) = windows::handoff_process(child.id(), installation) {
+            if let Err(error) = windows::handoff_process(child.id(), installation, &restart) {
                 let _ = child.kill();
                 let _ = std::fs::remove_file(&ready_file);
                 return Err(error);
@@ -483,7 +515,26 @@ fn launch_windows_update_assistant(
 
 #[cfg(all(windows, test))]
 mod verified_handoff_tests {
-    use super::lock_verified_windows_artifact;
+    use super::{lock_verified_windows_artifact, stage_windows_assistant};
+
+    #[test]
+    fn assistant_survives_replacement_of_the_installed_tree() {
+        let temp = crate::test_support::TestDirectory::new();
+        let install = temp.child("old app");
+        let cache = temp.child("update cache");
+        std::fs::create_dir(&install).unwrap();
+        std::fs::create_dir(&cache).unwrap();
+        let source = install.join("UGSciUpdateAssistant.exe");
+        std::fs::write(&source, b"installed assistant").unwrap();
+        let (runner, _lock) = stage_windows_assistant(&source, &cache).unwrap();
+        std::fs::rename(&install, temp.child("previous app")).unwrap();
+        assert_eq!(runner.parent().unwrap(), cache);
+        assert_eq!(std::fs::read(&runner).unwrap(), b"installed assistant");
+        assert!(std::fs::OpenOptions::new()
+            .write(true)
+            .open(&runner)
+            .is_err());
+    }
 
     #[test]
     fn only_verified_content_is_handed_off_and_remains_read_locked() {

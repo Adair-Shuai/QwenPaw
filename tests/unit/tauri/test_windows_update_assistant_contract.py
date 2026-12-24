@@ -356,3 +356,55 @@ def test_compiled_interactive_installer_handoff(tmp_path, compiled_assistant):
             check=True,
             timeout=60,
         )
+
+
+def _run_windows_probe(shell, probe, source, workspace):
+    subprocess.run(
+        [
+            shell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Sta",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(Path(__file__).with_name(probe)),
+            str(source),
+            str(workspace),
+        ],
+        check=True,
+        timeout=90,
+    )
+
+
+def test_compiled_automatic_update_health(tmp_path, compiled_assistant):
+    shell, exe = compiled_assistant
+    _run_windows_probe(
+        shell,
+        "windows_automatic_update_probe.ps1",
+        exe,
+        tmp_path,
+    )
+
+
+def test_protected_setup_commit_and_restore(tmp_path, compiled_assistant):
+    shell, _ = compiled_assistant
+    _run_windows_probe(
+        shell,
+        "windows_setup_health_probe.ps1",
+        SOURCE.with_name("create_windows_portable_installer.ps1"),
+        tmp_path,
+    )
+
+
+def test_protected_update_launches_setup_directly(
+    tmp_path,
+    compiled_assistant,
+):
+    shell, _ = compiled_assistant
+    _run_windows_probe(
+        shell,
+        "windows_direct_install_probe.ps1",
+        SOURCE,
+        tmp_path,
+    )

@@ -398,6 +398,122 @@ Setup cannot install to a second location. Uninstall the existing copy from Wind
 "@
 }
 
+# Only a health-aware assistant opts in. Legacy deferred updates still let
+# their assistant commit or restore the installation after Setup has exited.
+function Open-SetupHealth {
+  param(
+    [string]$TransactionFile, [switch]$DeferredCommit, [switch]$Silent,
+    [string]$ExpectedInstallDir
+  )
+  if (-not $DeferredCommit -or [IO.Path]::GetFileName($TransactionFile) -cnotmatch
+      '^install-transaction-([a-f0-9]{32})-health-guarded\.json$') { return $null }
+  if (-not $Silent -or -not [IO.Path]::IsPathRooted($ExpectedInstallDir) -or
+      -not [IO.Path]::IsPathRooted($TransactionFile)) {
+    throw "A health-checked update requires silent mode, the original installation and an absolute transaction path."
+  }
+  # The assistant creates all five events before elevating Setup. A different
+  # administrator account must not install into its own profile instead.
+  $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  $prefix = "Local\UGSciUpdate-$sid-$($Matches[1])-"
+  $events = @{ CommitRecorded = $false }
+  try {
+    foreach ($name in @("ready", "commit", "rollback", "committed", "restored")) {
+      $events[$name] = [Threading.EventWaitHandle]::OpenExisting($prefix + $name)
+    }
+    return $events
+  } catch {
+    Close-SetupHealth -Events $events
+    throw "Cannot open the update session. Approve Setup as the same Windows user. $($_.Exception.Message)"
+  }
+}
+
+function Close-SetupHealth {
+  param([hashtable]$Events)
+  if ($Events) {
+    foreach ($handle in $Events.Values) {
+      if ($handle -is [Threading.EventWaitHandle]) { $handle.Dispose() }
+    }
+  }
+}
+
+function Complete-SetupHealth {
+  param(
+    [hashtable]$Events, [string]$TransactionFile, [string]$BackupDir,
+    [int]$TimeoutMilliseconds = 300000, [scriptblock]$AfterCommit
+  )
+  if (-not $Events.ready.Set()) { throw "Could not signal setup readiness." }
+  # Rollback wins if both decisions are signalled. No reply, including an
+  # assistant crash, must never be treated as a healthy startup.
+  $decision = [Threading.WaitHandle]::WaitAny(
+    [Threading.WaitHandle[]]@($Events.rollback, $Events.commit), $TimeoutMilliseconds)
+  if ($decision -eq [Threading.WaitHandle]::WaitTimeout) {
+    throw "Timed out waiting for UGSci startup verification."
+  }
+  if ($decision -ne 1 -or $Events.rollback.WaitOne(0)) {
+    throw "UGSci startup verification requested rollback."
+  }
+
+  # The rename is the irreversible commit point. No path is read from the
+  # user-writable receipt: Setup owns the original transaction in memory.
+  $receipt = "$TransactionFile.cleanup"
+  [IO.File]::Move($TransactionFile, $receipt)
+  $Events.CommitRecorded = $true
+  try {
+    if (-not $Events.committed.Set()) { throw "Could not signal the committed installation." }
+    if ($AfterCommit) { & $AfterCommit }
+    if ([IO.File]::GetAttributes($BackupDir) -band [IO.FileAttributes]::ReparsePoint) {
+      throw "The backup directory is a link."
+    }
+    Remove-DirectoryLongPathSafe -Path $BackupDir
+    if ([IO.Directory]::Exists($BackupDir)) { throw "The backup is still present." }
+    [IO.File]::Delete($receipt)
+  } catch {
+    Write-Warning "UGSci was committed. Cleanup is pending at $receipt for $BackupDir. $_"
+  }
+}
+
+function Test-SetupHealthTree {
+  param([string]$Root)
+  if (-not [IO.Directory]::Exists($Root) -or
+      ([IO.File]::GetAttributes($Root) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+  foreach ($name in @("UGSci.exe", "qwenpaw-desktop.exe")) {
+    $path = [IO.Path]::Combine($Root, $name)
+    if ([IO.File]::Exists($path) -and
+        -not ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint)) { return $true }
+  }
+  return $false
+}
+
+function Restore-SetupHealthTree {
+  param([string]$InstallDir, [string]$BackupDir)
+  if (-not (Test-SetupHealthTree -Root $BackupDir)) {
+    throw "Cannot restore the previous installation from $BackupDir."
+  }
+  # Startup may have written user files. Preserve the entire failed tree,
+  # and put it back at the original path if restoring the backup fails.
+  $recovered = "$InstallDir.recovered-" + [Guid]::NewGuid().ToString("N")
+  [IO.Directory]::Move($InstallDir, $recovered)
+  try {
+    [IO.Directory]::Move($BackupDir, $InstallDir)
+  } catch {
+    $restoreError = $_
+    [IO.Directory]::Move($recovered, $InstallDir)
+    throw $restoreError
+  }
+  Write-Host "Startup files preserved at $recovered"
+}
+
+function Confirm-SetupHealthRestore {
+  param([hashtable]$Events, [string]$TransactionFile, [string]$InstallDir)
+  if ($Events.CommitRecorded -or -not (Test-SetupHealthTree -Root $InstallDir)) {
+    throw "Cannot confirm a restored installation at $InstallDir."
+  }
+  [IO.File]::Delete($TransactionFile)
+  if ([IO.File]::Exists($TransactionFile) -or -not $Events.restored.Set()) {
+    throw "Cannot confirm that the installation was restored."
+  }
+}
+
 $defaultInstallDir = Join-Path $env:ProgramFiles "UGSci"
 $existingInstallDir = $null
 $legacyUninstallKey = $null
@@ -494,6 +610,19 @@ if ((Test-Path -LiteralPath $installDir -PathType Container) -and
     throw (Get-UnrelatedInstallEntriesMessage -Preview $preview)
   }
   if (-not $existingInstallDir) { $existingInstallDir = $installDir }
+}
+# Authenticate the assistant's user and decision channel before creating
+# directories, stopping the application or writing any transaction state.
+$healthArgs = @{
+  TransactionFile = $TransactionFile
+  DeferredCommit = $DeferredCommit
+  Silent = $Silent
+  ExpectedInstallDir = $ExpectedInstallDir
+}
+$setupHealth = Open-SetupHealth @healthArgs
+if ($setupHealth -and (-not $existingInstallDir -or -not (Test-SetupHealthTree -Root $installDir))) {
+  Close-SetupHealth -Events $setupHealth
+  throw "A health-checked update requires the previous UGSci installation at $installDir."
 }
 # A first-level destination such as C:\UGSci has C:\ as its parent.  Some
 # Windows PowerShell / filesystem-provider combinations reject directory
@@ -1263,32 +1392,33 @@ try {
   [UGSciInstallerIO]::RefreshShellIcons($appExe, [string[]]@($startMenuShortcutPath, $desktopShortcutPath))
   Complete-InstallerPhase "Registering application"
   Start-InstallerPhase "Committing installation"
+  $cleanupRegistration = {
+    if ($legacyUninstallKey -and $legacyUninstallKey -ne (Get-Item -LiteralPath $uninstallKey).PSPath) {
+      Remove-Item -LiteralPath $legacyUninstallKey -Recurse -Force -ErrorAction Stop
+    }
+  }
   if ($DeferredCommit) {
     if (-not $previousTreeMoved -or -not (Test-Path -LiteralPath $backupDir -PathType Container)) {
       throw "Deferred update commit requires a recoverable previous installation"
     }
     Write-InstallTransaction -Stage "registered"
+    if ($setupHealth) {
+      Complete-SetupHealth -Events $setupHealth -TransactionFile $TransactionFile -BackupDir $backupDir -AfterCommit $cleanupRegistration
+    }
   } elseif (Test-Path $backupDir) {
     try { Remove-DirectoryLongPathSafe -Path $backupDir } catch { }
   }
-  if ($legacyUninstallKey -and $legacyUninstallKey -ne (Get-Item -LiteralPath $uninstallKey).PSPath) {
-    # This is cleanup after the new install has fully committed. A stale legacy
-    # entry is harmless, so cleanup failure must not roll back healthy files.
-    Remove-Item -LiteralPath $legacyUninstallKey -Recurse -Force -ErrorAction SilentlyContinue
+  if (-not $setupHealth) {
+    try { & $cleanupRegistration } catch { Write-Warning "Could not remove the old uninstall entry: $_" }
   }
   Complete-InstallerPhase "Committing installation"
 } catch {
   $installError = $_
-  [Environment]::SetEnvironmentVariable("Path", $previousUserPath, "User")
-  Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction SilentlyContinue
-  if ($previousUninstall) {
-    New-Item -Path $uninstallKey -Force | Out-Null
-    foreach ($name in @("DisplayName", "DisplayVersion", "Publisher", "InstallLocation", "DisplayIcon", "UninstallString", "QuietUninstallString", "NoModify", "NoRepair")) {
-      if ($null -ne $previousUninstall.$name) {
-        $kind = if ($name -in @("NoModify", "NoRepair")) { "DWord" } else { "String" }
-        New-ItemProperty -Path $uninstallKey -Name $name -Value $previousUninstall.$name -PropertyType $kind -Force | Out-Null
-      }
-    }
+  if ($setupHealth -and $setupHealth.CommitRecorded) {
+    # Notification or logging failures after the durable commit cannot
+    # invalidate the new installation or permit another rollback.
+    Write-Warning "The installation was committed. Follow-up failed: $installError"
+    exit 0
   }
   # Never delete the original tree when the initial old -> backup rename
   # failed.  That was the b6 rollback bug: a locked UGSci.exe made Move-Item
@@ -1297,7 +1427,14 @@ try {
   $rollbackError = $null
   try {
     if ($newTreeActivated -and (Test-Path -LiteralPath $installDir)) {
-      Remove-DirectoryLongPathSafe -Path $installDir
+      if ($setupHealth) {
+        if (-not $previousTreeMoved) { throw "The previous installation was not backed up." }
+        Stop-ScopedApplication -Root @($installDir) -ExcludePids @($PID, $installerParentPid)
+        Restore-SetupHealthTree -InstallDir $installDir -BackupDir $backupDir
+        $previousTreeMoved = $false
+      } else {
+        Remove-DirectoryLongPathSafe -Path $installDir
+      }
       $newTreeActivated = $false
     }
     if ($previousTreeMoved) {
@@ -1313,20 +1450,40 @@ try {
   } catch {
     $rollbackError = $_
   }
+  [Environment]::SetEnvironmentVariable("Path", $previousUserPath, "User")
+  if ($setupHealth -and (Test-Path -LiteralPath $uninstallKey)) {
+    Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction Stop
+  } else {
+    Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  if ($previousUninstall) {
+    New-Item -Path $uninstallKey -Force | Out-Null
+    foreach ($name in @("DisplayName", "DisplayVersion", "Publisher", "InstallLocation", "DisplayIcon", "UninstallString", "QuietUninstallString", "NoModify", "NoRepair")) {
+      if ($null -ne $previousUninstall.$name) {
+        $kind = if ($name -in @("NoModify", "NoRepair")) { "DWord" } else { "String" }
+        New-ItemProperty -Path $uninstallKey -Name $name -Value $previousUninstall.$name -PropertyType $kind -Force | Out-Null
+      }
+    }
+  }
   try {
     if ($previousStartMenuShortcut) {
       [IO.File]::WriteAllBytes($startMenuShortcutPath, $previousStartMenuShortcut)
+    } elseif ($setupHealth) {
+      [IO.File]::Delete($startMenuShortcutPath)
     } else {
       Remove-Item -LiteralPath $startMenuShortcutPath -Force -ErrorAction SilentlyContinue
     }
     if ($previousDesktopShortcut) {
       [IO.File]::WriteAllBytes($desktopShortcutPath, $previousDesktopShortcut)
+    } elseif ($setupHealth) {
+      [IO.File]::Delete($desktopShortcutPath)
     } else {
       Remove-Item -LiteralPath $desktopShortcutPath -Force -ErrorAction SilentlyContinue
     }
   } catch {
-    # Shortcut restoration is best effort; the application files, registry,
-    # and PATH restoration above remain the rollback source of truth.
+    # Legacy installers treated shortcuts as best effort. Never report
+    # restored to the waiting assistant if a protected-state restore failed.
+    if ($setupHealth -and -not $rollbackError) { $rollbackError = $_ }
   }
   $rollbackState = if ($rollbackError) {
     "rollback failed: $rollbackError"
@@ -1338,12 +1495,17 @@ try {
     "the original installation was not modified"
   }
   if (-not $rollbackError -and $DeferredCommit) {
-    Remove-Item -LiteralPath $TransactionFile -Force -ErrorAction SilentlyContinue
+    if ($setupHealth) {
+      Confirm-SetupHealthRestore -Events $setupHealth -TransactionFile $TransactionFile -InstallDir $installDir
+    } else {
+      Remove-Item -LiteralPath $TransactionFile -Force -ErrorAction SilentlyContinue
+    }
   }
   [UGSciInstallerIO]::RefreshShellIcons($appExe, [string[]]@($startMenuShortcutPath, $desktopShortcutPath))
   throw "Portable installation failed; $rollbackState. $installError"
 }
 } finally {
+  Close-SetupHealth -Events $setupHealth
   Start-InstallerPhase "Cleaning staging files"
   try { Remove-DirectoryLongPathSafe -Path $stagingDir } catch { }
   Complete-InstallerPhase "Cleaning staging files"
@@ -1510,6 +1672,7 @@ Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction Silent
   platform = "windows-x86_64"
   entrypoint = "Setup.exe"
   setup_writer_protocol = 1
+  setup_health_protocol = 1
   payload = "payload"
 } | ConvertTo-Json | Set-Content -LiteralPath $versionManifest -Encoding UTF8
 

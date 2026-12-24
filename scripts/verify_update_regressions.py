@@ -106,6 +106,9 @@ REQUIRED_CASES = {
         "test_compiled_assistant_accepts_deferred_setup_layout",
         "test_compiled_assistant_protected_install_and_cleanup_receipt",
         "test_compiled_interactive_installer_handoff",
+        "test_compiled_automatic_update_health",
+        "test_protected_setup_commit_and_restore",
+        "test_protected_update_launches_setup_directly",
         "test_compiled_assistant_wait_and_rollback_cleanup",
     },
     "tests/unit/tauri/test_desktop_host_receipt.py": (
