@@ -64,6 +64,7 @@ async def test_cold_chat_directory_is_read_only_and_owner_scoped(
     source = json.dumps(
         {
             "version": 1,
+            "groups": [{"id": "mine", "name": "Pinned", "pinned": True}],
             "chats": [
                 c.model_dump(mode="json", exclude={"storage_id"}) for c in rows
             ],
@@ -92,6 +93,10 @@ async def test_cold_chat_directory_is_read_only_and_owner_scoped(
         assert [c["id"] for c in result.json()] == ["real"]
         assert (await client.get(url + "&user_id=someone-else")).json() == []
         assert (await client.get(url + "&channel=other")).json() == []
+        groups = await asyncio.wait_for(client.get("/chats/groups"), 2)
+        assert groups.status_code == 200
+        assert groups.json()[0]["id"] == "mine"
+        assert len(groups.json()) == 4
         assert path.read_text(encoding="utf-8") == source
         assert not pending.done()
         assert not manager.list_loaded_agents()
@@ -100,6 +105,7 @@ async def test_cold_chat_directory_is_read_only_and_owner_scoped(
             assert result.status_code == code
         with manager.restore_guard(["test"]):
             assert (await client.get(url)).status_code == 503
+            assert (await client.get("/chats/groups")).status_code == 503
         app.state.startup_ready.set()
         workspace = SimpleNamespace(
             chat_manager=SimpleNamespace(

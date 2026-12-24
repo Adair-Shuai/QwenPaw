@@ -77,6 +77,78 @@ def patch_get_agent(fake_workspace):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.asyncio
+async def test_starting_skill_directory_is_scoped_read_only_and_off_loop(
+    app,
+    tmp_path,
+    monkeypatch,
+):
+    import json
+    import threading
+    from types import SimpleNamespace
+
+    import httpx
+    from qwenpaw.app import agent_context
+    from qwenpaw.app.workspace_registry import WorkspaceRegistry
+
+    pending = asyncio.get_running_loop().create_future()
+    manager = WorkspaceRegistry(startup_plugins_ready=pending)
+    app.state.multi_agent_manager = manager
+    app.state.startup_ready = asyncio.Event()
+    legacy = tmp_path / "skill" / "summary"
+    legacy.mkdir(parents=True)
+    (legacy / "SKILL.md").write_text(
+        "---\nname: summary\ndescription: Local summary\n---\n",
+        encoding="utf-8",
+    )
+    manifest = json.dumps({"skills": {"summary": {"enabled": True}}})
+    (tmp_path / "skill.json").write_text(manifest, encoding="utf-8")
+    profiles = {
+        "owner": SimpleNamespace(workspace_dir=str(tmp_path), enabled=True),
+        "off": SimpleNamespace(workspace_dir=str(tmp_path), enabled=False),
+    }
+    config = SimpleNamespace(
+        agents=SimpleNamespace(active_agent="off", profiles=profiles),
+    )
+    monkeypatch.setattr(agent_context, "load_config", lambda: config)
+    original = skills_module.build_skill_metadata
+    workers = []
+
+    def track(*args, **kwargs):
+        workers.append(threading.get_ident())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(skills_module, "build_skill_metadata", track)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as api:
+        headers = {"X-Agent-Id": "owner"}
+        url = "/api/skills"
+        result = await asyncio.wait_for(api.get(url, headers=headers), 2)
+        assert result.status_code == 200
+        assert result.json()[0]["description"] == "Local summary"
+        assert workers and threading.get_ident() not in workers
+        assert legacy.is_dir() and not (tmp_path / "skills").exists()
+        assert (tmp_path / "skill.json").read_text() == manifest
+        assert (await api.get(url)).status_code == 403
+        with manager.restore_guard(["owner"]):
+            assert (await api.get(url, headers=headers)).status_code == 503
+        assert not pending.done() and not manager.list_loaded_agents()
+        # A mutating refresh must still wait for activation.
+        refresh = asyncio.create_task(
+            api.post(url + "/refresh", headers=headers),
+        )
+        try:
+            done, _ = await asyncio.wait([refresh], timeout=0.1)
+            assert not done
+        finally:
+            refresh.cancel()
+            await asyncio.gather(refresh, return_exceptions=True)
+        assert legacy.is_dir()
+        assert not pending.done()
+
+
 def test_list_skills_returns_workspace_specs(client, patch_get_agent):
     with patch(
         "qwenpaw.app.routers.skills._build_workspace_skill_specs",

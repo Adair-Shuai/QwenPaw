@@ -9,6 +9,7 @@
 
 export interface AgentSummary {
   id: string;
+  startup_status?: string;
   name: string;
   description: string;
   workspace_dir: string;
@@ -117,6 +118,7 @@ export interface ExpertData {
   mcps: MCPClientInfo[];
   loading: boolean;
   unavailable?: ExpertDetail[];
+  waitingForPresentation?: boolean;
   presentation?: ExpertPresentation | null;
 }
 

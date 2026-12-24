@@ -7,7 +7,7 @@ import asyncio
 from contextvars import ContextVar
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Awaitable, Callable, Iterator, TypeVar
 from typing import Optional, TYPE_CHECKING
 from fastapi import Request
 from .multi_agent_manager import AgentRestoringError, MultiAgentManager
@@ -119,6 +119,56 @@ async def resolve_agent_profile(
         )
 
     return target_agent_id, agent_ref
+
+
+_Snapshot = TypeVar("_Snapshot")
+
+
+async def read_startup_snapshot(
+    request: Request,
+    read: Callable[[Path], Awaitable[_Snapshot]],
+) -> _Snapshot | None:
+    """Only allow read-only directory snapshots while an owner is starting.
+
+    Reject restore/maintenance guards on both sides of the read. If startup
+    finished or the configured owner changed, defer to the live workspace.
+    """
+    from fastapi import HTTPException
+
+    from .agent_startup import AgentStartupStatus
+
+    state = request.app.state
+    ready = getattr(state, "startup_ready", None)
+    manager = getattr(state, "multi_agent_manager", None)
+    if (
+        ready is None
+        or ready.is_set()
+        or getattr(state, "startup_failed", False)
+        or not isinstance(manager, MultiAgentManager)
+    ):
+        return None
+    agent_id, profile = await resolve_agent_profile(request)
+    waiting = {AgentStartupStatus.PENDING, AgentStartupStatus.STARTING}
+    if manager.get_agent_startup_status(agent_id) not in waiting:
+        return None
+    try:
+        manager.assert_agent_available(agent_id)
+        directory = Path(profile.workspace_dir).expanduser()
+        snapshot = await read(directory)
+        # A restore, owner change or activation may have completed during I/O.
+        current_id, current = await resolve_agent_profile(request)
+        manager.assert_agent_available(agent_id)
+    except RuntimeError as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    if (
+        ready.is_set()
+        or getattr(state, "startup_failed", False)
+        or current_id != agent_id
+        or Path(current.workspace_dir).expanduser() != directory
+        or manager.get_agent_startup_status(agent_id) not in waiting
+    ):
+        return None
+    return snapshot
 
 
 async def get_agent_for_request(

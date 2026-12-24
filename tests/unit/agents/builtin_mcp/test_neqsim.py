@@ -384,6 +384,43 @@ class _Manager:
 
 
 @pytest.mark.asyncio
+async def test_parallel_driver_start_probes_java_once_off_loop(
+    tmp_path,
+    monkeypatch,
+):
+    import threading
+    import time
+
+    _clear_external_runtime(monkeypatch)
+    monkeypatch.setattr(runtime, "runtime_root", lambda: tmp_path)
+    java = tmp_path / "java/bin" / ("java.exe" if os.name == "nt" else "java")
+    java.parent.mkdir(parents=True)
+    java.write_bytes(b"java")
+    probes = []
+
+    def run(command, **_options):
+        assert command == [str(java.resolve()), "-version"]
+        probes.append(threading.get_ident())
+        time.sleep(0.05)
+        return SimpleNamespace(stderr='openjdk version "21"', stdout="")
+
+    monkeypatch.setattr(runtime.subprocess, "run", run)
+    managers = [_Manager() for _ in range(4)]
+    await asyncio.gather(
+        *(
+            ensure_neqsim_driver_registered(
+                SimpleNamespace(agent_id=str(index)),
+                manager,
+            )
+            for index, manager in enumerate(managers)
+        ),
+    )
+    assert len(probes) == 1
+    assert threading.get_ident() not in probes
+    assert all(manager.registered is not None for manager in managers)
+
+
+@pytest.mark.asyncio
 async def test_missing_runtime_still_registers_disabled_card(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

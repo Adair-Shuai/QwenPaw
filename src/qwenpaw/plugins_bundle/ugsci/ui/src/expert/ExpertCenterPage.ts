@@ -524,11 +524,14 @@ export function ExpertCenterPage() {
               ? "正在读取专家名单…"
               : "专家名单暂不可用"
             : `共 ${experts.length} 位专家（${enabledCount} 位启用）· ` +
-              (experts.some((e) => e.loading)
+              (experts.some((e) => e.loading && !e.waitingForPresentation)
                 ? "正在读取技能和 MCP 信息…"
                 : experts.some((e) => e.unavailable?.length)
                 ? "部分详情暂不可用"
-                : `${totalSkills} 个技能 · ${totalMCPs} 个 MCP 客户端`)
+                : `${totalSkills} 个技能 · ${totalMCPs} 个 MCP 客户端` +
+                  (experts.some((e) => e.waitingForPresentation)
+                    ? " · 正在读取专家简介…"
+                    : ""))
           : activeTab === "teams"
           ? "开放式多专家讨论、联合研判与 OMP 动态协作"
           : "流程化、可观测、可验证的油气与储气库协作流程",

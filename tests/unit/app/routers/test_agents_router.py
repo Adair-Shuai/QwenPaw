@@ -139,6 +139,68 @@ def fake_config():
 # ---------------------------------------------------------------------------
 
 
+def test_agent_poll_projects_cached_fields_and_observes_file_replacement(
+    client,
+    manager_mock,
+    tmp_path,
+    monkeypatch,
+):
+    import json
+    from qwenpaw.app.routers import agents
+    from qwenpaw.config import config as configs, utils
+    from qwenpaw.utils.io_utils import write_json_atomic
+
+    monkeypatch.setattr(utils, "WORKING_DIR", tmp_path)
+    monkeypatch.setattr(utils, "_config_cache", None)
+    monkeypatch.setattr(utils, "_config_mtime", None)
+    monkeypatch.setattr(utils, "_agent_config_cache", {})
+    workspace = tmp_path / "ws"
+    profile = AgentProfileRef(id="default", workspace_dir=str(workspace))
+    root = configs.Config(
+        agents=configs.AgentsConfig(profiles={"default": profile}),
+    )
+    utils.save_config(root)
+    configs.save_agent_config(
+        "default",
+        AgentProfileConfig(
+            id="default",
+            name="First",
+            template_id="pawapp:toolbox",
+            backend_settings={"model": "m", "private": "sensitive"},
+            tools=ToolsConfig(),
+        ),
+    )
+    with patch.object(
+        agents,
+        "load_agent_config",
+        wraps=configs.load_agent_config,
+    ) as load:
+        warm = client.get("/api/agents")
+        row = warm.json()["agents"][0]
+        assert row["managed_by_app"] == "toolbox"
+        assert row["available_in_chat"] is False
+        assert row["backend_model"] == "m"
+        assert "sensitive" not in warm.text
+        assert row["startup_status"] == "running"
+        manager_mock.get_agent_startup_status.side_effect = (
+            lambda *args, **kwargs: AgentStartupStatus.STARTING
+        )
+        assert (
+            client.get("/api/agents").json()["agents"][0]["startup_status"]
+            == "starting"
+        )
+        load.assert_not_called()
+
+        path = workspace / "agent.json"
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw.update({"name": "Edited", "template_id": ""})
+        write_json_atomic(path, raw)
+        row = client.get("/api/agents").json()["agents"][0]
+        assert row["name"] == "Edited"
+        assert row["available_in_chat"] is True
+        load.assert_called_once_with("default")
+
+
 def test_list_agents_returns_all_profiles(client, fake_config):
     agent_cfg_default = AgentProfileConfig(
         id="default",

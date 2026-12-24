@@ -3042,6 +3042,7 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                     )
                     continue
 
+                started = time.monotonic()
                 try:
                     record = await self.load_plugin(
                         manifest,
@@ -3063,6 +3064,14 @@ class PluginLoader:  # pylint: disable=too-many-public-methods
                         "failed",
                     )
                     logger.error(f"Failed to load plugin '{manifest.id}': {e}")
+                finally:
+                    elapsed = time.monotonic() - started
+                    if elapsed >= 1.0:
+                        logger.info(
+                            "Startup load for plugin %s took %.3fs",
+                            manifest.id,
+                            elapsed,
+                        )
         return self._loaded_plugins
 
     @staticmethod

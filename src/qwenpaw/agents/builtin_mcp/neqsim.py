@@ -71,7 +71,9 @@ async def ensure_neqsim_driver_registered(
     from ...drivers.constants import POLICY_EFFECT_ASK, PROTOCOL_MCP
     from ...drivers.contracts import DriverCard, DriverPolicy
 
-    status = discover_runtime()
+    from ...utils.io_utils import run_sync_io
+
+    status = await run_sync_io(discover_runtime)
     existing = await _load_card(driver_manager, NEQSIM_CLIENT_KEY)
     legacy = await _load_card(driver_manager, LEGACY_NEQSIM_CLIENT_KEY)
     if existing is not None and not bool(existing.config.get("builtin")):

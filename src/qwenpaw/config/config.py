@@ -3820,6 +3820,81 @@ def migrate_agent_mail_credentials(
     return True
 
 
+def _cached_agent_profile(
+    agent_id: str,
+    workspace_dir: str,
+) -> AgentProfileConfig | None:
+    """Borrow a current snapshot for projection. Never expose the model."""
+    from .utils import _agent_config_cache, _agent_config_lock
+
+    with _agent_config_lock:
+        entry = _agent_config_cache.get(agent_id)
+        if not isinstance(entry, _AgentConfigCacheEntry):
+            return None
+        try:
+            path = Path(workspace_dir).expanduser() / "agent.json"
+            if _agent_config_fingerprint(path) != entry.fingerprint:
+                return None
+        except OSError:
+            return None
+        # Published snapshots are replaced rather than mutated in place.
+        return entry.config
+
+
+@dataclass(frozen=True)
+class AgentDirectoryProfile:
+    """The only profile fields required by the agent list."""
+
+    name: str
+    description: str
+    language: str
+    template_id: str | None
+    backend: str
+    backend_settings: dict[str, Any]
+    active_model: ModelSlotConfig | None
+
+
+def get_cached_agent_directory_profile(
+    agent_id: str,
+    workspace_dir: str,
+) -> AgentDirectoryProfile | None:
+    """Avoid copying tools, mail and channel settings on every status poll."""
+    from copy import deepcopy
+
+    profile = _cached_agent_profile(agent_id, workspace_dir)
+    if profile is None:
+        return None
+    return AgentDirectoryProfile(
+        name=profile.name,
+        description=profile.description,
+        language=profile.language,
+        template_id=profile.template_id,
+        backend=profile.backend,
+        backend_settings={
+            key: deepcopy(profile.backend_settings.get(key))
+            for key in ("model", "reasoning_effort")
+        },
+        active_model=deepcopy(profile.active_model),
+    )
+
+
+def get_cached_agent_tool(
+    agent_id: str,
+    tool_name: str,
+) -> BuiltinToolConfig | None:
+    """Return a detached tool on a cache hit, otherwise use the full loader."""
+    from .utils import cached_agent_workspace_dir
+
+    directory = cached_agent_workspace_dir(agent_id)
+    if not directory:
+        return None
+    profile = _cached_agent_profile(agent_id, directory)
+    if profile is None or profile.tools is None:
+        return None
+    tool = profile.tools.builtin_tools.get(tool_name)
+    return tool.model_copy(deep=True) if tool is not None else None
+
+
 def load_agent_config(  # pylint: disable=too-many-branches,too-many-statements
     agent_id: str,
 ) -> AgentProfileConfig:

@@ -1223,16 +1223,18 @@ class Workspace:  # pylint: disable=too-many-public-methods
         )
 
         try:
-            ensure_skill_pool_initialized()
-        except Exception as e:
-            logger.warning(
-                "Skill pool initialization failed (non-fatal): "
-                f"{sanitize_log_value(e)}",
-            )
+            # Keep the API responsive during first install and large upgrades.
+            # Finish file work before starting any workspace services.
+            try:
+                await run_sync_io(ensure_skill_pool_initialized)
+            except Exception as e:
+                logger.warning(
+                    "Skill pool initialization failed (non-fatal): "
+                    f"{sanitize_log_value(e)}",
+                )
 
-        try:
             # 1. Load agent configuration
-            self._config = load_agent_config(self.agent_id)
+            self._config = await run_sync_io(load_agent_config, self.agent_id)
             lcc = self._config.running.light_context_config
             self._history_retention_days = (
                 lcc.scroll_config.history_retention_days
@@ -1244,7 +1246,7 @@ class Workspace:  # pylint: disable=too-many-public-methods
 
             # 2. Run legacy weixin -> wechat data migrations BEFORE services
             # start so ChatManager / Runner see the canonical layout.
-            self._migrate_legacy_weixin_data()
+            await run_sync_io(self._migrate_legacy_weixin_data)
 
             # 3. Start all services via ServiceManager
             await self._service_manager.start_all()

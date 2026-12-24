@@ -380,6 +380,7 @@ def _write_tool_config(
     from ..config.config import (
         BuiltinToolConfig,
         ToolsConfig,
+        get_cached_agent_tool,
         load_agent_config,
         save_agent_config,
     )
@@ -398,11 +399,23 @@ def _write_tool_config(
     persisted = False
     previous_factory: dict | None = None
 
+    def matches_cached_tool(agent_id: str) -> bool:
+        cached = get_cached_agent_tool(agent_id, tool_name)
+        if cached is None or cached.name != tool_name:
+            return False
+        row = cached.model_dump(exclude={"name"})
+        return row == merge_tool_factory(factory, row, previous_factory)
+
     def write_agent(agent_id: str, *, first_attempt: bool) -> bool:
         nonlocal persisted, previous_factory
         # Serialize host writers. External processes can still replace the
         # file, so callers rebase only this tool's fields on a fresh snapshot.
         with _agent_config_lock:
+            # The first owner stages the inventory, even on a warm restart.
+            # Further unchanged rows need no copy of the complete profile.
+            # Mutations and conflict retries always read a fresh candidate.
+            if first_attempt and persisted and matches_cached_tool(agent_id):
+                return False
             try:
                 agent_config = load_agent_config(agent_id)
             except AgentConfigConflictError:

@@ -29,7 +29,7 @@ from .provider_migration import (
     recover_codex_boundaries,
     recover_qoder_boundaries,
 )
-from .manager import ChatManager, MAX_BATCH_SIZE
+from .manager import ChatManager, MAX_BATCH_SIZE, ordered_groups
 from .models import (
     session_storage_identity,
     BatchArchiveResult,
@@ -1087,52 +1087,19 @@ async def resolve_chat(
 
 
 async def get_directory_source(request: Request):
-    """Only GET /chats may list saved chats without an active workspace."""
-    snapshot = await _startup_directory(request)
+    """Share the read-only boot catalog between chat and group lists."""
+    from ..agent_context import read_startup_snapshot
+    from .repo.json_repo import JsonChatRepository
+
+    async def read(directory: Path) -> ChatsFile:
+        return await JsonChatRepository(
+            directory / "chats.json",
+        ).read_snapshot()
+
+    snapshot = await read_startup_snapshot(request, read)
     if snapshot is not None:
         return snapshot
     return await get_workspace(request)
-
-
-async def _startup_directory(request: Request) -> ChatsFile | None:
-    """Allow catalog reads while workspace activation waits for plugins."""
-    from ..agent_context import resolve_agent_profile
-    from ..agent_startup import AgentStartupStatus
-    from ..multi_agent_manager import MultiAgentManager
-    from .repo.json_repo import JsonChatRepository
-
-    state = request.app.state
-    ready = getattr(state, "startup_ready", None)
-    manager = getattr(state, "multi_agent_manager", None)
-    if (
-        ready is None
-        or ready.is_set()
-        or getattr(state, "startup_failed", False)
-        or not isinstance(manager, MultiAgentManager)
-    ):
-        return None
-    agent_id, profile = await resolve_agent_profile(request)
-    waiting = {AgentStartupStatus.PENDING, AgentStartupStatus.STARTING}
-    if manager.get_agent_startup_status(agent_id) not in waiting:
-        return None
-    try:
-        manager.assert_agent_available(agent_id)
-        repo = JsonChatRepository(Path(profile.workspace_dir) / "chats.json")
-        snapshot = await repo.read_snapshot()
-        # A restore, owner change or activation may have completed during I/O.
-        current_id, current = await resolve_agent_profile(request)
-        manager.assert_agent_available(agent_id)
-    except RuntimeError as exc:
-        raise HTTPException(503, detail=str(exc)) from exc
-    if (
-        ready.is_set()
-        or getattr(state, "startup_failed", False)
-        or current_id != agent_id
-        or current.workspace_dir != profile.workspace_dir
-        or manager.get_agent_startup_status(agent_id) not in waiting
-    ):
-        return None
-    return snapshot
 
 
 @router.get("", response_model=list[ChatSpec], name="list_chats")
@@ -1928,10 +1895,12 @@ async def _record_native_fork_binding(store, forked, external_id, backend):
 
 @router.get("/groups", response_model=list[ChatGroup])
 async def list_chat_groups(
-    mgr: ChatManager = Depends(get_chat_manager),
+    workspace=Depends(get_directory_source),
 ):
     """List built-in and custom groups in display order."""
-    return await mgr.list_groups()
+    if isinstance(workspace, ChatsFile):
+        return ordered_groups(workspace.groups)
+    return await workspace.chat_manager.list_groups()
 
 
 @router.post("/groups", response_model=ChatGroup)

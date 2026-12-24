@@ -1147,8 +1147,8 @@ const Yn = {};
     ...e.UGSciHumanSectors || [],
     ...e.UGSciEngineeringSectors || []
   ]) {
-    const { id: M, label: L, code: I, motif: O, roles: W, crown: F, cradle: B } = k;
-    n.push({ id: M, label: L, code: I, motif: O, roles: W }), h[M] = F, o[M] = o[B] || o.storage;
+    const { id: M, label: L, code: I, motif: O, roles: W, crown: F, cradle: j } = k;
+    n.push({ id: M, label: L, code: I, motif: O, roles: W }), h[M] = F, o[M] = o[j] || o.storage;
   }
   const f = new Map(n.map((k) => [k.id, k])), x = [
     { id: "auto", label: "跟随领域" },
@@ -1239,7 +1239,7 @@ const Yn = {};
     return L.replace(/[&<>"']/g, (O) => I[O]) || M;
   }
   function A(k) {
-    const M = k && typeof k == "object" ? k : {}, L = f.get(M.domain) || n[0], I = L.roles.find((_e) => _e.id === M.role) || L.roles[0], O = Object.prototype.hasOwnProperty.call(H, M.expression) ? M.expression : "focused", W = M.polarity === "dark", F = M.foreground === "currentColor" ? "currentColor" : W ? "#ffffff" : "#171717", B = W ? "#171717" : "#ffffff", Q = M.colors && typeof M.colors == "object" ? M.colors : {}, q = (_e, Me) => {
+    const M = k && typeof k == "object" ? k : {}, L = f.get(M.domain) || n[0], I = L.roles.find((_e) => _e.id === M.role) || L.roles[0], O = Object.prototype.hasOwnProperty.call(H, M.expression) ? M.expression : "focused", W = M.polarity === "dark", F = M.foreground === "currentColor" ? "currentColor" : W ? "#ffffff" : "#171717", j = W ? "#171717" : "#ffffff", Q = M.colors && typeof M.colors == "object" ? M.colors : {}, q = (_e, Me) => {
       const we = Q[_e];
       return typeof we == "string" && /^#[0-9a-f]{6}$/i.test(we) ? we : (_e === "eyes" || _e === "background") && we === "transparent" ? "transparent" : Me;
     }, X = (_e, Me, we = F) => {
@@ -1250,7 +1250,7 @@ const Yn = {};
       M.shell
     ), V = ye ? R[M.shell] : r(o[L.id]), D = !ye && L.id === "gas" ? i(15, 52, 18, 4.8, 1) + i(95, 52, 18, 4.8, 1) : "", pe = q(
       "background",
-      M.background === "transparent" ? "transparent" : B
+      M.background === "transparent" ? "transparent" : j
     ), xe = pe === "transparent" ? "" : '<rect data-avatar-part="background" width="128" height="128" fill="' + pe + '"/>';
     let Ee = X("crown", h[K.id](ge.id)) + X("shell", V + D) + X("visor", r(re + H[O])) + X("eyes", r(H[O]), "transparent");
     Object.prototype.hasOwnProperty.call(T, M.badge) && (Ee = N(Ee, M.badge, X, M.clipId));
@@ -2156,25 +2156,34 @@ async function Ll(e, t, n) {
   }
 }
 async function Va(e, t, n) {
-  const r = e.flatMap((s) => {
-    var c;
-    const l = { ...s, unavailable: [] }, o = (c = s.unavailable) != null && c.length ? s.unavailable : Rl;
-    let d = o.length;
-    return o.map((m) => async () => {
-      var u;
-      try {
-        await Ll(l, m, t);
-      } catch {
-        (u = l.unavailable) == null || u.push(m);
-      }
-      !t.aborted && --d === 0 && n({ ...l, loading: !1 });
-    });
-  });
-  let a = 0;
-  async function i() {
-    for (; !t.aborted && a < r.length; ) await r[a++]();
+  var o;
+  const r = e.some(
+    ({ agent: d }) => d.startup_status === "pending" || d.startup_status === "starting"
+  ), a = [], i = [];
+  for (const d of e) {
+    const c = { ...d, unavailable: [] }, m = (o = d.unavailable) != null && o.length ? d.unavailable : Rl, u = new Set(m);
+    for (const p of m)
+      (r && p === "presentation" ? i : a).push(async () => {
+        var g, y;
+        try {
+          await Ll(c, p, t);
+        } catch {
+          (g = c.unavailable) == null || g.push(p);
+        }
+        t.aborted || (u.delete(p), u.size ? r && u.size === 1 && u.has("presentation") && !((y = c.unavailable) != null && y.length) && n({
+          ...c,
+          loading: !0,
+          unavailable: [],
+          waitingForPresentation: !0
+        }) : n({ ...c, loading: !1 }));
+      });
   }
-  await Promise.all(Array.from({ length: Math.min(4, r.length) }, i));
+  a.push(...i);
+  let s = 0;
+  async function l() {
+    for (; !t.aborted && s < a.length; ) await a[s++]();
+  }
+  await Promise.all(Array.from({ length: Math.min(4, a.length) }, l));
 }
 const Ye = {
   background: "var(--app-action-bg, var(--app-accent, #0072f5))",
@@ -3294,14 +3303,14 @@ function Ul({
     Alert: b,
     Modal: h,
     message: f
-  } = P().antd, [x, R] = h.useModal(), [$, T] = l([]), [S, N] = l(!0), [H, E] = l(""), [C, A] = l(t), [U, k] = l(!1), [M, L] = l({}), [I, O] = l(null), [W, F] = l("split"), [B, Q] = l(!1), [q, X] = l(""), Y = d(!0), re = d(0), se = d(/* @__PURE__ */ new Map()), K = d(0), ge = d(!1), ye = Object.values(M).some(nn), V = I ? M[I] : void 0;
+  } = P().antd, [x, R] = h.useModal(), [$, T] = l([]), [S, N] = l(!0), [H, E] = l(""), [C, A] = l(t), [U, k] = l(!1), [M, L] = l({}), [I, O] = l(null), [W, F] = l("split"), [j, Q] = l(!1), [q, X] = l(""), Y = d(!0), re = d(0), se = d(/* @__PURE__ */ new Map()), K = d(0), ge = d(!1), ye = Object.values(M).some(nn), V = I ? M[I] : void 0;
   o(() => (Y.current = !0, () => {
     Y.current = !1;
   }), []), o(() => {
     r == null || r(ye);
   }, [ye, r]), o(() => {
-    i == null || i(B || U);
-  }, [B, U, i]), o(() => {
+    i == null || i(j || U);
+  }, [j, U, i]), o(() => {
     ge.current || A(t);
   }, [t]);
   async function D() {
@@ -3471,10 +3480,10 @@ function Ul({
       "aria-label": `挂载 ${J}`,
       size: "small",
       checked: C.includes(J),
-      disabled: B || U || J === "AGENTS.md",
+      disabled: j || U || J === "AGENTS.md",
       onChange: (z) => void _e(J, z)
     }
-  ), fe = /* @__PURE__ */ s.createElement(c, { onClick: Ee, disabled: B || U }, "新建 Markdown 文档"), te = H ? /* @__PURE__ */ s.createElement(
+  ), fe = /* @__PURE__ */ s.createElement(c, { onClick: Ee, disabled: j || U }, "新建 Markdown 文档"), te = H ? /* @__PURE__ */ s.createElement(
     b,
     {
       type: "error",
@@ -3541,7 +3550,7 @@ function Ul({
     },
     /* @__PURE__ */ s.createElement("style", null, Ga),
     R,
-    /* @__PURE__ */ s.createElement("header", { className: "ugsci-file-workbench-toolbar" }, /* @__PURE__ */ s.createElement(c, { onClick: Se, disabled: B || U }, "返回专家设置"), /* @__PURE__ */ s.createElement("span", { className: "ugsci-file-workbench-title" }, "文件与提示词"), fe),
+    /* @__PURE__ */ s.createElement("header", { className: "ugsci-file-workbench-toolbar" }, /* @__PURE__ */ s.createElement(c, { onClick: Se, disabled: j || U }, "返回专家设置"), /* @__PURE__ */ s.createElement("span", { className: "ugsci-file-workbench-title" }, "文件与提示词"), fe),
     /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-workbench-body" }, /* @__PURE__ */ s.createElement("aside", { className: "ugsci-file-nav", "aria-label": "工作区文档" }, /* @__PURE__ */ s.createElement("div", { className: "ugsci-file-nav-heading" }, /* @__PURE__ */ s.createElement("strong", null, "工作区文档"), /* @__PURE__ */ s.createElement(
       c,
       {
@@ -3558,7 +3567,7 @@ function Ul({
           key: J,
           type: "button",
           className: "ugsci-file-nav-item",
-          disabled: B || U,
+          disabled: j || U,
           "aria-current": I === J ? "page" : void 0,
           onClick: () => xe(J)
         },
@@ -3570,7 +3579,7 @@ function Ul({
       {
         id: "ugsci-new-document-name",
         value: V.name,
-        disabled: B,
+        disabled: j,
         placeholder: "例如 REFERENCE.md",
         onChange: (J) => le({ name: J.target.value })
       }
@@ -3629,7 +3638,7 @@ function Ul({
         type: "primary",
         style: Ye,
         onClick: () => void Me(),
-        loading: B,
+        loading: j,
         disabled: !V || V.loading || !!V.error || U || !nn(V)
       },
       "保存文档"
@@ -3674,7 +3683,7 @@ function Dl({
     Space: m,
     Typography: u,
     message: p
-  } = P().antd, { PlayCircleOutlined: v, SaveOutlined: g } = P().antdIcons || {}, { Text: y } = u, [w, b] = r(!0), [h, f] = r(!1), [x, R] = r(!1), [$, T] = r(!1), [S, N] = r(6), [H, E] = r("h"), [C, A] = r("main"), [U, k] = r(300), [M, L] = r(!1), [I, O] = r("08:00"), [W, F] = r("22:00"), B = ns(
+  } = P().antd, { PlayCircleOutlined: v, SaveOutlined: g } = P().antdIcons || {}, { Text: y } = u, [w, b] = r(!0), [h, f] = r(!1), [x, R] = r(!1), [$, T] = r(!1), [S, N] = r(6), [H, E] = r("h"), [C, A] = r("main"), [U, k] = r(300), [M, L] = r(!1), [I, O] = r("08:00"), [W, F] = r("22:00"), j = ns(
     w,
     {
       enabled: $,
@@ -3711,7 +3720,7 @@ function Dl({
         target: C,
         timeoutSeconds: U,
         activeHours: M && I && W ? { start: I, end: W } : void 0
-      }), B(), p.success("心跳配置已保存");
+      }), j(), p.success("心跳配置已保存");
     } catch (K) {
       p.error(K.message || "保存心跳配置失败");
     } finally {
@@ -4140,12 +4149,12 @@ function Vl({
         g.warning("未找到 MCP 客户端配置");
         return;
       }
-      for (const [B, Q] of F) {
+      for (const [j, Q] of F) {
         const q = Q, X = q.url ? "streamable_http" : "stdio";
         await Xr(e, {
-          client_key: B,
+          client_key: j,
           client: {
-            name: q.name || B,
+            name: q.name || j,
             description: q.description || "",
             enabled: !0,
             transport: X,
@@ -4354,7 +4363,7 @@ function Fl({
     Typography: g,
     Divider: y,
     message: w
-  } = P().antd, { SaveOutlined: b } = P().antdIcons || {}, { Text: h } = g, [f, x] = r(!0), [R, $] = r(!1), T = s(null), [S, N] = r(60), [H, E] = r(""), [C, A] = r(!0), [U, k] = r(30), [M, L] = r("zh"), [I, O] = r("UTC"), [W, F] = r(!0), [B, Q] = r(100), [q, X] = r(!0), [Y, re] = r(3), [se, K] = r(1), [ge, ye] = r(!0), [V, D] = r(3), [pe, xe] = r(2), [Ee, le] = r(60), [Se, _e] = r(1), [Me, we] = r(0), [fe, te] = r(1), [ne, J] = r(0), [z, ue] = r(30), [be, Z] = r(50), [ve, ee] = r("light"), [j, oe] = r("scroll"), [ke, ze] = r("remelight"), [Ve, it] = r("AUTO"), st = ns(
+  } = P().antd, { SaveOutlined: b } = P().antdIcons || {}, { Text: h } = g, [f, x] = r(!0), [R, $] = r(!1), T = s(null), [S, N] = r(60), [H, E] = r(""), [C, A] = r(!0), [U, k] = r(30), [M, L] = r("zh"), [I, O] = r("UTC"), [W, F] = r(!0), [j, Q] = r(100), [q, X] = r(!0), [Y, re] = r(3), [se, K] = r(1), [ge, ye] = r(!0), [V, D] = r(3), [pe, xe] = r(2), [Ee, le] = r(60), [Se, _e] = r(1), [Me, we] = r(0), [fe, te] = r(1), [ne, J] = r(0), [z, ue] = r(30), [be, Z] = r(50), [ve, ee] = r("light"), [B, oe] = r("scroll"), [ke, ze] = r("remelight"), [Ve, it] = r("AUTO"), st = ns(
     f,
     {
       shellTimeout: S,
@@ -4364,7 +4373,7 @@ function Fl({
       language: M,
       timezone: I,
       iterEnabled: W,
-      maxIters: B,
+      maxIters: j,
       doomLoopEnabled: q,
       doomWindowSize: Y,
       doomSimilarity: se,
@@ -4379,7 +4388,7 @@ function Fl({
       llmAcquireTimeout: z,
       historyMaxLength: be,
       contextBackend: ve,
-      contextStrategy: j,
+      contextStrategy: B,
       memoryBackend: ke,
       approvalLevel: Ve
     },
@@ -4418,10 +4427,10 @@ function Fl({
       try {
         const We = {
           ...me,
-          max_iters: B,
+          max_iters: j,
           loop: {
             ...me.loop ?? {},
-            iteration: { enabled: W, max_iterations: B },
+            iteration: { enabled: W, max_iterations: j },
             doom_loop: {
               enabled: q,
               window_size: Y,
@@ -4448,7 +4457,7 @@ function Fl({
           context_manager_backend: ve,
           light_context_config: {
             ...me.light_context_config ?? {},
-            strategy: j
+            strategy: B
           },
           memory_manager_backend: ke,
           approval_level: Ve
@@ -4613,7 +4622,7 @@ function Fl({
         n.createElement(o, {
           min: 1,
           max: 500,
-          value: B,
+          value: j,
           onChange: (me) => Q(me ?? 100),
           style: { width: "100%" }
         })
@@ -4756,7 +4765,7 @@ function Fl({
         }),
         "上下文策略",
         n.createElement(c, {
-          value: j,
+          value: B,
           onChange: (me) => oe(me),
           style: { width: "100%" },
           options: [
@@ -5102,7 +5111,7 @@ function Wl({
     s.createElement(
       "div",
       { className: "ugsci-expert-tags" },
-      e.loading ? "详情加载中…" : (p = e.unavailable) != null && p.length ? s.createElement(
+      e.loading && !e.waitingForPresentation ? "详情加载中…" : (p = e.unavailable) != null && p.length ? s.createElement(
         d,
         {
           type: "link",
@@ -5602,7 +5611,7 @@ function Kl({
       E([]), y.error(Y.message || "加载技能池失败");
     }).finally(() => k(!1)));
   }, [e]);
-  const W = x.trim(), F = s(() => W ? W.length < 2 || W.length > 64 ? "ID 长度需为 2-64 个字符" : /^[a-zA-Z0-9][a-zA-Z0-9_-]*[a-zA-Z0-9]$/.test(W) ? W === "default" ? "default 是系统保留 ID" : "" : "仅允许字母、数字、连字符和下划线，且不能以符号开头或结尾" : "", [W]), B = s(() => {
+  const W = x.trim(), F = s(() => W ? W.length < 2 || W.length > 64 ? "ID 长度需为 2-64 个字符" : /^[a-zA-Z0-9][a-zA-Z0-9_-]*[a-zA-Z0-9]$/.test(W) ? W === "default" ? "default 是系统保留 ID" : "" : "仅允许字母、数字、连字符和下划线，且不能以符号开头或结尾" : "", [W]), j = s(() => {
     try {
       return { clients: Ql(M), error: "" };
     } catch (Y) {
@@ -5621,8 +5630,8 @@ function Kl({
       y.warning(F);
       return;
     }
-    if (B.error) {
-      y.warning(B.error);
+    if (j.error) {
+      y.warning(j.error);
       return;
     }
     O(!0), Promise.resolve(
@@ -5632,7 +5641,7 @@ function Kl({
         description: $.trim(),
         systemPrompt: S,
         skillNames: C,
-        mcpClients: B.clients
+        mcpClients: j.clients
       })
     ).finally(() => O(!1));
   }, q = () => {
@@ -5858,7 +5867,7 @@ function Kl({
             value: M,
             onChange: (Y) => L(Y.target.value),
             rows: 8,
-            status: B.error ? "error" : void 0,
+            status: j.error ? "error" : void 0,
             style: {
               fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
               fontSize: 12
@@ -5867,17 +5876,17 @@ function Kl({
           r.createElement(
             "div",
             { style: { marginTop: 8, minHeight: 22 } },
-            B.error ? r.createElement(
+            j.error ? r.createElement(
               b,
               { type: "danger", style: { fontSize: 12 } },
-              B.error
-            ) : B.clients.length > 0 ? r.createElement(
+              j.error
+            ) : j.clients.length > 0 ? r.createElement(
               v,
               {
                 color: "green",
                 icon: w ? r.createElement(w) : void 0
               },
-              `已识别 ${B.clients.length} 个 MCP`
+              `已识别 ${j.clients.length} 个 MCP`
             ) : r.createElement(
               b,
               { type: "secondary", style: { fontSize: 12 } },
@@ -6152,15 +6161,15 @@ function Ja({
       const W = ++E.current;
       C.current = !0, L && R(!0);
       try {
-        const B = await lc(b, O.signal);
+        const j = await lc(b, O.signal);
         if (O.signal.aborted || W !== E.current)
           return;
-        f(B), N(!0), T(null);
-      } catch (B) {
+        f(j), N(!0), T(null);
+      } catch (j) {
         if (O.signal.aborted || W !== E.current)
           return;
         T(
-          B instanceof Error ? B.message : "讨论运行记录加载失败"
+          j instanceof Error ? j.message : "讨论运行记录加载失败"
         );
       } finally {
         !O.signal.aborted && W === E.current && (H.current = null, C.current = !1, R(!1));
@@ -6428,7 +6437,7 @@ function gc({ enabled: e = !0 }) {
       })
     );
   }
-  const I = f.state, O = I.current_phase || "plan", W = Qa.indexOf(O), F = I.team_name || "未知团队", B = I.team_mode || "pipeline", Q = I.iteration || 0, q = I.members || [], X = I.verify_retries || 0, Y = {
+  const I = f.state, O = I.current_phase || "plan", W = Qa.indexOf(O), F = I.team_name || "未知团队", j = I.team_mode || "pipeline", Q = I.iteration || 0, q = I.members || [], X = I.verify_retries || 0, Y = {
     pipeline: "顺序交接",
     coordinator: "主管协作",
     roundtable: "并行汇聚",
@@ -6454,7 +6463,7 @@ function gc({ enabled: e = !0 }) {
           n.createElement(
             o,
             { color: "blue", style: { fontSize: 10 } },
-            Y[B] || B
+            Y[j] || j
           ),
           n.createElement(
             o,
@@ -6790,7 +6799,7 @@ function hc({
     message: w,
     Divider: b,
     Steps: h
-  } = P().antd, { PlusOutlined: f, DeleteOutlined: x, SaveOutlined: R, ArrowRightOutlined: $ } = P().antdIcons || {}, { Text: T, Paragraph: S } = v, [N, H] = s(""), [E, C] = s("🤝"), [A, U] = s(""), [k, M] = s("pipeline"), [L, I] = s(""), [O, W] = s(""), [F, B] = s([]), [Q, q] = s([]), [X, Y] = s(!1), [re, se] = s(2), [K, ge] = s(""), [ye, V] = s(""), [D, pe] = s({}), [xe, Ee] = s(
+  } = P().antd, { PlusOutlined: f, DeleteOutlined: x, SaveOutlined: R, ArrowRightOutlined: $ } = P().antdIcons || {}, { Text: T, Paragraph: S } = v, [N, H] = s(""), [E, C] = s("🤝"), [A, U] = s(""), [k, M] = s("pipeline"), [L, I] = s(""), [O, W] = s(""), [F, j] = s([]), [Q, q] = s([]), [X, Y] = s(!1), [re, se] = s(2), [K, ge] = s(""), [ye, V] = s(""), [D, pe] = s({}), [xe, Ee] = s(
     {}
   ), [le, Se] = s(
     yc
@@ -6845,7 +6854,7 @@ function hc({
     }
   ];
   l(() => {
-    e && (r ? (H(r.name), C(r.emoji), U(r.description), M(r.mode), I(r.coordinatorName || ""), W(r.taskTemplate), B(r.steps || []), q(r.members.map((z) => z.name)), se(r.maxReviewRounds || 2), ge(r.successCriteria || ""), V(r.routingInstruction || ""), pe(
+    e && (r ? (H(r.name), C(r.emoji), U(r.description), M(r.mode), I(r.coordinatorName || ""), W(r.taskTemplate), j(r.steps || []), q(r.members.map((z) => z.name)), se(r.maxReviewRounds || 2), ge(r.successCriteria || ""), V(r.routingInstruction || ""), pe(
       Object.fromEntries(
         r.members.map((z) => [
           z.name,
@@ -6860,7 +6869,7 @@ function hc({
         ])
       )
     )) : (H(""), C("🤝"), U(""), M("pipeline"), I(""), W(`请执行以下任务：
-任务描述：{任务描述}`), B([]), q([]), se(2), ge(""), V(""), pe({}), Ee({})));
+任务描述：{任务描述}`), j([]), q([]), se(2), ge(""), V(""), pe({}), Ee({})));
   }, [e, r]), l(() => {
     e && uc().then((z) => {
       z != null && z.length && Se(z);
@@ -6873,14 +6882,14 @@ function hc({
         instruction: "请给出你的专业评估意见",
         passContext: !1
       }));
-      B(z);
+      j(z);
     } else if (k === "pipeline") {
       const z = new Map(F.map((be) => [be.agentName, be])), ue = Q.map((be) => z.get(be) || {
         agentName: be,
         instruction: "请完成你的专业部分",
         passContext: !0
       });
-      B(ue);
+      j(ue);
     }
   }, [k, Q, F]), we = (z) => {
     Q.includes(z) || (q([...Q, z]), pe({ ...D, [z]: "fixed" }), Ee({
@@ -6889,14 +6898,14 @@ function hc({
     }), (k === "coordinator" || k === "debate") && !L && I(z));
   }, fe = (z) => {
     const ue = Q.filter((ve) => ve !== z);
-    q(ue), B(F.filter((ve) => ve.agentName !== z));
+    q(ue), j(F.filter((ve) => ve.agentName !== z));
     const be = { ...D };
     delete be[z], pe(be);
     const Z = { ...xe };
     delete Z[z], Ee(Z), L === z && I(ue[0] || "");
   }, te = (z, ue, be) => {
     const Z = [...F];
-    Z[z] = { ...Z[z], [ue]: be }, B(Z);
+    Z[z] = { ...Z[z], [ue]: be }, j(Z);
   }, ne = async () => {
     if (!N.trim()) {
       w.warning("请输入团队名称");
@@ -6925,14 +6934,14 @@ function hc({
         L
       ]);
       const ue = z.map((ve) => {
-        const ee = n.find((ze) => ze.name === ve), j = D[ve] || "fixed", oe = xe[ve] || In(ve), ke = le.find((ze) => ze.key === oe);
+        const ee = n.find((ze) => ze.name === ve), B = D[ve] || "fixed", oe = xe[ve] || In(ve), ke = le.find((ze) => ze.key === oe);
         return {
           name: ve,
           role: (ke == null ? void 0 : ke.display_name) || qn(ee == null ? void 0 : ee.description).slice(0, 30) || "需求分析师",
           emoji: "",
-          agentId: j === "temporary" || ee == null ? void 0 : ee.id,
+          agentId: B === "temporary" || ee == null ? void 0 : ee.id,
           roleKey: oe,
-          bindingMode: j
+          bindingMode: B
         };
       });
       let be = F;
@@ -7746,7 +7755,7 @@ function bc({
     return W.filter(
       (X) => X.name.toLowerCase().includes(q) || X.description.toLowerCase().includes(q) || X.category.toLowerCase().includes(q)
     );
-  }, [W, x]), B = F.filter((q) => q.custom), Q = F.filter((q) => !q.custom);
+  }, [W, x]), j = F.filter((q) => q.custom), Q = F.filter((q) => !q.custom);
   return n.createElement(
     "div",
     null,
@@ -7816,14 +7825,14 @@ function bc({
         },
         {
           key: "custom",
-          label: `自定义团队${B.length ? ` (${B.length})` : ""}`,
+          label: `自定义团队${j.length ? ` (${j.length})` : ""}`,
           children: n.createElement(
             "div",
             null,
-            B.length > 0 ? n.createElement(
+            j.length > 0 ? n.createElement(
               l,
               { gutter: [12, 12] },
-              ...B.map(
+              ...j.map(
                 (q) => n.createElement(
                   o,
                   { key: q.id, xs: 24, sm: 12, md: 8 },
@@ -8204,7 +8213,7 @@ function Mc() {
     RocketOutlined: S,
     PlayCircleOutlined: N,
     StopOutlined: H
-  } = P().antdIcons || {}, { Text: E, Paragraph: C, Title: A } = f, U = P().useSelectedAgent, k = U ? U() : { id: "default" }, M = (k == null ? void 0 : k.id) || "default", [L, I] = a([]), [O, W] = a([]), [F, B] = a([]), [Q, q] = a(!0), [X, Y] = a(!0), [re, se] = a(null), [K, ge] = a(null), [ye, V] = a(""), D = r(0), pe = r(M);
+  } = P().antdIcons || {}, { Text: E, Paragraph: C, Title: A } = f, U = P().useSelectedAgent, k = U ? U() : { id: "default" }, M = (k == null ? void 0 : k.id) || "default", [L, I] = a([]), [O, W] = a([]), [F, j] = a([]), [Q, q] = a(!0), [X, Y] = a(!0), [re, se] = a(null), [K, ge] = a(null), [ye, V] = a(""), D = r(0), pe = r(M);
   pe.current = M;
   const [xe, Ee] = a(""), [le, Se] = a(""), [_e, Me] = a("templates"), [we, fe] = a(/* @__PURE__ */ new Set()), [te, ne] = a(/* @__PURE__ */ new Set()), J = r(null), z = O.some(An), ue = e.useMemo(() => {
     const G = {};
@@ -8224,7 +8233,7 @@ function Mc() {
         he("/flowforge/runs", { bypassCache: !0 }),
         Cn().catch(() => [])
       ]);
-      I(Ce), W(Re), B(qe), Y(!0);
+      I(Ce), W(Re), j(qe), Y(!0);
     } catch (Ce) {
       console.warn("[ugsci] FlowForge is unavailable:", Ce), G || Y(!1);
     } finally {
@@ -8353,7 +8362,7 @@ function Mc() {
     } finally {
       G === D.current && se(null);
     }
-  }, [M, re, xe, le]), j = t(async () => {
+  }, [M, re, xe, le]), B = t(async () => {
     if (!(K != null && K.validation.ok) || re) return;
     const G = M;
     se("apply"), V("");
@@ -8931,7 +8940,7 @@ function Mc() {
         onCancel: () => {
           re || (ge(null), V(""));
         },
-        onOk: () => void j(),
+        onOk: () => void B(),
         okText: "应用并打开编辑器",
         cancelText: "放弃方案",
         confirmLoading: re === "apply",
@@ -9018,8 +9027,8 @@ function ei() {
 function Ic() {
   var Z, ve, ee;
   const e = P().React, { useState: t, useEffect: n, useCallback: r, useMemo: a } = e, i = (ve = (Z = P()).useNavigate) == null ? void 0 : ve.call(Z), s = r(
-    (j) => {
-      i ? i(j) : window.location.assign(j);
+    (B) => {
+      i ? i(B) : window.location.assign(B);
     },
     [i]
   ), {
@@ -9033,16 +9042,16 @@ function Ic() {
     Typography: v
   } = P().antd, { ReloadOutlined: g, PlusOutlined: y, SearchOutlined: w } = P().antdIcons || {}, { Text: b, Paragraph: h } = v, [f, x] = t([]), [R, $] = t(!0), [T, S] = t(!1), [N, H] = t(null), [E, C] = t(""), [A, U] = t("全部专家"), [k, M] = t(!1), [L, I] = t(ei), [O, W] = t(
     null
-  ), [F, B] = t(""), [Q, q] = t(!1), [X, Y] = t(!1), [re, se] = t(null), [K, ge] = t(null), [ye, V] = t([]), D = e.useRef(null), [pe, xe] = t(!1), Ee = r((j) => {
+  ), [F, j] = t(""), [Q, q] = t(!1), [X, Y] = t(!1), [re, se] = t(null), [K, ge] = t(null), [ye, V] = t([]), D = e.useRef(null), [pe, xe] = t(!1), Ee = r((B) => {
     x(
-      (oe) => oe.map((ke) => ke.agent.id === j.agent.id ? j : ke)
+      (oe) => oe.map((ke) => ke.agent.id === B.agent.id ? B : ke)
     );
   }, []), le = r(async () => {
     var ke;
     (ke = D.current) == null || ke.abort();
-    const j = new AbortController();
-    D.current = j;
-    const { signal: oe } = j;
+    const B = new AbortController();
+    D.current = B;
+    const { signal: oe } = B;
     $(!0), xe(!1);
     try {
       const ze = await Pl(oe);
@@ -9053,29 +9062,29 @@ function Ic() {
     } finally {
       oe.aborted || $(!1);
     }
-  }, [Ee]), Se = (j) => {
+  }, [Ee]), Se = (B) => {
     var ke;
     const oe = (ke = D.current) == null ? void 0 : ke.signal;
-    !oe || oe.aborted || j.loading || (Ee({ ...j, loading: !0 }), Va([j], oe, Ee));
+    !oe || oe.aborted || B.loading || (Ee({ ...B, loading: !0 }), Va([B], oe, Ee));
   };
   n(() => (le(), () => {
-    var j;
-    return (j = D.current) == null ? void 0 : j.abort();
+    var B;
+    return (B = D.current) == null ? void 0 : B.abort();
   }), [le]), n(() => {
-    const j = () => I(ei());
-    return window.addEventListener("popstate", j), () => window.removeEventListener("popstate", j);
+    const B = () => I(ei());
+    return window.addEventListener("popstate", B), () => window.removeEventListener("popstate", B);
   }, []), n(() => {
     if (re && X) {
-      const j = f.find((oe) => oe.agent.id === re.agent.id);
-      j && j !== re && se(j);
+      const B = f.find((oe) => oe.agent.id === re.agent.id);
+      B && B !== re && se(B);
     }
   }, [f, re, X]);
   const _e = r(
-    async (j) => {
+    async (B) => {
       var Ve;
-      const oe = j.coordinatorName || ((Ve = j.members[0]) == null ? void 0 : Ve.name), ke = Ya(j, ye);
+      const oe = B.coordinatorName || ((Ve = B.members[0]) == null ? void 0 : Ve.name), ke = Ya(B, ye);
       if (!ke) {
-        const it = j.members.find(
+        const it = B.members.find(
           (st) => st.name === oe
         );
         m.error(
@@ -9083,21 +9092,21 @@ function Ic() {
         );
         return;
       }
-      if (/\{.+?\}/.test(j.taskTemplate)) {
-        B(j.taskTemplate), W(j);
+      if (/\{.+?\}/.test(B.taskTemplate)) {
+        j(B.taskTemplate), W(B);
         return;
       }
-      await Me(j, ke, j.taskTemplate);
+      await Me(B, ke, B.taskTemplate);
     },
     [ye, m]
   ), Me = r(
-    async (j, oe, ke) => {
+    async (B, oe, ke) => {
       q(!0);
       try {
-        const ze = ke || j.taskTemplate, Ve = j.custom ? `@${j.id}` : j.name, it = `/ugsci-team ${j.mode} ${Ve} ${ze}`, st = P();
+        const ze = ke || B.taskTemplate, Ve = B.custom ? `@${B.id}` : B.name, it = `/ugsci-team ${B.mode} ${Ve} ${ze}`, st = P();
         st.setSelectedAgent && st.setSelectedAgent(oe);
-        const G = await sc(oe, it, j.name);
-        m.success(`OMP 工作流已启动：${j.name}（${j.mode}模式）`), W(null), s(`/chat/${G}`);
+        const G = await sc(oe, it, B.name);
+        m.success(`OMP 工作流已启动：${B.name}（${B.mode}模式）`), W(null), s(`/chat/${G}`);
       } catch (ze) {
         m.error(ze.message || "发起团队任务失败");
       } finally {
@@ -9105,29 +9114,29 @@ function Ic() {
       }
     },
     [m, s]
-  ), we = r((j) => {
-    H(j), S(!0);
-  }, []), fe = r((j) => {
-    se(j), Y(!0);
+  ), we = r((B) => {
+    H(B), S(!0);
+  }, []), fe = r((B) => {
+    se(B), Y(!0);
   }, []), te = r(
-    (j) => {
-      if (!j.agent.enabled) {
-        m.warning(`专家「${j.agent.name}」未启用，请先启用`);
+    (B) => {
+      if (!B.agent.enabled) {
+        m.warning(`专家「${B.agent.name}」未启用，请先启用`);
         return;
       }
       try {
-        if (j.agent.managed_by_app) {
+        if (B.agent.managed_by_app) {
           s(
-            `/apps/${encodeURIComponent(j.agent.managed_by_app)}`
+            `/apps/${encodeURIComponent(B.agent.managed_by_app)}`
           );
           return;
         }
-        if (j.agent.available_in_chat === !1)
+        if (B.agent.available_in_chat === !1)
           throw new Error("此专家不支持通用聊天，请从所属应用打开");
         const oe = P();
         if (!oe.setSelectedAgent)
           throw new Error("当前版本不支持切换专家，请更新软件后重试");
-        oe.setSelectedAgent(j.agent.id), sessionStorage.setItem("qwenpaw_pending_new_chat", "1"), s("/chat"), m.success(`已召唤专家「${j.agent.name}」`);
+        oe.setSelectedAgent(B.agent.id), sessionStorage.setItem("qwenpaw_pending_new_chat", "1"), s("/chat"), m.success(`已召唤专家「${B.agent.name}」`);
       } catch (oe) {
         sessionStorage.removeItem("qwenpaw_pending_new_chat"), console.warn("[ugsci] Failed to set selected agent:", oe), m.error(
           oe instanceof Error ? oe.message : "召唤专家失败，请重试"
@@ -9136,15 +9145,15 @@ function Ic() {
     },
     [m, s]
   ), ne = a(() => {
-    const j = E.trim().toLowerCase();
+    const B = E.trim().toLowerCase();
     return f.filter((oe) => {
       const ke = zt(oe);
-      return (A === "全部专家" || ke.category === A) && `${ke.name} ${ke.specialty} ${ke.summary} ${oe.agent.name} ${oe.agent.id} ${oe.agent.description || ""} ${oe.skills.map((ze) => ze.name).join(" ")}`.toLowerCase().includes(j);
+      return (A === "全部专家" || ke.category === A) && `${ke.name} ${ke.specialty} ${ke.summary} ${oe.agent.name} ${oe.agent.id} ${oe.agent.description || ""} ${oe.skills.map((ze) => ze.name).join(" ")}`.toLowerCase().includes(B);
     });
-  }, [f, E, A]), J = f.filter((j) => j.agent.enabled).length, z = f.reduce(
-    (j, oe) => j + oe.skills.filter((ke) => ke.enabled !== !1).length,
+  }, [f, E, A]), J = f.filter((B) => B.agent.enabled).length, z = f.reduce(
+    (B, oe) => B + oe.skills.filter((ke) => ke.enabled !== !1).length,
     0
-  ), ue = f.reduce((j, oe) => j + oe.mcps.length, 0), be = [
+  ), ue = f.reduce((B, oe) => B + oe.mcps.length, 0), be = [
     {
       key: "experts",
       label: e.createElement(
@@ -9175,7 +9184,7 @@ function Ic() {
             "aria-label": "搜索专家",
             prefix: w ? e.createElement(w) : void 0,
             value: E,
-            onChange: (j) => C(j.target.value),
+            onChange: (B) => C(B.target.value),
             allowClear: !0,
             style: { flex: "1 1 280px", maxWidth: 400 }
           }),
@@ -9194,21 +9203,21 @@ function Ic() {
           "nav",
           { className: "ugsci-expert-filters", "aria-label": "专家分类" },
           ...Ji.map(
-            (j) => e.createElement(
+            (B) => e.createElement(
               "button",
               {
-                key: j,
+                key: B,
                 type: "button",
                 className: "ugsci-expert-filter",
-                "aria-pressed": A === j,
-                onClick: () => U(j)
+                "aria-pressed": A === B,
+                onClick: () => U(B)
               },
-              j,
+              B,
               e.createElement(
                 "small",
                 null,
-                j === "全部专家" ? f.length : f.filter(
-                  (oe) => zt(oe).category === j
+                B === "全部专家" ? f.length : f.filter(
+                  (oe) => zt(oe).category === B
                 ).length
               )
             )
@@ -9233,19 +9242,19 @@ function Ic() {
             "aria-live": "polite"
           },
           ...ne.map(
-            (j) => e.createElement(
+            (B) => e.createElement(
               "div",
               {
-                key: j.agent.id,
+                key: B.agent.id,
                 style: { display: "flex", minWidth: 0 }
               },
               e.createElement(Wl, {
-                expert: j,
-                onRetry: () => Se(j),
-                onClick: () => we(j),
-                onSummon: () => te(j),
-                onConfigure: () => fe(j),
-                onEditAvatar: () => ge(j)
+                expert: B,
+                onRetry: () => Se(B),
+                onClick: () => we(B),
+                onSummon: () => te(B),
+                onConfigure: () => fe(B),
+                onEditAvatar: () => ge(B)
               })
             )
           )
@@ -9284,10 +9293,10 @@ function Ic() {
     },
     e.createElement(nr, {
       title: "专家·协作",
-      subtitle: L === "experts" ? !f.length && (R || pe) ? R ? "正在读取专家名单…" : "专家名单暂不可用" : `共 ${f.length} 位专家（${J} 位启用）· ` + (f.some((j) => j.loading) ? "正在读取技能和 MCP 信息…" : f.some((j) => {
+      subtitle: L === "experts" ? !f.length && (R || pe) ? R ? "正在读取专家名单…" : "专家名单暂不可用" : `共 ${f.length} 位专家（${J} 位启用）· ` + (f.some((B) => B.loading && !B.waitingForPresentation) ? "正在读取技能和 MCP 信息…" : f.some((B) => {
         var oe;
-        return (oe = j.unavailable) == null ? void 0 : oe.length;
-      }) ? "部分详情暂不可用" : `${z} 个技能 · ${ue} 个 MCP 客户端`) : L === "teams" ? "开放式多专家讨论、联合研判与 OMP 动态协作" : "流程化、可观测、可验证的油气与储气库协作流程",
+        return (oe = B.unavailable) == null ? void 0 : oe.length;
+      }) ? "部分详情暂不可用" : `${z} 个技能 · ${ue} 个 MCP 客户端` + (f.some((B) => B.waitingForPresentation) ? " · 正在读取专家简介…" : "")) : L === "teams" ? "开放式多专家讨论、联合研判与 OMP 动态协作" : "流程化、可观测、可验证的油气与储气库协作流程",
       extra: e.createElement(
         e.Fragment,
         null,
@@ -9307,16 +9316,16 @@ function Ic() {
     e.createElement(u, {
       items: be,
       activeKey: L,
-      onChange: (j) => {
-        I(j);
+      onChange: (B) => {
+        I(B);
         const oe = new URL(window.location.href);
-        j === "experts" ? oe.searchParams.delete("section") : oe.searchParams.set("section", j), window.history.pushState({}, "", `${oe.pathname}${oe.search}`);
+        B === "experts" ? oe.searchParams.delete("section") : oe.searchParams.set("section", B), window.history.pushState({}, "", `${oe.pathname}${oe.search}`);
       }
     }),
     // Drawer
     e.createElement(Zl, {
       onSummon: te,
-      expert: f.find((j) => j.agent.id === (N == null ? void 0 : N.agent.id)) ?? N,
+      expert: f.find((B) => B.agent.id === (N == null ? void 0 : N.agent.id)) ?? N,
       open: T,
       onClose: () => S(!1)
     }),
@@ -9350,7 +9359,7 @@ function Ic() {
           "div",
           { style: { display: "flex", alignItems: "center", gap: 8 } },
           e.createElement(Wr, {
-            members: O.members.map((j) => j.name),
+            members: O.members.map((B) => B.name),
             size: 28
           }),
           e.createElement(
@@ -9361,16 +9370,16 @@ function Ic() {
         ),
         onCancel: () => W(null),
         onOk: () => {
-          const j = Ya(
+          const B = Ya(
             O,
             ye
           );
-          if (!j) {
+          if (!B) {
             m.error("固定协调者不可用或没有可用的控制器 Agent");
             return;
           }
           const oe = F.trim() || O.taskTemplate;
-          Me(O, j, oe);
+          Me(O, B, oe);
         },
         confirmLoading: Q,
         okText: "发起任务",
@@ -9389,7 +9398,7 @@ function Ic() {
         ),
         e.createElement(d.TextArea, {
           value: F,
-          onChange: (j) => B(j.target.value),
+          onChange: (B) => j(B.target.value),
           rows: 8,
           style: { fontSize: 13, fontFamily: "monospace" }
         })
@@ -9407,7 +9416,7 @@ function Ic() {
         e.createElement(
           b,
           { style: { fontSize: 12, color: "var(--app-action-link)" } },
-          `协调者: ${O.coordinatorName || ((ee = O.members[0]) == null ? void 0 : ee.name) || "—"} · 成员: ${O.members.map((j) => j.name).join("、")}`
+          `协调者: ${O.coordinatorName || ((ee = O.members[0]) == null ? void 0 : ee.name) || "—"} · 成员: ${O.members.map((B) => B.name).join("、")}`
         )
       )
     ) : null
@@ -9610,14 +9619,14 @@ function zc({
     EyeInvisibleOutlined: C,
     DeleteOutlined: A,
     CloseOutlined: U
-  } = P().antdIcons || {}, { Text: k, Paragraph: M } = f, [L, I] = i([]), [O, W] = i(""), [F, B] = i(""), Q = d(() => {
+  } = P().antdIcons || {}, { Text: k, Paragraph: M } = f, [L, I] = i([]), [O, W] = i(""), [F, j] = i(""), Q = d(() => {
     const ee = F.trim().toLowerCase();
     return ee ? L.filter(
-      (j) => [
-        j.name,
-        Ne(j.name),
-        j.description,
-        ...j.tags || []
+      (B) => [
+        B.name,
+        Ne(B.name),
+        B.description,
+        ...B.tags || []
       ].some((oe) => oe == null ? void 0 : oe.toLowerCase().includes(ee))
     ) : L;
   }, [L, F]), [q, X] = i(!0), [Y, re] = i(!1), [se, K] = i(null), [ge, ye] = i(!1), [V, D] = i(/* @__PURE__ */ new Set()), [pe, xe] = i(!1), Ee = o(0), le = o(e);
@@ -9627,12 +9636,12 @@ function zc({
     const ee = ++Ee.current;
     X(!0);
     try {
-      const j = await tr(e);
-      ee === Ee.current && le.current === e && (I(j), W(e));
-    } catch (j) {
+      const B = await tr(e);
+      ee === Ee.current && le.current === e && (I(B), W(e));
+    } catch (B) {
       if (ee !== Ee.current || le.current !== e)
         return;
-      $.error(j.message || "加载技能失败"), I([]), W(e);
+      $.error(B.message || "加载技能失败"), I([]), W(e);
     } finally {
       ee === Ee.current && le.current === e && X(!1);
     }
@@ -9643,8 +9652,8 @@ function zc({
     Me();
   }, [Me, n]);
   const we = (ee) => {
-    D((j) => {
-      const oe = new Set(j);
+    D((B) => {
+      const oe = new Set(B);
       return oe.has(ee) ? oe.delete(ee) : oe.add(ee), oe;
     });
   }, fe = () => D(/* @__PURE__ */ new Set()), te = () => D(new Set(L.map((ee) => ee.name))), ne = () => {
@@ -9654,14 +9663,14 @@ function zc({
     if (ee.length !== 0) {
       xe(!0);
       try {
-        const { results: j } = await fl(e, ee), oe = Object.entries(j).filter(
+        const { results: B } = await fl(e, ee), oe = Object.entries(B).filter(
           ([, ze]) => ze.success === !1
         ), ke = ee.length - oe.length;
         oe.length > 0 ? $.warning(
           `批量启用完成：成功 ${ke} 个，失败 ${oe.length} 个`
         ) : $.success(`成功启用 ${ee.length} 个技能`), fe(), await Me();
-      } catch (j) {
-        $.error(j.message || "批量启用失败");
+      } catch (B) {
+        $.error(B.message || "批量启用失败");
       } finally {
         xe(!1);
       }
@@ -9671,14 +9680,14 @@ function zc({
     if (ee.length !== 0) {
       xe(!0);
       try {
-        const { results: j } = await yl(e, ee), oe = Object.entries(j).filter(
+        const { results: B } = await yl(e, ee), oe = Object.entries(B).filter(
           ([, ze]) => ze.success === !1
         ), ke = ee.length - oe.length;
         oe.length > 0 ? $.warning(
           `批量停用完成：成功 ${ke} 个，失败 ${oe.length} 个`
         ) : $.success(`成功停用 ${ee.length} 个技能`), fe(), await Me();
-      } catch (j) {
-        $.error(j.message || "批量停用失败");
+      } catch (B) {
+        $.error(B.message || "批量停用失败");
       } finally {
         xe(!1);
       }
@@ -9694,14 +9703,14 @@ function zc({
       onOk: async () => {
         xe(!0);
         try {
-          const { results: j } = await hl(e, ee), oe = Object.entries(j).filter(
+          const { results: B } = await hl(e, ee), oe = Object.entries(B).filter(
             ([, ze]) => ze.success === !1
           ), ke = ee.length - oe.length;
           oe.length > 0 ? $.warning(
             `批量删除完成：成功 ${ke} 个，失败 ${oe.length} 个`
           ) : $.success(`成功删除 ${ee.length} 个技能`), fe(), await Me();
-        } catch (j) {
-          $.error(j.message || "批量删除失败");
+        } catch (B) {
+          $.error(B.message || "批量删除失败");
         } finally {
           xe(!1);
         }
@@ -9711,8 +9720,8 @@ function zc({
     _e(!0);
     try {
       ee.enabled === !1 ? (await Ki(e, ee.name), $.success(`已启用技能「${Ne(ee.name)}」`)) : (await Yi(e, ee.name), $.success(`已禁用技能「${Ne(ee.name)}」`)), await Me();
-    } catch (j) {
-      $.error(j.message || "操作失败");
+    } catch (B) {
+      $.error(B.message || "操作失败");
     } finally {
       _e(!1);
     }
@@ -9727,8 +9736,8 @@ function zc({
         _e(!0);
         try {
           await Xi(e, ee.name), le.current === e && re(!1), $.success(`已删除技能「${Ne(ee.name)}」`), await Me();
-        } catch (j) {
-          $.error(j.message || "删除失败");
+        } catch (B) {
+          $.error(B.message || "删除失败");
         } finally {
           _e(!1);
         }
@@ -9755,7 +9764,7 @@ function zc({
         value: F,
         allowClear: !0,
         style: { maxWidth: 320 },
-        onChange: (ee) => B(ee.target.value)
+        onChange: (ee) => j(ee.target.value)
       }),
       a.createElement(
         k,
@@ -9916,7 +9925,7 @@ function zc({
               "div",
               { className: "ugsci-capability-card-meta" },
               ee.version_text ? a.createElement(w, null, `v${ee.version_text}`) : null,
-              ...(ee.tags || []).slice(0, 3).map((j) => a.createElement(w, { key: j }, j))
+              ...(ee.tags || []).slice(0, 3).map((B) => a.createElement(w, { key: B }, B))
             ),
             ge ? null : a.createElement(
               "div",
@@ -10056,7 +10065,7 @@ function zc({
           "div",
           { style: { display: "flex", flexWrap: "wrap", gap: 4 } },
           ...se.tags.map(
-            (ee, j) => a.createElement(w, { key: j, color: "blue" }, ee)
+            (ee, B) => a.createElement(w, { key: B, color: "blue" }, ee)
           )
         )
       ) : null,
@@ -10101,7 +10110,7 @@ function $c({
     ThunderboltOutlined: A,
     DeleteOutlined: U,
     PlusOutlined: k
-  } = P().antdIcons || {}, { Text: M, Paragraph: L } = R, [I, O] = d(""), [W, F] = d(!1), [B, Q] = d(null), [q, X] = d([]), [Y, re] = d(!1), [se, K] = d(24), ge = p(0), [ye, V] = d(!1), D = p(0), pe = p(null), xe = c(
+  } = P().antdIcons || {}, { Text: M, Paragraph: L } = R, [I, O] = d(""), [W, F] = d(!1), [j, Q] = d(null), [q, X] = d([]), [Y, re] = d(!1), [se, K] = d(24), ge = p(0), [ye, V] = d(!1), D = p(0), pe = p(null), xe = c(
     () => {
       var Z;
       return new Set(
@@ -10114,8 +10123,8 @@ function $c({
     const Z = I.toLowerCase();
     return e.filter(
       (ve) => {
-        var ee, j;
-        return ve.name.toLowerCase().includes(Z) || Ne(ve.name).toLowerCase().includes(Z) || ((ee = ve.description) == null ? void 0 : ee.toLowerCase().includes(Z)) || ((j = ve.tags) == null ? void 0 : j.some((oe) => oe.toLowerCase().includes(Z)));
+        var ee, B;
+        return ve.name.toLowerCase().includes(Z) || Ne(ve.name).toLowerCase().includes(Z) || ((ee = ve.description) == null ? void 0 : ee.toLowerCase().includes(Z)) || ((B = ve.tags) == null ? void 0 : B.some((oe) => oe.toLowerCase().includes(Z)));
       }
     );
   }, [e, I]), le = c(
@@ -10128,17 +10137,17 @@ function $c({
     if (!Z) return;
     const ve = () => {
       K(
-        (j) => Math.min(j + 24, Ee.length)
+        (B) => Math.min(B + 24, Ee.length)
       );
     };
     if (typeof IntersectionObserver < "u") {
-      const j = new IntersectionObserver(
+      const B = new IntersectionObserver(
         (oe) => {
           oe.some((ke) => ke.isIntersecting) && ve();
         },
         { rootMargin: "240px 0px" }
       );
-      return j.observe(Z), () => j.disconnect();
+      return B.observe(Z), () => B.disconnect();
     }
     const ee = () => {
       Z.getBoundingClientRect().top <= window.innerHeight + 240 && ve();
@@ -10165,8 +10174,8 @@ function $c({
       const ve = [];
       for (const ee of t)
         if (ee.skill_names.includes(Z)) {
-          const j = n.find((oe) => oe.id === ee.agent_id);
-          ve.push((j == null ? void 0 : j.name) || ee.agent_name || ee.agent_id);
+          const B = n.find((oe) => oe.id === ee.agent_id);
+          ve.push((B == null ? void 0 : B.name) || ee.agent_name || ee.agent_id);
         }
       return ve;
     },
@@ -10188,8 +10197,8 @@ function $c({
     [we]
   );
   u(() => {
-    B && X(we(B.name));
-  }, [B, we, t]);
+    j && X(we(j.name));
+  }, [j, we, t]);
   const te = async (Z) => {
     V(!0);
     try {
@@ -10446,7 +10455,7 @@ function $c({
       )
     ),
     // Skill detail drawer
-    B ? o.createElement(
+    j ? o.createElement(
       En,
       {
         title: o.createElement(
@@ -10455,12 +10464,12 @@ function $c({
           o.createElement(
             "span",
             { style: { fontSize: 18 } },
-            B.emoji || "⚡"
+            j.emoji || "⚡"
           ),
           o.createElement(
             "span",
             null,
-            Ne(B.name)
+            Ne(j.name)
           )
         ),
         open: W,
@@ -10491,41 +10500,41 @@ function $c({
         o.createElement(
           $.Item,
           { label: "技能名称" },
-          Ne(B.name)
+          Ne(j.name)
         ),
         o.createElement(
           $.Item,
           { label: "描述" },
-          B.description || "-"
+          j.description || "-"
         ),
-        B.version_text ? o.createElement(
+        j.version_text ? o.createElement(
           $.Item,
           { label: "版本" },
-          B.version_text
+          j.version_text
         ) : null,
         o.createElement(
           $.Item,
           { label: "来源" },
-          B.source || "-"
+          j.source || "-"
         ),
         o.createElement(
           $.Item,
           { label: "受保护" },
-          B.protected ? "是（内置）" : "否"
+          j.protected ? "是（内置）" : "否"
         ),
-        B.sync_status ? o.createElement(
+        j.sync_status ? o.createElement(
           $.Item,
           { label: "同步状态" },
-          B.sync_status
+          j.sync_status
         ) : null,
-        B.installed_from ? o.createElement(
+        j.installed_from ? o.createElement(
           $.Item,
           { label: "安装来源" },
-          B.installed_from
+          j.installed_from
         ) : null
       ),
       // Tags
-      B.tags && B.tags.length > 0 ? o.createElement(
+      j.tags && j.tags.length > 0 ? o.createElement(
         "div",
         { style: { marginTop: 16 } },
         o.createElement(
@@ -10539,7 +10548,7 @@ function $c({
         o.createElement(
           "div",
           { style: { display: "flex", flexWrap: "wrap", gap: 4 } },
-          ...B.tags.map(
+          ...j.tags.map(
             (Z, ve) => o.createElement(x, { key: ve, color: "cyan" }, Z)
           )
         )
@@ -10586,8 +10595,8 @@ function $c({
         )
       ),
       Y ? o.createElement(v, { tip: "加载技能定义" }) : o.createElement(ms, {
-        content: B.content,
-        poolName: B.name
+        content: j.content,
+        poolName: j.name
       })
     ) : null
   );
@@ -10842,7 +10851,7 @@ function Hc() {
     DeleteOutlined: R,
     CopyOutlined: $,
     ExperimentOutlined: T
-  } = P().antdIcons || {}, { Text: S, Paragraph: N } = p, [H, E] = t([]), [C, A] = t(!0), [U, k] = t(""), [M, L] = t(!1), [I, O] = t(null), [W, F] = t(!1), [B, Q] = t(null), [q, X] = t({}), [Y, re] = t(!1), se = r(async () => {
+  } = P().antdIcons || {}, { Text: S, Paragraph: N } = p, [H, E] = t([]), [C, A] = t(!0), [U, k] = t(""), [M, L] = t(!1), [I, O] = t(null), [W, F] = t(!1), [j, Q] = t(null), [q, X] = t({}), [Y, re] = t(!1), se = r(async () => {
     A(!0);
     try {
       const le = await Pc();
@@ -10887,13 +10896,13 @@ function Hc() {
     }
     re(!0);
     try {
-      B ? (await Oc(B.id, q), o.success("引擎已更新")) : (await Lc(q), o.success("引擎已添加")), F(!1), se();
+      j ? (await Oc(j.id, q), o.success("引擎已更新")) : (await Lc(q), o.success("引擎已添加")), F(!1), se();
     } catch (Se) {
       o.error(Se.message || "保存失败");
     } finally {
       re(!1);
     }
-  }, [q, B, se]), pe = r(
+  }, [q, j, se]), pe = r(
     async (le) => {
       try {
         await Nc(le), o.success("引擎已删除"), L(!1), se();
@@ -11253,11 +11262,11 @@ function Hc() {
     e.createElement(
       En,
       {
-        title: B ? `配置 ${B.name}` : "添加引擎",
+        title: j ? `配置 ${j.name}` : "添加引擎",
         open: W,
         onOk: D,
         onCancel: () => F(!1),
-        okText: B ? "保存" : "添加",
+        okText: j ? "保存" : "添加",
         cancelText: "取消",
         confirmLoading: Y,
         width: 560
@@ -12312,18 +12321,18 @@ function Kc({
     let W = !1;
     return (async () => {
       for (; !W && O === f.current; ) {
-        if (await new Promise((B) => setTimeout(B, 1e3)), W || O !== f.current) return;
+        if (await new Promise((j) => setTimeout(j, 1e3)), W || O !== f.current) return;
         try {
-          const B = await Vc(r.id, r.engine_id);
+          const j = await Vc(r.id, r.engine_id);
           if (W || O !== f.current) return;
-          if (H(""), s(B), B.status === "completed") {
+          if (H(""), s(j), j.status === "completed") {
             o();
             return;
           }
-          if (B.status === "failed") return;
-        } catch (B) {
+          if (j.status === "failed") return;
+        } catch (j) {
           if (W || O !== f.current) return;
-          const Q = B instanceof Error ? B.message : "连接安装任务失败";
+          const Q = j instanceof Error ? j.message : "连接安装任务失败";
           if (/HTTP 404|not found|未找到/i.test(Q))
             try {
               const q = await Ar(r.engine_id);
@@ -12592,7 +12601,7 @@ function Xc({
     null
   ), [O, W] = a(
     null
-  ), [F, B] = a(""), [Q, q] = a(!1), X = o(h);
+  ), [F, j] = a(""), [Q, q] = a(!1), X = o(h);
   X.current = h;
   const Y = o(E);
   Y.current = E;
@@ -12630,7 +12639,7 @@ function Xc({
         Fc(z, fe)
       ]);
       if (z !== X.current) return;
-      const j = [];
+      const B = [];
       for (const ke of Z)
         try {
           let ze = null;
@@ -12638,13 +12647,13 @@ function Xc({
             const Ve = ke.engine.provider.id;
             ze = ve.get(Ve) || null;
           }
-          j.push(Wc(ke, ze, ee));
+          B.push(Wc(ke, ze, ee));
         } catch {
         }
-      x(j);
+      x(B);
       const oe = (be = Y.current) == null ? void 0 : be.definition.id;
       if (oe) {
-        const ke = j.find((ze) => ze.definition.id === oe);
+        const ke = B.find((ze) => ze.definition.id === oe);
         ke && (Y.current = ke, C(ke));
       }
       J();
@@ -12705,7 +12714,7 @@ function Xc({
   ), xe = s(() => {
     H(!1), n == null || n();
   }, [n]), Ee = s(async (fe) => {
-    M(fe), I(null), W(null), B(""), q(!0);
+    M(fe), I(null), W(null), j(""), q(!0);
     const te = ++re.current;
     try {
       const ne = await Ar(fe.definition.id);
@@ -12713,16 +12722,16 @@ function Xc({
       I(ne), W(ne.active_task);
     } catch (ne) {
       if (te !== re.current) return;
-      B(ne instanceof Error ? ne.message : "读取运行环境失败");
+      j(ne instanceof Error ? ne.message : "读取运行环境失败");
     }
   }, []), le = s(
     async (fe) => {
       if (fe) {
-        B(fe);
+        j(fe);
         return;
       }
       if (!k) return;
-      B("");
+      j("");
       const te = ++re.current;
       try {
         const ne = await Ar(
@@ -12732,7 +12741,7 @@ function Xc({
         I(ne), W(ne.active_task);
       } catch (ne) {
         if (te !== re.current) return;
-        B(
+        j(
           ne instanceof Error ? ne.message : "读取运行环境失败"
         );
       }
@@ -14050,7 +14059,7 @@ function si({
       const q = document.createElement("textarea");
       q.value = Q, document.body.appendChild(q), q.select(), document.execCommand("copy"), document.body.removeChild(q), g.success(`${M}源已复制到剪贴板（${n.length} 个源）`);
     }
-  }, B = () => {
+  }, j = () => {
     const Q = C.trim();
     if (!Q) {
       g.warning("请粘贴 JSON 内容");
@@ -14190,7 +14199,7 @@ function si({
           {
             type: "primary",
             size: "small",
-            onClick: B
+            onClick: j
           },
           "导入"
         ),
@@ -14358,7 +14367,7 @@ function Sd({
   var fe;
   const { React: l, antd: o, openExternalLink: d } = P(), { useState: c, useRef: m, useEffect: u } = l, { Modal: p, Button: v, Input: g, Alert: y, Tag: w } = o, b = l.createElement, h = e.authType === "oauth2", f = Object.entries(e.env || {}).filter(
     ([, te]) => te.startsWith("your-") || te.includes("${")
-  ), [x, R] = c({}), [$, T] = c(r), [S, N] = c(r ? "saved" : "config"), [H, E] = c(""), [C, A] = c(""), [U, k] = c(""), [M, L] = c(!1), [I, O] = c(""), [W, F] = c(""), [B, Q] = c(0), q = m(!0), X = m(0), Y = m(""), re = { "Content-Type": "application/json", "X-Agent-Id": t }, se = encodeURIComponent(e.id), K = (te, ne = {}) => he(te, {
+  ), [x, R] = c({}), [$, T] = c(r), [S, N] = c(r ? "saved" : "config"), [H, E] = c(""), [C, A] = c(""), [U, k] = c(""), [M, L] = c(!1), [I, O] = c(""), [W, F] = c(""), [j, Q] = c(0), q = m(!0), X = m(0), Y = m(""), re = { "Content-Type": "application/json", "X-Agent-Id": t }, se = encodeURIComponent(e.id), K = (te, ne = {}) => he(te, {
     ...ne,
     headers: re,
     cache: "no-store",
@@ -14550,7 +14559,7 @@ function Sd({
     X.current += 1, N("saved"), E("已取消本次授权等待，配置已保留。尚未完成授权的连接保持未启用。"), !await ge(Y.current) && q.current && E(
       "已停止等待，但暂时无法取消服务端授权流程。请关闭授权网页；连接不会在此窗口自动启用。"
     ), Y.current = "", k(""), A("");
-  }, le = ["saving", "starting", "waiting", "checking"].includes(S), Se = Tt(e.source), _e = Tt(e.setupUrl), Me = S === "connected" ? `已连接 · 已读取 ${B} 个工具` : S === "waiting" ? "等待浏览器登录授权" : S === "starting" ? "正在准备安全登录" : S === "checking" ? "正在检测可用工具" : S === "saving" ? "正在保存连接配置" : $ ? h ? "已保存 · 账号授权与连接待确认" : "已保存 · 连接待检测" : "填写接入信息", we = [
+  }, le = ["saving", "starting", "waiting", "checking"].includes(S), Se = Tt(e.source), _e = Tt(e.setupUrl), Me = S === "connected" ? `已连接 · 已读取 ${j} 个工具` : S === "waiting" ? "等待浏览器登录授权" : S === "starting" ? "正在准备安全登录" : S === "checking" ? "正在检测可用工具" : S === "saving" ? "正在保存连接配置" : $ ? h ? "已保存 · 账号授权与连接待确认" : "已保存 · 连接待检测" : "填写接入信息", we = [
     b(
       v,
       { key: "close", onClick: s },
@@ -14763,8 +14772,8 @@ function kd({
       return;
     }
     let F = !0;
-    return x(""), $(!1), C(null), H(""), h(null), he("/publisher/status").then((B) => {
-      F && h(B);
+    return x(""), $(!1), C(null), H(""), h(null), he("/publisher/status").then((j) => {
+      F && h(j);
     }).catch(() => {
       F && H("无法读取发布服务配置，请稍后重试");
     }), () => {
@@ -14778,7 +14787,7 @@ function kd({
   }, U = JSON.stringify({ expert: A, mode: y }), k = U + v, M = y === "release" ? b == null ? void 0 : b.direct_publish_configured : b == null ? void 0 : b.submission_configured, L = async (F) => {
     H(""), C(null), S(F);
     try {
-      const B = await he(`/publisher/expert/${F}`, {
+      const j = await he(`/publisher/expert/${F}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -14786,11 +14795,11 @@ function kd({
         },
         body: U
       });
-      F === "inspect" && x(k), C(B), B.status === "published" && As(!0).catch(() => {
+      F === "inspect" && x(k), C(j), j.status === "published" && As(!0).catch(() => {
       });
-    } catch (B) {
+    } catch (j) {
       x("");
-      let Q = (B == null ? void 0 : B.message) || "提交失败，请重试";
+      let Q = (j == null ? void 0 : j.message) || "提交失败，请重试";
       try {
         Q = JSON.parse(Q).detail || Q;
       } catch {
@@ -14804,7 +14813,7 @@ function kd({
       H(""), C(null), x(""), $(!1);
       try {
         if (F.size > 1024 * 1024) throw new Error("专家 JSON 不能超过 1 MB");
-        const B = JSON.parse(await F.text()), Q = [
+        const j = JSON.parse(await F.text()), Q = [
           "id",
           "name",
           "version",
@@ -14814,25 +14823,25 @@ function kd({
           "tags",
           "recommended_skills"
         ];
-        if (!B || typeof B != "object" || Array.isArray(B) || Object.keys(B).some((q) => !Q.includes(q)))
+        if (!j || typeof j != "object" || Array.isArray(j) || Object.keys(j).some((q) => !Q.includes(q)))
           throw new Error(
             "仅支持公开专家模板字段；请移除记忆、知识文件、凭证和其他运行配置"
           );
         for (const q of Q)
-          if (B[q] !== void 0 && (["tags", "recommended_skills"].includes(q) ? !Array.isArray(B[q]) || B[q].some((X) => typeof X != "string") : typeof B[q] != "string"))
+          if (j[q] !== void 0 && (["tags", "recommended_skills"].includes(q) ? !Array.isArray(j[q]) || j[q].some((X) => typeof X != "string") : typeof j[q] != "string"))
             throw new Error(`字段 ${q} 格式无效`);
         p({
-          id: B.id || "",
-          name: B.name || "",
-          version: B.version || "1.0.0",
-          description: B.description || "",
-          author: B.author || "",
-          system_prompt: B.system_prompt || "",
-          tags: (B.tags || []).join(", "),
-          recommended_skills: (B.recommended_skills || []).join(", ")
+          id: j.id || "",
+          name: j.name || "",
+          version: j.version || "1.0.0",
+          description: j.description || "",
+          author: j.author || "",
+          system_prompt: j.system_prompt || "",
+          tags: (j.tags || []).join(", "),
+          recommended_skills: (j.recommended_skills || []).join(", ")
         });
-      } catch (B) {
-        H((B == null ? void 0 : B.message) || "模板导入失败");
+      } catch (j) {
+        H((j == null ? void 0 : j.message) || "模板导入失败");
       }
     }
   }, O = () => {
@@ -14845,16 +14854,16 @@ function kd({
       system_prompt: "填写可公开分享的专家提示词。",
       tags: ["科研"],
       recommended_skills: []
-    }, B = URL.createObjectURL(
+    }, j = URL.createObjectURL(
       new Blob([JSON.stringify(F, null, 2)], { type: "application/json" })
     ), Q = document.createElement("a");
-    Q.href = B, Q.download = "ugsci-expert-template.json", Q.click(), setTimeout(() => URL.revokeObjectURL(B), 1e3);
-  }, W = (F, B, Q, q = !1) => a(
+    Q.href = j, Q.download = "ugsci-expert-template.json", Q.click(), setTimeout(() => URL.revokeObjectURL(j), 1e3);
+  }, W = (F, j, Q, q = !1) => a(
     "label",
     { key: F, style: { display: "block", marginBottom: 12 } },
-    a("div", { style: { marginBottom: 4 } }, B),
+    a("div", { style: { marginBottom: 4 } }, j),
     a(q ? s.TextArea : s, {
-      "aria-label": B,
+      "aria-label": j,
       value: u[F],
       placeholder: Q,
       rows: F === "system_prompt" ? 7 : 2,
@@ -14897,8 +14906,8 @@ function kd({
           "aria-label": "导入专家 JSON",
           disabled: !!T,
           onChange: (F) => {
-            var B;
-            I((B = F.target.files) == null ? void 0 : B[0]), F.target.value = "";
+            var j;
+            I((j = F.target.files) == null ? void 0 : j[0]), F.target.value = "";
           }
         })
       ),
@@ -15377,9 +15386,9 @@ function zd({
     SettingOutlined: I,
     GithubOutlined: O,
     ApiOutlined: W
-  } = P().antdIcons || {}, { Text: F, Paragraph: B, Title: Q } = w, [q, X] = n("skills"), [Y, re] = n(null), [se, K] = n([]), [ge, ye] = n([]), [V, D] = n(""), [pe, xe] = n(""), [Ee, le] = n(!1), [Se, _e] = n(
+  } = P().antdIcons || {}, { Text: F, Paragraph: j, Title: Q } = w, [q, X] = n("skills"), [Y, re] = n(null), [se, K] = n([]), [ge, ye] = n([]), [V, D] = n(""), [pe, xe] = n(""), [Ee, le] = n(!1), [Se, _e] = n(
     {}
-  ), Me = Object.keys(Se).length > 0, [we, fe] = n(null), [te, ne] = n({}), [J, z] = n([]), [ue, be] = n(""), [Z, ve] = n(""), [ee, j] = n(""), [oe, ke] = n(""), [ze, Ve] = n({}), [it, st] = n(/* @__PURE__ */ new Set()), [G, Ce] = n(null), [Re, qe] = n(24), me = s(oe);
+  ), Me = Object.keys(Se).length > 0, [we, fe] = n(null), [te, ne] = n({}), [J, z] = n([]), [ue, be] = n(""), [Z, ve] = n(""), [ee, B] = n(""), [oe, ke] = n(""), [ze, Ve] = n({}), [it, st] = n(/* @__PURE__ */ new Set()), [G, Ce] = n(null), [Re, qe] = n(24), me = s(oe);
   me.current = oe;
   const [De, je] = n([]), [We, ft] = n([]), [Je, $e] = n([]), [yt, lt] = n(""), [He, Oe] = n(!1), [ct, Kt] = n(24), [Rt, pa] = n(24), [ga, lr] = n(!1), [fo, fa] = n(!1), [yo, ya] = n([]), [ho, ha] = n(!1), [bo, ba] = n([]), [vo, va] = n(!1), [Eo, Ea] = n(!1), [wa, wo] = n([]), [xa, xo] = n(
     []
@@ -15820,7 +15829,7 @@ function zd({
                 )
               ),
               t.createElement(
-                B,
+                j,
                 {
                   type: "secondary",
                   style: {
@@ -16005,7 +16014,7 @@ function zd({
               )
             ),
             t.createElement(
-              B,
+              j,
               {
                 type: "secondary",
                 style: { fontSize: 11, margin: 0, lineHeight: 1.4 },
@@ -16292,7 +16301,7 @@ function zd({
         placeholder: "搜索 MCP 服务器...",
         prefix: H ? t.createElement(H) : void 0,
         value: ee,
-        onChange: (_) => j(_.target.value),
+        onChange: (_) => B(_.target.value),
         allowClear: !0,
         style: { maxWidth: 300 }
       }),
@@ -16526,7 +16535,7 @@ function zd({
               ),
               // Description
               t.createElement(
-                B,
+                j,
                 {
                   type: "secondary",
                   style: { fontSize: 12, margin: 0, lineHeight: 1.5 },
@@ -16847,7 +16856,7 @@ function zd({
               )
             ),
             t.createElement(
-              B,
+              j,
               {
                 type: "secondary",
                 style: { fontSize: 12, margin: 0, lineHeight: 1.5 },
@@ -17117,7 +17126,7 @@ function zd({
           "简介"
         ),
         t.createElement(
-          B,
+          j,
           {
             type: "secondary",
             style: { fontSize: 13, lineHeight: 1.7, margin: 0 }
@@ -19279,9 +19288,9 @@ function Eu({
     const T = l[0].values.map((U) => Math.abs(U)), S = T.reduce((U, k) => U + k, 0) || 1, N = c / 2, H = o / 2, E = Math.min(c, o) / 2 - 20;
     let C = -Math.PI / 2;
     const A = T.map((U, k) => {
-      const M = U / S * 2 * Math.PI, L = N + E * Math.cos(C), I = H + E * Math.sin(C), O = N + E * Math.cos(C + M), W = H + E * Math.sin(C + M), F = M > Math.PI ? 1 : 0, B = `M ${N} ${H} L ${L} ${I} A ${E} ${E} 0 ${F} 1 ${O} ${W} Z`;
+      const M = U / S * 2 * Math.PI, L = N + E * Math.cos(C), I = H + E * Math.sin(C), O = N + E * Math.cos(C + M), W = H + E * Math.sin(C + M), F = M > Math.PI ? 1 : 0, j = `M ${N} ${H} L ${L} ${I} A ${E} ${E} 0 ${F} 1 ${O} ${W} Z`;
       return C += M, {
-        path: B,
+        path: j,
         color: jt[k % jt.length],
         label: s[k] || `#${k + 1}`,
         val: U
@@ -22952,13 +22961,13 @@ function km() {
           ]);
           if (((E = c.current) == null ? void 0 : E.scope) !== F) {
             c.current = null;
-            const B = await I.createWorkspaceImport(
+            const j = await I.createWorkspaceImport(
               A,
               W,
               O.replace(/\.[^.]+$/, ""),
               T.signal
             );
-            T.signal.throwIfAborted(), c.current = { scope: F, id: B.job_id };
+            T.signal.throwIfAborted(), c.current = { scope: F, id: j.job_id };
           }
           M = await to(I, c.current.id, {
             signal: T.signal
@@ -23737,7 +23746,7 @@ function Um() {
     DatePicker: u,
     InputNumber: p,
     Typography: v
-  } = e.antd, [g, y] = t.useState([]), [w, b] = t.useState(""), [h, f] = t.useState(""), [x, R] = t.useState(""), [$, T] = t.useState(""), [S, N] = t.useState(""), [H, E] = t.useState(""), [C, A] = t.useState(4), [U, k] = t.useState(30), [M, L] = t.useState(null), [I, O] = t.useState(null), [W, F] = t.useState(""), [B, Q] = t.useState(""), q = t.useRef(!0), X = async (D) => {
+  } = e.antd, [g, y] = t.useState([]), [w, b] = t.useState(""), [h, f] = t.useState(""), [x, R] = t.useState(""), [$, T] = t.useState(""), [S, N] = t.useState(""), [H, E] = t.useState(""), [C, A] = t.useState(4), [U, k] = t.useState(30), [M, L] = t.useState(null), [I, O] = t.useState(null), [W, F] = t.useState(""), [j, Q] = t.useState(""), q = t.useRef(!0), X = async (D) => {
     var Ee;
     const pe = await he(`${cn}/datasets`, {
       bypassCache: !0
@@ -23922,12 +23931,12 @@ function Um() {
       disabled: !!W,
       onChange: (D) => k(D || 30)
     }
-  ), /* @__PURE__ */ t.createElement(i, { type: "primary", onClick: se, disabled: !w || !!W }, "分析动态"), /* @__PURE__ */ t.createElement(i, { onClick: K, disabled: !M || !!W }, "下载分析报告"))), B && /* @__PURE__ */ t.createElement(
+  ), /* @__PURE__ */ t.createElement(i, { type: "primary", onClick: se, disabled: !w || !!W }, "分析动态"), /* @__PURE__ */ t.createElement(i, { onClick: K, disabled: !M || !!W }, "下载分析报告"))), j && /* @__PURE__ */ t.createElement(
     l,
     {
       type: "error",
       showIcon: !0,
-      message: B,
+      message: j,
       style: { marginBottom: 16 }
     }
   ), W && /* @__PURE__ */ t.createElement("div", { role: "status", style: { padding: 16 } }, /* @__PURE__ */ t.createElement(m, { size: "small" }), " ", W), !M && !W && /* @__PURE__ */ t.createElement(n, null, /* @__PURE__ */ t.createElement(v.Paragraph, null, "选择已导入数据集并点击“分析动态”。也可以在专家中心创建“储气库生产动态分析师”，通过对话调用相同的分析工具。"), /* @__PURE__ */ t.createElement(

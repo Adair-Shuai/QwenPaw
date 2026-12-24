@@ -905,8 +905,16 @@ def migrate_pool_builtin_language_fields() -> bool:
     )
 
 
+_POOL_INIT_LOCK = threading.RLock()
+
+
 def ensure_skill_pool_initialized() -> bool:
-    """Ensure the local skill pool exists and built-ins are synced into it."""
+    """Do not let a second workspace reset a partially seeded skill pool."""
+    with _POOL_INIT_LOCK:
+        return _initialize_skill_pool()
+
+
+def _initialize_skill_pool() -> bool:
     pool_dir = get_skill_pool_dir()
     created = False
     if not pool_dir.exists():

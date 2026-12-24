@@ -717,6 +717,20 @@ def load_config(config_path: Optional[Path] = None) -> Config:
         return config.model_copy(deep=True)
 
 
+def cached_agent_workspace_dir(agent_id: str) -> str | None:
+    """Read only the workspace reference from a current root cache hit."""
+    with _config_lock:
+        if _config_cache is None or _config_mtime is None:
+            return None
+        try:
+            if get_config_path().stat().st_mtime != _config_mtime:
+                return None
+        except OSError:
+            return None
+        profile = _config_cache.agents.profiles.get(agent_id)
+        return profile.workspace_dir if profile is not None else None
+
+
 def strict_validate_config_file(
     config_path: Optional[Path] = None,
 ) -> tuple[bool, str]:

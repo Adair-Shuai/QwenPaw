@@ -275,6 +275,54 @@ async def test_candidate_cleanup_preserves_only_borrowed_services():
 
 
 @pytest.mark.asyncio
+async def test_startup_file_work_finishes_off_loop_before_services(
+    workspace,
+    monkeypatch,
+):
+    calls = []
+    loop_thread = threading.get_ident()
+
+    def track(label):
+        calls.append((label, threading.get_ident()))
+
+    def load_profile(agent_id):
+        track("config")
+        return AgentProfileConfig(id=agent_id, name="Agent")
+
+    monkeypatch.setattr(
+        "qwenpaw.agents.skill_system.ensure_skill_pool_initialized",
+        lambda: track("pool"),
+    )
+    monkeypatch.setattr(
+        "qwenpaw.app.workspace.workspace.load_agent_config",
+        load_profile,
+    )
+    monkeypatch.setattr(
+        workspace,
+        "_migrate_legacy_weixin_data",
+        lambda: track("migration"),
+    )
+
+    class Observer:
+        async def start(self):
+            track("service")
+            raise RuntimeError("test stop after migration")
+
+    _register(workspace, "observer", Observer, start_method="start")
+    with pytest.raises(RuntimeError, match="test stop after migration"):
+        await workspace.start()
+    assert [label for label, _ in calls] == [
+        "pool",
+        "config",
+        "migration",
+        "service",
+    ]
+    assert all(thread != loop_thread for _, thread in calls[:-1])
+    assert calls[-1][1] == loop_thread
+    assert not workspace._start_attempted
+
+
+@pytest.mark.asyncio
 async def test_workspace_cleans_up_after_partial_start_failure(workspace):
     closed = AsyncMock()
 

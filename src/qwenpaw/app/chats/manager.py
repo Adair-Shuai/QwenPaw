@@ -61,7 +61,7 @@ def _is_fixed_source_group(group: ChatGroup) -> bool:
     return group.kind in {ChatGroupKind.cron, ChatGroupKind.subagents}
 
 
-def _ordered_groups(groups: list[ChatGroup]) -> list[ChatGroup]:
+def ordered_groups(groups: list[ChatGroup]) -> list[ChatGroup]:
     """Sort pinned groups first and keep source groups at the end."""
     return sorted(
         groups,
@@ -320,7 +320,7 @@ class ChatManager:  # pylint: disable=too-many-public-methods
         """List persisted groups in display order."""
         async with self._lock:
             chats_file = await self._repo.load()
-            return _ordered_groups(chats_file.groups)
+            return ordered_groups(chats_file.groups)
 
     async def create_group(self, name: str) -> ChatGroup:
         """Create a custom group after the current final group."""
@@ -383,7 +383,7 @@ class ChatManager:  # pylint: disable=too-many-public-methods
                 raise ValueError("Group order must contain every group ID")
             fixed_ids = [
                 group.id
-                for group in _ordered_groups(list(current.values()))
+                for group in ordered_groups(list(current.values()))
                 if _is_fixed_source_group(group)
             ]
             if group_ids[-len(fixed_ids) :] != fixed_ids:
@@ -393,7 +393,7 @@ class ChatManager:  # pylint: disable=too-many-public-methods
                 for index, group_id in enumerate(group_ids)
             ]
             await self._repo.save(chats_file)
-            return _ordered_groups(chats_file.groups)
+            return ordered_groups(chats_file.groups)
 
     async def delete_group(self, group_id: str) -> bool:
         """Delete a custom group and return chats to their system group."""

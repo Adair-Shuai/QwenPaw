@@ -164,9 +164,14 @@ def _probe_java_major_cached(
         return None
 
 
+_JAVA_PROBE_LOCK = threading.Lock()
+
+
 def _java_major_version(path: Path) -> int | None:
     try:
-        return _probe_java_major_cached(*_file_cache_key(path))
+        # lru_cache alone can launch concurrent probes on the first miss.
+        with _JAVA_PROBE_LOCK:
+            return _probe_java_major_cached(*_file_cache_key(path))
     except OSError:
         return None
 

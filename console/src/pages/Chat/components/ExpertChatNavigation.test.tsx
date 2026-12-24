@@ -153,6 +153,77 @@ function renderNavigation(
 }
 
 describe("ExpertChatNavigation", () => {
+  it("defers previews per starting expert without blocking ready rows or reusing another account's preview", async () => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe: () => void;
+        constructor(notify: (rows: { isIntersecting: boolean }[]) => void) {
+          this.observe = () => notify([{ isIntersecting: true }]);
+        }
+        disconnect() {}
+      },
+    );
+    type Page = Awaited<ReturnType<typeof chatApi.getChatMessages>>;
+    let account = "first";
+    const read = vi.spyOn(chatApi, "getChatMessages").mockImplementation(
+      async (_, options) =>
+        ({
+          messages: [
+            { role: "assistant", content: account + " " + options?.agentId },
+          ],
+        }) as Page,
+    );
+    const props = {
+      sessions,
+      currentAgentId: "default",
+      currentSessionId: null,
+      onOpenSession: vi.fn(),
+      onOpenContact: vi.fn(),
+      onCreateGroup: vi.fn(),
+    };
+    const navigation = (
+      status: AgentSummary["startup_status"],
+      revision = 0,
+    ) => (
+      <ExpertChatNavigation
+        {...props}
+        directoryRevision={revision}
+        agents={[
+          { ...agents[0], startup_status: status },
+          { ...agents[1], startup_status: undefined },
+        ]}
+      />
+    );
+    const view = render(navigation("pending"));
+    try {
+      expect(await screen.findByText("first peer")).toBeVisible();
+      const row = within(screen.getByTitle(sessions[0].title));
+      expect(
+        row.getByText(sessions[0].title, { selector: "small" }),
+      ).toBeVisible();
+      view.rerender(navigation("starting"));
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read.mock.calls[0][1]?.agentId).toBe("peer");
+      view.rerender(navigation("running"));
+      expect(await row.findByText("first default")).toBeVisible();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("first peer")).toBeVisible();
+
+      account = "second";
+      view.rerender(navigation("starting", 1));
+      expect(screen.queryByText("first default")).toBeNull();
+      expect(await screen.findByText("second peer")).toBeVisible();
+      view.rerender(navigation("running", 1));
+      expect(await screen.findByText("second default")).toBeVisible();
+      expect(read).toHaveBeenCalledTimes(4);
+    } finally {
+      view.unmount();
+      read.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("clears a filter on Escape without interrupting composition", () => {
     renderNavigation();
     const input = screen.getByRole("textbox");

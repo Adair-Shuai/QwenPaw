@@ -1,11 +1,16 @@
 # -*- coding: utf-8 -*-
 """Tests for chat-group API routing and mutations."""
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from qwenpaw.app.chats.api import get_chat_manager, router
+from qwenpaw.app.chats.api import (
+    get_chat_manager,
+    get_directory_source,
+    router,
+)
 from qwenpaw.app.chats.manager import ChatManager
 from qwenpaw.app.chats.models import (
     CRON_CHAT_GROUP_ID,
@@ -20,6 +25,9 @@ def _client(tmp_path: Path) -> TestClient:
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_chat_manager] = lambda: manager
+    app.dependency_overrides[get_directory_source] = lambda: SimpleNamespace(
+        chat_manager=manager,
+    )
     return TestClient(app)
 
 

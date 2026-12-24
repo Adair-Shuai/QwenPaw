@@ -194,6 +194,42 @@ describe.each([
     return screen.findByRole("dialog", { name: "专家设置" });
   }
 
+  it("publishes skills for every starting expert while plugin introductions wait", async () => {
+    const serve = fetchHost.getMockImplementation()!;
+    currentAgents = Array.from({ length: 8 }, (_, i) => ({
+      ...agents[0],
+      id: "owner" + i,
+      name: "专家" + i,
+      startup_status: "pending",
+    }));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fetchHost.mockImplementation(async (url, options) => {
+      if (url.startsWith("/ugsci/experts/")) await held;
+      return serve(url, options);
+    });
+    mount();
+    try {
+      await screen.findByText(/8 个技能.*正在读取专家简介/);
+      expect(screen.getAllByText("资料检查")).toHaveLength(8);
+      expect(screen.getByLabelText("设置 专家7")).toBeDisabled();
+      expect(
+        fetchHost.mock.calls.filter(([url]) => url.endsWith("/presentation")),
+      ).toHaveLength(4);
+    } finally {
+      release();
+    }
+    await waitFor(() =>
+      expect(screen.getByLabelText("设置 专家7")).toBeEnabled(),
+    );
+    expect(screen.queryByText(/正在读取专家简介/)).toBeNull();
+    expect(fetchHost.mock.calls.filter(([url]) => url === "/mcp")).toHaveLength(
+      8,
+    );
+  });
+
   it("shows the roster before MCP completes and retries only the failed expert request", async () => {
     const serve = fetchHost.getMockImplementation()!;
     let reject!: (reason: Error) => void;

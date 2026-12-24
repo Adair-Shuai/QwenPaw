@@ -284,6 +284,21 @@ export default function ExpertChatNavigation({
     () => new Map(agents.map((a) => [a.id, getAgentDisplayName(a, t)])),
     [agents, t],
   );
+  // The directory can arrive before the owner's message reader. Keep the
+  // shared preview queue free for ready experts, including legacy hosts
+  // that omit startup_status. Status changes must not reset other previews.
+  const startingOwners = useMemo(
+    () =>
+      new Set(
+        agents
+          .filter(
+            (a) =>
+              a.startup_status === "pending" || a.startup_status === "starting",
+          )
+          .map((a) => a.id),
+      ),
+    [agents],
+  );
   const previewCache = useMemo(
     () => new ExpertPreviewCache(previewRoute.current),
     [directoryRevision, searchScope],
@@ -874,6 +889,8 @@ export default function ExpertChatNavigation({
                                 </span>
                                 {tab === "history" ? (
                                   <small>{owner}</small>
+                                ) : startingOwners.has(item.agentId) ? (
+                                  <small>{item.title}</small>
                                 ) : (
                                   <ExpertMessagePreview
                                     key={item.updatedAt || item.id}

@@ -73,7 +73,7 @@ from ...agents.skill_system.store import (
     with_cancel_checker,
 )
 from ...security.skill_scanner import SkillScanError
-from ...utils.io_utils import rename_or_copy_directory
+from ...utils.io_utils import rename_or_copy_directory, run_sync_io
 from ..inbox_store import append_event as append_inbox_event
 from ..utils import check_upload_size, schedule_agent_reload
 
@@ -1101,10 +1101,21 @@ async def _run_hub_install_task(
         await _hub_task_finish_runtime(task_id)
 
 
-def _build_workspace_skill_specs(workspace_dir: Path) -> list[SkillSpec]:
+def _build_workspace_skill_specs(
+    workspace_dir: Path,
+    *,
+    read_only: bool = False,
+) -> list[SkillSpec]:
     manifest = read_skill_manifest(workspace_dir)
     entries = manifest.get("skills", {})
-    skill_root = get_workspace_skills_dir(workspace_dir)
+    if read_only:
+        # Legacy skill/ is migrated by workspace initialization, never by
+        # an early GET racing that migration.
+        skill_root = workspace_dir / "skills"
+        if not skill_root.exists():
+            skill_root = workspace_dir / "skill"
+    else:
+        skill_root = get_workspace_skills_dir(workspace_dir)
     specs: list[SkillSpec] = []
     for skill_name, raw_entry in sorted(entries.items()):
         entry = normalize_skill_manifest_entry(raw_entry)
@@ -1326,8 +1337,20 @@ def _list_workspace_skill_names(workspace_dir: Path) -> list[str]:
 
 @router.get("")
 async def list_skills(request: Request) -> list[SkillSpec]:
+    from ..agent_context import read_startup_snapshot
+
+    async def read(directory: Path) -> list[SkillSpec]:
+        return await run_sync_io(
+            _build_workspace_skill_specs,
+            directory,
+            read_only=True,
+        )
+
+    snapshot = await read_startup_snapshot(request, read)
+    if snapshot is not None:
+        return snapshot
     workspace_dir = await _request_workspace_dir(request)
-    return _build_workspace_skill_specs(workspace_dir)
+    return await run_sync_io(_build_workspace_skill_specs, workspace_dir)
 
 
 @router.post("/refresh")

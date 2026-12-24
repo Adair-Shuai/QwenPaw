@@ -49,6 +49,7 @@ from ...config.config import (
     EmbeddingModelConfig,
     FallbackPolicyConfig,
     ModelSlotConfig,
+    get_cached_agent_directory_profile,
     load_agent_config,
     mutate_agent_config,
     save_agent_config,
@@ -481,6 +482,13 @@ def _is_valid_display_order(config, agent_ids: list[str]) -> bool:
     return _group_agent_order(config, agent_ids) == agent_ids
 
 
+def _directory_profile(agent_id: str, workspace_dir: str):
+    return get_cached_agent_directory_profile(
+        agent_id,
+        workspace_dir,
+    ) or load_agent_config(agent_id)
+
+
 @router.get(
     "",
     response_model=AgentListResponse,
@@ -514,7 +522,11 @@ async def list_agents(request: Request = None) -> AgentListResponse:
             )
         )
         try:
-            agent_config = await run_sync_io(load_agent_config, agent_id)
+            agent_config = await run_sync_io(
+                _directory_profile,
+                agent_id,
+                agent_ref.workspace_dir,
+            )
             # PROFILE.md is private workspace context, never a directory bio.
             description = (agent_config.description or "").strip()
             if description.startswith(LEGACY_QA_DESCRIPTION):

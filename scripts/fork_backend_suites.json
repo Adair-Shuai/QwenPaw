@@ -335,8 +335,10 @@
       "tests/unit/app/routers/test_console_chat_task_timeout.py",
       "tests/unit/app/routers/test_console_chat_target_agent.py",
       "tests/unit/app/routers/test_portability_imports_router.py",
+      "tests/unit/app/routers/test_skills_router.py",
       "tests/unit/app/routers/test_skills_router_pool_ops.py",
       "tests/unit/app/routers/test_workspace_router_agent_surface.py",
+      "tests/unit/app/workspace/test_service_manager.py",
       "tests/unit/app/test_agents_ordering.py",
       "tests/unit/app/test_community_browse.py",
       "tests/unit/app/test_community_feedback.py",
@@ -396,7 +398,11 @@
     "tests/unit/agents/hooks/test_bootstrap_hook.py": [
       "test_first_contact_answers_the_request_without_identity_interview"
     ],
+    "tests/unit/app/routers/test_skills_router.py": [
+      "test_starting_skill_directory_is_scoped_read_only_and_off_loop"
+    ],
     "tests/unit/app/routers/test_agents_router.py": [
+      "test_agent_poll_projects_cached_fields_and_observes_file_replacement",
       "test_public_directory_does_not_append_private_profiles"
     ],
     "tests/unit/utils/test_http.py": [
@@ -824,6 +830,7 @@
       "test_end_node_without_value_preserves_collected_outputs"
     ],
     "tests/unit/plugins/test_plugin_api_helpers.py": [
+      "test_warm_tool_projection_reloads_changed_owner_and_rolls_back",
       "test_tool_startup_skips_unchanged_agent_files",
       "test_tool_projection_rebases_concurrent_config_edits"
     ],
@@ -1774,6 +1781,12 @@
     "tests/unit/plugins/test_generate_plugin_metadata.py": [
       "test_real_harness_archives_contain_own_entries_and_frontends",
       "test_main_release_excludes_apps_and_preserves_independent_packing"
+    ],
+    "tests/unit/app/workspace/test_service_manager.py": [
+      "test_startup_file_work_finishes_off_loop_before_services"
+    ],
+    "tests/unit/agents/builtin_mcp/test_neqsim.py": [
+      "test_parallel_driver_start_probes_java_once_off_loop"
     ],
     "tests/unit/agents/builtin_mcp/test_neqsim_download.py": [
       "test_cloud_first_install_verifies_archives_without_active_record",

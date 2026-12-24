@@ -78,6 +78,73 @@ def test_tool_startup_skips_unchanged_agent_files(tmp_path, monkeypatch):
     assert tool.description == "updated"
 
 
+def test_warm_tool_projection_reloads_changed_owner_and_rolls_back(
+    tmp_path,
+    monkeypatch,
+):
+    """Skip full reads only for profiles with current fingerprints."""
+    from qwenpaw.config import config as configs, utils
+    from qwenpaw.plugins.provision import (
+        commit_migrations,
+        snapshot_tool_inventory,
+    )
+    from qwenpaw.utils.io_utils import write_json_atomic
+
+    monkeypatch.setattr("qwenpaw.constant.WORKING_DIR", tmp_path)
+    monkeypatch.setattr(utils, "WORKING_DIR", tmp_path)
+    monkeypatch.setattr(utils, "_config_cache", None)
+    monkeypatch.setattr(utils, "_config_mtime", None)
+    monkeypatch.setattr(utils, "_agent_config_cache", {})
+    profiles = {
+        name: configs.AgentProfileRef(
+            id=name,
+            workspace_dir=str(tmp_path / name),
+        )
+        for name in ("default", "warm", "changed")
+    }
+    root = configs.Config(agents=configs.AgentsConfig(profiles=profiles))
+    utils.save_config(root)
+    for name in profiles:
+        configs.save_agent_config(
+            name,
+            configs.AgentProfileConfig(id=name, name=name),
+        )
+    tool = "probe_tool"
+    args = (tool, True, "description", "icon", "probe")
+    plugins_api._write_tool_config(*args)
+    commit_migrations("probe")
+    before = snapshot_tool_inventory("probe")
+
+    # Another writer removes one tool while leaving the profile in the cache.
+    path = tmp_path / "changed" / "agent.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["tools"]["builtin_tools"].pop(tool)
+    raw["description"] = "external edit"
+    write_json_atomic(path, raw)
+    rollback = {}
+    with patch.object(
+        configs,
+        "load_agent_config",
+        wraps=configs.load_agent_config,
+    ) as load:
+        plugins_api._write_tool_config(*args, agent_before=rollback)
+        assert "warm" not in [call.args[0] for call in load.call_args_list]
+    assert rollback == {"changed": {tool: None}}
+    assert tool in configs.load_agent_config("changed").tools.builtin_tools
+    assert snapshot_tool_inventory("probe")[tool]["pending_factory"]
+    plugins_api.rollback_activate_install(
+        "probe",
+        tools_before=before,
+        agent_tools_before=rollback,
+        location_keys_before=set(),
+    )
+    restored = configs.load_agent_config("changed")
+    assert tool not in restored.tools.builtin_tools
+    assert restored.description == "external edit"
+    assert tool in configs.load_agent_config("warm").tools.builtin_tools
+    assert snapshot_tool_inventory("probe") == before
+
+
 @pytest.mark.parametrize("continuous_conflict", [False, True, "deleted"])
 def test_tool_projection_rebases_concurrent_config_edits(
     tmp_path,

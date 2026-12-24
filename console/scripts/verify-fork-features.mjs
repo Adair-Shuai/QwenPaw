@@ -1523,6 +1523,7 @@ requireCases("src/features/files-workspace/useSessionDeliverables.test.tsx", [
   "ignores a pending response while hidden and reloads from the server when reopened",
 ]);
 requireCases("src/plugins/expertPresentation.test.tsx", [
+  "publishes skills for every starting expert while plugin introductions wait",
   "shows the roster before MCP completes and retries only the failed expert request",
   "renders the approved compact single-page avatar workshop without duplicate role previews",
   "retains inline avatar colors across expert settings tabs and resets the palette independently",
@@ -2432,6 +2433,7 @@ requireCases("src/pages/Chat/hooks/useExpertChatWorkspace.test.tsx", [
   "keeps healthy conversations visible during a partial directory retry",
 ]);
 requireCases("src/pages/Chat/components/ExpertChatNavigation.test.tsx", [
+  "defers previews per starting expert without blocking ready rows or reusing another account's preview",
   "releases queued preview rows and cancels offscreen reads until visible again",
   "clears a filter on Escape without interrupting composition",
   "renders group member avatars, contact presence and the group action",

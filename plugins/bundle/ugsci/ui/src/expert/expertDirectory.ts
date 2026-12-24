@@ -73,20 +73,47 @@ export async function readExpertDetails(
   signal: AbortSignal,
   publish: (row: ExpertData) => void,
 ) {
-  const jobs = rows.flatMap((source) => {
+  // On desktop the plugin routes can still be waiting for activation even
+  // though the host can already read every workspace's saved metadata.
+  const starting = rows.some(
+    ({ agent }) =>
+      agent.startup_status === "pending" || agent.startup_status === "starting",
+  );
+  const jobs: Array<() => Promise<void>> = [];
+  const introductions: typeof jobs = [];
+  for (const source of rows) {
     const row: ExpertData = { ...source, unavailable: [] };
     const requested = source.unavailable?.length ? source.unavailable : fields;
-    let remaining = requested.length;
-    return requested.map((field) => async () => {
-      try {
-        await readField(row, field, signal);
-      } catch {
-        row.unavailable?.push(field);
-      }
-      if (!signal.aborted && --remaining === 0)
-        publish({ ...row, loading: false });
-    });
-  });
+    const pending = new Set(requested);
+    for (const field of requested) {
+      const queue = starting && field === "presentation" ? introductions : jobs;
+      queue.push(async () => {
+        try {
+          await readField(row, field, signal);
+        } catch {
+          row.unavailable?.push(field);
+        }
+        if (signal.aborted) return;
+        pending.delete(field);
+        if (!pending.size) {
+          publish({ ...row, loading: false });
+        } else if (
+          starting &&
+          pending.size === 1 &&
+          pending.has("presentation") &&
+          !row.unavailable?.length
+        ) {
+          publish({
+            ...row,
+            loading: true,
+            unavailable: [],
+            waitingForPresentation: true,
+          });
+        }
+      });
+    }
+  }
+  jobs.push(...introductions);
   let next = 0;
   async function worker() {
     while (!signal.aborted && next < jobs.length) await jobs[next++]();

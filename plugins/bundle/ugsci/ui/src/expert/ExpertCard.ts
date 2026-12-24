@@ -125,7 +125,7 @@ export function ExpertCard({
     React.createElement(
       "div",
       { className: "ugsci-expert-tags" },
-      expert.loading
+      expert.loading && !expert.waitingForPresentation
         ? "详情加载中…"
         : expert.unavailable?.length
         ? React.createElement(
