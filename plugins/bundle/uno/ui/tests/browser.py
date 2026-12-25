@@ -24,6 +24,7 @@ class BrowserReport(TypedDict, total=False):
     blocked_external: int
     via_more: bool
     pinned_badge: bool
+    recovered_badge: bool
     ready_ms: float
     menu: list[str]
     question: dict[str, object]
@@ -191,6 +192,8 @@ def _uno_response(route, path):
         "items": [source],
     }
     if path.endswith("/attention"):
+        if args.pin and not args.native and report["calls"].count(path) == 2:
+            return route.fulfill(status=404, json={"detail": "Not Found"})
         return route.fulfill(json={"quiet": False, "count": 2})
     if path.endswith("/overview"):
         return route.fulfill(
@@ -253,6 +256,8 @@ with fixture.serve(dist) as origin, sync_playwright() as pw:
                 + ");",
             )
             page = context.new_page()
+            if args.pin and not args.native:
+                page.clock.install()
             page.set_default_timeout(12500)
             page.on(
                 "pageerror",
@@ -314,7 +319,7 @@ with fixture.serve(dist) as origin, sync_playwright() as pw:
                         launch = page.get_by_role(
                             "group",
                             name="自定义入口",
-                        ).get_by_text("Uno", exact=True)
+                        ).get_by_role("button", name="Uno", exact=True)
                         launch.wait_for()
                         page.get_by_role(
                             "status",
@@ -322,6 +327,22 @@ with fixture.serve(dist) as origin, sync_playwright() as pw:
                         ).first.wait_for(timeout=37500)
                         report["pinned_badge"] = True
                         assert report["calls"].count("/api/uno/attention") == 1
+                        if not args.native:
+                            badge = page.get_by_role(
+                                "status",
+                                name="Uno 有 2 条提醒",
+                            ).first
+                            page.clock.fast_forward(90_100)
+                            badge.wait_for(state="hidden")
+                            assert (
+                                report["calls"] == ["/api/uno/attention"] * 2
+                            )
+                            page.clock.fast_forward(180_100)
+                            badge.wait_for()
+                            assert (
+                                report["calls"] == ["/api/uno/attention"] * 3
+                            )
+                            report["recovered_badge"] = True
                     page.wait_for_timeout(300)
                     page.screenshot(path=str(out / "entry.png"))
                     start = time.perf_counter()

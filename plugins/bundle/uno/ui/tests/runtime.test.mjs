@@ -119,6 +119,7 @@ async function hostFixture({
   native = false,
   ugsci = true,
   receipts = false,
+  attentionResponse,
 } = {}) {
   const {
     menuRegistry: menu,
@@ -178,6 +179,8 @@ async function hostFixture({
             items: [fixture],
             attention: [],
           });
+        if (path === "/uno/attention" && attentionResponse)
+          return attentionResponse();
         if (path === "/uno/attention")
           return Response.json({
             count: 3,
@@ -332,6 +335,41 @@ test("loads the bundled Uno entry, shows a real reminder badge and opens the exa
       (await screen.findByTestId("destination")).textContent,
       "/chat/c%201?agent=lab&searchMessage=m%2F2",
     );
+  } finally {
+    window.setTimeout = schedule;
+  }
+});
+
+test("recovers the mounted navigation badge after missing routes with bounded metadata-only retries", async () => {
+  let attempts = 0;
+  const { mount, calls } = await hostFixture({
+    attentionResponse() {
+      attempts++;
+      if (attempts <= 5)
+        return Response.json({ detail: "Not Found" }, { status: 404 });
+      return Response.json({ quiet: false, count: 2, scope_revision: "owner" });
+    },
+  });
+  const delays = [];
+  const schedule = window.setTimeout.bind(window);
+  // Run the real poll callback without waiting minutes for the retry timer.
+  // Request timeouts and DOM waits use their ordinary clocks.
+  window.setTimeout = (callback, delay, ...args) => {
+    if (delay > 29_000) {
+      delays.push(Math.round(delay / 1000));
+      if (attempts < 6) return schedule(callback, 5, ...args);
+    }
+    return schedule(callback, delay, ...args);
+  };
+  try {
+    mount("/");
+    await screen.findByRole("status", { name: "Uno 有 2 条提醒" });
+    assert.deepEqual(delays, [30, 180, 360, 720, 1440, 1440, 90]);
+    assert.equal(calls.length, 6);
+    assert.ok(
+      calls.every((c) => c.path === "/uno/attention" && c.method === "GET"),
+    );
+    assert.equal(screen.queryByRole("textbox", { name: "向 Uno 提问" }), null);
   } finally {
     window.setTimeout = schedule;
   }

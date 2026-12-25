@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { getApiUrl } from "../../api/config";
 import {
   UNO_ACCESS_DENIED,
   UNO_ATTENTION_CHANGED,
@@ -14,7 +13,6 @@ import {
 const listeners = new Set<() => void>();
 let count = 0;
 let stop: (() => void) | undefined;
-let unavailable: string | undefined;
 const getCount = () => count;
 function publish(next: number) {
   if (next === count) return;
@@ -30,7 +28,7 @@ function monitor() {
   let failures = 0;
   function schedule() {
     window.clearTimeout(timer);
-    if (document.hidden || active || unavailable === getApiUrl("/uno")) return;
+    if (document.hidden || active) return;
     timer = window.setTimeout(poll, Math.max(0, due - Date.now()));
   }
   async function poll() {
@@ -56,9 +54,8 @@ function monitor() {
         window.dispatchEvent(
           new CustomEvent(UNO_ACCESS_DENIED, { detail: status }),
         );
-      if ((error as { status?: number })?.status === 404) {
-        unavailable = getApiUrl("/uno");
-      }
+      // The route can temporarily disappear while the host reloads a plugin.
+      // A later metadata check can recover without reloading the console.
       failures = Math.min(4, failures + 1);
     } finally {
       if (active === controller) {
