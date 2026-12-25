@@ -1,0 +1,426 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { after, afterEach, test } from "node:test";
+import { fromTools, root } from "../tools/toolchain.mjs";
+
+// Run the compiled script against the target host's actual plugin registry.
+// Only the API and the unrelated pages use synthetic data.
+const hostRoot = resolve(
+  process.env.UNO_HOST_CONSOLE || resolve(root, "../../../../console"),
+);
+const source = readFileSync(resolve(root, "dist/index.js"), "utf8");
+const { JSDOM } = fromTools("jsdom");
+const dom = new JSDOM("<html lang='zh'><head></head><body></body></html>", {
+  url: "http://uno.invalid/",
+  pretendToBeVisual: true,
+});
+const { window } = dom;
+// Match jsdom's browser APIs. Node's worker-thread MessageChannel would keep
+// the UI library's idle scheduler alive even after the window was closed.
+globalThis.MessageChannel = window.MessageChannel;
+const runtimeErrors = [];
+window.addEventListener("error", (event) => {
+  runtimeErrors.push(event.message);
+  event.preventDefault();
+});
+globalThis.HTMLDetailsElement = window.HTMLDetailsElement;
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "location",
+  "history",
+  "Element",
+  "Node",
+  "HTMLElement",
+  "SVGElement",
+  "MutationObserver",
+  "CustomEvent",
+  "Event",
+  "StorageEvent",
+  "localStorage",
+  "sessionStorage",
+  "ShadowRoot",
+  "getComputedStyle",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "DocumentFragment",
+  "HTMLInputElement",
+]) {
+  Object.defineProperty(globalThis, key, {
+    configurable: true,
+    writable: true,
+    value: key === "window" ? window : window[key],
+  });
+}
+window.matchMedia = () => ({
+  matches: false,
+  addListener() {},
+  removeListener() {},
+  addEventListener() {},
+  removeEventListener() {},
+});
+window.ResizeObserver = globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+globalThis.fetch = async () => {
+  throw new Error("Unexpected network request");
+};
+const React = fromTools("react"),
+  h = React.createElement;
+const { MemoryRouter, useLocation, useNavigate, Routes, Route } =
+  fromTools("react-router-dom");
+const { render, screen, fireEvent, act, cleanup, waitFor } = fromTools(
+  "@testing-library/react",
+);
+const antd = fromTools("antd");
+const build = fromTools("esbuild").buildSync({
+  stdin: {
+    contents:
+      "export {menuRegistry,routeRegistry,subscribe} from './store';export {buildRouteNamespace,buildMenuNamespace} from './sdk';",
+    resolveDir: resolve(hostRoot, "src/plugins/registry"),
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+});
+let sequence = 0;
+const asModule = (code) =>
+  import(
+    "data:text/javascript;base64," +
+      Buffer.from(code + "\n// test " + ++sequence).toString("base64")
+  );
+const fixture = {
+  agent_id: "lab",
+  agent_name: "实验专家",
+  chat_id: "c 1",
+  message_id: "m/2",
+  kind: "message",
+  role: "assistant",
+  title: "青山记录",
+  excerpt: "第一批已校验。",
+  updated_at: 1742000000,
+};
+const prefs = {
+  include_memory: true,
+  proactive: true,
+  watch_topics: [],
+  excluded_agent_ids: [],
+  quiet_start: null,
+  quiet_end: null,
+  completion_alerts: false,
+};
+async function hostFixture({
+  native = false,
+  ugsci = true,
+  receipts = false,
+} = {}) {
+  const {
+    menuRegistry: menu,
+    routeRegistry: route,
+    subscribe,
+    buildMenuNamespace,
+    buildRouteNamespace,
+  } = await asModule(build.outputFiles[0].text);
+  let settings = {
+    preferences: { ...prefs },
+    agents: { lab: "实验专家" },
+    task_receipts: receipts,
+  };
+  const calls = [];
+  const owner = { token: "synthetic", base: "/api" };
+  const api = {
+    host: {
+      React,
+      antd,
+      useNavigate,
+      useLocation,
+      useLocale: () => "zh",
+      getApiToken: () => owner.token,
+      getApiUrl: (path) => owner.base + path,
+      async fetch(path, options = {}) {
+        const data = options.body ? JSON.parse(options.body) : null;
+        calls.push({ path, method: options.method || "GET", body: data });
+        const common = {
+          generated_at: 1742000001,
+          issues: [],
+          limited: false,
+          scope_revision: owner.token,
+        };
+        if (path === "/uno/settings") {
+          if (options.method === "PUT") {
+            assert.deepEqual(data.expected, settings.preferences);
+            settings = { ...settings, preferences: data.preferences };
+          }
+          return Response.json(settings);
+        }
+        if (path === "/uno/overview")
+          return Response.json({
+            ...common,
+            proactive: true,
+            include_memory: settings.preferences.include_memory,
+            task_receipts: receipts,
+            agents: [
+              {
+                agent_id: "lab",
+                name: "实验专家",
+                status: "idle",
+                chat_count: 1,
+                running_count: 0,
+                updated_at: 1742000000,
+              },
+            ],
+            items: [fixture],
+            attention: [],
+          });
+        if (path === "/uno/attention")
+          return Response.json({
+            count: 3,
+            quiet: false,
+            scope_revision: owner.token,
+          });
+        if (path === "/uno/ask")
+          return Response.json({
+            ...common,
+            answer: "已从专家记录核实 [1]",
+            items: [fixture],
+            mode: "local",
+          });
+        throw new Error("Unexpected API " + path);
+      },
+    },
+    menu: buildMenuNamespace(),
+    route: buildRouteNamespace(),
+  };
+  window.QwenPaw = api;
+  function location() {
+    const { pathname, search } = useLocation();
+    return h("output", { "data-testid": "destination" }, pathname + search);
+  }
+  function settingsCenter() {
+    const settings = route.snapshot().find((r) => r.id === "ugsci.settings");
+    if (useLocation().pathname !== "/settings/ugsci")
+      return h("h1", null, "其他设置");
+    return settings ? h(settings.Component) : h("p", null, "未注册的设置页");
+  }
+  const builtin = [
+    {
+      id: "core.settings-center",
+      path: "/settings/*",
+      component: settingsCenter,
+    },
+    { id: "core.chat", path: "/chat/*", component: location },
+  ];
+  if (native) {
+    builtin.push({
+      id: "core.uno",
+      path: "/uno",
+      component: () => h("span", null, "原生 Uno"),
+    });
+    menu.addBuiltin([
+      {
+        id: "core.uno",
+        route: "core.uno",
+        location: "primary.agentScoped",
+        label: () => "Uno",
+      },
+    ]);
+  }
+  route.addBuiltin(builtin);
+  function registerUGSci() {
+    api.menu.add("ugsci", {
+      id: "ugsci.experts",
+      route: "ugsci.experts",
+      location: "primary.agentScoped",
+      label: () => "专家中心",
+    });
+    api.route.add("ugsci", {
+      id: "ugsci.settings",
+      path: "/ugsci-settings",
+      component: () =>
+        h("section", null, h("h1", null, "UGSci 设置"), h("h2", null, "GenUI")),
+    });
+  }
+  if (ugsci) registerUGSci();
+  const plugin = () => asModule(source);
+  await plugin();
+  function Shell() {
+    const navigate = useNavigate();
+    const routes = React.useSyncExternalStore(subscribe, () =>
+      route.snapshot(),
+    );
+    const entries = React.useSyncExternalStore(subscribe, () =>
+      menu.snapshot("primary.agentScoped"),
+    );
+    const entry = entries.find((row) => row.id === "uno.assistant");
+    return h(
+      React.Fragment,
+      null,
+      entry &&
+        h(
+          "button",
+          {
+            "aria-label": "Uno",
+            onClick: () =>
+              navigate(routes.find((r) => r.id === entry.route).path),
+          },
+          h(entry.icon, { size: 18 }),
+          entry.label(),
+        ),
+      h(
+        Routes,
+        null,
+        h(Route, { path: "*", element: h("p", null, "工作台") }),
+        ...routes.map((r) =>
+          h(Route, { key: r.id, path: r.path, element: h(r.Component) }),
+        ),
+      ),
+    );
+  }
+  const mount = (path = "/") =>
+    render(h(MemoryRouter, { initialEntries: [path] }, h(Shell)));
+  function remove(id) {
+    menu.removeBySource(id);
+    route.removeBySource(id);
+  }
+  return { mount, remove, plugin, registerUGSci, calls, menu, route, owner };
+}
+afterEach(() => {
+  cleanup();
+  delete window.QwenPaw;
+  assert.equal(document.querySelectorAll("style[data-uno-plugin]").length, 0);
+  assert.deepEqual(runtimeErrors.splice(0), []);
+});
+after(() => window.close());
+
+test("loads the bundled Uno entry, shows a real reminder badge and opens the exact source message", async () => {
+  const { mount, calls } = await hostFixture();
+  const schedule = window.setTimeout.bind(window);
+  window.setTimeout = (f, delay, ...args) =>
+    schedule(f, delay > 29000 && delay <= 30000 ? 5 : delay, ...args);
+  try {
+    mount();
+    assert.equal(calls.length, 0);
+    await screen.findByRole("status", { name: "Uno 有 3 条提醒" });
+    fireEvent.click(screen.getByRole("button", { name: "Uno" }));
+    const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+    assert.equal(calls.filter((a) => a.path === "/uno/overview").length, 1);
+    assert.ok(screen.getByText(/当前版本不提供独立的后台任务回执/));
+    fireEvent.change(input, { target: { value: "核实青山进展" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    const cite = await screen.findByRole("button", { name: "查看来源 1" });
+    assert.deepEqual(calls.find((c) => c.path === "/uno/ask").body, {
+      question: "核实青山进展",
+      language: "zh",
+      use_model: false,
+    });
+    fireEvent.click(cite);
+    assert.equal(
+      document.querySelectorAll("details[open] details[open]").length,
+      1,
+    );
+    assert.ok(screen.getByText("第一批已校验。"));
+    fireEvent.click(
+      screen.getByRole("link", { name: "打开原会话 · 青山记录" }),
+    );
+    assert.equal(
+      (await screen.findByTestId("destination")).textContent,
+      "/chat/c%201?agent=lab&searchMessage=m%2F2",
+    );
+  } finally {
+    window.setTimeout = schedule;
+  }
+});
+
+test("adds Uno to the host settings without replacing GenUI and verifies a preference by rereading it", async () => {
+  const { mount, calls } = await hostFixture();
+  mount("/uno");
+  fireEvent.click(await screen.findByRole("link", { name: "Uno 设置" }));
+  assert.ok(await screen.findByRole("heading", { name: "GenUI" }));
+  const toggle = await screen.findByRole("switch", { name: "检索专家记忆" });
+  assert.equal(
+    screen.getByRole("switch", { name: "后台任务完成提醒" }).disabled,
+    true,
+  );
+  fireEvent.click(toggle);
+  await screen.findByText("Uno 设置已生效。");
+  assert.equal(toggle.getAttribute("aria-checked"), "false");
+  assert.deepEqual(
+    calls.filter((c) => c.path === "/uno/settings").map((c) => c.method),
+    ["GET", "PUT", "GET"],
+  );
+  fireEvent.click(screen.getByRole("button", { name: "打开 Uno" }));
+  await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  assert.equal(
+    screen.queryByRole("button", { name: "最近记录了哪些重要记忆？" }),
+    null,
+  );
+});
+
+test("keeps settings reachable without UGSci and composes with a late host registration", async () => {
+  const { mount, registerUGSci, remove } = await hostFixture({
+    ugsci: false,
+    receipts: true,
+  });
+  mount("/settings/ugsci");
+  assert.ok(await screen.findByRole("heading", { name: "UGSci 设置" }));
+  assert.equal(
+    (await screen.findByRole("switch", { name: "后台任务完成提醒" })).disabled,
+    false,
+  );
+  act(registerUGSci);
+  await screen.findByRole("heading", { name: "GenUI" });
+  await screen.findByRole("switch", { name: "Uno 主动提醒" });
+  assert.equal(screen.getAllByRole("heading", { name: "Uno" }).length, 1);
+  act(() => remove("ugsci"));
+  await screen.findByRole("switch", { name: "检索专家记忆" });
+  assert.equal(screen.queryByRole("heading", { name: "GenUI" }), null);
+});
+
+test("clears old drafts on login changes and disposes registrations, wrappers, styles and badge listeners", async () => {
+  const { mount, plugin, remove, menu, route, owner, calls } =
+    await hostFixture();
+  await plugin();
+  assert.equal(
+    menu.snapshot().filter((r) => r.id === "uno.assistant").length,
+    1,
+  );
+  mount("/uno");
+  const box = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  fireEvent.change(box, { target: { value: "不保留的草稿" } });
+  owner.token = "second-synthetic-owner";
+  act(() => window.dispatchEvent(new window.Event("qwenpaw:auth-changed")));
+  const next = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  assert.equal(next.value, "");
+  assert.equal(calls.filter((c) => c.path === "/uno/overview").length, 2);
+  act(() => remove("uno"));
+  assert.equal(
+    route.snapshot().find((r) => r.path === "/uno"),
+    undefined,
+  );
+  assert.equal(
+    menu.snapshot().find((r) => r.id === "uno.assistant"),
+    undefined,
+  );
+  await waitFor(() =>
+    assert.equal(document.querySelector("style[data-uno-plugin]"), null),
+  );
+});
+
+test("skips all registration on a host with built-in Uno", async () => {
+  const { mount, calls, menu, route } = await hostFixture({ native: true });
+  mount("/uno");
+  assert.ok(screen.getByText("原生 Uno"));
+  assert.equal(
+    menu.snapshot().filter((m) => m.id === "uno.assistant").length,
+    0,
+  );
+  assert.equal(route.snapshot().filter((r) => r.path === "/uno").length, 1);
+  assert.equal(document.querySelector("style[data-uno-plugin]"), null);
+  assert.equal(calls.length, 0);
+});

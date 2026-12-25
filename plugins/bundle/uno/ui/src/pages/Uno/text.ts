@@ -1,0 +1,125 @@
+import { useTranslation } from "../../core/locale";
+import { ApiError } from "../../api/request";
+import type { UnoEvidence } from "../../api/modules/uno";
+
+type Phrase = [string, string];
+export type Say = (...phrase: Phrase) => string;
+const zh: Say = (chinese) => chinese;
+const en: Say = (_, english) => english;
+export function useUnoLanguage() {
+  const { i18n } = useTranslation();
+  const chinese = i18n.language.toLowerCase().startsWith("zh");
+  return {
+    say: chinese ? zh : en,
+    language: chinese ? ("zh" as const) : ("en" as const),
+  };
+}
+
+const times = new Map<Say, Intl.DateTimeFormat>();
+export function timestamp(value: number | null, say: Say) {
+  if (!value) return "";
+  const date = new Date(value * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+  let formatter = times.get(say);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(say("zh-CN", "en"), {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    times.set(say, formatter);
+  }
+  return formatter.format(date);
+}
+
+const sources: Record<UnoEvidence["kind"], Phrase> = {
+  chat: ["会话", "Chat"],
+  message: ["消息", "Message"],
+  memory: ["记忆", "Memory"],
+  task: ["任务", "Task"],
+  approval: ["审批", "Approval"],
+};
+export function sourceLabel(item: UnoEvidence, say: Say) {
+  if (item.kind === "message" && item.role) {
+    return item.role === "user"
+      ? say("用户提问", "User request")
+      : say("专家回复", "Expert reply");
+  }
+  const state = item.state;
+  if (state === "running") return say("执行中", "Running");
+  if (state === "failed") return say("执行失败", "Failed");
+  if (state === "timed_out") return say("执行超时", "Timed out");
+  if (state === "completed")
+    return item.kind === "chat"
+      ? say("本轮已结束", "Turn ended")
+      : say("已完成", "Completed");
+  if (state === "cancelled") return say("已取消", "Cancelled");
+  return say(...sources[item.kind]);
+}
+
+const problems: Record<string, Phrase> = {
+  AGENT_UNAVAILABLE: ["专家暂不可用", "Expert unavailable"],
+  AGENT_STARTING: ["专家正在启动", "Expert starting"],
+  AGENT_FAILED: ["专家启动失败", "Expert failed to start"],
+  HISTORY_UNAVAILABLE: ["未能读取会话历史", "Chat history unavailable"],
+  MEMORY_UNAVAILABLE: ["未能读取记忆", "Memory unavailable"],
+  TASKS_UNAVAILABLE: ["未能读取任务", "Tasks unavailable"],
+  SOURCE_TIMEOUT: ["读取超时", "Read timed out"],
+  MODEL_UNAVAILABLE: ["全局模型不可用", "Global model unavailable"],
+  MODEL_TIMEOUT: ["全局模型响应超时", "Global model timed out"],
+  UNO_MODEL_BUSY: [
+    "Uno 正在分析另一个问题，请稍后重试。",
+    "Uno is analysing another question. Try again shortly.",
+  ],
+  UNO_NOT_READY: [
+    "服务正在启动，请稍后重试。",
+    "The service is starting. Try again shortly.",
+  ],
+  UNO_SOURCE_UNAVAILABLE: [
+    "工作记录暂不可用，请稍后重试。",
+    "Work records are temporarily unavailable. Try again shortly.",
+  ],
+  MODEL_INVALID_RESPONSE: [
+    "未能核对模型回复",
+    "Model response could not be verified",
+  ],
+  UNO_OWNER_REQUIRED: [
+    "仅工作区所有者可使用 Uno，请检查登录账号。",
+    "Uno is available to the workspace owner. Check your account.",
+  ],
+  UNO_STATE_UNAVAILABLE: [
+    "无法读取 Uno 状态，请检查 UGSci 设置后重试。",
+    "Could not read Uno’s state. Check UGSci settings, then try again.",
+  ],
+};
+export function reason(code: string, say: Say): string {
+  const phrase = problems[code];
+  return Array.isArray(phrase)
+    ? say(...phrase)
+    : say("部分信息未能获取", "Some information was unavailable");
+}
+
+export function failure(error: unknown, say: Say) {
+  if (error instanceof ApiError) {
+    if (error.reason) return reason(error.reason, say);
+    if (error.status === 401 || error.status === 403)
+      return reason("UNO_OWNER_REQUIRED", say);
+    if (error.status === 503) return reason("UNO_SOURCE_UNAVAILABLE", say);
+    if (error.status === 404)
+      return say(
+        "当前服务没有提供这个入口，请检查服务版本。",
+        "This feature is unavailable. Check the server version.",
+      );
+    if (error.status === 429)
+      return say(
+        "请求较多，请稍后重试。",
+        "Too many requests. Please try again later.",
+      );
+  }
+  return say(
+    "请求未完成，请检查连接后重试。",
+    "Request failed. Check your connection and try again.",
+  );
+}

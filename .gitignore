@@ -33,6 +33,10 @@ cookbook/_build
 # production
 /build
 dist/
+# Uno's single frontend entry is required by the extension loader and tests.
+!/plugins/bundle/uno/ui/dist/
+/plugins/bundle/uno/ui/dist/*
+!/plugins/bundle/uno/ui/dist/index.js
 dist-tauri/
 .wheelshim/
 # Console frontend build (generated in Docker/CI, do not commit)
@@ -184,6 +188,9 @@ docs-site/
 
 # Local review notes
 docs/
+!/docs/
+/docs/*
+!/docs/UNO.md
 .local-review/
 docs/reviews/
 # Local QwenPaw runtime state. Runtime data belongs under ~/.qwenpaw and

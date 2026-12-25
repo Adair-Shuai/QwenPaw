@@ -754,9 +754,7 @@ export async function uploadPlugin(file: File): Promise<InstallPluginResult> {
     (interruptTasks) =>
       fetch(
         getApiUrl(
-          `/plugins/upload?force=true${
-            interruptTasks ? "&interrupt_tasks=true" : ""
-          }`,
+          `/plugins/upload${interruptTasks ? "?interrupt_tasks=true" : ""}`,
         ),
         {
           method: "POST",

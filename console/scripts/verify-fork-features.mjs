@@ -384,6 +384,7 @@ const suites = {
     "src/api/modules/pluginMarket.contract.test.ts",
     "src/api/modules/plugin.test.ts",
     "src/pages/Settings/PluginManager/PluginManager.upgrades.test.tsx",
+    "src/pages/Settings/PluginManager/PluginManager.localInstall.test.tsx",
     "src/pages/Settings/PluginManager/hooks/usePluginManager.test.ts",
     "src/pages/Settings/PluginManager/hooks/useOfficialPlugins.test.ts",
     "src/pages/Settings/PluginManager/hooks/useMarketPlugins.state.test.ts",
@@ -1042,6 +1043,8 @@ const settingsTests = readFileSync(
 );
 for (const title of [
   "opens packaged UGSci settings in Settings Center and persists the GenUI switch",
+  "mounts the Uno plugin beside GenUI and verifies saved preferences before opening Uno",
+  "keeps Uno settings reachable without UGSci and follows late registration and removal",
   "changes sidebar density from General settings without remounting navigation",
   "switches expert chat navigation from General settings and restores classic mode",
   "switches the Minimax interface style from packaged settings and restores the default",
@@ -1776,6 +1779,13 @@ requireCases("src/plugins/usePluginUpdateSync.test.tsx", [
   "keeps the current app during network failure and synchronizes after reconnect",
   "waits for initial readiness and releases polling on unmount",
 ]);
+requireCases(
+  "src/pages/Settings/PluginManager/PluginManager.localInstall.test.tsx",
+  [
+    "installs a local Uno ZIP from the plugin page and refreshes the active plugin",
+    "keeps the selected ZIP and never forces a retry on an existing plugin conflict",
+  ],
+);
 requireCases(
   "src/pages/Settings/PluginManager/PluginManager.upgrades.test.tsx",
   [

@@ -1,0 +1,45 @@
+{
+  "id": "uno",
+  "name": "Uno",
+  "version": "0.1.0",
+  "type": "general",
+  "description": "跨专家查看工作进展，检索会话和记忆，主动提醒待审批事项、失败和关注项目的新进展。",
+  "description_i18n": {
+    "zh-CN": "按当前用户的可见范围汇总专家工作、对照原始记录，在 UGSci 设置中管理关注和提醒。",
+    "en-US": "Review your experts' work, compare cited records and follow approvals, failed conversations and project updates."
+  },
+  "author": "UGSci",
+  "entry": {
+    "frontend": "ui/dist/index.js",
+    "backend": "plugin.py"
+  },
+  "dependencies": [],
+  "qwenpaw_version": {
+    "min": "2.3.1b5",
+    "max": "3.0.0"
+  },
+  "pack_exclude": [
+    "ui/src",
+    "ui/tests",
+    "ui/scripts",
+    "ui/tools",
+    "ui/README.md",
+    "ui/node_modules",
+    "ui/package.json",
+    "ui/package-lock.json",
+    "ui/tsconfig.json",
+    "ui/build.mjs",
+    "ui/check.mjs",
+    "ui/toolchain.mjs"
+  ],
+  "meta": {
+    "category": "productivity",
+    "features": [
+      "cross-expert-search",
+      "memory-recall",
+      "project-alerts",
+      "cited-comparisons",
+      "simple-mode-visible"
+    ]
+  }
+}
