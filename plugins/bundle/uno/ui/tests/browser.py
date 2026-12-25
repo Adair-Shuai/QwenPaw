@@ -316,10 +316,16 @@ with fixture.serve(dist) as origin, sync_playwright() as pw:
                             exact=True,
                         ).click()
                         page.keyboard.press("Escape")
-                        launch = page.get_by_role(
-                            "group",
-                            name="自定义入口",
-                        ).get_by_role("button", name="Uno", exact=True)
+                        launch = (
+                            page.get_by_role(
+                                "group",
+                                name="自定义入口",
+                            )
+                            .get_by_role("button")
+                            .filter(
+                                has=page.get_by_text("Uno", exact=True),
+                            )
+                        )
                         launch.wait_for()
                         page.get_by_role(
                             "status",
