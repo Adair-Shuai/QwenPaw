@@ -23,6 +23,10 @@ const requireCases = (file, titles) =>
     readFileSync(path.join(root, file), "utf8"),
     titles,
   );
+requireCases("src/plugins/runCenterBundle.test.tsx", [
+  "joins verified legacy runs with native controls and keeps unrelated operations separate",
+  "summarizes verified capabilities and exposes disabled and unknown items on refresh",
+]);
 requireCases("src/plugins/brainstorm.test.tsx", [
   "imports a document excerpt and uses the edited material in the opening question",
   "discards a late model reply after the selected expert changes",

@@ -8,12 +8,18 @@
 import { createSimulationMonitor } from "./simulationMonitor";
 import { createAdaptiveRunView } from "./adaptive";
 
+import {
+  buildDirectory,
+  errorSummary,
+  isLegacyRun,
+  label,
+  layout,
+  useSplit,
+  withProgress,
+  type RunRecord,
+} from "./runDirectory";
+
 (() => {
-  type RunRecord = Record<string, any> & {
-    run_id: string;
-    status: string;
-    operation: string;
-  };
   type RunEvent = Record<string, any> & {
     sequence?: number;
     seq?: number;
@@ -80,17 +86,76 @@ import { createAdaptiveRunView } from "./adaptive";
     }
   }
 
-  function isLegacyRun(run: RunRecord | null | undefined): boolean {
-    return Boolean(
-      run?.source === "ugsci-legacy" ||
-        String(run?.run_id || "").startsWith("ugsci:"),
+  function RelatedRun({ run }: { run: RunRecord }) {
+    const React = getHost().React;
+    const [state, setState] = React.useState(null);
+    const [open, setOpen] = React.useState(false);
+    React.useEffect(() => {
+      if (!open) return;
+      const controller = new AbortController();
+      const { signal } = controller;
+      const url = "/run-center/runs/" + encodeURIComponent(run.run_id);
+      setState(null);
+      Promise.all([
+        apiFetch(url, { signal }),
+        apiFetch(url + "/events", { signal }),
+      ])
+        .then(([detail, history]) => {
+          if (!signal.aborted) setState({ detail, events: history.events });
+        })
+        .catch(() => {
+          if (!signal.aborted) setState(false);
+        });
+      return () => controller.abort();
+    }, [open, run.run_id]);
+    return React.createElement(
+      "details",
+      {
+        onToggle: (e: any) => setOpen(e.currentTarget.open),
+        style: { marginTop: 12, fontSize: 12 },
+      },
+      React.createElement(
+        "summary",
+        { style: { cursor: "pointer", overflowWrap: "anywhere" } },
+        "关联记录与日志 · " + run.run_id,
+      ),
+      open &&
+        (state
+          ? React.createElement(
+              "pre",
+              {
+                style: {
+                  maxHeight: 240,
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                  overflow: "auto",
+                },
+              },
+              JSON.stringify(state, null, 2),
+            )
+          : state === false
+          ? "读取失败，请收起后重试"
+          : "正在读取…"),
     );
   }
 
   function RunCenterPage() {
     const React = getHost().React;
-    const [runs, setRuns] = React.useState([] as RunRecord[]);
-    const [selected, setSelected] = React.useState(null as RunRecord | null);
+    const [records, setRuns] = React.useState([] as RunRecord[]);
+    const [detail, setSelected] = React.useState(null as RunRecord | null);
+    const split = useSplit(React);
+    const {
+      rows: runs,
+      links,
+      canonical,
+    } = React.useMemo(() => buildDirectory(records), [records]);
+    const linked = links.get(detail?.run_id);
+    const selected = React.useMemo(
+      () => detail && withProgress(detail, linked),
+      [detail, linked],
+    );
+    const pendingLink = React.useRef(initialRunId());
+    const actionLock = React.useRef(false);
     const [events, setEvents] = React.useState([] as RunEvent[]);
     const [error, setError] = React.useState("");
     const [notice, setNotice] = React.useState("");
@@ -142,8 +207,11 @@ import { createAdaptiveRunView } from "./adaptive";
       }
       try {
         const data = await apiFetch("/run-center/runs?limit=100");
-        if (serial === listRequestSerial.current)
-          setRuns(Array.isArray(data.runs) ? data.runs : []);
+        if (serial === listRequestSerial.current) {
+          const rows = Array.isArray(data.runs) ? data.runs : [];
+          setRuns(rows);
+          return rows;
+        }
       } catch (err) {
         if (serial === listRequestSerial.current)
           setError(err instanceof Error ? err.message : String(err));
@@ -196,8 +264,9 @@ import { createAdaptiveRunView } from "./adaptive";
       ]);
       if (serial !== catalogRequestSerial.current) return;
       const [health, modelData, studyData] = results;
-      if (health.status === "fulfilled")
-        setCapabilities(health.value?.capabilities || {});
+      setCapabilities(
+        health.status === "fulfilled" ? health.value?.capabilities || {} : {},
+      );
       if (modelData.status === "fulfilled")
         setModels(
           Array.isArray(modelData.value?.models) ? modelData.value.models : [],
@@ -227,22 +296,32 @@ import { createAdaptiveRunView } from "./adaptive";
       async (silent = false) => {
         const current = selectedRef.current;
         const requests = [loadRuns(silent)];
+        // Background catalogue polling has its own timer.
+        if (!silent) requests.push(loadCatalog());
         if (current?.run_id) requests.push(loadRunDetails(current, silent));
         await Promise.all(requests);
       },
-      [loadRuns, loadRunDetails],
+      [loadRuns, loadRunDetails, loadCatalog],
     );
 
     React.useEffect(() => {
       let active = true;
-      void Promise.all([loadRuns(), loadCatalog()]).then(() => {
-        const runId = initialRunId();
-        if (active && runId) void loadRunDetails({ run_id: runId }, false);
+      void loadCatalog();
+      void loadRuns().then((rows) => {
+        const id = pendingLink.current;
+        if (!active || !id) return;
+        const target = buildDirectory(rows || []).canonical.get(id) || id;
+        void loadRunDetails({ run_id: target }, false);
       });
       return () => {
         active = false;
       };
     }, [loadRuns, loadRunDetails, loadCatalog]);
+
+    React.useEffect(() => {
+      const target = canonical.get(detail?.run_id);
+      if (target) void loadRunDetails({ run_id: target }, false);
+    }, [canonical, detail?.run_id, loadRunDetails]);
 
     React.useEffect(() => {
       if (!autoRefresh) return;
@@ -334,15 +413,16 @@ import { createAdaptiveRunView } from "./adaptive";
     }, [autoRefresh, selected?.run_id]);
 
     React.useEffect(() => {
-      if (!autoRefresh) return;
+      if (!autoRefresh || catalogLoading) return;
       const timer = window.setInterval(() => {
         if (document.visibilityState !== "hidden") void loadCatalog(true);
       }, AUTO_REFRESH_MS);
       return () => window.clearInterval(timer);
-    }, [autoRefresh, loadCatalog]);
+    }, [autoRefresh, catalogLoading, loadCatalog]);
 
     const selectRun = React.useCallback(
       (run: RunRecord) => {
+        pendingLink.current = null;
         selectedAgentScope.current = getHost().getSelectedAgentId?.() || "";
         setNotice("");
         void loadRunDetails(run, false);
@@ -353,7 +433,14 @@ import { createAdaptiveRunView } from "./adaptive";
     const runAction = React.useCallback(
       async (action: string) => {
         const run = selectedRef.current;
-        if (!run?.run_id || actionBusy) return;
+        if (
+          !run?.run_id ||
+          isLegacyRun(run) ||
+          actionLock.current ||
+          actionBusy
+        )
+          return;
+        actionLock.current = true;
         setActionBusy(action);
         setError("");
         setNotice("");
@@ -373,6 +460,10 @@ import { createAdaptiveRunView } from "./adaptive";
             retry: "已创建重试运行",
             clone: "已克隆运行",
           };
+          if (selectedRef.current?.run_id !== run.run_id) {
+            await loadRuns(true);
+            return;
+          }
           setNotice(labels[action] || "操作已完成");
           if (result?.run_id) {
             selectedRef.current = result;
@@ -380,8 +471,10 @@ import { createAdaptiveRunView } from "./adaptive";
             await Promise.all([loadRuns(true), loadRunDetails(result, true)]);
           } else await refreshAll(true);
         } catch (err) {
-          setError(err instanceof Error ? err.message : String(err));
+          if (selectedRef.current?.run_id === run.run_id)
+            setError(err instanceof Error ? err.message : String(err));
         } finally {
+          actionLock.current = false;
           setActionBusy("");
         }
       },
@@ -460,12 +553,14 @@ import { createAdaptiveRunView } from "./adaptive";
     }, [comparison, compareMetric, reportLoading]);
 
     const statusColor = (status: string) => {
-      if (["succeeded", "completed"].includes(status)) return "#389e0d";
+      if (["succeeded", "completed"].includes(status))
+        return "var(--app-success-text, #389e0d)";
       if (["running", "preparing", "queued", "finalizing"].includes(status))
-        return "#1677ff";
-      if (["failed", "blocked"].includes(status)) return "#cf1322";
+        return "var(--app-text, #262626)";
+      if (["failed", "blocked"].includes(status))
+        return "var(--app-error-text, #cf1322)";
       if (["cancelled", "cancelling"].includes(status)) return "#d46b08";
-      if (status === "paused") return "#722ed1";
+      if (status === "paused") return "var(--app-text-secondary, #595959)";
       return "#8c8c8c";
     };
     const card = (children: any, extra?: any) =>
@@ -473,8 +568,8 @@ import { createAdaptiveRunView } from "./adaptive";
         "section",
         {
           style: {
-            background: "var(--ant-color-bg-container, #fff)",
-            border: "1px solid var(--ant-color-border, #d9d9d9)",
+            background: "var(--app-surface, #fff)",
+            border: "1px solid var(--app-border-subtle, #ddd)",
             borderRadius: 8,
             padding: 16,
             minWidth: 0,
@@ -497,7 +592,7 @@ import { createAdaptiveRunView } from "./adaptive";
           "div",
           {
             style: {
-              color: "var(--ant-color-text-tertiary, #8c8c8c)",
+              color: "var(--app-text-secondary, #666)",
               fontSize: 11,
             },
           },
@@ -523,12 +618,10 @@ import { createAdaptiveRunView } from "./adaptive";
             borderRadius: 5,
             cursor: actionBusy ? "wait" : "pointer",
             border: `1px solid ${
-              options.danger ? "#ff7875" : "var(--ant-color-border, #d9d9d9)"
+              options.danger ? "#ff7875" : "var(--app-border-subtle, #ddd)"
             }`,
-            color: options.danger
-              ? "#cf1322"
-              : "var(--ant-color-text, #262626)",
-            background: "var(--ant-color-bg-container, #fff)",
+            color: options.danger ? "#cf1322" : "var(--app-text, #262626)",
+            background: "var(--app-surface, #fff)",
             opacity: actionBusy && actionBusy !== action ? 0.55 : 1,
           },
         },
@@ -606,7 +699,11 @@ import { createAdaptiveRunView } from "./adaptive";
         !normalizedSearch ||
         [
           run.run_id,
+          links.get(run.run_id)?.run_id,
           run.operation,
+          label(run.operation),
+          label(run.status),
+          label(run.phase),
           run.phase,
           run.project_id,
           run.provider_id,
@@ -630,6 +727,18 @@ import { createAdaptiveRunView } from "./adaptive";
       ["敏感性筛选", capabilities.sensitivity_screening],
       ["方案比较", capabilities.scenario_comparison],
     ];
+    const disabled = capabilityEntries.filter(
+      ([, value]) => value === false,
+    ).length;
+    const unknown = capabilityEntries.filter(
+      ([, value]) => typeof value !== "boolean",
+    ).length;
+    const environment = [
+      disabled && `${disabled} 项未启用`,
+      unknown && `${unknown} 项未知`,
+    ]
+      .filter(Boolean)
+      .join("，");
     const views = [
       ["runs", "运行"],
       ["models", "模型"],
@@ -657,7 +766,7 @@ import { createAdaptiveRunView } from "./adaptive";
                 "span",
                 {
                   style: {
-                    color: "var(--ant-color-text-tertiary, #8c8c8c)",
+                    color: "var(--app-text-secondary, #666)",
                     fontSize: 12,
                   },
                 },
@@ -688,8 +797,7 @@ import { createAdaptiveRunView } from "./adaptive";
                       {
                         key: model.model_id,
                         style: {
-                          border:
-                            "1px solid var(--ant-color-border-secondary, #f0f0f0)",
+                          border: "1px solid var(--app-border-subtle, #eee)",
                           borderRadius: 6,
                           padding: 12,
                         },
@@ -729,8 +837,7 @@ import { createAdaptiveRunView } from "./adaptive";
                                     padding: "3px 7px",
                                     margin: "0 6px 5px 0",
                                     borderRadius: 4,
-                                    background:
-                                      "var(--ant-color-fill-tertiary, #f5f5f5)",
+                                    background: "var(--app-fill, #f5f5f5)",
                                   },
                                 },
                                 `${version.label || `v${version.revision}`} · ${
@@ -766,7 +873,7 @@ import { createAdaptiveRunView } from "./adaptive";
                 "span",
                 {
                   style: {
-                    color: "var(--ant-color-text-tertiary, #8c8c8c)",
+                    color: "var(--app-text-secondary, #666)",
                     fontSize: 12,
                   },
                 },
@@ -797,8 +904,7 @@ import { createAdaptiveRunView } from "./adaptive";
                       {
                         key: study.study_id,
                         style: {
-                          border:
-                            "1px solid var(--ant-color-border-secondary, #f0f0f0)",
+                          border: "1px solid var(--app-border-subtle, #eee)",
                           borderRadius: 6,
                           padding: 12,
                         },
@@ -862,7 +968,7 @@ import { createAdaptiveRunView } from "./adaptive";
               "span",
               {
                 style: {
-                  color: "var(--ant-color-text-tertiary, #8c8c8c)",
+                  color: "var(--app-text-secondary, #666)",
                   fontSize: 12,
                 },
               },
@@ -952,8 +1058,7 @@ import { createAdaptiveRunView } from "./adaptive";
                         alignItems: "center",
                         gap: 8,
                         padding: 8,
-                        border:
-                          "1px solid var(--ant-color-border-secondary, #f0f0f0)",
+                        border: "1px solid var(--app-border-subtle, #eee)",
                         borderRadius: 5,
                       },
                     },
@@ -1015,7 +1120,7 @@ import { createAdaptiveRunView } from "./adaptive";
                       maxHeight: 300,
                       overflow: "auto",
                       padding: 10,
-                      background: "var(--ant-color-fill-tertiary, #f5f5f5)",
+                      background: "var(--app-fill, #f5f5f5)",
                       fontSize: 11,
                     },
                   },
@@ -1040,8 +1145,7 @@ import { createAdaptiveRunView } from "./adaptive";
                             overflow: "auto",
                             padding: 10,
                             whiteSpace: "pre-wrap",
-                            background:
-                              "var(--ant-color-fill-tertiary, #f5f5f5)",
+                            background: "var(--app-fill, #f5f5f5)",
                             fontSize: 11,
                           },
                         },
@@ -1059,12 +1163,15 @@ import { createAdaptiveRunView } from "./adaptive";
     return React.createElement(
       "main",
       {
+        className: "run-center",
         style: {
-          padding: 24,
+          padding: "var(--workspace-padding, 24px)",
+          fontVariantNumeric: "tabular-nums",
+          accentColor: "var(--app-text, #262626)",
           height: "100%",
           overflow: "auto",
           boxSizing: "border-box",
-          color: "var(--ant-color-text, #262626)",
+          color: "var(--app-text, #262626)",
         },
       },
       React.createElement(
@@ -1076,7 +1183,9 @@ import { createAdaptiveRunView } from "./adaptive";
             gap: 12,
             justifyContent: "space-between",
             alignItems: "center",
-            marginBottom: 18,
+            marginBottom: 12,
+            paddingBottom: 14,
+            borderBottom: "1px solid var(--app-border-subtle, #ddd)",
           },
         },
         React.createElement(
@@ -1084,15 +1193,23 @@ import { createAdaptiveRunView } from "./adaptive";
           null,
           React.createElement(
             "h1",
-            { style: { margin: 0, fontSize: 24 } },
+            {
+              style: {
+                margin: 0,
+                fontSize: "var(--workspace-title, 20px)",
+                fontWeight: 600,
+                lineHeight: 1.4,
+              },
+            },
             "运行中心",
           ),
           React.createElement(
             "div",
             {
               style: {
-                color: "var(--ant-color-text-tertiary, #8c8c8c)",
-                marginTop: 6,
+                color: "var(--app-text-secondary, #666)",
+                marginTop: 4,
+                fontSize: "var(--app-font-secondary, 13px)",
               },
             },
             "统一查看并控制仿真、计算、导入和研究任务",
@@ -1124,13 +1241,13 @@ import { createAdaptiveRunView } from "./adaptive";
             {
               type: "button",
               onClick: () => void refreshAll(false),
-              disabled: loading,
+              disabled: loading || catalogLoading,
               style: {
                 padding: "7px 14px",
-                cursor: loading ? "wait" : "pointer",
+                cursor: loading || catalogLoading ? "wait" : "pointer",
               },
             },
-            loading ? "刷新中…" : "刷新",
+            loading || catalogLoading ? "刷新中…" : "刷新",
           ),
         ),
       ),
@@ -1144,8 +1261,7 @@ import { createAdaptiveRunView } from "./adaptive";
             flexWrap: "wrap",
             gap: 6,
             marginBottom: 14,
-            borderBottom:
-              "1px solid var(--ant-color-border-secondary, #f0f0f0)",
+            borderBottom: "1px solid var(--app-border-subtle, #eee)",
           },
         },
         views.map(([key, label]) =>
@@ -1159,9 +1275,14 @@ import { createAdaptiveRunView } from "./adaptive";
               style: {
                 border: "none",
                 borderBottom:
-                  view === key ? "2px solid #1677ff" : "2px solid transparent",
+                  view === key
+                    ? "2px solid currentColor"
+                    : "2px solid transparent",
                 background: "transparent",
-                color: view === key ? "#1677ff" : "inherit",
+                color:
+                  view === key
+                    ? "var(--app-text, #262626)"
+                    : "var(--app-text-secondary, #595959)",
                 padding: "8px 13px",
                 cursor: "pointer",
                 fontWeight: view === key ? 600 : 400,
@@ -1172,45 +1293,58 @@ import { createAdaptiveRunView } from "./adaptive";
         ),
       ),
       React.createElement(
-        "div",
+        "details",
         {
           key: "capabilities",
           style: {
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 6,
-            marginBottom: 14,
-            fontSize: 11,
+            fontSize: "var(--app-font-caption, 12px)",
+            color: "var(--app-text-secondary, #595959)",
+            marginBottom: 16,
           },
         },
-        capabilityEntries.map(([label, value]) =>
-          React.createElement(
-            "span",
-            {
-              key: label,
-              title:
-                value === undefined
-                  ? "能力状态未知"
-                  : value
-                  ? "已启用"
-                  : "未启用",
-              style: {
-                borderRadius: 12,
-                padding: "3px 9px",
-                color: value ? "#237804" : "#8c8c8c",
-                background: value
-                  ? "#f6ffed"
-                  : "var(--ant-color-fill-tertiary, #f5f5f5)",
-                border: `1px solid ${
-                  value
-                    ? "#b7eb8f"
-                    : "var(--ant-color-border-secondary, #f0f0f0)"
-                }`,
-              },
+        React.createElement(
+          "summary",
+          {
+            style: {
+              cursor: "pointer",
+              width: "fit-content",
+              padding: "4px 0",
             },
-            `${label} · ${
-              value ? "已启用" : value === false ? "未启用" : "未知"
-            }`,
+          },
+          catalogLoading && unknown === capabilityEntries.length
+            ? "正在检查运行环境…"
+            : environment
+            ? `运行环境 · ${environment}`
+            : "运行环境正常",
+        ),
+        React.createElement(
+          "div",
+          {
+            style: {
+              display: "grid",
+              gridTemplateColumns:
+                "repeat(auto-fit, minmax(min(100%, 176px), 1fr))",
+              gap: "8px 16px",
+              padding: 12,
+              borderRadius: 8,
+              background: "var(--app-fill, #f5f5f5)",
+            },
+          },
+          capabilityEntries.map(([label, value]) =>
+            React.createElement(
+              "span",
+              {
+                key: label,
+                style: {
+                  fontWeight: value === true ? 400 : 600,
+                  color:
+                    value === true ? "inherit" : "var(--app-text, #262626)",
+                },
+              },
+              `${label} · ${
+                value === true ? "已启用" : value === false ? "未启用" : "未知"
+              }`,
+            ),
           ),
         ),
       ),
@@ -1250,520 +1384,553 @@ import { createAdaptiveRunView } from "./adaptive";
         : null,
       React.createElement(
         "div",
-        {
-          style: {
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 16,
-            alignItems: "flex-start",
-          },
-        },
-        card(
-          [
-            React.createElement(
-              "div",
-              {
-                key: "title",
-                style: {
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 8,
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 12,
-                },
-              },
+        { className: "rc-workspace" },
+        React.createElement("style", null, layout),
+        React.createElement(
+          "div",
+          { className: "rc-columns", style: { "--list-width": split.width } },
+          card(
+            [
               React.createElement(
-                "strong",
-                null,
-                `运行记录（${filteredRuns.length}/${runs.length}）`,
-              ),
-              React.createElement(
-                "span",
+                "div",
                 {
+                  key: "title",
                   style: {
-                    color: "var(--ant-color-text-tertiary, #8c8c8c)",
-                    fontSize: 12,
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 12,
                   },
                 },
-                "UGSci 兼容桥接 + 原生运行",
+                React.createElement(
+                  "strong",
+                  null,
+                  `运行记录（${filteredRuns.length}/${runs.length}）`,
+                ),
+                React.createElement(
+                  "span",
+                  {
+                    style: {
+                      color: "var(--app-text-secondary, #666)",
+                      fontSize: 12,
+                    },
+                  },
+                  links.size
+                    ? "已合并 " + links.size + " 组关联记录"
+                    : "全部来源",
+                ),
               ),
-            ),
-            React.createElement(
-              "div",
-              {
-                key: "filters",
-                style: {
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 8,
-                  marginBottom: 12,
-                },
-              },
-              React.createElement("input", {
-                "aria-label": "搜索运行",
-                value: search,
-                onChange: (event: any) => setSearch(event.target.value),
-                placeholder: "搜索 Run ID、操作、阶段或项目",
-                style: {
-                  flex: "1 1 230px",
-                  minWidth: 0,
-                  padding: "7px 9px",
-                  border: "1px solid var(--ant-color-border, #d9d9d9)",
-                  borderRadius: 5,
-                  background: "var(--ant-color-bg-container, #fff)",
-                  color: "inherit",
-                },
-              }),
               React.createElement(
-                "select",
+                "div",
                 {
-                  "aria-label": "状态筛选",
-                  value: statusFilter,
-                  onChange: (event: any) => setStatusFilter(event.target.value),
+                  key: "filters",
                   style: {
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    marginBottom: 12,
+                  },
+                },
+                React.createElement("input", {
+                  "aria-label": "搜索运行",
+                  value: search,
+                  onChange: (event: any) => setSearch(event.target.value),
+                  placeholder: "搜索运行编号、操作、阶段或项目",
+                  style: {
+                    flex: "1 1 230px",
+                    minWidth: 0,
                     padding: "7px 9px",
-                    border: "1px solid var(--ant-color-border, #d9d9d9)",
+                    border: "1px solid var(--app-border-subtle, #ddd)",
                     borderRadius: 5,
-                    background: "var(--ant-color-bg-container, #fff)",
+                    background: "var(--app-surface, #fff)",
                     color: "inherit",
                   },
-                },
-                [
-                  "all",
-                  "draft",
-                  "queued",
-                  "preparing",
-                  "running",
-                  "paused",
-                  "succeeded",
-                  "failed",
-                  "blocked",
-                  "cancelling",
-                  "cancelled",
-                ].map((value) =>
-                  React.createElement(
-                    "option",
-                    { key: value, value },
-                    value === "all" ? "全部状态" : value,
+                }),
+                React.createElement(
+                  "select",
+                  {
+                    "aria-label": "状态筛选",
+                    value: statusFilter,
+                    onChange: (event: any) =>
+                      setStatusFilter(event.target.value),
+                    style: {
+                      padding: "7px 9px",
+                      border: "1px solid var(--app-border-subtle, #ddd)",
+                      borderRadius: 5,
+                      background: "var(--app-surface, #fff)",
+                      color: "inherit",
+                    },
+                  },
+                  [
+                    "all",
+                    "draft",
+                    "queued",
+                    "preparing",
+                    "running",
+                    "finalizing",
+                    "retry_wait",
+                    "paused",
+                    "succeeded",
+                    "failed",
+                    "blocked",
+                    "cancelling",
+                    "cancelled",
+                  ].map((value) =>
+                    React.createElement(
+                      "option",
+                      { key: value, value },
+                      value === "all" ? "全部状态" : label(value),
+                    ),
                   ),
                 ),
               ),
-            ),
-            filteredRuns.length === 0
-              ? React.createElement(
-                  "div",
-                  {
-                    key: "empty",
-                    style: {
-                      color: "var(--ant-color-text-tertiary, #8c8c8c)",
-                      padding: "36px 12px",
-                      textAlign: "center",
-                    },
-                  },
-                  runs.length
-                    ? "没有符合筛选条件的运行。"
-                    : "暂无运行记录。启用 UGSci 仿真或导入任务后会显示在这里。",
-                )
-              : React.createElement(
-                  "div",
-                  { key: "table", style: { overflowX: "auto" } },
-                  React.createElement(
-                    "table",
+              filteredRuns.length === 0
+                ? React.createElement(
+                    "div",
                     {
+                      key: "empty",
                       style: {
-                        width: "100%",
-                        borderCollapse: "collapse",
-                        fontSize: 13,
+                        color: "var(--app-text-secondary, #666)",
+                        padding: "36px 12px",
+                        textAlign: "center",
                       },
                     },
+                    runs.length
+                      ? "没有符合筛选条件的运行。"
+                      : "暂无运行记录。启用 UGSci 仿真或导入任务后会显示在这里。",
+                  )
+                : React.createElement(
+                    "div",
+                    { key: "table", className: "rc-list" },
                     React.createElement(
-                      "thead",
-                      null,
+                      "table",
+                      {
+                        style: {
+                          width: "100%",
+                          borderCollapse: "collapse",
+                          fontSize: 13,
+                        },
+                      },
                       React.createElement(
-                        "tr",
+                        "thead",
                         null,
-                        ["状态", "操作", "阶段", "进度"].map((value) =>
-                          React.createElement(
-                            "th",
-                            {
-                              key: value,
-                              style: {
-                                textAlign: "left",
-                                borderBottom:
-                                  "1px solid var(--ant-color-border-secondary, #f0f0f0)",
-                                padding: "8px 6px",
-                                color:
-                                  "var(--ant-color-text-tertiary, #8c8c8c)",
-                                fontWeight: 500,
-                              },
-                            },
-                            value,
-                          ),
-                        ),
-                      ),
-                    ),
-                    React.createElement(
-                      "tbody",
-                      null,
-                      filteredRuns.map((run) =>
                         React.createElement(
                           "tr",
-                          {
-                            key: run.run_id,
-                            tabIndex: 0,
-                            role: "button",
-                            "aria-label": `查看运行 ${run.run_id}`,
-                            onClick: () => selectRun(run),
-                            onKeyDown: (event: any) => {
-                              if (event.key === "Enter" || event.key === " ")
-                                selectRun(run);
-                            },
-                            style: {
-                              cursor: "pointer",
-                              background:
-                                selected?.run_id === run.run_id
-                                  ? "var(--ant-color-primary-bg, #e6f4ff)"
-                                  : undefined,
-                            },
-                          },
-                          React.createElement(
-                            "td",
-                            {
-                              style: {
-                                padding: "10px 6px",
-                                borderBottom:
-                                  "1px solid var(--ant-color-border-secondary, #f5f5f5)",
-                                color: statusColor(run.status),
-                                fontWeight: 600,
+                          null,
+                          ["状态", "操作", "阶段", "进度"].map((value) =>
+                            React.createElement(
+                              "th",
+                              {
+                                key: value,
+                                style: {
+                                  textAlign: "left",
+                                  borderBottom:
+                                    "1px solid var(--app-border-subtle, #eee)",
+                                  padding: "8px 6px",
+                                  color: "var(--app-text-secondary, #666)",
+                                  fontWeight: 500,
+                                },
                               },
-                            },
-                            run.status,
+                              value,
+                            ),
                           ),
+                        ),
+                      ),
+                      React.createElement(
+                        "tbody",
+                        null,
+                        filteredRuns.map((run) =>
                           React.createElement(
-                            "td",
+                            "tr",
                             {
+                              key: run.run_id,
+                              tabIndex: 0,
+                              role: "button",
+                              "aria-label": `查看运行 ${run.run_id}`,
+                              onClick: () => selectRun(run),
+                              onKeyDown: (event: any) => {
+                                if (event.key === "Enter" || event.key === " ")
+                                  selectRun(run);
+                              },
                               style: {
-                                padding: "10px 6px",
-                                borderBottom:
-                                  "1px solid var(--ant-color-border-secondary, #f5f5f5)",
+                                cursor: "pointer",
+                                background:
+                                  selected?.run_id === run.run_id
+                                    ? "var(--app-fill, #eee)"
+                                    : undefined,
                               },
                             },
-                            run.operation,
-                          ),
-                          React.createElement(
-                            "td",
-                            {
-                              style: {
-                                padding: "10px 6px",
-                                borderBottom:
-                                  "1px solid var(--ant-color-border-secondary, #f5f5f5)",
+                            React.createElement(
+                              "td",
+                              {
+                                style: {
+                                  padding: "10px 6px",
+                                  borderBottom:
+                                    "1px solid var(--ant-color-border-secondary, #f5f5f5)",
+                                  color: statusColor(run.status),
+                                  fontWeight: 600,
+                                },
                               },
-                            },
-                            run.phase || "—",
-                          ),
-                          React.createElement(
-                            "td",
-                            {
-                              style: {
-                                padding: "10px 6px",
-                                borderBottom:
-                                  "1px solid var(--ant-color-border-secondary, #f5f5f5)",
+                              label(run.status),
+                            ),
+                            React.createElement(
+                              "td",
+                              {
+                                style: {
+                                  padding: "10px 6px",
+                                  borderBottom:
+                                    "1px solid var(--ant-color-border-secondary, #f5f5f5)",
+                                },
                               },
-                            },
-                            run.progress == null
-                              ? "—"
-                              : `${Math.round(Number(run.progress) * 100)}%`,
+                              React.createElement(
+                                "span",
+                                { title: run.run_id },
+                                label(run.operation),
+                              ),
+                              React.createElement(
+                                "small",
+                                { title: run.run_id },
+                                label(run.operation) !== run.operation &&
+                                  !links.has(run.run_id)
+                                  ? React.createElement(
+                                      "span",
+                                      { title: run.operation },
+                                      run.operation,
+                                    )
+                                  : null,
+                                links.has(run.run_id) ||
+                                  label(run.operation) === run.operation
+                                  ? "#" + run.run_id.slice(0, 12)
+                                  : null,
+                              ),
+                            ),
+                            React.createElement(
+                              "td",
+                              {
+                                style: {
+                                  padding: "10px 6px",
+                                  borderBottom:
+                                    "1px solid var(--ant-color-border-secondary, #f5f5f5)",
+                                },
+                              },
+                              label(run.phase),
+                            ),
+                            React.createElement(
+                              "td",
+                              {
+                                style: {
+                                  padding: "10px 6px",
+                                  borderBottom:
+                                    "1px solid var(--ant-color-border-secondary, #f5f5f5)",
+                                },
+                              },
+                              run.progress == null
+                                ? "—"
+                                : `${Math.round(Number(run.progress) * 100)}%`,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-          ],
-          { flex: "1 1 300px" },
-        ),
-        card(
-          selected
-            ? [
-                React.createElement(
-                  "div",
-                  {
-                    key: "heading",
-                    style: {
-                      display: "flex",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                    },
-                  },
-                  React.createElement("strong", null, "运行详情"),
+            ],
+            { overflowWrap: "anywhere" },
+          ),
+          split.separator,
+          card(
+            selected
+              ? [
                   React.createElement(
-                    "span",
+                    "div",
                     {
+                      key: "heading",
                       style: {
-                        color: statusColor(status),
-                        fontWeight: 600,
-                        fontSize: 13,
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
                       },
                     },
-                    status,
+                    React.createElement("strong", null, "运行详情"),
+                    React.createElement(
+                      "span",
+                      {
+                        style: {
+                          color: statusColor(status),
+                          fontWeight: 600,
+                          fontSize: 13,
+                        },
+                      },
+                      label(status),
+                    ),
                   ),
-                ),
-                detailLoading
-                  ? React.createElement(
-                      "div",
-                      {
-                        key: "loading",
-                        style: {
-                          color: "var(--ant-color-text-tertiary, #8c8c8c)",
-                          marginTop: 10,
-                        },
-                      },
-                      "正在加载详情…",
-                    )
-                  : null,
-                controls.length
-                  ? React.createElement(
-                      "div",
-                      {
-                        key: "controls",
-                        "aria-label": "运行控制",
-                        style: {
-                          display: "flex",
-                          flexWrap: "wrap",
-                          gap: 8,
-                          marginTop: 14,
-                        },
-                      },
-                      controls,
-                    )
-                  : null,
-                isLegacy
-                  ? React.createElement(
-                      "div",
-                      {
-                        key: "legacy-note",
-                        style: {
-                          marginTop: 12,
-                          color: "var(--ant-color-text-tertiary, #8c8c8c)",
-                          fontSize: 12,
-                        },
-                      },
-                      "这是 UGSci 兼容运行记录，控制操作请在原任务入口执行。",
-                    )
-                  : null,
-                selected.progress != null
-                  ? React.createElement(
-                      "div",
-                      { key: "progress", style: { marginTop: 14 } },
-                      React.createElement(
+                  detailLoading
+                    ? React.createElement(
                         "div",
                         {
+                          key: "loading",
+                          style: {
+                            color: "var(--app-text-secondary, #666)",
+                            marginTop: 10,
+                          },
+                        },
+                        "正在加载详情…",
+                      )
+                    : null,
+                  controls.length
+                    ? React.createElement(
+                        "div",
+                        {
+                          key: "controls",
+                          "aria-label": "运行控制",
                           style: {
                             display: "flex",
-                            justifyContent: "space-between",
-                            fontSize: 11,
-                            marginBottom: 4,
+                            flexWrap: "wrap",
+                            gap: 8,
+                            marginTop: 14,
                           },
                         },
-                        React.createElement(
-                          "span",
-                          null,
-                          selected.phase || "运行进度",
-                        ),
-                        React.createElement(
-                          "span",
-                          null,
-                          `${Math.round(Number(selected.progress) * 100)}%`,
-                        ),
-                      ),
-                      React.createElement(
+                        controls,
+                      )
+                    : null,
+                  isLegacy
+                    ? React.createElement(
                         "div",
                         {
+                          key: "legacy-note",
                           style: {
-                            height: 7,
-                            borderRadius: 4,
-                            overflow: "hidden",
-                            background:
-                              "var(--ant-color-fill-secondary, #f0f0f0)",
+                            marginTop: 12,
+                            color: "var(--app-text-secondary, #666)",
+                            fontSize: 12,
                           },
                         },
-                        React.createElement("div", {
-                          style: {
-                            width: `${Math.max(
-                              0,
-                              Math.min(100, Number(selected.progress) * 100),
-                            )}%`,
-                            height: "100%",
-                            background: statusColor(status),
-                            transition: "width .25s",
-                          },
-                        }),
-                      ),
-                    )
-                  : null,
-                React.createElement(
-                  "div",
-                  {
-                    key: "fields",
-                    style: {
-                      marginTop: 14,
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(150px, 1fr))",
-                      gap: "0 14px",
-                    },
-                  },
-                  [
-                    ["Run ID", selected.run_id],
-                    ["操作", selected.operation],
-                    ["来源", selected.source],
-                    ["Provider", selected.provider_id],
-                    ["项目", selected.project_id],
-                    ["父运行", selected.parent_run_id],
-                    ["模型版本", selected.model_version_id],
-                    ["研究", selected.study_id],
-                    ["创建时间", formatTime(selected.created_at)],
-                    ["开始时间", formatTime(selected.started_at)],
-                    ["结束时间", formatTime(selected.finished_at)],
-                    ["错误", selected.error],
-                  ].map(([label, value]) =>
-                    React.createElement(
-                      React.Fragment,
-                      { key: label },
-                      field(label, value),
-                    ),
-                  ),
-                ),
-                AdaptiveRunView
-                  ? React.createElement(AdaptiveRunView, {
-                      key: `adaptive:${selected.run_id}`,
-                      run: selected,
-                      events,
-                      agentId: selected.agent_id || selectedAgentScope.current,
-                      subscribe: false,
-                      refreshKey: events.length
-                        ? eventSequence(events[events.length - 1])
-                        : 0,
-                      onCapabilities: (value: Record<string, unknown>) =>
-                        setSimulationCapabilities({
-                          runId: selected.run_id,
-                          ...value,
-                        }),
-                    })
-                  : null,
-                React.createElement(
-                  "div",
-                  {
-                    key: "tabs",
-                    style: {
-                      display: "flex",
-                      gap: 6,
-                      margin: "12px 0 8px",
-                      borderBottom:
-                        "1px solid var(--ant-color-border-secondary, #f0f0f0)",
-                    },
-                  },
-                  [
-                    ["logs", `日志（${logEvents.length}）`],
-                    ["events", `全部事件（${events.length}）`],
-                  ].map(([key, label]) =>
-                    React.createElement(
-                      "button",
-                      {
-                        key,
-                        type: "button",
-                        onClick: () => setDetailTab(key),
-                        style: {
-                          border: "none",
-                          borderBottom:
-                            detailTab === key
-                              ? "2px solid #1677ff"
-                              : "2px solid transparent",
-                          background: "transparent",
-                          padding: "7px 8px",
-                          cursor: "pointer",
-                          color: detailTab === key ? "#1677ff" : "inherit",
-                        },
-                      },
-                      label,
-                    ),
-                  ),
-                ),
-                React.createElement(
-                  "div",
-                  {
-                    key: "events",
-                    "aria-label":
-                      detailTab === "logs" ? "运行日志" : "运行事件",
-                    style: {
-                      maxHeight: 340,
-                      overflow: "auto",
-                      background: "var(--ant-color-fill-tertiary, #fafafa)",
-                      padding: 9,
-                      borderRadius: 5,
-                      fontFamily: "monospace",
-                      fontSize: 11,
-                    },
-                  },
-                  visibleEvents.length
-                    ? visibleEvents.map((event) =>
+                        "这是 UGSci 兼容运行记录，控制操作请在原任务入口执行。",
+                      )
+                    : null,
+                  linked &&
+                    React.createElement(RelatedRun, {
+                      key: linked.run_id,
+                      run: linked,
+                    }),
+                  selected.progress != null
+                    ? React.createElement(
+                        "div",
+                        { key: "progress", style: { marginTop: 14 } },
                         React.createElement(
                           "div",
                           {
-                            key: `${eventSequence(event)}-${eventType(event)}`,
                             style: {
-                              padding: "7px 0",
-                              borderBottom:
-                                "1px solid var(--ant-color-border-secondary, #f0f0f0)",
-                              whiteSpace: "pre-wrap",
-                              overflowWrap: "anywhere",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              fontSize: 11,
+                              marginBottom: 4,
                             },
                           },
                           React.createElement(
-                            "div",
-                            {
-                              style: {
-                                color:
-                                  "var(--ant-color-text-tertiary, #8c8c8c)",
-                                marginBottom: 3,
-                              },
-                            },
-                            `#${eventSequence(event)} ${formatTime(
-                              event.created_at,
-                            )} ${eventType(event)}`,
+                            "span",
+                            null,
+                            selected.phase ? label(selected.phase) : "运行进度",
                           ),
                           React.createElement(
-                            "div",
+                            "span",
                             null,
-                            detailTab === "logs"
-                              ? logText(event)
-                              : JSON.stringify(event.data || {}, null, 2),
+                            `${Math.round(Number(selected.progress) * 100)}%`,
                           ),
                         ),
+                        React.createElement(
+                          "div",
+                          {
+                            style: {
+                              height: 7,
+                              borderRadius: 4,
+                              overflow: "hidden",
+                              background:
+                                "var(--ant-color-fill-secondary, #f0f0f0)",
+                            },
+                          },
+                          React.createElement("div", {
+                            style: {
+                              width: `${Math.max(
+                                0,
+                                Math.min(100, Number(selected.progress) * 100),
+                              )}%`,
+                              height: "100%",
+                              background: statusColor(status),
+                              transition: "width .25s",
+                            },
+                          }),
+                        ),
                       )
-                    : detailTab === "logs"
-                    ? "暂无日志。状态、指标等信息可在“全部事件”中查看。"
-                    : "暂无事件",
-                ),
-              ]
-            : [
-                React.createElement("strong", { key: "title" }, "运行详情"),
-                React.createElement(
-                  "div",
-                  {
-                    key: "empty",
-                    style: {
-                      color: "var(--ant-color-text-tertiary, #8c8c8c)",
-                      padding: "36px 0",
+                    : null,
+                  React.createElement(
+                    "div",
+                    {
+                      key: "fields",
+                      style: {
+                        marginTop: 14,
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(150px, 1fr))",
+                        gap: "0 14px",
+                      },
                     },
-                  },
-                  "选择一条运行记录查看详情、控制任务和回放日志。",
-                ),
-              ],
-          { flex: "3 1 580px" },
+                    [
+                      ["运行编号", selected.run_id],
+                      ["操作", label(selected.operation)],
+                      ["来源", label(selected.source)],
+                      ["执行器", selected.provider_id],
+                      ["项目", selected.project_id],
+                      ["父运行", selected.parent_run_id],
+                      ["模型版本", selected.model_version_id],
+                      ["研究", selected.study_id],
+                      ["创建时间", formatTime(selected.created_at)],
+                      ["开始时间", formatTime(selected.started_at)],
+                      ["结束时间", formatTime(selected.finished_at)],
+                      ["错误", errorSummary(selected.error)],
+                    ].map(([label, value]) =>
+                      React.createElement(
+                        React.Fragment,
+                        { key: label },
+                        field(label, value),
+                      ),
+                    ),
+                  ),
+                  AdaptiveRunView
+                    ? React.createElement(AdaptiveRunView, {
+                        key: `adaptive:${selected.run_id}`,
+                        run: selected,
+                        events,
+                        agentId:
+                          selected.agent_id || selectedAgentScope.current,
+                        subscribe: false,
+                        refreshKey: events.length
+                          ? eventSequence(events[events.length - 1])
+                          : 0,
+                        onCapabilities: (value: Record<string, unknown>) =>
+                          setSimulationCapabilities({
+                            runId: selected.run_id,
+                            ...value,
+                          }),
+                      })
+                    : null,
+                  React.createElement(
+                    "div",
+                    {
+                      key: "tabs",
+                      style: {
+                        display: "flex",
+                        gap: 6,
+                        margin: "12px 0 8px",
+                        borderBottom:
+                          "1px solid var(--app-border-subtle, #eee)",
+                      },
+                    },
+                    [
+                      ["logs", `日志（${logEvents.length}）`],
+                      ["events", `全部事件（${events.length}）`],
+                    ].map(([key, label]) =>
+                      React.createElement(
+                        "button",
+                        {
+                          key,
+                          type: "button",
+                          onClick: () => setDetailTab(key),
+                          style: {
+                            border: "none",
+                            borderBottom:
+                              detailTab === key
+                                ? "2px solid currentColor"
+                                : "2px solid transparent",
+                            background: "transparent",
+                            padding: "7px 8px",
+                            cursor: "pointer",
+                            color:
+                              detailTab === key
+                                ? "var(--app-text, #262626)"
+                                : "var(--app-text-secondary, #595959)",
+                          },
+                        },
+                        label,
+                      ),
+                    ),
+                  ),
+                  React.createElement(
+                    "div",
+                    {
+                      key: "events",
+                      "aria-label":
+                        detailTab === "logs" ? "运行日志" : "运行事件",
+                      style: {
+                        maxHeight: 340,
+                        overflow: "auto",
+                        background: "var(--ant-color-fill-tertiary, #fafafa)",
+                        padding: 9,
+                        borderRadius: 5,
+                        fontFamily: "monospace",
+                        fontSize: 11,
+                      },
+                    },
+                    visibleEvents.length
+                      ? visibleEvents.map((event) =>
+                          React.createElement(
+                            "div",
+                            {
+                              key: `${eventSequence(event)}-${eventType(
+                                event,
+                              )}`,
+                              style: {
+                                padding: "7px 0",
+                                borderBottom:
+                                  "1px solid var(--app-border-subtle, #eee)",
+                                whiteSpace: "pre-wrap",
+                                overflowWrap: "anywhere",
+                              },
+                            },
+                            React.createElement(
+                              "div",
+                              {
+                                style: {
+                                  color: "var(--app-text-secondary, #666)",
+                                  marginBottom: 3,
+                                },
+                              },
+                              `#${eventSequence(event)} ${formatTime(
+                                event.created_at,
+                              )} ${eventType(event)}`,
+                            ),
+                            React.createElement(
+                              "div",
+                              null,
+                              detailTab === "logs"
+                                ? logText(event)
+                                : JSON.stringify(event.data || {}, null, 2),
+                            ),
+                          ),
+                        )
+                      : detailTab === "logs"
+                      ? "暂无日志。状态、指标等信息可在“全部事件”中查看。"
+                      : "暂无事件",
+                  ),
+                ]
+              : [
+                  React.createElement("strong", { key: "title" }, "运行详情"),
+                  React.createElement(
+                    "div",
+                    {
+                      key: "empty",
+                      style: {
+                        color: "var(--app-text-secondary, #666)",
+                        padding: "36px 0",
+                      },
+                    },
+                    "选择一条运行记录查看详情、控制任务和回放日志。",
+                  ),
+                ],
+            { overflowWrap: "anywhere" },
+          ),
         ),
       ),
       renderViewPanel(),

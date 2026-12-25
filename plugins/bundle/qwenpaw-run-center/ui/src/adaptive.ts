@@ -1,3 +1,4 @@
+import { errorSummary, label } from "./runDirectory";
 import {
   createAdaptiveLayout,
   type AdaptivePanel,
@@ -468,7 +469,7 @@ export function createAdaptiveRunView(
         "p",
         null,
         statusLabels[run.status] || run.status,
-        run.phase ? ` · ${run.phase}` : "",
+        run.phase ? " · " + label(run.phase) : "",
       ),
       Number.isFinite(run.progress) &&
         h("progress", {
@@ -672,7 +673,12 @@ export function createAdaptiveRunView(
       { "aria-label": "任务结果展示", style: { marginTop: 16, minWidth: 0 } },
       // Failures and data warnings are never hidden by an AI/user plan.
       run.error &&
-        h("div", { role: "alert" }, "任务错误：", printable(run.error)),
+        h(
+          "div",
+          { role: "alert" },
+          "任务错误：",
+          printable(errorSummary(run.error)),
+        ),
       data.warnings.length > 0 &&
         h(
           "ul",
