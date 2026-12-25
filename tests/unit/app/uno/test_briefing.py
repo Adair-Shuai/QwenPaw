@@ -31,6 +31,8 @@ def plan(text, **kw):
         ("所有智能体在干什么？", "overview"),
         ("现在每个智能体都在干嘛？", "overview"),
         ("哪些任务已经完成？", "completed"),
+        ("哪些后台任务已完成？", "completed"),
+        ("Which background tasks have completed?", "completed"),
         ("谁在执行任务？", "running"),
         ("有什么等待我审批的任务？", "attention"),
         ("审批待办和失败任务", "attention"),
@@ -211,6 +213,8 @@ def test_named_watch_requests_and_memory_comparisons_use_the_right_sources():
 
 
 def test_a_finished_turn_is_not_evidence_of_a_completed_background_task():
+    assert plan("青山的哪些后台任务已完成？").query == "青山"
+    assert plan("后台任务调度平台已完成？").query == "后台任务调度平台"
     chat = Evidence(
         agent_id="qa",
         agent_name="复核专家",

@@ -318,6 +318,8 @@ def _classify(text: str) -> tuple[Intent, str]:
         )
     if intent in {"attention", "updates", "failed", "completed", "running"}:
         text = re.sub(
+            r"的?(?:有?哪些)?后台任务(?=$|[\s,，。?？!！、]|都|是否|有?哪些)|"
+            r"\bbackground tasks?\b|"
             r"有哪些[人事]|有人|批准|或者|有什么变化|新消息|"
             r"(?<!\S)或(?!\S)|\b(?:there|something|anything)\b",
             " ",

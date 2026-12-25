@@ -4,7 +4,7 @@ Uno 作为独立的通用插件运行在 UGSci 开发版中。打开工作简报
 
 ## 安装与使用
 
-在 `lobehub-style` 的 2.3.1b5 宿主上，打开「扩展工具 → 插件 → 安装插件」，选择本地 `uno-0.1.0.zip`，确认安装。插件管理页地址为 `/market?tab=plugins`。双栏布局从「更多 → 扩展工具 → Uno」进入，也可以直接访问 `/uno`。在菜单中悬停 Uno 后可以固定到侧栏，保留个人已有的导航顺序。
+在 `lobehub-style` 的 2.3.1b5 或 2.3.1b7 宿主上，打开「扩展工具 → 插件 → 安装插件」，选择本地 `uno-0.1.1.zip`，确认安装。插件管理页地址为 `/market?tab=plugins`。双栏布局从「更多 → 扩展工具 → Uno」进入，也可以直接访问 `/uno`。在菜单中悬停 Uno 后可以固定到侧栏，保留个人已有的导航顺序。
 
 进入「设置中心 → UGSci 设置」调整范围、记忆和提醒。可先添加一个经常出现在会话标题中的项目名。开始关注前的旧会话不会产生新提醒。发现两位专家有同一项目的新记录后，点「对照记录」会填入一条问题，由你决定是否发送。
 
@@ -21,9 +21,11 @@ Uno 作为独立的通用插件运行在 UGSci 开发版中。打开工作简报
 
 **2.3.1b5 的可见范围**由当前控制台账号、允许聊天的专家、可读会话和记忆共同决定。未启用的专家、其他账号、专属应用和归属不明的记录不会被合并。这个版本能核验会话本轮结束、失败、运行中与有效审批。独立后台任务缺少可核验的归属回执，接口会报告 `task_receipts=false`，对应开关不可用。聊天本轮结束无法证明委派任务已交付。
 
+2.3.1b7 提供后台任务归属回执。询问“哪些后台任务已完成？”时，Uno 按当前账号和专家范围检索这些回执。没有找到时会说明查无完成记录，输入项目名可以收窄范围。
+
 ## 插件与宿主
 
-- 源码集中在 [plugins/bundle/uno](../plugins/bundle/uno)。插件 ID 为 `uno`，类型为 `general`，版本为 `0.1.0`。不更改主程序内置白名单，独立安装、停用、升级。
+- 源码集中在 [plugins/bundle/uno](../plugins/bundle/uno)。插件 ID 为 `uno`，类型为 `general`，版本为 `0.1.1`。不更改主程序内置白名单，独立安装、停用、升级。
 - [plugin.py](../plugins/bundle/uno/plugin.py) 通过插件 API 注册 HTTP 路由。若宿主已有原生 Uno 路由，后端跳过重复注册。前端也会识别 `core.uno`。
 - [UgsciSettingsPage.ts](../plugins/bundle/uno/ui/src/settings/UgsciSettingsPage.ts) 通过 `route.wrap` 在既有 UGSci 设置页内加入 Uno，保留原页及 GenUI。UGSci 未加载时复用设置中心的同一地址，后续加载或卸载会重新组合。两份 UGSci 发行物无需被绑定到 Uno 的版本。
 - [bridge/transcript.py](../plugins/bundle/uno/bridge/transcript.py) 优先使用宿主的只读投影。2.3.1b5 使用会话目录的读租约和只读事务，对照真实会话身份与终结事件。内部注入和工具结果不作为用户陈述。关闭游标后才归还租约。宿主升级时须核对该适配层。
@@ -166,7 +168,7 @@ python -m pytest -q tests/unit/app/uno
 python scripts/verify_fork_regressions.py
 $out = Join-Path $env:TEMP ("uno-" + [guid]::NewGuid())
 python scripts/pack/generate_plugin_metadata.py --plugins-root plugins --dist $out --cdn-prefix /files/plugins --exclude-apps --only uno
-$zip = Join-Path $out "bundle/uno/uno-0.1.0.zip"
+$zip = Join-Path $out "bundle/uno/uno-0.1.1.zip"
 python scripts/check_uno_plugin.py --archive $zip --channel chrome --install-ui
 python scripts/check_uno_plugin.py --archive $zip --engine webkit --preinstalled
 python scripts/check_uno_plugin.py --archive $zip --channel chrome --preview
