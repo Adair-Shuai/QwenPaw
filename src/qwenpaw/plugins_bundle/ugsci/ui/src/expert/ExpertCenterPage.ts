@@ -344,16 +344,20 @@ export function ExpertCenterPage() {
         (category === "全部专家" || display.category === category) &&
         `${display.name} ${display.specialty} ${display.summary} ${
           e.agent.name
-        } ${e.agent.id} ${e.agent.description || ""} ${e.skills
-          .map((s) => s.name)
-          .join(" ")}`
+        } ${e.agent.id} ${e.agent.managed_by_app || ""} ${
+          e.agent.description || ""
+        } ${e.skills.map((s) => s.name).join(" ")}`
           .toLowerCase()
           .includes(q)
       );
     });
   }, [experts, searchText, category]);
 
-  const enabledCount = experts.filter((e) => e.agent.enabled).length;
+  const chatCount = experts.filter(
+    ({ agent }) => agent.enabled && agent.available_in_chat !== false,
+  ).length;
+  const appCount = experts.filter(({ agent }) => agent.managed_by_app).length;
+  const disabledCount = experts.filter(({ agent }) => !agent.enabled).length;
   const totalSkills = experts.reduce(
     (sum, e) => sum + e.skills.filter((s) => s.enabled !== false).length,
     0,
@@ -427,7 +431,9 @@ export function ExpertCenterPage() {
               React.createElement(
                 "small",
                 null,
-                value === "全部专家"
+                loading && !experts.length
+                  ? "…"
+                  : value === "全部专家"
                   ? experts.length
                   : experts.filter(
                       (e) => expertPresentation(e).category === value,
@@ -523,7 +529,11 @@ export function ExpertCenterPage() {
             ? loading
               ? "正在读取专家名单…"
               : "专家名单暂不可用"
-            : `共 ${experts.length} 位专家（${enabledCount} 位启用）· ` +
+            : `共 ${
+                experts.length
+              } 位专家 · ${chatCount} 位可聊天 · ${appCount} 位应用专属${
+                disabledCount ? ` · ${disabledCount} 位停用` : ""
+              } · ` +
               (experts.some((e) => e.loading && !e.waitingForPresentation)
                 ? "正在读取技能和 MCP 信息…"
                 : experts.some((e) => e.unavailable?.length)

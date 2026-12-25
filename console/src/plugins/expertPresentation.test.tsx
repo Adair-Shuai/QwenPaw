@@ -717,6 +717,28 @@ describe.each([
     });
   });
 
+  it("identifies same-name application experts by owner and counts only chat contacts", async () => {
+    const app = {
+      ...agents[2],
+      name: "同名数据专家",
+      managed_by_app: "data-app",
+      available_in_chat: false,
+    };
+    currentAgents = [
+      agents[0],
+      app,
+      { ...app, id: "data-b", managed_by_app: "data-b" },
+    ];
+    mount();
+    expect(await screen.findByText(/1 位可聊天 · 2 位应用专属/)).toBeVisible();
+    expect(screen.getByText("所属应用 · data-app")).toBeVisible();
+    expect(screen.getByText("所属应用 · data-b")).toBeVisible();
+    await userEvent.type(screen.getByLabelText("搜索专家"), "data-app");
+    expect(screen.getByText("所属应用 · data-app")).toBeVisible();
+    expect(screen.queryByText("所属应用 · data-b")).not.toBeInTheDocument();
+    expect(writes).toEqual([]);
+  });
+
   it("filters real cards without exposing prompt metadata and keeps application routing labels", async () => {
     mount();
     const name = await screen.findByText("库存评价专家", {

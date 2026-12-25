@@ -1591,6 +1591,7 @@ requireCases("src/features/files-workspace/useSessionDeliverables.test.tsx", [
   "ignores a pending response while hidden and reloads from the server when reopened",
 ]);
 requireCases("src/plugins/expertPresentation.test.tsx", [
+  "identifies same-name application experts by owner and counts only chat contacts",
   "publishes skills for every starting expert while plugin introductions wait",
   "shows the roster before MCP completes and retries only the failed expert request",
   "renders the approved compact single-page avatar workshop without duplicate role previews",
