@@ -417,6 +417,9 @@
     "voice_transcription": [
       "tests/unit/agents/utils/test_deepseek_asr.py",
       "tests/unit/agents/utils/test_audio_transcription.py"
+    ],
+    "storage_dispatch": [
+      "plugins/apps/storage-dispatch/tests/test_dispatch.py"
     ]
   },
   "required_cases": {
@@ -1274,7 +1277,8 @@
       "test_http_persistence_scope_revision_report_and_original_evidence",
       "test_evidence_mapping_preserves_location_and_rejects_bad_numbers",
       "test_multimethod_engine_keeps_inventory_capacity_and_deliverability_distinct",
-      "test_evidence_xlsx_csv_pptx_mapping_preserves_location_and_rejects_bad_numbers"
+      "test_evidence_xlsx_csv_pptx_mapping_preserves_location_and_rejects_bad_numbers",
+      "test_cycle_influence_matches_refits"
     ],
     "tests/unit/plugins/ugsci/test_visualization_core.py": [
       "test_empty_imports_stop_before_conversion_and_leave_no_uploads",
@@ -2127,6 +2131,32 @@
     ],
     "tests/unit/channels/test_isolated_channel_checkpoint.py": [
       "test_checkpoint_retries_transient_windows_replace_error"
+    ],
+    "plugins/apps/storage-dispatch/tests/test_dispatch.py": [
+      "test_underground_only_respects_well_balance_and_pressure",
+      "test_horizon_preserves_capacity_for_outage_and_compares_cost",
+      "test_capacity_sources_and_zero_are_distinct_from_missing",
+      "test_unknowns_conflicts_and_scoped_snapshots",
+      "test_joint_well_cost_changes_allocation_in_both_directions",
+      "test_capacity_study_without_demand",
+      "test_hourly_replay_matches_single_well_pressure_solution",
+      "test_weighted_peaks_and_missing_prices",
+      "test_daily_xls_frozen_replay_and_scoped_export",
+      "test_portable_study_recomputes_with_verified_sources",
+      "test_station_matching_excludes_vent_lines_and_uses_scoped_ledger",
+      "test_injection_curve_ramp_pressure_and_cost",
+      "test_bad_well_day_is_located_and_can_be_reimported",
+      "test_peak_window_separates_sustainable_rate_and_maximum_volume",
+      "test_peak_variable_profile_survives_infeasible_constant_plateau",
+      "test_node_maintenance_limits_peak_plateau_and_daily_outage_capacity",
+      "test_normal_dispatch_honors_overlapping_nodes_and_well_minima",
+      "test_pressure_screening_and_ramp_caps_are_applied_to_the_bound_object",
+      "test_production_economics_uses_paired_water_measurements_before_cutoff",
+      "test_compressor_consumption_precedence_and_daily_power_budget",
+      "test_compressor_nameplate_requires_explicit_use_and_tracks_reassigned_wells",
+      "test_partial_resource_coverage_is_not_free_and_infeasible_minimum_is_reported",
+      "test_conflicting_energy_inputs_do_not_overwrite_saved_study",
+      "test_field_profile_restricts_group_dispatch"
     ]
   }
 }

@@ -31,6 +31,13 @@ requireCases("src/plugins/brainstorm.test.tsx", [
   "preserves an answer on model failure and can retry from the same question",
   "opens a saved discussion with its summary from history",
 ]);
+requireCases("src/plugins/storageDispatch.test.tsx", [
+  "invalidates old allocations and submits only enabled sites for a signed scenario",
+  "opens strategy results and applies a zero well limit to the draft",
+  "uses the field map to stop a well and keeps the previous study on a rejected constraint",
+  "keeps well and node settings across peak and resource studies and returns the group quota",
+]);
+
 requireCases("src/plugins/storageLedger.test.tsx", [
   "opens a duplicate well day and saves its source row and review reason",
   "creates a project from the library and records data in its own scope",
@@ -405,6 +412,7 @@ const suites = {
     "src/plugins/researchAgenda.test.tsx",
     "src/plugins/brainstorm.test.tsx",
     "src/plugins/storageLedger.test.tsx",
+    "src/plugins/storageDispatch.test.tsx",
     "src/plugins/surfaceNetwork.test.tsx",
     "src/plugins/pluginRuntimeCleanup.test.ts",
     "src/plugins/pawapp-sdk/sessionRouting.test.ts",

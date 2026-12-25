@@ -1,0 +1,17 @@
+{
+  "id": "storage-dispatch",
+  "name": "储气库智能协同调峰",
+  "version": "0.3.0",
+  "type": "app",
+  "author": "UGSci Team",
+  "description": "由注采日报和地面管网建立调峰工程，联动单库与库群，支持连续冲峰、正常调峰、少产水和低电耗优化及井站节点校核。",
+  "dependencies": ["scipy>=1.11", "xlrd>=2.0.1"],
+  "pack_exclude": ["src", "tests", "build.mjs"],
+  "entry": {"backend": "backend/main.py", "frontend": "ui/index.js"},
+  "qwenpaw_version": {"min": "2.3.1b5", "max": "3.0.0"},
+  "meta": {
+    "pawapp": {"icon": "∿", "category": "research", "entry_page": "/apps/storage-dispatch", "launch_scope": "page"},
+    "permissions": {"chat": false, "storage": false},
+    "settings": []
+  }
+}

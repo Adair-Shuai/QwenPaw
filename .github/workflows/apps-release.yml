@@ -7,7 +7,7 @@ on:
         description: "Application (specialized apps retain their own release workflows)"
         required: true
         type: choice
-        options: [uideas, ulit, agent-kanban, research-agenda, brainstorm, storage-ledger, surface-network]
+        options: [uideas, ulit, agent-kanban, research-agenda, brainstorm, storage-ledger, surface-network, storage-dispatch]
       upload_to_oss:
         description: "Publish after verification; false only builds and tests"
         required: true
@@ -50,7 +50,7 @@ jobs:
       - name: Verify selected application behavior
         run: |
           case "$PLUGIN_ID" in
-            uideas|ulit|agent-kanban|research-agenda|brainstorm|storage-ledger|surface-network) ;;
+            uideas|ulit|agent-kanban|research-agenda|brainstorm|storage-ledger|surface-network|storage-dispatch) ;;
             *) exit 1 ;;
           esac
           python -m compileall -q "$PLUGIN_DIR/backend"
@@ -62,7 +62,7 @@ jobs:
           fi
           python -m pytest tests/unit/pawapp/test_app_contract.py -q
           case "$PLUGIN_ID" in
-            research-agenda|storage-ledger|surface-network)
+            research-agenda|storage-ledger|surface-network|storage-dispatch)
               npm --prefix console ci
               node "$PLUGIN_DIR/build.mjs"
               ;;
@@ -83,6 +83,10 @@ jobs:
             storage-ledger)
               python -m pytest tests/unit/plugins/test_storage_ledger.py -q
               npm --prefix console run test:run -- src/plugins/storageLedger.test.tsx
+              ;;
+            storage-dispatch)
+              python -m pytest "$PLUGIN_DIR/tests" -q
+              npm --prefix console run test:run -- src/plugins/storageDispatch.test.tsx
               ;;
             surface-network)
               python -m pytest "$PLUGIN_DIR/tests" -q
