@@ -5081,6 +5081,8 @@
     "updateSuccess": "Плагин успешно обновлён",
     "confirmDependencyUpdate": "Проверить зависимости",
     "coreUpdateRequired": "Требуется более новая версия UGSci. Сначала обновите основную программу.",
+    "externalUpgradeReady": "Установлена версия {{version}}.",
+    "catalogLatest": "Уже установлена последняя версия.",
     "updateRestartRequired": "Обновление завершено. Оно вступит в силу после перезапуска.",
     "ugsciUpgradeQueued": "Обновление запланировано и вступит в силу после перезапуска.",
     "updateAllSuccess": "Все плагины успешно обновлены",

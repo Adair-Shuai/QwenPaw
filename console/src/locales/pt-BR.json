@@ -5116,6 +5116,8 @@
     "updateSuccess": "Plugin atualizado com sucesso",
     "confirmDependencyUpdate": "Revisar dependências",
     "coreUpdateRequired": "Esta atualização requer uma versão mais recente do UGSci. Atualize o aplicativo principal.",
+    "externalUpgradeReady": "Atualizado para a versão {{version}}.",
+    "catalogLatest": "A versão mais recente já está instalada.",
     "updateRestartRequired": "Atualização concluída. Reinicie para ativá-la.",
     "ugsciUpgradeQueued": "Atualização agendada. Será ativada após reiniciar.",
     "updateAllSuccess": "Todos os plugins foram atualizados com sucesso",

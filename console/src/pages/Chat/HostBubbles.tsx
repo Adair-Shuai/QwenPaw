@@ -92,7 +92,10 @@ import { ToolCallTurnBoundary } from "./turnEndedProvider";
 import ResponseArtifactList from "../../features/files-workspace/ResponseArtifactList";
 import { ReplyFileProvider } from "../../features/files-workspace/ReplyFileReferences";
 import TurnFileSummary from "../../features/files-workspace/TurnFileSummary";
-import { useTurnFilesScope } from "../../features/files-workspace/TurnFilesScope";
+import {
+  HistoryFilesInWindow,
+  useTurnFilesScope,
+} from "../../features/files-workspace/TurnFilesScope";
 import { SessionModelControlContext } from "../../features/thinking/sessionModelControl";
 import { isToolLikeResponseMessageType } from "./responseMessageTypes";
 import {
@@ -164,7 +167,9 @@ export function EagerHistoryContent({
 }) {
   return (
     <DeferHistoryContentContext.Provider value={false}>
-      {children}
+      <HistoryFilesInWindow.Provider value={false}>
+        {children}
+      </HistoryFilesInWindow.Provider>
     </DeferHistoryContentContext.Provider>
   );
 }
@@ -478,15 +483,19 @@ function EmptyResponseFork({ data }: { data: IAgentScopeRuntimeResponse }) {
 // timeline segment (which may be marked completed while the turn still runs).
 function ResponseFiles({ data }: { data: IAgentScopeRuntimeResponse }) {
   const scope = useTurnFilesScope();
+  const filesInWindow = React.useContext(HistoryFilesInWindow);
   if (!AgentScopeRuntimeResponseBuilder.maybeDone(data)) return null;
+  const { client_message_id, metadata } = data as unknown as {
+    client_message_id?: string;
+    metadata?: { synthetic_response_id?: boolean; qwenpaw_history?: boolean };
+  };
+  // Keep live replies polling for their final capture even when the reader
+  // scrolls back. Only the retained SDK copies of history are hidden.
+  if (filesInWindow && metadata?.qwenpaw_history) return null;
   const fallback = (
     <ResponseArtifactList messages={data.output} scope={scope} />
   );
   if (!scope) return fallback;
-  const { client_message_id, metadata } = data as unknown as {
-    client_message_id?: string;
-    metadata?: { synthetic_response_id?: boolean };
-  };
   return (
     <TurnFileSummary
       key={data.id}

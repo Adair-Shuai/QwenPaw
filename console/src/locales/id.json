@@ -3276,6 +3276,8 @@
     "updateSuccess": "Plugin berhasil diperbarui",
     "confirmDependencyUpdate": "Tinjau dependensi",
     "coreUpdateRequired": "Pembaruan ini memerlukan UGSci yang lebih baru. Perbarui aplikasi utama dahulu.",
+    "externalUpgradeReady": "Diperbarui ke versi {{version}}.",
+    "catalogLatest": "Versi terbaru sudah terpasang.",
     "updateRestartRequired": "Pembaruan selesai. Mulai ulang untuk mengaktifkannya.",
     "ugsciUpgradeQueued": "Pembaruan dijadwalkan dan akan aktif setelah dimulai ulang.",
     "updateAllSuccess": "Semua plugin berhasil diperbarui",

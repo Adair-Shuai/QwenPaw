@@ -87,6 +87,7 @@ requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
   "ignores late file verification after a chat switch and fails closed on lookup errors",
   "keeps reply links inert during archive failures and restores only the archived version on retry",
   "never looks up a live file for ambiguous or truncated historical attempts",
+  "reads archives only for visible history and keeps live and restored cards active",
   "opens only unique available archived reply files and never substitutes a mutable namesake",
   "shows one file card only after a steered reply completes and restores it from history",
 ]);
@@ -1809,6 +1810,7 @@ requireCases("src/plugins/usePluginLoader.test.ts", [
   "preserves a new load requested after an intervening unload",
 ]);
 requireCases("src/pages/AppCenter/AppCenter.updates.test.tsx", [
+  "shows the installed version in the localized update notice",
   "updates through the real market and replacement API and opens the new registered UI",
   "keeps unavailable installed apps visible and never mounts their stale route",
   "follows dependency confirmation from the app market (apply=%s)",

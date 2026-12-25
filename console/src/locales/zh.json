@@ -6662,6 +6662,8 @@
     "updateSuccess": "插件更新成功",
     "confirmDependencyUpdate": "确认依赖升级",
     "coreUpdateRequired": "此更新需要新版 UGSci，请先更新主程序。",
+    "externalUpgradeReady": "已更新至 {{version}} 版本。",
+    "catalogLatest": "已是最新版本。",
     "updateRestartRequired": "更新已完成，重启后启用。",
     "ugsciUpgradeQueued": "更新已安排，重启后启用。",
     "updateAllSuccess": "全部插件更新成功",

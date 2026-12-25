@@ -6640,6 +6640,8 @@
     "updateSuccess": "Plugin updated successfully",
     "confirmDependencyUpdate": "Review dependencies",
     "coreUpdateRequired": "This update requires a newer UGSci version. Update the main application first.",
+    "externalUpgradeReady": "Updated to version {{version}}.",
+    "catalogLatest": "Already up to date.",
     "updateRestartRequired": "Update completed. Restart to activate it.",
     "ugsciUpgradeQueued": "Update scheduled. It will activate after restart.",
     "updateAllSuccess": "All plugins updated successfully",

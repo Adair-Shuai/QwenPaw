@@ -26,7 +26,10 @@ import { TurnForkAction } from "./TurnForkAction";
 import { ExpertGroupPresentation } from "../../utils/expertChatModePreference";
 import { ExpertRetryContext } from "./expertRetry";
 import styles from "./HostBubbles.module.less";
-import { TurnFilesScopeProvider } from "../../features/files-workspace/TurnFilesScope";
+import {
+  HistoryFilesInWindow,
+  TurnFilesScopeProvider,
+} from "../../features/files-workspace/TurnFilesScope";
 import { SessionModelControlContext } from "../../features/thinking/sessionModelControl";
 import { workspaceApi } from "../../api/modules/workspace";
 import { turnFilesApi } from "../../api/modules/turnFiles";
@@ -1083,6 +1086,60 @@ it("never looks up a live file for ambiguous or truncated historical attempts", 
   } finally {
     list.mockRestore();
     verify.mockRestore();
+  }
+});
+
+it("reads archives only for visible history and keeps live and restored cards active", async () => {
+  const { scope, list } = mockArchivedFiles();
+  const card = (history: boolean) => (
+    <HostResponseCard
+      id="host"
+      data={{
+        id: "response_archive",
+        status: AgentScopeRuntimeRunStatus.Completed,
+        metadata: { qwenpaw_history: history },
+        output: [
+          {
+            id: "answer-text",
+            role: "assistant",
+            type: AgentScopeRuntimeMessageType.MESSAGE,
+            status: AgentScopeRuntimeRunStatus.Completed,
+            content: [{ type: "text", text: "report.txt" }],
+          },
+        ],
+      }}
+      isLast
+    />
+  );
+  const renderCards = (windowed: boolean, visible: boolean, history = true) =>
+    provider(
+      <TurnFilesScopeProvider value={scope}>
+        <HistoryFilesInWindow.Provider value={windowed}>
+          {card(history)}
+          {visible && <EagerHistoryContent>{card(true)}</EagerHistoryContent>}
+        </HistoryFilesInWindow.Provider>
+      </TurnFilesScopeProvider>,
+    );
+  const report = { name: "turnFiles.openArchive report.txt" };
+  try {
+    const view = render(renderCards(true, false));
+    expect(list).not.toHaveBeenCalled();
+    view.rerender(renderCards(true, true));
+    expect(await screen.findAllByRole("button", report)).toHaveLength(1);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findAllByRole("link", { name: "report.txt" }),
+    ).toHaveLength(1);
+    view.rerender(renderCards(false, false));
+    expect(await screen.findAllByRole("button", report)).toHaveLength(1);
+    expect(list).toHaveBeenCalledTimes(2);
+    view.rerender(renderCards(true, false));
+    expect(screen.queryByRole("button", report)).toBeNull();
+    view.rerender(renderCards(true, false, false));
+    expect(await screen.findAllByRole("button", report)).toHaveLength(1);
+    expect(list).toHaveBeenCalledTimes(3);
+  } finally {
+    list.mockRestore();
   }
 });
 

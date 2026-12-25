@@ -10,6 +10,8 @@ import {
   vi,
 } from "vitest";
 import { Modal } from "antd";
+import { createInstance, type i18n } from "i18next";
+import zh from "@/locales/zh.json";
 import { renderWithProviders } from "@/test/common_setup";
 import { routeRegistry } from "@/plugins/registry/store";
 import { resetPawAppLoaderForTests } from "@/plugins/usePluginLoader";
@@ -26,9 +28,13 @@ vi.mock("@/api/modules/plugin", async () => ({
 vi.mock("@/plugins/pawapp-sdk/browserSession", () => ({
   prepareBrowserSession: vi.fn().mockResolvedValue(null),
 }));
+let localized: i18n | undefined;
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: vi.fn() },
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () =>
+    localized
+      ? { t: localized.t, i18n: localized }
+      : { t: (key: string) => key, i18n: { language: "en" } },
 }));
 
 function json(value: unknown, status = 200) {
@@ -194,11 +200,32 @@ describe("AppCenter update lifecycle", () => {
     window.history.replaceState({}, "", "/apps");
   });
   afterEach(() => {
+    localized = undefined;
     URL.createObjectURL = oldCreate;
     URL.revokeObjectURL = oldRevoke;
     delete runtime.__updatedApp;
     Modal.destroyAll();
     vi.restoreAllMocks();
+  });
+
+  it("shows the installed version in the localized update notice", async () => {
+    localized = createInstance();
+    await localized.init({
+      lng: "zh",
+      resources: { zh: { translation: zh } },
+    });
+    renderWithProviders(<AppCenterPage />, {
+      initialEntries: ["/apps?view=official"],
+    });
+    const update = await screen.findByRole(
+      "button",
+      { name: zh.appCenter.update },
+      { timeout: 10000 },
+    );
+    await waitFor(() => expect(update).toBeEnabled());
+    fireEvent.click(update);
+    expect(await screen.findByText("已更新至 2.0.0 版本。")).toBeVisible();
+    expect(version).toBe("2.0.0");
   });
 
   it("updates through the real market and replacement API and opens the new registered UI", async () => {

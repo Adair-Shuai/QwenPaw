@@ -242,7 +242,10 @@ import {
   ReplyRecoveryContext,
   type ReplyRecovery,
 } from "./replyRecoveryContext";
-import { TurnFilesScopeProvider } from "../../features/files-workspace/TurnFilesScope";
+import {
+  HistoryFilesInWindow,
+  TurnFilesScopeProvider,
+} from "../../features/files-workspace/TurnFilesScope";
 import { HistoryMessageWindowCard } from "./HistoryMessageWindow";
 import { ChatUserMessageNavigation } from "./ChatUserMessageNavigation";
 import {
@@ -7939,7 +7942,11 @@ export default function ChatPage() {
                             <ExpansionContext.Provider
                               value={queueVisit.expansion}
                             >
-                              {chatRuntime}
+                              <HistoryFilesInWindow.Provider
+                                value={historyViewActive}
+                              >
+                                {chatRuntime}
+                              </HistoryFilesInWindow.Provider>
                             </ExpansionContext.Provider>
                           </ReplyRecoveryContext.Provider>
                         </StoppedRequestContext.Provider>

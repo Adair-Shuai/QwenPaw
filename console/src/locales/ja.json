@@ -5064,6 +5064,8 @@
     "updateSuccess": "プラグインを更新しました",
     "confirmDependencyUpdate": "依存関係を確認",
     "coreUpdateRequired": "この更新には新しい UGSci が必要です。先に本体を更新してください。",
+    "externalUpgradeReady": "バージョン {{version}} に更新しました。",
+    "catalogLatest": "すでに最新バージョンです。",
     "updateRestartRequired": "更新が完了しました。再起動後に有効になります。",
     "ugsciUpgradeQueued": "更新を準備しました。再起動後に有効になります。",
     "updateAllSuccess": "すべてのプラグインを更新しました",

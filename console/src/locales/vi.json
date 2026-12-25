@@ -2682,6 +2682,8 @@
     "updateSuccess": "Cập nhật plugin thành công",
     "confirmDependencyUpdate": "Xem lại phụ thuộc",
     "coreUpdateRequired": "Cần phiên bản UGSci mới hơn. Hãy cập nhật ứng dụng chính trước.",
+    "externalUpgradeReady": "Đã cập nhật lên phiên bản {{version}}.",
+    "catalogLatest": "Đã có phiên bản mới nhất.",
     "updateRestartRequired": "Đã cập nhật xong. Khởi động lại để kích hoạt.",
     "ugsciUpgradeQueued": "Đã lên lịch cập nhật. Bản cập nhật sẽ được kích hoạt sau khi khởi động lại.",
     "updateAllSuccess": "Đã cập nhật tất cả plugin",
