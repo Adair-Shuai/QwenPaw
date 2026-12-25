@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict, deque
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import groupby
+from threading import Event
 from unicodedata import normalize
 
 from qwenpaw.app.community_report import redact_report_text
 from .models import Evidence, topic_match, topic_offset
+from .table_values import table_readings
 from .values import ValueTarget
 
 Window = tuple[float, float] | None
@@ -122,9 +125,18 @@ class Query:
     def score(self, text: str) -> float:
         if not self.phrase or not text:
             return 0.0
-        value = _normal(text)
         if self.target:
-            return float(self.target.span(value) is not None)
+            value = normalize("NFKC", text).lower()
+            return float(
+                self.target.span(value) is not None
+                or (
+                    "|" in text
+                    and "\n" in text
+                    and next(self.table_hits(text.splitlines()), None)
+                    is not None
+                ),
+            )
+        value = _normal(text)
         if topic_match(value, self.phrase):
             return 1.0
         # A specific equipment or release ID cannot be substituted by a
@@ -136,12 +148,42 @@ class Query:
             return 0.0
         return round(0.9 * matched / len(self.terms), 5)
 
-    def excerpt(self, text: str) -> str:
+    def table_hits(
+        self,
+        lines: Sequence[str],
+        *,
+        start: int = 0,
+        stop: Event | None = None,
+    ) -> Iterator[tuple[int, str]]:
+        if not (
+            self.target
+            and self.target.subject
+            and self.target.label
+            and any("|" in line for line in lines)
+        ):
+            return
+        for index, excerpt in table_readings(
+            lines,
+            self.target.subject,
+            self.target.label,
+            start=start,
+            stop=stop,
+        ):
+            if redacted_source(excerpt) == excerpt:
+                yield index, excerpt
+
+    def excerpt(self, text: str, *, stop: Event | None = None) -> str:
         """Keep context around the match even on long Markdown lines."""
         if self.target:
             normalized = normalize("NFKC", redacted_source(text))
             interval = self.target.span(normalized.lower())
             if interval is None:
+                if "|" in text and "\n" in text:
+                    for _, excerpt in self.table_hits(
+                        text.splitlines(),
+                        stop=stop,
+                    ):
+                        return excerpt
                 return ""
             start, end = interval
             return safe_text(normalized[start:end])

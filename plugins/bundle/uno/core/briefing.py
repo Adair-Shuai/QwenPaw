@@ -12,6 +12,7 @@ from .models import Attention, Evidence, Preferences, Snapshot
 from .planning import Plan
 from .periods import adjacent_days
 from .retrieval import plan_query
+from .table_values import display_reading
 
 ANSWER_LIMIT = 12
 _STATES = {
@@ -126,7 +127,7 @@ def _describe(
     dated: bool = False,
 ) -> str:
     title = _plain(item.title, 58)
-    excerpt = _plain(item.excerpt, 126)
+    excerpt = _plain(display_reading(item.excerpt), 126)
     label = ""
     if item.kind == "memory":
         label = "Memory" if en else "记忆"

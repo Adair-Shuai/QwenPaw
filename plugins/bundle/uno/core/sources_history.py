@@ -47,14 +47,14 @@ class HistoryResults:
     contexts: set[str] = field(default_factory=set, repr=False)
 
 
-def _value_excerpt(text, query, counts, result):
+def _value_excerpt(text, query, counts, result, stop):
     label = query.target.label
     if (
         label not in text.lower()
         and label not in normalize("NFKC", text).lower()
     ):
         return ""
-    excerpt = query.excerpt(text)
+    excerpt = query.excerpt(text, stop=stop)
     if not excerpt:
         return ""
     counts[label] += 1
@@ -64,9 +64,15 @@ def _value_excerpt(text, query, counts, result):
     return excerpt
 
 
-def _excerpt(text: str, query: Query, counts: dict, result: HistoryResults):
+def _excerpt(
+    text: str,
+    query: Query,
+    counts: dict,
+    result: HistoryResults,
+    stop: Event,
+):
     if query.target:
-        return _value_excerpt(text, query, counts, result)
+        return _value_excerpt(text, query, counts, result, stop)
     value = text.lower()
     if not any(term in value for term in counts) or not query.accepts(value):
         if text.isascii():
@@ -239,7 +245,7 @@ def _visible_hits(
                 turn.blocked = True
                 continue
             role = row["role"]
-            excerpt = _excerpt(text, query, counts[role], result)
+            excerpt = _excerpt(text, query, counts[role], result, stop)
             score = query.score(excerpt)
             turn.observe(row, score, title)
             if min(counts[primary].values()) > _HITS_PER_TERM:

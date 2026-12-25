@@ -11,6 +11,7 @@ import pytest
 
 from qwenpaw.agents import model_factory
 from qwenpaw.app import auth
+from qwenpaw.schemas import Message, Role, TextContent
 from plugins.bundle.uno.core import synthesis
 
 
@@ -1009,6 +1010,58 @@ async def test_missing_metric_never_reports_another_project_or_unit(
     assert not result["items"] and "没有找到" in result["answer"]
     assert result["mode"] == "local" and not result["model_issue"]
     assert "18%" not in result["answer"] and "21%" not in result["answer"]
+
+
+async def test_numeric_table_lookup_cites_the_matching_note_row_and_message(
+    console,
+):
+    qa = console.workspaces["qa"]
+    note = qa.workspace_dir / "MEMORY.md"
+    note.write_text(
+        "# 复核记录\n\n"
+        "| 项目 | 压力 (MPa) | 孔隙度 |\n"
+        "| :--- | ---: | ---: |\n"
+        "| 北塔项目 | 90 | 80% |\n"
+        "| 青山项目 | 13 | 22% |\n",
+        encoding="utf-8",
+    )
+    lab = console.workspaces["lab"]
+    turn = {
+        "session_id": "private-lab",
+        "user_id": "default",
+        "channel": "console",
+        "turn_id": "table-result",
+    }
+    lab.transcript_store.start_turn(**turn)
+    lab.transcript_store.upsert_message(
+        **turn,
+        ordinal=0,
+        message=Message(
+            id="result-table",
+            role=Role.ASSISTANT,
+            content=[
+                TextContent(
+                    text="本轮实测\n项目 | 孔隙度 | 压力 (MPa)\n"
+                    "--- | --- | ---\n青山项目 | 20% | 11.8\n",
+                ),
+            ],
+        ),
+    )
+    lab.transcript_store.finish_turn(**turn, status="completed")
+    result = await _ask(console, "青山项目的孔隙度是多少？")
+    assert len(result["items"]) == 2
+    items = {item["kind"]: item for item in result["items"]}
+    assert (
+        items["memory"]["line"] == 6 and items["memory"]["path"] == "MEMORY.md"
+    )
+    assert items["message"]["message_id"] == "result-table"
+    assert items["message"]["chat_id"] == "chat-lab"
+    assert "孔隙度 = 22%" in result["answer"] and "孔隙度 = 20%" in result["answer"]
+    assert "---" not in result["answer"]
+    assert "北塔" not in str(items) and "MPa" not in str(items)
+    pressure = await _ask(console, "青山压力是多少？", agent_ids=["qa"])
+    assert len(pressure["items"]) == 1
+    assert "MPa" in pressure["answer"] and "13" in pressure["answer"]
 
 
 async def test_value_lookup_keeps_subject_and_metric_through_followups(

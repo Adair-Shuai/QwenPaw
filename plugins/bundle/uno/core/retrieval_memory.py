@@ -376,13 +376,28 @@ def _best_lines(
     boilerplate = _template_lines()
     # Ties prefer the latest occurrence in the file. Retain at most three
     # excerpts and look for one additional distinct hit to report truncation.
+    # Keep only the latest distinct table rows before combining them with
+    # prose in reverse line order. A large table must not inflate evidence.
+    recent_rows = {}
+    for index, excerpt in query.table_hits(lines, start=start, stop=stop):
+        key = topic_key(excerpt)
+        recent_rows.pop(key, None)
+        recent_rows[key] = (index, excerpt)
+        if len(recent_rows) > _MAX_HITS_PER_FILE:
+            result.limited = True
+            del recent_rows[next(iter(recent_rows))]
+    tables = dict(recent_rows.values())
     for index in range(len(lines) - 1, start - 1, -1):
         if stop.is_set():
             return []
         line = lines[index].strip()
         if not line or line in boilerplate:
             continue
-        hit = _note_excerpt(line, query)
+        hit = (
+            (1.0, tables[index])
+            if index in tables
+            else _note_excerpt(line, query)
+        )
         if not hit:
             continue
         score, excerpt = hit

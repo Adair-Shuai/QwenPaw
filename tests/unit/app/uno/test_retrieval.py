@@ -668,6 +668,65 @@ def test_value_queries_require_a_bound_numeric_reading(question, right, wrong):
     assert query.score(query.excerpt("前文" * 1000 + "。" + right)) == 1
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        "项目 | 压力 (MPa)\n--- | ---\nA20 | 3",
+        "指标 | 压力 (MPa)\n--- | ---\nA2 | 3",
+        "项目 | 温度 (°C)\n--- | ---\nA2 | 3",
+        "项目 | 压力 | 压力 (psi)\n--- | --- | ---\nA2 | 3 | 4",
+        "项目 | 井号 | 压力\n--- | --- | ---\nA2 | B4 | 3",
+        "项目 | 压力 (MPa)\n--- | ---\nA2 | 3 kPa",
+        "项目 | 压力\n--- | ---\nA2 | 3–7 MPa",
+        "项目 | 压力\n--- | ---\nA2 | 3 MPa？",
+        "项目 | 压力\n--- | ---\nA2 | 待复核",
+        "项目 | 压力\n--- | ---\nA2 | 3 MPa | 其他",
+        "项目 | 压力\n--- | ---\n\nA2 | 3 MPa",
+        "项目 | 压力\nA2 | 3 MPa",
+        "```markdown\n项目 | 压力\n--- | ---\nA2 | 3 MPa\n```",
+        "<!--\n项目 | 压力\n--- | ---\nA2 | 3 MPa\n-->",
+    ],
+)
+def test_numeric_table_rejects_uncertain_or_hidden_readings(table):
+    query = plan_query("A2的压力", numeric=True)
+    assert not query.score(table)
+    assert not query.excerpt(table)
+
+
+def test_numeric_table_keeps_recent_lines_unit_and_source_scope(tmp_path):
+    query = plan_query("A2的压力", numeric=True)
+    stop = Event()
+    _write(
+        tmp_path,
+        "MEMORY.md",
+        "项目 | 压力（MPa） | 备注\n--- | ---: | ---\n"
+        + "".join(f"Ａ２ | {i} | unrelated details\n" for i in range(30))
+        + "A2 | 29 | unrelated details\n",
+    )
+    _write(
+        tmp_path,
+        "memory/other.md",
+        "---\nuser_id: bob\n---\n项目 | 压力\n--- | ---\nA2 | 99 MPa",
+    )
+    result = search_memory(
+        tmp_path,
+        ("memory",),
+        query,
+        owner="alice",
+        agent_id="lab",
+        agent_name="Lab",
+        stop=stop,
+    )
+    assert result.limited and not result.failed
+    assert [item.line for item in result.items] == [33, 31, 30]
+    assert {item.path for item in result.items} == {"MEMORY.md"}
+    for item in result.items:
+        assert "MPa" in item.excerpt and query.score(item.excerpt) == 1
+        assert "unrelated" not in item.excerpt
+    stop.set()
+    assert not list(query.table_hits(["A | B"], stop=stop))
+
+
 def test_long_whitespace_is_not_a_number_or_a_cross_paragraph_link():
     query = plan_query("青山孔隙度", numeric=True)
     assert not query.excerpt("青山项目孔隙度" + " " * 80000 + "未记录")
