@@ -48,8 +48,16 @@ _MCP_STARTUP_CONCURRENCY = 4
 class LazyDriverService:  # pylint: disable=too-many-public-methods
     """Own one workspace's optional runtime and conditional config watcher."""
 
-    def __init__(self, workspace, *, registry=None, ensure_protocol=None):
+    def __init__(
+        self,
+        workspace,
+        *,
+        registry=None,
+        ensure_protocol=None,
+        register_builtins=None,
+    ):
         self._workspace = workspace
+        self._register_builtins = register_builtins
         self._registry = registry or PluginRegistry()
         self._ensure_protocol = ensure_protocol or getattr(
             self._registry,
@@ -151,6 +159,15 @@ class LazyDriverService:  # pylint: disable=too-many-public-methods
         self._guard()
         await self._ensure_configured_protocols()
         await self._project_protocols(self._registry._driver_protocols.copy())
+        await self.activate_builtins()
+
+    async def activate_builtins(self):
+        """Register built-in cards once, only after publication commits."""
+        if self._register_builtins is None:
+            return
+        self._guard()
+        register, self._register_builtins = self._register_builtins, None
+        await register(self._workspace, self)
 
     async def _ensure_configured_protocols(self):
         # Compatibility consumers can create configured sources after the
@@ -341,18 +358,8 @@ class LazyDriverService:  # pylint: disable=too-many-public-methods
             if coordinator is not None:
                 await coordinator.check_workspace(self._workspace)
 
-    async def activate_protocol(self, protocol, *, allow_parallel=False):
-        preparing = self._reload_owner is not None
-        if not preparing:
-            self._guard()
-        await self._check_protocol_workspace(protocol)
-        self._inactive.discard(protocol)
-        if not self._available(protocol):
-            return
-        if preparing and not self.is_preparing_registration(
-            self._reload_protocols[protocol],
-        ):
-            raise RuntimeError("Driver preparation is stale")
+    async def _activation_cards(self, protocol, preparing):
+        """Establish the watcher baseline before opening enabled sources."""
         if protocol == "mcp":
             if preparing:
                 await run_async_to_completion(self._migrate_legacy_config())
@@ -380,7 +387,21 @@ class LazyDriverService:  # pylint: disable=too-many-public-methods
                     card.name,
                     self._workspace.agent_id,
                 )
-        cards = [card for card in cards if card.enabled]
+        return [card for card in cards if card.enabled]
+
+    async def activate_protocol(self, protocol, *, allow_parallel=False):
+        preparing = self._reload_owner is not None
+        if not preparing:
+            self._guard()
+        await self._check_protocol_workspace(protocol)
+        self._inactive.discard(protocol)
+        if not self._available(protocol):
+            return
+        if preparing and not self.is_preparing_registration(
+            self._reload_protocols[protocol],
+        ):
+            raise RuntimeError("Driver preparation is stale")
+        cards = await self._activation_cards(protocol, preparing)
 
         async def start_source(card):
             try:
@@ -649,9 +670,11 @@ class LazyDriverService:  # pylint: disable=too-many-public-methods
             if card.enabled:
                 manager = await self._runtime(card.protocol, ensure=ensure)
                 if reload:
-                    if connections.get(card.name) is not owner:
-                        return None
-                    return await manager.reload_driver(card.name)
+                    return (
+                        await manager.reload_driver(card.name)
+                        if connections.get(card.name) is owner
+                        else None
+                    )
                 if manager.is_preparing(card):
                     return replace(self._info(card), status="connecting")
                 return await self._refresh_connection(manager, card)

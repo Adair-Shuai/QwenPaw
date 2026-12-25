@@ -98,7 +98,7 @@ async def create_driver_service(
         sync_qwenpawmail_driver_card,
     )
 
-    service = LazyDriverService(ws)
+    service = LazyDriverService(ws, register_builtins=_register_builtins)
     publish(service)
     # Upgrade legacy qwenpawmail cards before DriverManager can launch them.
     # ``load_agent_config`` has already hydrated the in-memory secrets from the
@@ -124,6 +124,10 @@ async def create_driver_service(
         )
 
     await service.start()
+    return service
+
+
+async def _register_builtins(ws: "Workspace", service) -> None:
     # Persist built-in MCP providers even when their optional runtime package
     # has not been installed yet. This keeps the capability visible and lets
     # the Console present a deterministic install/enable flow.
@@ -138,8 +142,6 @@ async def create_driver_service(
             "Built-in NeqSim MCP registration skipped",
             exc_info=True,
         )
-
-    return service
 
 
 async def create_chat_service(

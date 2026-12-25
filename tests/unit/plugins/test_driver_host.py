@@ -4,14 +4,19 @@
 # pylint: disable=protected-access
 from dataclasses import replace
 from functools import partial
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+import pytest
 from agentscope.message import TextBlock, ToolResultState
 from agentscope.tool import Toolkit
 
 from qwenpaw.agents.builtin_mcp import neqsim, neqsim_runtime
+from qwenpaw.app.multi_agent_manager import MultiAgentManager
 from qwenpaw.app.workspace.service_factories import create_driver_service
 from qwenpaw.drivers.adapters.agentscope_tool import build_driver_agent_tools
 from qwenpaw.drivers.contracts import DriverCard
+from qwenpaw.plugins.errors import StaleContextError
 from qwenpaw.plugins.testing import PluginTestHost
 
 from .test_sdk_driver_lifecycle import card, driver_plugin, events
@@ -48,6 +53,58 @@ async def test_empty_workspace_keeps_driver_runtime_lazy(
             assert builtin_driver.status == "disabled"
             assert runtime.manager is None and runtime.watcher is None
         finally:
+            await runtime.shutdown_all()
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+async def test_builtin_driver_waits_for_workspace_publication(
+    tmp_path,
+    monkeypatch,
+    prepared,
+):
+    probes = []
+
+    def discover():
+        probes.append(True)
+        return neqsim_runtime.discover_runtime(tmp_path / "uninstalled")
+
+    monkeypatch.setattr(neqsim, "discover_runtime", discover)
+    async with PluginTestHost(tmp_path / "host") as host:
+        workspace = await host._workspace("test")
+        live = host._workspaces
+        del live["test"]
+        runtime = await start_driver_service(workspace)
+        try:
+            assert not probes
+            with pytest.raises(StaleContextError):
+                await runtime.activate_builtins()
+            assert not probes
+            assert await runtime.card_store.stored_path("ugsci-neqsim") is None
+            live["test"] = workspace
+            if prepared:
+                manager = SimpleNamespace(
+                    agents=live,
+                    _stop_old_config_watcher=AsyncMock(),
+                    _graceful_stop_old_instance=AsyncMock(),
+                )
+                await MultiAgentManager._complete_reload_handoff(
+                    manager,
+                    object(),
+                    workspace,
+                    "test",
+                    drivers_prepared=True,
+                )
+            else:
+                await MultiAgentManager._activate_workspace_drivers(workspace)
+            assert probes == [True]
+            (builtin,) = await runtime.list_drivers()
+            assert builtin.name == neqsim.NEQSIM_CLIENT_KEY
+            assert not builtin.enabled
+            assert runtime.manager is None and runtime.watcher is None
+            await runtime.activate_builtins()
+            assert probes == [True]
+        finally:
+            live["test"] = workspace
             await runtime.shutdown_all()
 
 

@@ -751,6 +751,9 @@ class MultiAgentManager:
             if not drivers_prepared:
                 await self._activate_ready_workspace(new_instance)
             elif self.agents.get(agent_id) is new_instance:
+                # Prepared protocols bypass activate_registered_protocols().
+                # Only the committed replacement may write built-in cards.
+                await new_instance.driver_manager.activate_builtins()
                 try:
                     from .mcp.feature_gate import is_mcp_ready
 

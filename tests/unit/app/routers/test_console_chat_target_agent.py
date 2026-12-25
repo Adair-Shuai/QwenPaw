@@ -416,6 +416,25 @@ async def test_post_console_chat_routes_body_target(monkeypatch):
     get_agent.assert_awaited_once_with(request, agent_id="reviewer")
 
 
+@pytest.mark.parametrize("path", ["chat", "chat/task", "upload"])
+def test_console_reports_missing_channel_manager(monkeypatch, path):
+    workspace = SimpleNamespace(channel_manager=None)
+    resolve = AsyncMock(return_value=workspace)
+    monkeypatch.setattr(console, "get_agent_for_request", resolve)
+    app = FastAPI()
+    app.include_router(console.router)
+    with TestClient(app) as client:
+        payload = (
+            {"files": {"file": ("report.txt", b"data")}}
+            if path == "upload"
+            else {"json": {}}
+        )
+        response = client.post(f"/console/{path}", **payload)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Channel Console not found"
+    resolve.assert_awaited_once()
+
+
 async def test_direct_assignment_streams_and_persists_in_origin_chat(
     tmp_path,
     monkeypatch,
@@ -464,21 +483,7 @@ async def test_direct_assignment_streams_and_persists_in_origin_chat(
             ],
         )
 
-    async def unexpected_process(_request):
-        pytest.fail("The original chat agent executed a delegated turn")
-        yield
-
-    for ws, handler in ((owner, unexpected_process), (expert, process)):
-        channel = ConsoleChannel(
-            handler,
-            enabled=True,
-            bot_prefix="",
-            workspace_dir=ws.workspace_dir,
-        )
-        channel.set_workspace(ws)
-        ws.channel_manager = SimpleNamespace(
-            get_channel=AsyncMock(return_value=channel),
-        )
+    _setup_assignment_channels(owner, expert, process)
 
     async def agent_for_request(request, agent_id=None):
         return workspaces[agent_id or request.headers["X-Agent-Id"]]
@@ -514,27 +519,7 @@ async def test_direct_assignment_streams_and_persists_in_origin_chat(
 
     # A wake turn belongs to the origin chat. Direct assignment must
     # preempt it there, without moving the next run to the expert tracker.
-    wake_started = asyncio.Event()
-    wake_closed = asyncio.Event()
-
-    async def wake_stream(_payload):
-        wake_started.set()
-        try:
-            await asyncio.Event().wait()
-            yield "unexpected"
-        finally:
-            wake_closed.set()
-
-    wake_queue, started = await owner.task_tracker.attach_or_start(
-        chat.id,
-        None,
-        wake_stream,
-        owner=owner,
-        preemptible=True,
-        on_succeeded=owner.chat_manager.mark_chat_finished,
-    )
-    assert started
-    await asyncio.wait_for(wake_started.wait(), timeout=3)
+    wake_queue, wake_closed = await _start_preemptible_wake(owner, chat)
     second = await submit("Follow-up")
     assert wake_queue.preempted and wake_closed.is_set()
     assert await asyncio.wait_for(wake_queue.get(), timeout=3) is None
@@ -574,6 +559,49 @@ async def test_direct_assignment_streams_and_persists_in_origin_chat(
         ("default", chat.id),
         ("default", chat.id),
     ]
+
+
+def _setup_assignment_channels(owner, expert, process):
+    async def unexpected_process(_request):
+        pytest.fail("The original chat agent executed a delegated turn")
+        yield
+
+    for ws, handler in ((owner, unexpected_process), (expert, process)):
+        channel = ConsoleChannel(
+            handler,
+            enabled=True,
+            bot_prefix="",
+            workspace_dir=ws.workspace_dir,
+        )
+        channel.set_workspace(ws)
+        ws.channel_manager = SimpleNamespace(
+            get_channel=AsyncMock(return_value=channel),
+        )
+
+
+async def _start_preemptible_wake(owner, chat):
+    wake_started = asyncio.Event()
+    wake_closed = asyncio.Event()
+
+    async def wake_stream(_payload):
+        wake_started.set()
+        try:
+            await asyncio.Event().wait()
+            yield "unexpected"
+        finally:
+            wake_closed.set()
+
+    wake_queue, started = await owner.task_tracker.attach_or_start(
+        chat.id,
+        None,
+        wake_stream,
+        owner=owner,
+        preemptible=True,
+        on_succeeded=owner.chat_manager.mark_chat_finished,
+    )
+    assert started
+    await asyncio.wait_for(wake_started.wait(), timeout=3)
+    return wake_queue, wake_closed
 
 
 def _assignment_workspace(tmp_path, agent_id):

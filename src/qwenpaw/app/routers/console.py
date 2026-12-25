@@ -720,11 +720,15 @@ def _extract_session_and_payload(request_data: Union[AgentRequest, dict]):
             request_data.input[0].metadata if request_data.input else None
         )
         root_session_id = getattr(request_data, "root_session_id", None)
+        rc = getattr(request_data, "request_context", None)
+        mso = getattr(request_data, "model_slot_override", None)
     else:
         channel_id = request_data.get("channel", "console")
         sender_id = request_data.get("user_id", "default")
         session_id = request_data.get("session_id", "default")
         root_session_id = request_data.get("root_session_id")
+        rc = request_data.get("request_context")
+        mso = request_data.get("model_slot_override")
         input_data = request_data.get("input", [])
         content_parts = []
         message_metadata = None
@@ -754,10 +758,6 @@ def _extract_session_and_payload(request_data: Union[AgentRequest, dict]):
         meta["root_session_id"] = root_session_id.strip()
 
     # Preserve request_context (e.g. session-level approval_level)
-    if isinstance(request_data, AgentRequest):
-        rc = getattr(request_data, "request_context", None)
-    else:
-        rc = request_data.get("request_context")
     if isinstance(rc, dict) and rc:
         meta["request_context"] = rc
 
@@ -769,10 +769,6 @@ def _extract_session_and_payload(request_data: Union[AgentRequest, dict]):
         "meta": meta,
     }
 
-    if isinstance(request_data, AgentRequest):
-        mso = getattr(request_data, "model_slot_override", None)
-    else:
-        mso = request_data.get("model_slot_override")
     if mso is not None:
         native_payload["model_slot_override"] = mso
 
@@ -923,6 +919,20 @@ def _tail_text_file(
         return ""
 
 
+async def _require_console_channel(workspace):
+    """An agent without channel configuration has no channel manager."""
+    manager = workspace.channel_manager
+    channel = (
+        await manager.get_channel("console") if manager is not None else None
+    )
+    if channel is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Channel Console not found",
+        )
+    return channel
+
+
 @router.post(
     "/chat",
     status_code=200,
@@ -944,12 +954,7 @@ async def post_console_chat(
         request,
         agent_id=target_agent_id,
     )
-    console_channel = await workspace.channel_manager.get_channel("console")
-    if console_channel is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Channel Console not found",
-        )
+    console_channel = await _require_console_channel(workspace)
     owner_header = request.headers.get("X-Agent-Id")
     owner = workspace
     if (
@@ -1236,12 +1241,7 @@ async def post_console_upload(
     """Save to console channel media_dir."""
 
     workspace = await get_agent_for_request(request)
-    console_channel = await workspace.channel_manager.get_channel("console")
-    if console_channel is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Channel Console not found",
-        )
+    console_channel = await _require_console_channel(workspace)
     return await run_sync_io(
         _store_console_upload,
         file,
@@ -1705,12 +1705,7 @@ async def post_console_chat_task(
     ``GET /console/chat/task/{task_id}``.
     """
     workspace = await get_agent_for_request(request)
-    console_channel = await workspace.channel_manager.get_channel("console")
-    if console_channel is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Channel Console not found",
-        )
+    console_channel = await _require_console_channel(workspace)
 
     # Single validation path for task timeout — always HTTP 400 on error.
     try:
