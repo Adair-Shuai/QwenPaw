@@ -1,0 +1,288 @@
+import React from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Link } from "../../core/navigation";
+import {
+  ChevronDown,
+  MessageSquarePlus,
+  Orbit,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
+import { ApiError } from "../../api/request";
+import type { UnoBadge } from "../../api/modules/uno";
+import { Brief, BriefStatus } from "./Brief";
+import { Composer, Conversation } from "./Conversation";
+import { useBrief, useConversation } from "./useUno";
+import { useUnoBadge } from "./useUnoBadge";
+import {
+  UNO_ACCESS_DENIED,
+  UNO_BADGE_UPDATED,
+  unoAccessStatus,
+  unoOwnerGuard,
+  watchUnoOwner,
+} from "./owner";
+import { failure, useUnoLanguage } from "./text";
+import styles from "./index.module.less";
+
+export default function UnoPage() {
+  // Keep remote access checks active while this page is open, including
+  // direct visits with Uno hidden from the user's customized navigation.
+  useUnoBadge();
+  const { say } = useUnoLanguage();
+  const [epoch, setEpoch] = useState(0);
+  const [blocked, setBlocked] = useState<ApiError>();
+  const reload = useCallback(() => {
+    setBlocked(undefined);
+    setEpoch((n) => n + 1);
+  }, []);
+  useLayoutEffect(() => {
+    const unwatch = watchUnoOwner(reload);
+    const denied = (event: Event) => {
+      const status = (event as CustomEvent<number>).detail;
+      if (status === 401 || status === 403 || status === 409)
+        setBlocked(new ApiError(status, "Uno access changed"));
+    };
+    window.addEventListener(UNO_ACCESS_DENIED, denied);
+    return () => {
+      unwatch();
+      window.removeEventListener(UNO_ACCESS_DENIED, denied);
+    };
+  }, [reload]);
+  const invalidate = useCallback((error: unknown) => {
+    const status = unoAccessStatus(error);
+    if (status) {
+      setBlocked(new ApiError(status, "Uno access changed"));
+      return true;
+    }
+    if (error instanceof ApiError && error.reason === "UNO_STATE_UNAVAILABLE") {
+      setBlocked(error);
+      return true;
+    }
+    return false;
+  }, []);
+  // No transcript or draft is persisted. A changed account, workspace or
+  // settings generation drops both in-flight reads and already shown evidence.
+  if (blocked)
+    return (
+      <div className={styles.blocked} role="alert">
+        <Orbit size={26} aria-hidden />
+        <p>
+          {blocked.status === 409
+            ? say(
+                "可见范围已变更，请刷新后重新提问。",
+                "Your access changed. Refresh before asking again.",
+              )
+            : failure(blocked, say)}
+        </p>
+        <button type="button" onClick={reload}>
+          {say("重新检查", "Check again")}
+        </button>
+        {blocked.status === 503 && (
+          <Link to="/settings/ugsci">
+            {say("UGSci 设置", "UGSci settings")}
+          </Link>
+        )}
+      </div>
+    );
+  return <Workspace key={epoch} invalidate={invalidate} reload={reload} />;
+}
+
+function Workspace({
+  invalidate,
+  reload,
+}: {
+  invalidate: (error: unknown) => boolean;
+  reload: () => void;
+}) {
+  const { say } = useUnoLanguage();
+  const [current] = useState(unoOwnerGuard);
+  const [agent, setAgent] = useState("");
+  const [showBrief, setShowBrief] = useState(true);
+  const [changed, setChanged] = useState(false);
+  const [idle, setIdle] = useState(true);
+  const [composer, setComposer] = useState({ key: 0, initialText: "" });
+  const input = useRef<HTMLTextAreaElement>(null);
+  const stream = useRef<HTMLDivElement>(null);
+  // Never merge across scopes. Remount only the workspace, not the badge:
+  // its independent timer must not turn a changed revision into a poll loop.
+  const revision = useRef<string | null>();
+  const acceptRevision = useCallback(
+    (value?: string) => {
+      if (revision.current === null) return false;
+      if (typeof value !== "string" || !value) return true;
+      if (revision.current === undefined) revision.current = value;
+      if (revision.current === value) return true;
+      revision.current = null;
+      reload();
+      return false;
+    },
+    [reload],
+  );
+  const conversation = useConversation(current, invalidate, acceptRevision);
+  const chat = conversation.turns.length > 0;
+  const resetConversation = conversation.reset;
+  const reset = useCallback(
+    (initialText = "") => {
+      resetConversation();
+      setShowBrief(true);
+      setComposer((previous) => ({ key: previous.key + 1, initialText }));
+      if (stream.current) stream.current.scrollTop = 0;
+    },
+    [resetConversation],
+  );
+  const brief = useBrief(current, invalidate, reset, acceptRevision);
+  const { data, busy, run } = brief;
+  const canCompare =
+    idle &&
+    !chat &&
+    !agent &&
+    !busy &&
+    !brief.error &&
+    conversation.pending === undefined &&
+    data?.proactive;
+  const compare = (question: string) => {
+    if (canCompare && current() && input.current?.value === "") reset(question);
+  };
+  useLayoutEffect(() => {
+    setChanged(false);
+    const onBadge = (event: Event) => {
+      const badge = (event as CustomEvent<UnoBadge>).detail;
+      if (!badge || !current() || !acceptRevision(badge.scope_revision)) return;
+      if (data?.proactive && Number.isInteger(badge.count)) {
+        const replaced = Boolean(
+          data.attention_revision &&
+            badge.attention_revision &&
+            data.attention_revision !== badge.attention_revision,
+        );
+        setChanged(
+          !badge.quiet && (replaced || badge.count !== data.attention.length),
+        );
+      }
+    };
+    window.addEventListener(UNO_BADGE_UPDATED, onBadge);
+    return () => window.removeEventListener(UNO_BADGE_UPDATED, onBadge);
+  }, [data, current, acceptRevision]);
+  useLayoutEffect(() => {
+    if (composer.key > 0) input.current?.focus();
+  }, [composer]);
+  const focus = (id: string) => {
+    if (id !== agent) {
+      setAgent(id);
+      reset();
+    } else {
+      input.current?.focus();
+    }
+  };
+  useLayoutEffect(() => {
+    if (agent && data && !data.agents.some((item) => item.agent_id === agent)) {
+      // useBrief already cleared the transcript and draft before this point.
+      setAgent("");
+    }
+  }, [agent, data]);
+  const refresh = say("刷新简报", "Refresh briefing");
+  const settings = say("Uno 设置", "Uno settings");
+  const start = say("新对话", "New chat");
+  return (
+    <div className={styles.page} data-uno>
+      <header className={styles.header}>
+        <div className={styles.identity}>
+          <Orbit size={22} aria-hidden />
+          <strong>Uno</strong>
+          <span>{say("跨专家助理", "Cross-expert assistant")}</span>
+        </div>
+        <div className={styles.actions}>
+          {chat && (
+            <button
+              type="button"
+              title={start}
+              aria-label={start}
+              onClick={() => reset()}
+            >
+              <MessageSquarePlus size={17} />
+              <span>{start}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            title={refresh}
+            aria-label={refresh}
+            className={changed ? styles.changed : undefined}
+            disabled={busy}
+            onClick={() => {
+              setShowBrief(true);
+              if (stream.current) stream.current.scrollTop = 0;
+              void run();
+            }}
+          >
+            <RefreshCw size={16} className={busy ? styles.spin : undefined} />
+            {changed && <span>{say("提醒有变化", "Alerts changed")}</span>}
+          </button>
+          <Link
+            to="/settings/ugsci"
+            aria-label={settings}
+            title={say(
+              "设置关注主题、静默时段",
+              "Manage topics and quiet hours",
+            )}
+          >
+            <Settings2 size={17} />
+            <span>{say("关注与提醒", "Topics & alerts")}</span>
+          </Link>
+        </div>
+      </header>
+      <div ref={stream} className={styles.stream}>
+        <div className={styles.measure}>
+          {chat && (
+            <button
+              type="button"
+              className={styles.briefToggle}
+              aria-expanded={showBrief}
+              onClick={() => setShowBrief(!showBrief)}
+            >
+              <ChevronDown size={16} aria-hidden />
+              {showBrief
+                ? say("收起工作简报", "Hide briefing")
+                : say("查看工作简报", "View briefing")}
+              {data && data.attention.length > 0 && (
+                <span>{data.attention.length}</span>
+              )}
+            </button>
+          )}
+          {(showBrief || brief.error) && <BriefStatus brief={brief} />}
+          {showBrief && (
+            <Brief
+              brief={brief}
+              focus={focus}
+              compare={canCompare ? compare : undefined}
+            />
+          )}
+          {data && (
+            <Conversation
+              conversation={conversation}
+              agents={data.agents}
+              stream={stream}
+            />
+          )}
+        </div>
+      </div>
+      {data && (
+        <Composer
+          key={composer.key}
+          initialText={composer.initialText}
+          onIdleChange={setIdle}
+          searchAll={(question) => {
+            setAgent("");
+            reset(question);
+          }}
+          agents={data.agents}
+          agent={agent}
+          setAgent={focus}
+          conversation={conversation}
+          memory={data.include_memory}
+          input={input}
+          onSubmit={() => setShowBrief(false)}
+        />
+      )}
+    </div>
+  );
+}

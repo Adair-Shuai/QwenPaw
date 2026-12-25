@@ -667,7 +667,7 @@ describe("plugin module", () => {
       string,
       RequestInit,
     ];
-    expect(url).toBe("http://test/plugins/upload?force=true");
+    expect(url).toBe("http://test/plugins/upload");
     expect(init.method).toBe("POST");
     expect(init.body).toBeInstanceOf(FormData);
     expect((init.body as FormData).get("file")).toBe(file);
@@ -693,7 +693,7 @@ describe("plugin module", () => {
     await vi.waitFor(() => expect(Modal.confirm).toHaveBeenCalledOnce());
     expect(fetch).toHaveBeenCalledTimes(1);
     const [firstUrl, firstInit] = vi.mocked(fetch).mock.calls[0];
-    expect(firstUrl).toBe("http://test/plugins/upload?force=true");
+    expect(firstUrl).toBe("http://test/plugins/upload");
     expect(firstInit?.body).toBeInstanceOf(FormData);
     expect((firstInit?.body as FormData).get("file")).toBe(file);
 
@@ -701,9 +701,7 @@ describe("plugin module", () => {
     expect(await pending).toEqual(installed);
     expect(fetch).toHaveBeenCalledTimes(2);
     const [retryUrl, retryInit] = vi.mocked(fetch).mock.calls[1];
-    expect(retryUrl).toBe(
-      "http://test/plugins/upload?force=true&interrupt_tasks=true",
-    );
+    expect(retryUrl).toBe("http://test/plugins/upload?interrupt_tasks=true");
     expect(retryInit?.body).toBeInstanceOf(FormData);
     expect((retryInit?.body as FormData).get("file")).toBe(file);
   });

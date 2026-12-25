@@ -4,7 +4,13 @@ import React from "react";
 import * as antd from "antd";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/common_setup";
 import i18n, { i18nReady } from "@/i18n";
@@ -17,6 +23,7 @@ import {
 import { sidebarDensityPreference } from "@/utils/sidebarDensityPreference";
 import { ugsciStylePreference } from "@/utils/ugsciStylePreference";
 import { menuRegistry, routeRegistry } from "./registry/store";
+import { useRoutes as usePluginRoutes } from "./registry/hooks";
 
 vi.mock("@/plugins/PluginContext", () => ({
   usePlugins: () => ({ loading: false }),
@@ -28,6 +35,26 @@ vi.mock("@number-flow/react", () => ({
 
 function LocationProbe() {
   return <output data-testid="location">{useLocation().pathname}</output>;
+}
+
+// Render the host registry's resolved components, including wrappers added
+// before a plugin is available and removed while the page is still mounted.
+function RegisteredUnoRoutes() {
+  const routes = usePluginRoutes();
+  return (
+    <>
+      <LocationProbe />
+      <Routes>
+        {routes
+          .filter(
+            ({ id }) => id === "core.settings-center" || id === "uno.assistant",
+          )
+          .map(({ id, path, Component }) => (
+            <Route key={id} path={path} element={<Component />} />
+          ))}
+      </Routes>
+    </>
+  );
 }
 
 describe.each([
@@ -103,6 +130,68 @@ describe.each([
     });
   }
 
+  async function loadUno(taskReceipts: boolean) {
+    routeRegistry.addBuiltin([
+      {
+        id: "core.settings-center",
+        path: "/settings/*",
+        component: SettingsCenter,
+      },
+    ]);
+    const host = Reflect.get(Reflect.get(window, "QwenPaw"), "host");
+    Object.assign(host, { useNavigate, useLocation, useLocale: () => "zh" });
+    const otherRequests = hostFetch.getMockImplementation()!;
+    let preferences = {
+      proactive: true,
+      include_memory: true,
+      completion_alerts: false,
+      watch_topics: [],
+      excluded_agent_ids: [],
+      quiet_start: null,
+      quiet_end: null,
+    };
+    hostFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/uno/settings") {
+        if (init?.method === "PUT") {
+          const edit = JSON.parse(String(init.body));
+          if (JSON.stringify(edit.expected) !== JSON.stringify(preferences))
+            return new Response(null, { status: 409 });
+          preferences = edit.preferences;
+        }
+        return new Response(
+          JSON.stringify({
+            preferences,
+            agents: { lab: "研究员" },
+            task_receipts: taskReceipts,
+          }),
+        );
+      }
+      if (url === "/uno/overview")
+        return new Response(
+          JSON.stringify({
+            agents: [],
+            items: [],
+            attention: [],
+            issues: [],
+            limited: false,
+            generated_at: 1742000000,
+            proactive: preferences.proactive,
+            include_memory: preferences.include_memory,
+            task_receipts: taskReceipts,
+          }),
+        );
+      return otherRequests(url, init);
+    });
+    await act(async () => {
+      new Function(
+        fs.readFileSync(
+          path.resolve(process.cwd(), "../plugins/bundle/uno/ui/dist/index.js"),
+          "utf8",
+        ),
+      )();
+    });
+  }
+
   afterEach(() => {
     cleanup();
     menuRegistry.__resetForTests();
@@ -159,6 +248,77 @@ describe.each([
     expect(
       await screen.findByRole("switch", { name: "启用 GenUI" }),
     ).not.toBeChecked();
+  });
+
+  it("mounts the Uno plugin beside GenUI and verifies saved preferences before opening Uno", async () => {
+    await loadPlugin();
+    await loadUno(false);
+    renderWithProviders(<RegisteredUnoRoutes />, {
+      initialEntries: ["/settings/ugsci"],
+    });
+    expect(
+      await screen.findByRole("switch", { name: "启用 GenUI" }),
+    ).toBeChecked();
+    const memory = await screen.findByRole("switch", { name: "检索专家记忆" });
+    expect(memory).toBeChecked();
+    expect(screen.getAllByRole("heading", { name: "Uno" })).toHaveLength(1);
+    expect(
+      screen.getByRole("switch", { name: "后台任务完成提醒" }),
+    ).toBeDisabled();
+    expect(screen.getByText(/只能核实会话进展和审批/)).toBeVisible();
+    expect(
+      menuRegistry
+        .snapshot()
+        .filter((item) => item.id.startsWith("uno."))
+        .map((item) => item.id),
+    ).toEqual(["uno.assistant"]);
+    await userEvent.click(memory);
+    expect(await screen.findByText("Uno 设置已生效。")).toBeVisible();
+    expect(memory).not.toBeChecked();
+    expect(
+      hostFetch.mock.calls
+        .filter(([url]) => url === "/uno/settings")
+        .map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["GET", "PUT", "GET"]);
+    expect(screen.getByRole("switch", { name: "启用 GenUI" })).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "打开 Uno" }));
+    expect(
+      await screen.findByRole("textbox", { name: "向 Uno 提问" }),
+    ).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent("/uno");
+    expect(
+      screen.queryByRole("button", { name: "最近记录了哪些重要记忆？" }),
+    ).toBeNull();
+  });
+
+  it("keeps Uno settings reachable without UGSci and follows late registration and removal", async () => {
+    await loadUno(true);
+    renderWithProviders(<RegisteredUnoRoutes />, {
+      initialEntries: ["/settings/ugsci"],
+    });
+    expect(
+      await screen.findByRole("switch", { name: "后台任务完成提醒" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("heading", { name: "UGSci 设置" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "GenUI" })).toBeNull();
+    await loadPlugin();
+    expect(
+      await screen.findByRole("switch", { name: "启用 GenUI" }),
+    ).toBeChecked();
+    expect(
+      await screen.findByRole("switch", { name: "Uno 主动提醒" }),
+    ).toBeChecked();
+    expect(screen.getAllByRole("heading", { name: "Uno" })).toHaveLength(1);
+    act(() => {
+      menuRegistry.removeBySource("uno");
+      routeRegistry.removeBySource("uno");
+    });
+    expect(
+      await screen.findByRole("switch", { name: "启用 GenUI" }),
+    ).toBeChecked();
+    expect(screen.queryByRole("heading", { name: "Uno" })).toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent("/settings/ugsci");
+    expect(document.querySelector("style[data-uno-plugin]")).toBeNull();
   });
 
   it("switches expert chat navigation from General settings and restores classic mode", async () => {

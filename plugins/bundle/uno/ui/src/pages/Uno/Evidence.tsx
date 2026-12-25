@@ -1,0 +1,200 @@
+import React from "react";
+import { useId } from "react";
+import { Link } from "../../core/navigation";
+import {
+  ArrowUpRight,
+  BookOpenText,
+  ChevronRight,
+  MessageSquareText,
+  ListChecks,
+  ShieldCheck,
+} from "lucide-react";
+import type { UnoEvidence } from "../../api/modules/uno";
+import { sourceLabel, timestamp, useUnoLanguage } from "./text";
+import type { BriefClock } from "./useUno";
+import { useApprovalExpiry } from "./useApprovalExpiry";
+import styles from "./index.module.less";
+
+function destination(item: UnoEvidence) {
+  const params = new URLSearchParams({ agent: item.agent_id });
+  if (item.approval_id) params.set("approval", item.approval_id);
+  if (item.chat_id && ![".", ".."].includes(item.chat_id)) {
+    if (item.message_id) params.set("searchMessage", item.message_id);
+    return "/chat/" + encodeURIComponent(item.chat_id) + "?" + params;
+  }
+  if (item.approval_id) return "/inbox?tab=approvals&" + params;
+}
+
+const icons = {
+  task: ListChecks,
+  memory: BookOpenText,
+  approval: ShieldCheck,
+  chat: MessageSquareText,
+  message: MessageSquareText,
+};
+
+export function EvidenceLink({
+  item,
+  action,
+}: {
+  item: UnoEvidence;
+  action?: boolean;
+}) {
+  const { say } = useUnoLanguage();
+  const to = destination(item);
+  if (!to) return null;
+  const label = item.chat_id
+    ? say("打开原会话", "Open chat")
+    : say("查看审批", "View approval");
+  return (
+    <Link
+      className={styles.sourceLink}
+      to={to}
+      aria-label={
+        label + " · " + (item.title || item.agent_name || item.agent_id)
+      }
+      title={label}
+    >
+      {action && <span>{say("查看", "Open")}</span>}
+      <ArrowUpRight size={16} aria-hidden />
+    </Link>
+  );
+}
+
+export function Evidence({
+  item,
+  clock,
+  id,
+  index,
+}: {
+  item: UnoEvidence;
+  clock?: BriefClock;
+  id?: string;
+  index?: number;
+}) {
+  const { say } = useUnoLanguage();
+  const Icon = icons[item.kind];
+  const type = sourceLabel(item, say);
+  const expiry = useApprovalExpiry(item, clock, say);
+  return (
+    <div className={styles.evidence}>
+      <details id={id}>
+        <summary>
+          {index !== undefined ? (
+            <span className={styles.number}>[{index}]</span>
+          ) : (
+            <Icon size={16} aria-hidden />
+          )}
+          <span className={styles.rowMain}>
+            <span className={styles.rowTitle}>{item.title || type}</span>
+            <span className={styles.rowMeta}>
+              {item.agent_name || item.agent_id} · {type}
+              {item.updated_at ? (
+                <>
+                  {" "}
+                  ·{" "}
+                  <span className={styles.time}>
+                    {timestamp(item.updated_at, say)}
+                  </span>
+                </>
+              ) : null}
+              {expiry.label && " · " + expiry.label}
+            </span>
+          </span>
+          <ChevronRight size={14} aria-hidden className={styles.caret} />
+        </summary>
+        <div className={styles.excerpt}>
+          {item.role && (
+            <strong>
+              {item.role === "user"
+                ? say("用户提问", "User request")
+                : say("专家回复", "Expert reply")}
+            </strong>
+          )}
+          {item.excerpt || say("没有更多摘录。", "No further excerpt.")}
+          {item.path && (
+            <code>
+              {item.path}
+              {item.line
+                ? " · " + say("第 " + item.line + " 行", "line " + item.line)
+                : ""}
+            </code>
+          )}
+          {item.task_id && (
+            <code>
+              {say("任务 ", "Task ")}
+              {item.task_id}
+            </code>
+          )}
+        </div>
+      </details>
+      <EvidenceLink item={item} />
+    </div>
+  );
+}
+
+/** Only numeric references can open a source. Neither model nor memory text
+ * is parsed as HTML, Markdown or an arbitrary navigation target. */
+export function AnswerText({
+  answer,
+  items,
+  clock,
+}: {
+  answer: string;
+  items: UnoEvidence[];
+  clock?: BriefClock;
+}) {
+  const { say } = useUnoLanguage();
+  const group = useId();
+  const open = (number: number) => {
+    const list = document.getElementById(group);
+    const row = document.getElementById(group + "-" + number);
+    if (
+      !(list instanceof HTMLDetailsElement) ||
+      !(row instanceof HTMLDetailsElement)
+    )
+      return;
+    list.open = true;
+    row.open = true;
+    row.querySelector("summary")?.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: "nearest" });
+  };
+  return (
+    <>
+      <div className={styles.answerText}>
+        {answer.split(/(\[\d{1,4}\])/g).map((part, index) => {
+          const number = Number(part.slice(1, -1));
+          if (index % 2 === 0 || !items[number - 1]) return part;
+          return (
+            <button
+              key={index}
+              className={styles.citation}
+              type="button"
+              aria-label={say("查看来源 ", "View source ") + number}
+              onClick={() => open(number)}
+            >
+              {part}
+            </button>
+          );
+        })}
+      </div>
+      {items.length > 0 && (
+        <details className={styles.references} id={group}>
+          <summary>
+            <ChevronRight size={14} className={styles.caret} aria-hidden />
+            {say("来源", "Sources")} · {items.length}
+          </summary>
+          {items.map((item, index) => (
+            <Evidence
+              key={index}
+              item={item}
+              clock={clock}
+              index={index + 1}
+              id={group + "-" + (index + 1)}
+            />
+          ))}
+        </details>
+      )}
+    </>
+  );
+}

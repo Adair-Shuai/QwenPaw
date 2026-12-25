@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "../../api/request";
+import {
+  unoApi,
+  type UnoAnswer,
+  type UnoAttention,
+  type UnoFeedback,
+  type UnoOverview,
+  type UnoQuestion,
+} from "../../api/modules/uno";
+import { UNO_ATTENTION_CHANGED, UNO_SETTINGS_CHANGED } from "./owner";
+import { useUnoLanguage } from "./text";
+
+export type Operation =
+  | { agent?: string }
+  | { item: UnoAttention; action: UnoFeedback };
+
+export interface BriefClock {
+  server: number;
+  received: number;
+}
+
+export function serverTime(clock?: BriefClock) {
+  return clock && Number.isFinite(clock.server)
+    ? clock.server + Math.max(0, Date.now() - clock.received) / 1000
+    : Date.now() / 1000;
+}
+
+const priority: Record<UnoAttention["kind"], number> = {
+  approval: 0,
+  failed: 1,
+  timed_out: 1,
+  update: 2,
+  completed: 3,
+};
+
+// A single failed expert may be rechecked without fetching or overwriting the
+// other experts. The overall refresh timestamp continues to refer to all.
+function replaceAgent(data: UnoOverview, update: UnoOverview, id: string) {
+  const byAgent = <T extends { agent_id?: string | null }>(
+    current: T[],
+    fresh: T[],
+  ) => [
+    ...current.filter((x) => x.agent_id !== id),
+    ...fresh.filter((x) => x.agent_id === id),
+  ];
+  return {
+    ...data,
+    // A partial read has no comparable full alert snapshot.
+    attention_revision: undefined,
+    agents: byAgent(data.agents, update.agents),
+    issues: [
+      ...byAgent(data.issues, update.issues),
+      ...update.issues.filter((x) => !x.agent_id),
+    ],
+    items: byAgent(data.items, update.items).sort(
+      (a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0),
+    ),
+    attention: [
+      ...data.attention.filter((x) => x.evidence.agent_id !== id),
+      ...update.attention.filter((x) => x.evidence.agent_id === id),
+    ].sort(
+      (a, b) =>
+        priority[a.kind] - priority[b.kind] || b.created_at - a.created_at,
+    ),
+    limited: data.limited || update.limited,
+  };
+}
+
+export function useBrief(
+  current: () => boolean,
+  invalidate: (error: unknown) => boolean,
+  resetConversation: () => void,
+  acceptRevision: (value?: string) => boolean,
+) {
+  const [data, setData] = useState<UnoOverview>();
+  const [clock, setClock] = useState<BriefClock>();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState<{
+    cause: unknown;
+    operation: Operation;
+  }>();
+  const active = useRef<AbortController | null>(null);
+  const scope = useRef<{
+    agents: Set<string>;
+    memory: boolean;
+    proactive: boolean;
+  }>();
+  const { say } = useUnoLanguage();
+  const run = useCallback(
+    async (operation: Operation = {}) => {
+      if (active.current || !current()) return;
+      const controller = new AbortController();
+      active.current = controller;
+      const { signal } = controller;
+      setError(undefined);
+      setNotice("");
+      setBusy(true);
+      let retry = operation;
+      try {
+        if ("item" in operation) {
+          const { item, action } = operation;
+          try {
+            await unoApi.feedback(item.id, action, signal);
+          } catch (cause) {
+            if (
+              !(cause instanceof ApiError) ||
+              cause.status !== 409 ||
+              cause.reason !== "UNO_NOTICE_STALE"
+            )
+              throw cause;
+            // Another client has already acted. Never replay its feedback.
+            retry = {};
+          }
+          if (signal.aborted || !current()) return;
+          setData(
+            (prev) =>
+              prev && {
+                ...prev,
+                attention_revision: undefined,
+                attention: prev.attention.filter((x) => x.id !== item.id),
+              },
+          );
+          setNotice(
+            !("item" in retry)
+              ? say(
+                  "这条提醒已处理或已失效。",
+                  "This alert was already handled or has expired.",
+                )
+              : action === "snooze"
+              ? say("已推迟 1 小时", "Snoozed for 1 hour")
+              : say("已忽略这条提醒", "Alert dismissed"),
+          );
+          window.dispatchEvent(new Event(UNO_ATTENTION_CHANGED));
+        }
+        if (!("item" in retry)) {
+          const { agent } = retry;
+          const fresh = await unoApi.overview(signal, agent);
+          if (
+            signal.aborted ||
+            !current() ||
+            !acceptRevision(fresh.scope_revision)
+          )
+            return;
+          // A change from another device has no local storage event. Never
+          // merge a narrowed scope with old evidence from other experts.
+          const previous = scope.current;
+          const agents = new Set(fresh.agents.map((a) => a.agent_id));
+          if (
+            previous &&
+            (previous.memory !== fresh.include_memory ||
+              previous.proactive !== fresh.proactive ||
+              [...previous.agents].some(
+                (id) => (!agent || agent === id) && !agents.has(id),
+              ))
+          ) {
+            if (agent) {
+              // A single-expert read cannot safely reconstruct the directory.
+              window.dispatchEvent(new Event(UNO_SETTINGS_CHANGED));
+              return;
+            }
+            resetConversation();
+          }
+          if (!agent)
+            scope.current = {
+              agents,
+              memory: fresh.include_memory,
+              proactive: fresh.proactive,
+            };
+          else if (agents.has(agent)) previous?.agents.add(agent);
+          setClock({ server: fresh.generated_at, received: Date.now() });
+          setData((prev) =>
+            prev && agent ? replaceAgent(prev, fresh, agent) : fresh,
+          );
+          if (
+            agent &&
+            !fresh.issues.length &&
+            fresh.agents.some((a) => a.agent_id === agent)
+          )
+            setNotice(
+              say("已重新读取该专家的进展", "Expert progress refreshed"),
+            );
+        }
+      } catch (cause) {
+        if (!signal.aborted && current() && !invalidate(cause))
+          setError({ cause, operation: retry });
+      } finally {
+        if (active.current === controller) {
+          active.current = null;
+          setBusy(false);
+        }
+      }
+    },
+    [current, invalidate, resetConversation, acceptRevision, say],
+  );
+  useEffect(() => {
+    void run();
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [run]);
+  return { data, clock, busy, notice, error, run };
+}
+
+interface Turn {
+  id: number;
+  request: UnoQuestion;
+  result?: UnoAnswer;
+  clock?: BriefClock;
+  error?: unknown;
+}
+
+export function useConversation(
+  current: () => boolean,
+  invalidate: (error: unknown) => boolean,
+  acceptRevision: (value?: string) => boolean,
+) {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [pending, setPending] = useState<number>();
+  const [model, setModel] = useState(false);
+  const [checking, setChecking] = useState<number>();
+  const modelBusy =
+    checking !== undefined ||
+    (pending !== undefined &&
+      turns.some((turn) => turn.id === pending && turn.request.use_model));
+  const active = useRef<AbortController>();
+  const sequence = useRef(0);
+  useEffect(() => () => active.current?.abort(), []);
+  const reset = useCallback(() => {
+    active.current?.abort();
+    active.current = undefined;
+    setPending(undefined);
+    setChecking(undefined);
+    setModel(false);
+    setTurns([]);
+  }, []);
+  const startCheck = (id: number) => {
+    if (modelBusy || !current()) return;
+    setModel(false);
+    setChecking(id);
+  };
+  const finishCheck = (id: number) =>
+    setChecking((turn) => (turn === id ? undefined : turn));
+  const ask = async (request: UnoQuestion, retry?: number) => {
+    if (active.current || !current() || (request.use_model && modelBusy))
+      return;
+    // Consent belongs to a single model request, including explicit retries
+    // of earlier turns. Leave any draft and its selected expert untouched.
+    if (request.use_model) setModel(false);
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
+    const id = retry ?? ++sequence.current;
+    const update = (patch: Partial<Turn>) => {
+      setTurns((prev) =>
+        prev.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)),
+      );
+    };
+    if (retry !== undefined) update({ error: undefined });
+    else setTurns((prev) => [...prev, { id, request }]);
+    setPending(id);
+    try {
+      const result = await unoApi.ask(request, signal);
+      if (!signal.aborted && current() && acceptRevision(result.scope_revision))
+        update({
+          result,
+          clock: { server: result.generated_at, received: Date.now() },
+        });
+    } catch (error) {
+      if (!signal.aborted && current() && !invalidate(error)) update({ error });
+    } finally {
+      if (active.current === controller) {
+        active.current = undefined;
+        setPending(undefined);
+      }
+    }
+  };
+  return {
+    turns,
+    pending,
+    ask,
+    reset,
+    model,
+    setModel,
+    modelBusy,
+    checking,
+    startCheck,
+    finishCheck,
+  };
+}
+export type ConversationState = ReturnType<typeof useConversation>;
