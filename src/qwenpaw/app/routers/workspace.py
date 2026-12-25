@@ -521,7 +521,9 @@ def _existing_references(
                 matches.append(
                     {
                         "requested": raw,
-                        "root": roots[root],
+                        "root": (
+                            roots[root] if path.is_absolute() else "project"
+                        ),
                         "path": relative,
                         "directory": directory,
                     },
@@ -546,7 +548,10 @@ async def resolve_file_references(
             entry.path,
             f"{_EXTRA_PROJECT_ROOT_PREFIX}{entry.path}",
         )
-    roots.setdefault(Path(workspace.workspace_dir), "workspace")
+    # Turn captures always call the agent directory "workspace", even
+    # when it also serves as the default project. Keep that identity for
+    # absolute paths so a later overwrite cannot hide the archived version.
+    roots[Path(workspace.workspace_dir)] = "workspace"
     async with _FILESYSTEM_SEMAPHORE:
         return await asyncio.to_thread(_existing_references, body.paths, roots)
 

@@ -161,7 +161,7 @@ export function toProjectRelativePath(
   return relativePath(path.slice(root.length + 1));
 }
 
-function normalizeComparablePath(path: string): string {
+export function normalizeComparablePath(path: string): string {
   const normalized = path.trim().replace(/\\/g, "/").replace(/\/+$/, "");
   return /^[a-z]:\//i.test(normalized) ? normalized.toLowerCase() : normalized;
 }

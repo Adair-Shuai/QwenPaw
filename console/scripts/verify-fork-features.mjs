@@ -1155,6 +1155,7 @@ requireCases("src/pages/Chat/fileReferenceMarkdown.test.ts", [
   "preserves long non-file tokens while recognizing the following filename",
 ]);
 requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "downloads the original absolute project archive after a file is replaced or removed",
   "opens only this chat's model settings for verified provider failures without retrying",
   "attributes only correlated expert replies and groups empty attempts with one targeted retry",
   "distinguishes interrupted calls and genuine expert text in %s group results",

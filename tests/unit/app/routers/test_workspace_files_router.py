@@ -143,6 +143,34 @@ def test_reply_file_references_only_return_bound_existing_targets(
     assert files_client.post(url, json={"paths": [name]}).json() == []
 
 
+def test_absolute_reply_link_matches_default_workspace_archive(
+    files_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Absolute names retain the same root as the turn capture."""
+    root = files_client.app.state.workspace_dir
+
+    async def get_dirs(_request, _workspace):
+        return SimpleNamespace(primary_path=root, dirs=[])
+
+    monkeypatch.setattr(
+        workspace_router,
+        "get_project_dirs_for_request",
+        get_dirs,
+    )
+    file = root / "report.zip"
+    file.write_bytes(b"new contents")
+    response = files_client.post(
+        "/api/workspace/file-references",
+        json={"paths": [file.as_posix(), file.name]},
+    )
+    assert response.status_code == 200
+    assert [(row["root"], row["path"]) for row in response.json()] == [
+        ("workspace", file.name),
+        ("project", file.name),
+    ]
+
+
 def test_tree_metadata_and_chunk_contract(
     files_client: TestClient,
 ) -> None:

@@ -15,6 +15,7 @@ import type {
   TurnFileEntry,
 } from "../../api/modules/turnFiles";
 import { ReplyFiles, type References, type Find } from "./useReplyFile";
+import { normalizeComparablePath } from "./internalFileLinks";
 import { useTurnFilesScope } from "./TurnFilesScope";
 import { turnFileTarget } from "./turnFileTarget";
 
@@ -75,10 +76,20 @@ function indexTurn(
       file.after_available && file.status !== "deleted" ? file : null;
     exact.set(file.path, exact.has(file.path) ? null : entry);
     names.set(file.name, names.has(file.name) ? null : entry);
+    // A captured project stores its original absolute directory. Resolve
+    // before consulting the live filesystem, even if the project moved or
+    // the file was deleted. The resulting URL still uses only archive IDs.
+    if (file.root.startsWith("project:")) {
+      const root = file.root.slice("project:".length).replace(/[\\/]+$/, "");
+      const absolute = normalizeComparablePath(root + "/" + file.path);
+      exact.set(absolute, exact.has(absolute) ? null : entry);
+    }
   }
   return (path: string, bare: boolean) => {
     const file =
-      bare && !path.includes("/") ? names.get(path) : exact.get(path);
+      bare && !path.includes("/")
+        ? names.get(path)
+        : exact.get(normalizeComparablePath(path));
     return file
       ? turnFileTarget({ ...scope, sessionId: turn.session_id }, turn, file)
       : file;

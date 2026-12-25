@@ -445,6 +445,7 @@
     ],
     "tests/unit/app/routers/test_workspace_files_router.py": [
       "test_reply_file_references_only_return_bound_existing_targets",
+      "test_absolute_reply_link_matches_default_workspace_archive",
       "test_save_uses_if_match_conflict_detection"
     ],
     "tests/unit/app/routers/test_config_router.py": [

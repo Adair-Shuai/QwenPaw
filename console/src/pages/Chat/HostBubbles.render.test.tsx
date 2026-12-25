@@ -1154,6 +1154,77 @@ it("opens only unique available archived reply files and never substitutes a mut
   }
 });
 
+it("downloads the original absolute project archive after a file is replaced or removed", async () => {
+  const { list } = mockArchivedFiles();
+  const verify = vi
+    .spyOn(workspaceApi, "resolveFileReferences")
+    .mockResolvedValue([
+      {
+        requested: "D:/项目 A/插件.zip",
+        path: "插件.zip",
+        root: "project",
+        directory: false,
+      },
+    ]);
+  const downloads = await import("../../utils/downloadFileFromUrl");
+  const save = vi.spyOn(downloads, "downloadFileFromUrl").mockResolvedValue();
+  try {
+    const {
+      turns: [turn],
+    } = await turnFilesApi.list({
+      kind: "session",
+      agentId: "agent",
+      sessionId: "session",
+    });
+    const file = {
+      ...turn.files[0],
+      path: "插件.zip",
+      name: "插件.zip",
+      binary: true,
+    };
+    turn.files = [
+      { ...file, id: "windows", root: "project:D:\\项目 A" },
+      { ...file, id: "mac", root: "project:/Users/me/项目 A" },
+      {
+        ...file,
+        id: "unavailable",
+        root: "project:/Users/me/B",
+        after_available: false,
+      },
+    ];
+    render(
+      fileAnswer(
+        "[下载 Windows](<D:/项目 A/插件.zip>) 和 [下载 Mac](file:///Users/me/项目%20A/插件.zip) 与 [下载失效版本](/Users/me/B/插件.zip) 和 插件.zip。",
+      ),
+    );
+    for (const [name, id] of [
+      ["下载 Windows", "windows"],
+      ["下载 Mac", "mac"],
+    ]) {
+      fireEvent.click(await screen.findByRole("link", { name }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith(
+          expect.stringContaining("/turn-files/turn/files/" + id + "?"),
+          "插件.zip",
+          expect.objectContaining({
+            headers: expect.objectContaining({
+              "X-Agent-Id": "agent",
+              "X-Chat-Id": "chat",
+            }),
+          }),
+        ),
+      );
+    }
+    expect(screen.queryByRole("link", { name: "下载失效版本" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "插件.zip" })).toBeNull();
+    expect(verify).not.toHaveBeenCalled();
+  } finally {
+    save.mockRestore();
+    verify.mockRestore();
+    list.mockRestore();
+  }
+});
+
 it("mounts the persisted turn file summary in the real response and opens an immutable scoped version", async () => {
   const { scope, list } = mockArchivedFiles();
   const open = vi.fn();
