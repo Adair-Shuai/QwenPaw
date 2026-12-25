@@ -122,6 +122,15 @@ export function ExpertCard({
       { className: "ugsci-expert-summary", title: display.summary },
       display.summary,
     ),
+    agent.managed_by_app &&
+      React.createElement(
+        "div",
+        {
+          className: "ugsci-expert-owner",
+          style: { fontSize: 12, overflowWrap: "anywhere", marginBottom: 8 },
+        },
+        "所属应用 · " + agent.managed_by_app,
+      ),
     React.createElement(
       "div",
       { className: "ugsci-expert-tags" },
@@ -257,6 +266,8 @@ export function ExpertDrawer({
         null,
         React.createElement("h2", null, display.name),
         React.createElement("p", null, display.specialty),
+        agent.managed_by_app &&
+          React.createElement("p", null, "所属应用 · " + agent.managed_by_app),
         React.createElement(Badge, {
           status: agent.enabled ? "success" : "default",
           text: agent.enabled ? "启用" : "停用",
