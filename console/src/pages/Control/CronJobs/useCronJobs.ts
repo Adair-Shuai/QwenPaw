@@ -51,11 +51,14 @@ function mergeReviewPendingJob(original: CronJob, values: CronJob): CronJob {
     id: original.id,
     enabled: false,
     meta: original.meta,
-    dispatch: {
-      ...original.dispatch,
-      ...values.dispatch,
-      meta: original.dispatch.meta,
-    },
+    dispatch:
+      values.dispatch.type === "local"
+        ? { type: "local", meta: original.dispatch.meta }
+        : {
+            ...original.dispatch,
+            ...values.dispatch,
+            meta: original.dispatch.meta,
+          },
     request,
   };
 }

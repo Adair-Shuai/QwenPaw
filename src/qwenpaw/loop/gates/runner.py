@@ -44,6 +44,15 @@ def _registration_is_active(reg: Any) -> bool:
     )
 
 
+def active_stop_scope(handlers: list) -> str:
+    """Use the same stop scope for pre-publication and stop checks."""
+    for reg in handlers:
+        scope = getattr(reg, "scope", "")
+        if scope and scope != "default" and _registration_is_active(reg):
+            return scope
+    return "default"
+
+
 def _filter_by_scope(
     handlers: list,
 ) -> list:
@@ -54,28 +63,19 @@ def _filter_by_scope(
     run; "default"-scoped handlers are skipped.
     Handlers without a scope (``scope=""``) always run.
     """
-    active_scope: str = ""
-    for reg in handlers:
-        scope = getattr(reg, "scope", "")
-        if scope and scope != "default" and _registration_is_active(reg):
-            active_scope = scope
-            break
+    active_scope = active_stop_scope(handlers)
 
     result: list = []
     for reg in handlers:
         scope = getattr(reg, "scope", "")
-        if not scope:
-            result.append(reg)
-        elif active_scope and scope == active_scope:
-            result.append(reg)
-        elif not active_scope and scope == "default":
+        if not scope or scope == active_scope:
             result.append(reg)
         else:
             logger.debug(
                 "Skipping handler '%s' scope=%s active=%s",
                 reg.name,
                 scope,
-                active_scope or "(none)",
+                active_scope,
             )
     return result
 

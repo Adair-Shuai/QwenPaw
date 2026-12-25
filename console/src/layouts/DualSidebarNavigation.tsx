@@ -1,4 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react";
+import { Tooltip } from "antd";
+import { RailButton } from "./RailButton";
 import { sidebarDensityPreference } from "../utils/sidebarDensityPreference";
 import { FolderOpen, House, Settings, Puzzle } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -25,6 +27,7 @@ export const DUAL_SIDEBAR_FIXED_KEYS: readonly string[] = [
 
 export default function DualSidebarNavigation({
   entries,
+  iconsOnly = false,
   selectedKey,
   footer,
   onHome,
@@ -37,6 +40,7 @@ export default function DualSidebarNavigation({
   currentPath,
 }: {
   entries: FlatMenuEntry[];
+  iconsOnly?: boolean;
   selectedKey: string;
   footer: ReactNode;
   onHome: () => void;
@@ -62,16 +66,15 @@ export default function DualSidebarNavigation({
     const entry = entries.find((item) => item.key === key);
     if (!entry) return null;
     return (
-      <button
-        type="button"
-        aria-label={label}
+      <RailButton
+        iconsOnly={iconsOnly}
+        label={label}
         title={typeof entry.label === "string" ? entry.label : label}
         aria-current={activeKey === key ? "page" : undefined}
         onClick={() => onNavigate(entry)}
       >
-        {key === "core.inbox" ? inboxIcon : entry.icon}
-        <span>{label}</span>
-      </button>
+        {key === "core.inbox" ? inboxIcon : entry.icon ?? <Puzzle size={18} />}
+      </RailButton>
     );
   };
 
@@ -81,28 +84,35 @@ export default function DualSidebarNavigation({
       data-sidebar-density={density}
       aria-label={t("sidebar.dualSidebar.navigation", "Feature navigation")}
     >
-      <div className={styles.brand}>
-        <span
-          role="img"
-          aria-label="UGSci"
-          className={styles.brandMark}
-          style={{
-            maskImage: `url("${
-              import.meta.env.BASE_URL
-            }ugsci-mono/brand/mark.svg")`,
-          }}
-        />
-        <strong>UGSci</strong>
-      </div>
+      <Tooltip
+        title={iconsOnly ? "UGSci" : null}
+        placement="right"
+        destroyOnHidden
+        arrow={false}
+      >
+        <div className={styles.brand}>
+          <span
+            role="img"
+            aria-label="UGSci"
+            className={styles.brandMark}
+            style={{
+              maskImage: `url("${
+                import.meta.env.BASE_URL
+              }ugsci-mono/brand/mark.svg")`,
+            }}
+          />
+          <strong hidden={iconsOnly}>UGSci</strong>
+        </div>
+      </Tooltip>
       <div className={styles.primary}>
-        <button
-          type="button"
+        <RailButton
+          iconsOnly={iconsOnly}
+          label={t("sidebar.dualSidebar.home", "Home")}
           aria-current={selectedKey === "core.chat" ? "page" : undefined}
           onClick={onHome}
         >
           <House size={18} />
-          <span>{t("sidebar.dualSidebar.home", "Home")}</span>
-        </button>
+        </RailButton>
         {renderEntry(
           "ugsci.experts",
           t("sidebar.dualSidebar.experts", "Experts"),
@@ -112,14 +122,14 @@ export default function DualSidebarNavigation({
           t("sidebar.dualSidebar.workflows", "Workflows"),
         )}
         {onWorkspace && (
-          <button
-            type="button"
+          <RailButton
+            iconsOnly={iconsOnly}
+            label={t("sidebar.pageWorkspace", "Workspace")}
             aria-current={selectedKey === "core.files" ? "page" : undefined}
             onClick={(event) => onWorkspace(event.currentTarget)}
           >
             <FolderOpen size={18} />
-            <span>{t("sidebar.pageWorkspace", "Workspace")}</span>
-          </button>
+          </RailButton>
         )}
         {renderEntry("core.app-center", t("nav.apps", "Apps"))}
         {renderEntry(
@@ -137,9 +147,10 @@ export default function DualSidebarNavigation({
           )}
         >
           {shortcuts.map((entry) => (
-            <button
+            <RailButton
               key={entry.key}
-              type="button"
+              iconsOnly={iconsOnly}
+              label={entry.label}
               title={typeof entry.label === "string" ? entry.label : undefined}
               aria-current={
                 selectedKey === entry.key ||
@@ -152,16 +163,16 @@ export default function DualSidebarNavigation({
               onClick={() => onNavigate(entry)}
             >
               {entry.icon ?? <Puzzle size={18} />}
-              <span>{entry.label}</span>
-            </button>
+            </RailButton>
           ))}
         </div>
       </div>
       <div className={styles.secondary}>
         {renderEntry("core.run-center", t("sidebar.dualSidebar.runs", "Runs"))}
         {renderEntry("core.inbox", t("nav.inbox", "Inbox"))}
-        <button
-          type="button"
+        <RailButton
+          iconsOnly={iconsOnly}
+          label={t("sidebar.quickMenu.settings", "Settings")}
           aria-label={t("sidebar.dualSidebar.settings", "Open settings")}
           aria-current={
             selectedKey === "core.settings-center" ? "page" : undefined
@@ -169,8 +180,7 @@ export default function DualSidebarNavigation({
           onClick={onSettings}
         >
           <Settings size={18} />
-          <span>{t("sidebar.quickMenu.settings", "Settings")}</span>
-        </button>
+        </RailButton>
         {footer}
       </div>
     </nav>

@@ -51,6 +51,7 @@ def test_windows_update_assistant_changes_require_a_host_upgrade(tmp_path):
         "scripts/pack-tauri/windows_update_assistant.cs",
         "scripts/pack-tauri/build_windows_update_assistant.ps1",
         "scripts/pack-tauri/windows_portable_bootstrap.cs",
+        "scripts/pack-tauri/windows_installer_style.cs",
         "scripts/pack-tauri/windows_installer_io.cs",
         "scripts/pack-tauri/create_windows_portable_installer.ps1",
         "scripts/pack-tauri/stage_channel_runtime.py",

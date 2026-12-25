@@ -160,6 +160,27 @@
   }
 }
 
+.stepIssue,
+.stepIssueDetail {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  white-space: normal;
+}
+
+.stepIssue {
+  color: var(--app-text);
+  &[data-failed="true"] {
+    color: var(--app-error-text);
+  }
+}
+
+.stepIssueDetail svg {
+  flex-shrink: 0;
+}
+
 @media (any-pointer: coarse) {
   .disclosureButton {
     min-height: var(--app-hit-touch);

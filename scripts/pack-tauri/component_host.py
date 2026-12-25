@@ -30,6 +30,7 @@ HOST_INPUTS = (
     "scripts/pack-tauri/windows_update_assistant.cs",
     "scripts/pack-tauri/build_windows_update_assistant.ps1",
     "scripts/pack-tauri/windows_portable_bootstrap.cs",
+    "scripts/pack-tauri/windows_installer_style.cs",
     "scripts/pack-tauri/windows_single_file_setup.cs",
     "scripts/pack-tauri/build_windows_single_file.py",
     "scripts/pack-tauri/stage_channel_runtime.py",

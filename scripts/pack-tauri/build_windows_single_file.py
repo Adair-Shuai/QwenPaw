@@ -138,6 +138,7 @@ def build(exe: Path, offline: zipfile.ZipFile) -> None:
             [
                 str(compiler),
                 "/nologo",
+                "/codepage:65001",
                 "/optimize+",
                 "/target:winexe",
                 "/platform:x64",
@@ -152,6 +153,7 @@ def build(exe: Path, offline: zipfile.ZipFile) -> None:
                 "/reference:System.IO.Compression.dll",
                 "/reference:System.IO.Compression.FileSystem.dll",
                 str(HERE / "windows_portable_bootstrap.cs"),
+                str(HERE / "windows_installer_style.cs"),
                 str(HERE / "windows_single_file_setup.cs"),
             ],
             check=True,

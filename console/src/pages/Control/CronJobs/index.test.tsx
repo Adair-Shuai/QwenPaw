@@ -361,6 +361,7 @@ describe("CronJobsPage", () => {
         run_at: "2026-08-27T09:00:00Z",
         status: "success",
         trigger: "scheduled",
+        result_preview: "Your weekly summary",
       },
       {
         run_at: "2026-08-27T10:00:00Z",
@@ -379,6 +380,8 @@ describe("CronJobsPage", () => {
     });
 
     expect(mockApi.getCronJobHistory).toHaveBeenCalledWith("job-1");
+    fireEvent.click(screen.getByText("cronJobs.viewResult"));
+    expect(screen.getByText("Your weekly summary")).toBeTruthy();
     // All four status labels and both trigger labels render
     expect(screen.getByText("cronJobs.historyStatusSuccess")).toBeTruthy();
     expect(screen.getByText("cronJobs.historyStatusFailed")).toBeTruthy();
@@ -583,6 +586,38 @@ describe("CronJobsPage drawer submit", () => {
     await waitFor(() => expect(capturedDrawer.props).toBeTruthy());
     return capturedDrawer.props!;
   }
+
+  it("drops stale channel routing and derives the title for a local task", async () => {
+    const createJob = vi.fn().mockResolvedValue(true);
+    const drawer = await renderPage({ createJob });
+    await act(async () => {
+      await drawer.onSubmit({
+        name: " ",
+        task_type: "agent",
+        scheduleType: "cron",
+        cronType: "daily",
+        cronTime: dayjs().hour(9).minute(0),
+        schedule: { timezone: "UTC" },
+        dispatch: {
+          type: "local",
+          channel: "telegram",
+          target: { user_id: "u", session_id: "s" },
+        },
+        request: {
+          input: JSON.stringify("Check the agenda"),
+          channel: "telegram",
+          session_id: "s",
+          user_id: "u",
+        },
+        runtime: { share_session: true },
+      } as never);
+    });
+    const job = createJob.mock.calls[0][0];
+    expect(job.dispatch).toEqual({ type: "local" });
+    expect(job.request).toEqual({ input: "Check the agenda" });
+    expect(job.name).toBe("Check the agenda");
+    expect(job.runtime.share_session).toBe(false);
+  });
 
   it("builds a daily cron schedule and creates the job, closing the drawer on success", async () => {
     const createJob = vi.fn().mockResolvedValue(true);
@@ -1032,6 +1067,8 @@ describe("CronJobsPage template flow", () => {
         mockForm.setFieldsValue.mock.calls.length - 1
       ]?.[0];
     expect(values.schedule.timezone).toBe("Asia/Shanghai");
+    expect(values.dispatch).toEqual({ type: "local" });
+    expect(values.enabled).toBe(true);
     expect(capturedDrawer.props!.editingJob).toBeNull();
   });
 
@@ -1193,6 +1230,9 @@ describe("CronJobsPage bootstrap edge cases", () => {
     renderWithProviders(<CronJobsPage />);
 
     await waitFor(() => expect(capturedDrawer.props).toBeTruthy());
+    expect(mockApi.listCronDispatchTargets).not.toHaveBeenCalled();
+    await act(async () => capturedDrawer.props!.onReloadTargets());
+    expect(mockApi.listCronDispatchTargets).toHaveBeenCalledTimes(1);
     await waitFor(() =>
       expect(capturedDrawer.props!.targetChannels).toEqual(["console"]),
     );

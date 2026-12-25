@@ -22,6 +22,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
+import { ConfigProvider } from "antd";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/common_setup";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -427,13 +428,14 @@ class ResizePointerEvent extends MouseEvent {
   }
 }
 
-function mockMobileViewport(matches: boolean) {
+function mockMobileViewport(matches: boolean, noHover = false) {
   viewportState.matches = matches;
   viewportState.listeners = [];
   vi.mocked(window.matchMedia).mockImplementation(
     (query) =>
       ({
         get matches() {
+          if (query === "(hover: none)") return noHover;
           return viewportState.matches && query === "(max-width: 768px)";
         },
         media: query,
@@ -540,6 +542,70 @@ describe("Sidebar", () => {
     ).toBeVisible();
   });
 
+  it("shows left rail names on hover and keyboard focus without inline labels", async () => {
+    mocks.pageStyle = "dual-sidebar";
+    mocks.sidebar.railItemIds = ["core.models"];
+    // jsdom does not play the tooltip's CSS exit animation.
+    renderWithProviders(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <Sidebar selectedKey="core.chat" />
+      </ConfigProvider>,
+    );
+    const nav = within(
+      screen.getByRole("navigation", { name: "Feature navigation" }),
+    );
+    const home = nav.getByRole("button", { name: "Home" });
+    expect(home).toHaveAttribute("aria-current", "page");
+    for (const label of [
+      "Home",
+      "Workspace",
+      "Models",
+      "Inbox",
+      "More",
+      "Settings",
+      "UGSci",
+    ]) {
+      expect(nav.getByText(label)).not.toBeVisible();
+    }
+    const user = userEvent.setup();
+    const shortcut = nav.getByRole("button", { name: "Models" });
+    expect(shortcut).not.toHaveAttribute("title");
+    await user.hover(shortcut);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Models");
+    await user.unhover(shortcut);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    act(() => home.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Home");
+    act(() => home.blur());
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    const more = nav.getByRole("button", { name: "More" });
+    await user.hover(more);
+    const moreHint = await screen.findByRole("tooltip");
+    expect(moreHint).toHaveTextContent("More");
+    await user.click(more);
+    expect(await screen.findByRole("dialog", { name: "More" })).toBeVisible();
+    // The popover itself also uses role="tooltip".
+    await waitFor(() => expect(moreHint).not.toBeInTheDocument());
+  });
+
+  it.each([
+    { mobile: true, noHover: false },
+    { mobile: false, noHover: true },
+  ])(
+    "keeps rail labels visible on mobile or touch-only screens ($mobile, $noHover)",
+    ({ mobile, noHover }) => {
+      mocks.pageStyle = "dual-sidebar";
+      mockMobileViewport(mobile, noHover);
+      renderWithProviders(<Sidebar selectedKey="core.chat" />);
+      const nav = within(
+        screen.getByRole("navigation", { name: "Feature navigation" }),
+      );
+      expect(nav.getByText("Home")).toBeVisible();
+      expect(nav.getByText("More")).toBeVisible();
+      expect(nav.getByText("Inbox")).toBeVisible();
+    },
+  );
+
   it("keeps the mounted feature navigation and account stable across docking and titlebar collapse", async () => {
     mocks.pageStyle = "dual-sidebar";
     renderWithProviders(
@@ -570,6 +636,7 @@ describe("Sidebar", () => {
       );
       expect(filter).not.toBeVisible();
       expect(within(rail).getByRole("button", { name: "Home" })).toBe(home);
+      expect(within(home).getByText("Home").hidden).toBe(edge === "left");
       expect(
         within(rail).getByRole("button", { name: "Account and appearance" }),
       ).toBe(account);

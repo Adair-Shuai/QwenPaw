@@ -153,6 +153,9 @@ class SteerControl:
                     self.envelope.append_steer(message)
 
             await run_async_to_completion(commit())
+            refresh = getattr(agent, "set_delivery_request", None)
+            if callable(refresh):
+                refresh(converted)
         for message in messages:
             yield SteerOutput(message)
 

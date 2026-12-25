@@ -63,7 +63,8 @@ internal static class ExtractorProbe
                     .Invoke(form, null);
                 System.Windows.Forms.Application.DoEvents();
                 foreach (System.Windows.Forms.Control c in form.Controls)
-                    if (c.Text == "Open log" && c.Enabled) return 0;
+                    if (c.Name == "openLog" && c.Enabled &&
+                        (c.Text == "Open log" || c.Text == "查看日志")) return 0;
                 return 1;
             }
         }
@@ -194,11 +195,13 @@ def compile_extractor(
             [
                 str(compiler),
                 "/nologo",
+                "/codepage:65001",
                 "/optimize+",
                 f"/target:{target}",
                 f"/out:{output}",
                 *(f"/reference:{name}" for name in REFERENCES),
                 *inputs,
+                str(SOURCE.with_name("windows_installer_style.cs")),
             ],
             capture_output=True,
             text=True,

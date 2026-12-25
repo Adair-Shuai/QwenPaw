@@ -21,7 +21,11 @@ export interface CronJobTarget {
   session_id: string;
 }
 
-export interface CronJobDispatch {
+export type CronJobDispatch =
+  | { type: "local"; meta?: Record<string, unknown> }
+  | CronChannelDispatch;
+
+export interface CronChannelDispatch {
   type: "channel";
   channel?: string;
   target: CronJobTarget;
@@ -31,6 +35,7 @@ export interface CronJobDispatch {
 }
 
 export interface CronJobRuntime {
+  share_session?: boolean;
   max_concurrency?: number;
   timeout_seconds?: number;
   misfire_grace_seconds?: number;
@@ -119,6 +124,7 @@ export interface CronJobView extends CronJobSpecOutput {
 }
 
 export interface CronJobExecutionRecord {
+  result_preview?: string | null;
   run_at: string;
   status: "success" | "error" | "running" | "skipped" | "cancelled";
   error?: string | null;

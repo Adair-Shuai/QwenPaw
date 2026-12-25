@@ -237,6 +237,7 @@ def _build_spec_from_cli(
     share_session: bool = False,
     timeout_seconds: int = 120,
     tool_safety: bool = False,
+    local: bool = False,
 ) -> dict:
     """Build CronJobSpec JSON payload from CLI args (no id)."""
     schedule = _build_schedule_from_cli(
@@ -249,14 +250,18 @@ def _build_spec_from_cli(
         repeat_until=repeat_until,
         repeat_count=repeat_count,
     )
-    dispatch = {
-        "type": "channel",
-        "channel": channel,
-        "target": {"user_id": target_user, "session_id": target_session},
-        "mode": mode,
-        "silent": silent,
-        "meta": {},
-    }
+    dispatch: Dict[str, Any] = (
+        {"type": "local"}
+        if local
+        else {
+            "type": "channel",
+            "channel": channel,
+            "target": {"user_id": target_user, "session_id": target_session},
+            "mode": mode,
+            "silent": silent,
+            "meta": {},
+        }
+    )
     runtime = {
         "share_session": share_session,
         "max_concurrency": 1,
@@ -412,11 +417,17 @@ def _build_spec_from_cli(
     ),
 )
 @click.option(
+    "--local",
+    is_flag=True,
+    help="Run in this workspace without a channel or recipient. "
+    "Results go to the inbox by default.",
+)
+@click.option(
     "--channel",
     default=None,
     help=(
         "Delivery channel: e.g. imessage, dingtalk, discord, qq, console. "
-        "Required when not using -f/--file."
+        "Required unless using --local or -f/--file."
     ),
 )
 @click.option(
@@ -424,7 +435,7 @@ def _build_spec_from_cli(
     default=None,
     help=(
         "Target user_id for the channel (recipient identifier). "
-        "Required when not using -f/--file."
+        "Required unless using --local or -f/--file."
     ),
 )
 @click.option(
@@ -432,7 +443,7 @@ def _build_spec_from_cli(
     default=None,
     help=(
         "Target session_id for the channel. "
-        "Required when not using -f/--file."
+        "Required unless using --local or -f/--file."
     ),
 )
 @click.option(
@@ -504,8 +515,8 @@ def _build_spec_from_cli(
 )
 @click.option(
     "--tool-safety/--no-tool-safety",
-    default=False,
-    show_default=True,
+    default=None,
+    show_default="on for local tasks, off for channel tasks",
     help=(
         "Tool execution safety check. When enabled, risky tool calls "
         "require approval (may block unattended jobs). "
@@ -535,6 +546,7 @@ def create_job(
     repeat_end_type: Optional[str],
     repeat_until: Optional[str],
     repeat_count: Optional[int],
+    local: bool,
     channel: Optional[str],
     target_user: Optional[str],
     target_session: Optional[str],
@@ -546,16 +558,26 @@ def create_job(
     save_result_to_inbox: Optional[bool],
     share_session: bool,
     timeout_seconds: int,
-    tool_safety: bool,
+    tool_safety: Optional[bool],
     base_url: Optional[str],
     agent_id: str,
 ) -> None:
     """Create a cron job.
 
-    Either pass -f/--file with a JSON spec, or use --type, --name, --cron,
-    --channel, --target-user, --target-session and --text to define the job
-    inline.
+    Supply a JSON spec via -f/--file or provide a schedule, --type,
+    --name, --text and either --local or a complete channel target.
     """
+    channel_options = (
+        any(v is not None for v in (channel, target_user, target_session))
+        or silent
+        or share_session
+        or mode != "stream"
+    )
+    if local and (file_ is not None or channel_options):
+        raise click.UsageError(
+            "--local cannot be combined with a file, channel delivery "
+            "or a shared session",
+        )
     if timezone is None:
         from ..config import load_config
 
@@ -564,13 +586,16 @@ def create_job(
     if file_ is not None:
         payload = json.loads(file_.read_text(encoding="utf-8"))
     else:
-        for value, label in [
-            (task_type, "--type"),
-            (name, "--name"),
-            (channel, "--channel"),
-            (target_user, "--target-user"),
-            (target_session, "--target-session"),
-        ]:
+        required = [(task_type, "--type"), (name, "--name")]
+        if not local:
+            required.extend(
+                [
+                    (channel, "--channel"),
+                    (target_user, "--target-user"),
+                    (target_session, "--target-session"),
+                ],
+            )
+        for value, label in required:
             if not value or (isinstance(value, str) and not value.strip()):
                 raise click.UsageError(
                     f"When creating without -f/--file, {label} is required",
@@ -605,7 +630,8 @@ def create_job(
             save_result_to_inbox=save_result_to_inbox,
             share_session=share_session,
             timeout_seconds=timeout_seconds,
-            tool_safety=tool_safety,
+            tool_safety=local if tool_safety is None else tool_safety,
+            local=local,
         )
     with client(base_url) as c:
         headers = {"X-Agent-Id": agent_id}
@@ -687,11 +713,10 @@ def _resolve_update_spec(
         dsp["mode"] = mode
     if silent is not None:
         dsp["silent"] = silent
-    target = dsp.setdefault("target", {})
     if target_user is not None:
-        target["user_id"] = target_user
+        dsp.setdefault("target", {})["user_id"] = target_user
     if target_session is not None:
-        target["session_id"] = target_session
+        dsp.setdefault("target", {})["session_id"] = target_session
 
     # --- runtime ---
     run = payload.setdefault("runtime", {})

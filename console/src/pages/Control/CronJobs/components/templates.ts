@@ -19,19 +19,11 @@ export interface CronTemplateDefinition {
 // Phase 1: built-in templates only.
 // Phase 2: merge user-saved templates into this collection at runtime.
 
-const buildDispatch = () => ({
-  type: "channel" as const,
-  channel: "console",
-  target: {
-    user_id: "default",
-    session_id: "cron_job",
-  },
-  mode: "stream" as const,
-  silent: false,
-});
+const buildDispatch = () => ({ type: "local" as const });
 
 const buildRuntime = () => ({
   share_session: false,
+  tool_safety: true,
   max_concurrency: 1,
   timeout_seconds: 120,
   misfire_grace_seconds: 600,

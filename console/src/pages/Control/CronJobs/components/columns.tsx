@@ -15,6 +15,7 @@ import {
 import dayjs from "dayjs";
 import { TFunction } from "i18next";
 import { parseCron } from "./parseCron";
+import { taskText } from "./taskText";
 import styles from "../index.module.less";
 
 const copyToClipboard = (value: string) => {
@@ -24,6 +25,7 @@ const copyToClipboard = (value: string) => {
 type CronJob = CronJobSpecOutput;
 
 interface ColumnHandlers {
+  localOnly?: boolean;
   onToggleEnabled: (job: CronJob) => void;
   onExecuteNow: (job: CronJob) => void;
   onPromoteImported: (job: CronJob) => void;
@@ -37,24 +39,33 @@ interface ColumnHandlers {
 export const createColumns = (
   handlers: ColumnHandlers,
 ): ColumnsType<CronJob> => {
-  return [
+  const columns: ColumnsType<CronJob> = [
     {
       title: handlers.t("cronJobs.name"),
       key: "name",
       width: 280,
-      render: (_: unknown, record: CronJob) => (
-        <button
-          type="button"
-          className={styles.taskName}
-          onClick={() => handlers.onEdit(record)}
-        >
-          <strong>{record.name}</strong>
-          <span>
-            {record.dispatch.channel}
-            {record.text ? ` · ${record.text}` : ""}
-          </span>
-        </button>
-      ),
+      render: (_: unknown, record: CronJob) => {
+        const local = record.dispatch.type === "local";
+        const detail =
+          local && record.task_type === "agent"
+            ? taskText(record.request?.input)
+            : record.text;
+        return (
+          <button
+            type="button"
+            className={styles.taskName}
+            onClick={() => handlers.onEdit(record)}
+          >
+            <strong>{record.name}</strong>
+            <span>
+              {record.dispatch.type === "local"
+                ? handlers.t("cronJobs.localTask")
+                : record.dispatch.channel}
+              {detail && detail !== record.name ? " · " + detail : ""}
+            </span>
+          </button>
+        );
+      },
     },
     {
       title: handlers.t("cronJobs.enabled"),
@@ -263,6 +274,8 @@ export const createColumns = (
       render: (value: string) =>
         value === "channel"
           ? handlers.t("cronJobs.channelDelivery")
+          : value === "local"
+          ? handlers.t("cronJobs.localTask")
           : value || "–",
       width: 140,
     },
@@ -317,6 +330,7 @@ export const createColumns = (
     {
       title: handlers.t("cronJobs.action"),
       key: "action",
+      fixed: "right",
       width: 148,
 
       render: (_: unknown, record: CronJob) => {
@@ -377,4 +391,14 @@ export const createColumns = (
       },
     },
   ];
+  if (!handlers.localOnly) return columns;
+  const visible = new Set([
+    "name",
+    "enabled",
+    "cron",
+    "timezone",
+    "task_type",
+    "action",
+  ]);
+  return columns.filter(({ key }) => visible.has(String(key)));
 };

@@ -43,3 +43,13 @@ export const DEFAULT_FORM_VALUES = {
     tool_safety: false,
   },
 };
+
+/** New tasks run in this workspace unless the user opts into a channel. */
+export const newAutomation = (timezone: string) => ({
+  ...DEFAULT_FORM_VALUES,
+  enabled: true,
+  dispatch: { type: "local" as const },
+  runtime: { ...DEFAULT_FORM_VALUES.runtime, tool_safety: true },
+  onceRunAt: dayjs().tz(timezone).add(1, "hour"),
+  schedule: { ...DEFAULT_FORM_VALUES.schedule, timezone },
+});

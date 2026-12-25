@@ -100,6 +100,7 @@ def legacy_probe_fixture(tmp_path_factory):
         "System.IO.Compression.FileSystem.dll",
     ]
     outputs = {}
+    style = ROOT / "scripts/pack-tauri/windows_installer_style.cs"
     for name, source in (
         ("setup", ROOT / "scripts/pack-tauri/windows_portable_bootstrap.cs"),
         ("assistant", ROOT / "scripts/pack-tauri/windows_update_assistant.cs"),
@@ -110,10 +111,12 @@ def legacy_probe_fixture(tmp_path_factory):
             [
                 str(compiler),
                 "/nologo",
+                "/codepage:65001",
                 f"/target:{'exe' if name == 'probe' else 'library'}",
                 f"/out:{output}",
                 *(f"/reference:{reference}" for reference in references),
                 str(source),
+                *([str(style)] if name != "probe" else []),
             ],
             capture_output=True,
             text=True,

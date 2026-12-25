@@ -118,11 +118,17 @@ internal static class UGSciUpdateAssistant
     private sealed class UpdateForm : Form
     {
         private readonly Options options;
+        private readonly Label title;
         private readonly Label stageLabel;
         private readonly Label detailLabel;
-        private readonly ProgressBar progress;
+        private readonly InstallerStyle.Sidebar sidebar;
+        private readonly InstallerStyle.Progress progress;
+        private readonly Label percentLabel, versionLabel, footerNote;
+        private readonly Panel rule;
+        private InstallerStyle theme;
         private readonly Button logButton;
         private readonly Button closeButton;
+        private Button locateInstaller;
         private readonly string stateRoot;
         private readonly string logPath;
         private readonly string journalPath;
@@ -135,57 +141,153 @@ internal static class UGSciUpdateAssistant
         private bool allowClose;
         public int ResultCode { get; private set; }
 
-        public UpdateForm(Options value)
+        public UpdateForm(Options value) : this(value, Path.Combine(Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData), "UGSci", "updates"))
+        {
+            Shown += delegate { SignalReadyAndStart(); };
+        }
+
+        private UpdateForm(Options value, string updates)
         {
             options = value;
             ResultCode = UpdateFailed;
-            stateRoot = Path.Combine(Environment.GetFolderPath(
-                Environment.SpecialFolder.LocalApplicationData), "UGSci", "updates");
+            stateRoot = Path.GetFullPath(updates);
             Directory.CreateDirectory(stateRoot);
             logPath = Path.Combine(stateRoot, "update-" + DateTime.UtcNow.ToString(
                 "yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ".log");
             journalPath = Path.Combine(stateRoot, "update-journal.json");
 
-            Text = "UGSci Update";
+            SuspendLayout();
+            Text = Localized("UGSci 更新", "UGSci Update");
             Icon = TryLoadIcon();
+            Font = InstallerStyle.BodyFont();
+            AutoScaleDimensions = new SizeF(96, 96);
+            AutoScaleMode = AutoScaleMode.Dpi;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(610, 270);
-
-            var title = new Label {
-                Text = "Updating UGSci",
-                Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 16, FontStyle.Bold),
-                AutoSize = true, Location = new Point(32, 30)
+            ClientSize = new Size(740, 374);
+            sidebar = new InstallerStyle.Sidebar(Icon, Localized("准备更新", "Prepare"),
+                Localized("安装更新", "Install"), Localized("重新启动", "Restart"));
+            title = new Label {
+                Text = Localized("正在更新 UGSci", "Updating UGSci"), UseMnemonic = false,
+                Font = InstallerStyle.HeadingFont(), AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft
+            };
+            versionLabel = new Label {
+                Text = Localized("目标版本  ", "Target version  ") + options.TargetVersion,
+                Tag = "muted", AutoEllipsis = true, UseMnemonic = false
             };
             stageLabel = new Label {
-                Text = "Preparing update...", AutoSize = true,
-                Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10, FontStyle.Bold),
-                Location = new Point(35, 88)
+                Text = Localized("正在准备更新…", "Preparing update..."), AutoEllipsis = true,
+                TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false
             };
             detailLabel = new Label {
-                Text = "UGSci will close after this update window is ready.",
-                AutoSize = false, AutoEllipsis = true, Size = new Size(535, 42), Location = new Point(35, 118)
+                Text = Localized("准备完成后将自动关闭旧版 UGSci。", "UGSci will close after this update window is ready."),
+                AutoEllipsis = true, UseMnemonic = false, Tag = "muted"
             };
-            progress = new ProgressBar {
-                Location = new Point(35, 166), Size = new Size(535, 22),
-                Minimum = 0, Maximum = 100, Style = ProgressBarStyle.Continuous
+            progress = new InstallerStyle.Progress { AccessibleName = Localized("更新进度", "Update progress") };
+            percentLabel = new Label { Text = "0%", Tag = "accent", TextAlign = ContentAlignment.MiddleRight };
+            rule = new Panel { Tag = "rule" };
+            footerNote = new Label {
+                Tag = "muted", AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight,
+                Text = Localized("更新期间请保持窗口打开。", "Keep this window open during the update.")
             };
-            logButton = new Button { Text = "Open log", Location = new Point(377, 214), Width = 92, Enabled = false };
-            closeButton = new Button { Text = "Close", Location = new Point(478, 214), Width = 92, Enabled = false };
+            logButton = new InstallerStyle.ActionButton { Name = "openLog", Text = Localized("查看日志", "Open log"),
+                Quiet = true, Cursor = Cursors.Hand, Enabled = false, Visible = false };
+            closeButton = new InstallerStyle.ActionButton { Text = Localized("关闭", "Close"), Enabled = false, Visible = false };
             logButton.Click += delegate { OpenLog(); };
             closeButton.Click += delegate { allowClose = true; Close(); };
-            Controls.AddRange(new Control[] { title, stageLabel, detailLabel, progress, logButton, closeButton });
+            Controls.AddRange(new Control[] { sidebar, title, versionLabel, stageLabel, detailLabel, progress,
+                percentLabel, rule, footerNote, logButton, closeButton });
+            ApplyPalette(InstallerStyle.WindowsDark(), SystemInformation.HighContrast);
+            logButton.EnabledChanged += delegate { logButton.Visible = logButton.Enabled; };
+            closeButton.EnabledChanged += delegate {
+                closeButton.Visible = closeButton.Enabled;
+                footerNote.Visible = !closeButton.Enabled;
+                ArrangeContent();
+            };
+            progress.VisibleChanged += delegate { ArrangeContent(); };
+            Resize += delegate { ArrangeContent(); };
+            Shown += delegate { FitToWorkingArea(Screen.FromControl(this).WorkingArea); };
+            ResumeLayout(true);
+            ArrangeContent();
             FormClosing += delegate(object sender, FormClosingEventArgs e) {
                 if (!allowClose)
                 {
                     e.Cancel = true;
-                    MessageBox.Show(this, "Please wait for the update to finish.", Text,
+                    MessageBox.Show(this, Localized("更新进行中，请等待完成后再关闭。", "Please wait for the update to finish."), Text,
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             };
-            Shown += delegate { SignalReadyAndStart(); };
+        }
+
+        private void ApplyPalette(bool dark, bool contrast)
+        {
+            theme = new InstallerStyle(dark, contrast);
+            theme.Apply(this);
+        }
+
+        private void FitToWorkingArea(Rectangle area)
+        {
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            Location = new Point(Math.Max(area.Left, Math.Min(Left, area.Right - Width)),
+                Math.Max(area.Top, Math.Min(Top, area.Bottom - Height)));
+            ArrangeContent();
+        }
+
+        private void ArrangeContent()
+        {
+            // Use actual scaled bounds, including controls added after the DPI pass.
+            if (sidebar == null || sidebar.Width == 0 || closeButton == null || IsDisposed) return;
+            double scale = sidebar.Width / 160d;
+            Func<int, int> px = delegate(int n) { return (int)Math.Round(n * scale); };
+            int left = sidebar.Width + px(30), right = ClientSize.Width - px(30);
+            int width = Math.Max(1, right - left);
+            int footer = ClientSize.Height - px(72);
+            bool compact = footer < px(278);
+            int stageTop = px(compact ? 88 : 111);
+            int barY = stageTop + px(43);
+            int detailTop = progress.Visible ? barY + px(26) : stageTop + px(43);
+            title.SetBounds(left, px(compact ? 10 : 22), width, px(46));
+            versionLabel.SetBounds(left, px(compact ? 56 : 70), width, px(24));
+            percentLabel.Visible = progress.Visible;
+            percentLabel.SetBounds(right - px(73), stageTop, px(73), px(32));
+            stageLabel.SetBounds(left, stageTop, width - (progress.Visible ? px(78) : 0), px(32));
+            progress.SetBounds(left, barY, width, px(8));
+            detailLabel.SetBounds(left, detailTop, width, Math.Max(px(42), footer - detailTop - px(10)));
+            rule.SetBounds(sidebar.Width, footer, ClientSize.Width - sidebar.Width, Math.Max(1, px(1)));
+            int y = footer + px(17), h = px(38);
+            logButton.SetBounds(left, y, px(103), h);
+            footerNote.SetBounds(left + px(115), y, width - px(115), h);
+            var primary = Controls["continueInstall"] ?? Controls["retryUpdate"];
+            int actionWidth = px(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? 113 : 148);
+            int closeRight = right;
+            if (primary != null)
+            {
+                primary.SetBounds(right - actionWidth, y, actionWidth, h);
+                if (primary.Visible && primary.Enabled) closeRight -= actionWidth + px(10);
+            }
+            closeButton.SetBounds(closeRight - px(96), y, px(96), h);
+            if (locateInstaller != null)
+            {
+                int available = closeButton.Left - logButton.Right - px(20);
+                int locateWidth = Math.Min(px(136), available);
+                locateInstaller.SetBounds(logButton.Right + px(10), y, Math.Max(1, locateWidth), h);
+                if (locateWidth < px(112) && locateInstaller.Visible)
+                    locateInstaller.Text = Localized("定位", "File");
+            }
+        }
+
+        private Button AddAction(string name, string caption, bool primary)
+        {
+            var action = new InstallerStyle.ActionButton { Name = name, Text = caption, Primary = primary };
+            action.VisibleChanged += delegate { ArrangeContent(); };
+            action.EnabledChanged += delegate { ArrangeContent(); };
+            Controls.Add(action);
+            theme.Apply(action);
+            ArrangeContent();
+            return action;
         }
 
         private void SignalReadyAndStart()
@@ -215,27 +317,143 @@ internal static class UGSciUpdateAssistant
             worker.Start();
         }
 
+        private static bool SupportsSetupHealth(string root)
+        {
+            var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
+                File.ReadAllText(Path.Combine(root, "version.json")));
+            object writer, health;
+            return metadata != null &&
+                metadata.TryGetValue("setup_writer_protocol", out writer) && object.Equals(writer, 1) &&
+                metadata.TryGetValue("setup_health_protocol", out health) && object.Equals(health, 1);
+        }
+
+        // Setup owns privileged filesystem operations until the original user
+        // has actually started the new app. Only fixed signals cross this boundary.
+        private sealed class SetupHealthSession : IDisposable
+        {
+            private readonly List<EventWaitHandle> handles = new List<EventWaitHandle>();
+            private readonly EventWaitHandle ready, commit, rollback, committed, restored;
+            public bool Committed { get { return committed.WaitOne(0); } }
+            public bool Restored { get { return restored.WaitOne(0); } }
+
+            public SetupHealthSession(string transactionFile)
+            {
+                const string prefix = "install-transaction-", suffix = "-health-guarded.json";
+                string name = Path.GetFileName(transactionFile);
+                Guid id;
+                if (name.Length != prefix.Length + 32 + suffix.Length ||
+                    !Guid.TryParseExact(name.Substring(prefix.Length, 32), "N", out id) ||
+                    name != prefix + id.ToString("N") + suffix)
+                    throw new ArgumentException("Invalid health transaction name.");
+                string key = @"Local\UGSciUpdate-" + WindowsIdentity.GetCurrent().User.Value +
+                    "-" + id.ToString("N") + "-";
+                try
+                {
+                    ready = CreateSignal(key + "ready");
+                    commit = CreateSignal(key + "commit");
+                    rollback = CreateSignal(key + "rollback");
+                    committed = CreateSignal(key + "committed");
+                    restored = CreateSignal(key + "restored");
+                }
+                catch { Dispose(); throw; }
+            }
+
+            private EventWaitHandle CreateSignal(string name)
+            {
+                bool created;
+                var signal = new EventWaitHandle(false, EventResetMode.ManualReset, name, out created);
+                handles.Add(signal);
+                if (!created) throw new InvalidOperationException("Update session is already in use.");
+                return signal;
+            }
+
+            public void Monitor(Process setup, TimeSpan budget, Action verify)
+            {
+                var clock = Stopwatch.StartNew();
+                while (!ready.WaitOne(0))
+                {
+                    if (setup.HasExited) throw new InvalidOperationException("Setup exited before activation.");
+                    if (clock.Elapsed >= budget)
+                    {
+                        rollback.Set();
+                        throw new SetupStillRunningException();
+                    }
+                    ready.WaitOne(100);
+                }
+                if (setup.HasExited || Committed || Restored)
+                    throw new InvalidDataException("Setup did not wait for startup verification.");
+                try
+                {
+                    verify();
+                    if (setup.HasExited || Committed || Restored)
+                        throw new InvalidDataException("Setup stopped during startup verification.");
+                }
+                catch
+                {
+                    rollback.Set();
+                    WaitForSetupExit(setup, TimeSpan.FromMinutes(3));
+                    throw;
+                }
+                commit.Set();
+                WaitForSetupExit(setup, TimeSpan.FromMinutes(3));
+                if (!Committed || Restored || setup.ExitCode != 0)
+                    throw new InvalidOperationException("Setup did not confirm the installation.");
+            }
+
+            public void Dispose()
+            {
+                foreach (var signal in handles) signal.Dispose();
+                handles.Clear();
+            }
+        }
+
+        private string StartAndVerify(string target)
+        {
+            WriteJournal("installed", null);
+            SetStage("Checking the new installation", "Verifying the installed executable and version...", 94,
+                "正在核对安装版本", "正在检查程序文件和安装位置。");
+            string installed = FindInstalledExecutable();
+            if (!string.Equals(Path.GetDirectoryName(installed), target, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The installed location has changed: " + installed);
+            DateTime markerBefore = LatestStartupMarkerTime();
+            SetStage("Starting UGSci", "Waiting for the new backend and plugins to become ready...", 96,
+                "正在重新打开 UGSci", "正在等待后台服务和插件启动。");
+            // Direct launch inherits the per-update restart token from Tauri.
+            // Do not launch the desktop from the elevated Setup process.
+            launchedApplication = Process.Start(new ProcessStartInfo {
+                FileName = installed,
+                WorkingDirectory = Path.GetDirectoryName(installed),
+                UseShellExecute = false
+            });
+            if (launchedApplication == null)
+                throw new InvalidOperationException("The updated UGSci process did not start.");
+            WaitForStartupHealth(markerBefore, options.TargetVersion, launchedApplication, TimeSpan.FromMinutes(3));
+            WriteJournal("health-checked", null);
+            return installed;
+        }
+
         private void RunUpdate()
         {
             try
             {
-                SetStage("Verifying update package", "Checking the signed download before installation...", 2);
+                SetStage("Verifying update package", "Checking the signed download before installation...", 2,
+                    "正在验证更新包", "正在检查已下载的签名更新包。");
                 string target;
+                bool protectedInstall;
                 // Keep the package read-locked across verification and extraction.
                 using (var package = File.Open(options.PackagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     VerifySha256(package, options.ExpectedSha256);
                     package.Position = 0;
                     WriteJournal("verified", null);
-                    target = FindTrustedRegisteredInstallLocation() ?? Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "UGSci");
+                    target = ResolveInstallTarget();
                     InstallBlock blocked = FindProtectedTransactionPath(stateRoot, target);
-                    if (blocked != null)
+                    if (blocked != null && blocked.Journal != null)
                     {
-                        if (blocked.Journal == null) OfferFullInstaller(blocked.Directory);
-                        else RequireProtectedRecovery(blocked);
+                        RequireProtectedRecovery(blocked);
                         return;
                     }
+                    protectedInstall = blocked != null;
 
                     string extraction = Path.Combine(Environment.GetFolderPath(
                         Environment.SpecialFolder.LocalApplicationData), "UGSci", "u",
@@ -243,72 +461,89 @@ internal static class UGSciUpdateAssistant
                     if (Directory.Exists(extraction) || File.Exists(extraction))
                         throw new IOException("Update extraction directory already exists.");
                     stagingRoot = extraction;
-                    SetStage("Extracting update", "Preparing application files. UGSci has not crashed.", 5);
+                    SetStage("Extracting update", "Preparing application files.", 5,
+                        "正在准备更新", "正在准备程序文件。");
                     ExtractSafely(package, stagingRoot, delegate(int percent, string entry) {
-                        SetStage("Extracting update", "Extracting " + entry, 5 + (percent * 65 / 100));
+                        SetStage("Extracting update", "Extracting " + entry, 5 + (percent * 65 / 100),
+                            "正在解压更新包", "正在解压 " + entry);
                     });
+                    string setup = Path.Combine(stagingRoot, "Setup.exe");
+                    if (!File.Exists(setup)) throw new InvalidDataException("The update package does not contain Setup.exe.");
+                    if (protectedInstall && !SupportsSetupHealth(stagingRoot))
+                    {
+                        // Older signed packages cannot keep their privileged writer
+                        // alive during startup. Never silently discard that backup.
+                        fullInstallerPath = setup;
+                        OfferFullInstaller(target);
+                        return;
+                    }
+                    InstallExtractedUpdate(package, setup, target, protectedInstall);
                 }
-                string setup = Path.Combine(stagingRoot, "Setup.exe");
-                if (!File.Exists(setup)) throw new InvalidDataException("The update package does not contain Setup.exe.");
-                payloadHashes = ReadPayloadHashes(Path.Combine(stagingRoot, "checksums.sha256"));
-                WriteJournal("extracted", null);
+            }
+            catch (Exception error) { FinishFailure(error); }
+        }
 
-                SetStage("Waiting for UGSci to close", "Finishing the hand-off from the running application...", 72);
-                WaitForParent(options.ParentPid, TimeSpan.FromMinutes(2));
-                WriteJournal("parent-exited", null);
+        private void InstallExtractedUpdate(Stream package, string setup, string target, bool protectedInstall)
+        {
+            if (!protectedInstall) payloadHashes = ReadPayloadHashes(Path.Combine(stagingRoot, "checksums.sha256"));
+            WriteJournal("extracted", null);
 
-                SetStage("Recovering previous update", "Checking for an interrupted installation transaction...", 74);
-                WithSetupIdle(delegate { RecoverInterruptedTransactions(stateRoot, options, payloadHashes, AppendLog); });
+            SetStage("Waiting for UGSci to close", "Finishing the hand-off from the running application...", 72,
+                "正在关闭旧版 UGSci", "正在等待旧进程退出。");
+            WaitForParent(options.ParentPid, TimeSpan.FromMinutes(2));
+            WriteJournal("parent-exited", null);
 
-                SetStage("Installing update", "Backing up data and replacing application components...", 76);
-                string transactionFile = Path.Combine(stateRoot, "install-transaction-" +
-                    Path.GetFileName(stagingRoot) + "-guarded.json");
-                try { RunSetup(setup, stagingRoot, transactionFile, target); }
+            SetStage("Recovering previous update", "Checking for an interrupted installation transaction...", 74,
+                "正在检查安装状态", "正在检查上次更新是否中断。");
+            if (protectedInstall)
+            {
+                if (!MayStartSetup(target)) { CleanupStaging(); return; }
+            }
+            else WithSetupIdle(delegate { RecoverInterruptedTransactions(stateRoot, options, payloadHashes, AppendLog); });
+
+            SetStage("Installing update", "Approve the Windows prompt if shown. UGSci will restart automatically.", 76,
+                "正在安装更新", "如 Windows 提示，请允许更新。安装完成后将自动重启 UGSci。");
+            string transactionFile = Path.Combine(stateRoot, "install-transaction-" +
+                Path.GetFileName(stagingRoot) + (protectedInstall ? "-health" : "") + "-guarded.json");
+            string installed, cleanup;
+            if (protectedInstall)
+            {
+                installed = RunProtectedSetup(package, setup, transactionFile, target, out cleanup);
+                if (installed == null) return; // A remaining recovery receipt blocks retry.
+            }
+            else
+            {
+                try { RunSetup(setup, stagingRoot, transactionFile, target, null, null); }
                 catch (SetupStillRunningException) { preserveStaging = true; throw; }
                 catch
                 {
-                    // Setup removes its journal after a successful internal rollback.
-                    // A remaining journal describes work that still needs recovery.
+                    // A remaining journal still needs recovery.
                     if (File.Exists(transactionFile)) transaction = ReadTransaction(transactionFile);
                     throw;
                 }
                 transaction = ReadTransaction(transactionFile);
-                WriteJournal("installed", null);
-
-                SetStage("Checking the new installation", "Verifying the installed executable and version...", 94);
-                string installed = FindInstalledExecutable();
-                DateTime markerBefore = LatestStartupMarkerTime();
-                SetStage("Starting UGSci", "Waiting for the new backend and plugins to become ready...", 96);
-                launchedApplication = Process.Start(new ProcessStartInfo {
-                    FileName = installed,
-                    WorkingDirectory = Path.GetDirectoryName(installed),
-                    UseShellExecute = true
-                });
-                if (launchedApplication == null)
-                    throw new InvalidOperationException("The updated UGSci process did not start.");
-                WaitForStartupHealth(markerBefore, options.TargetVersion, launchedApplication, TimeSpan.FromMinutes(3));
-                WriteJournal("health-checked", null);
-                string cleanup = CommitTransaction(transaction);
+                installed = StartAndVerify(target);
+                cleanup = CommitTransaction(transaction);
                 transaction = null;
-                try { RepairApplicationShortcuts(installed, Path.GetDirectoryName(installed)); }
-                catch (Exception error) { AppendLog("Shortcut refresh failed: " + error.Message); }
-                if (cleanup != null) AppendLog(cleanup);
-                TryWriteFinalJournal(cleanup == null ? "restarted" : "restarted-cleanup-pending", cleanup);
-                CleanupStaging();
-                SetStage(cleanup == null ? "Update complete" : "Update running; cleanup pending",
-                    cleanup ?? ("UGSci " + options.TargetVersion + " has been installed and restarted."), 100);
-                BeginInvoke((MethodInvoker)delegate {
-                    ResultCode = 0;
-                    allowClose = true;
-                    closeButton.Enabled = true;
-                    closeButton.Text = "Done";
-                    if (cleanup != null) { logButton.Enabled = true; return; }
-                    var timer = new System.Windows.Forms.Timer { Interval = 1800 };
-                    timer.Tick += delegate { timer.Stop(); Close(); };
-                    timer.Start();
-                });
             }
-            catch (Exception error) { FinishFailure(error); }
+            try { RepairApplicationShortcuts(installed, Path.GetDirectoryName(installed)); }
+            catch (Exception error) { AppendLog("Shortcut refresh failed: " + error.Message); }
+            if (cleanup != null) AppendLog(cleanup);
+            TryWriteFinalJournal(cleanup == null ? "restarted" : "restarted-cleanup-pending", cleanup);
+            CleanupStaging();
+            SetStage(cleanup == null ? Localized("更新完成", "Update complete") :
+                Localized("已重启，备份待清理", "Update running; cleanup pending"),
+                cleanup ?? ("UGSci " + options.TargetVersion + Localized(" 已安装并重新启动。", " has been installed and restarted.")), 100);
+            BeginInvoke((MethodInvoker)delegate {
+                ResultCode = 0;
+                allowClose = true;
+                closeButton.Enabled = true;
+                closeButton.Text = Localized("完成", "Done");
+                if (cleanup != null) { logButton.Enabled = true; return; }
+                var timer = new System.Windows.Forms.Timer { Interval = 1800 };
+                timer.Tick += delegate { timer.Stop(); Close(); };
+                timer.Start();
+            });
         }
 
         private void FinishFailure(Exception error)
@@ -316,11 +551,18 @@ internal static class UGSciUpdateAssistant
             string rollback = null;
             bool setupPending = error is SetupStillRunningException;
             string outcome = setupPending ? "setup-pending" : "failed";
+            bool cancelled = error is OperationCanceledException;
+            if (error is SetupRestoredException)
+            {
+                outcome = "rolled-back";
+                rollback = Localized(" 已恢复原版本。", " The previous version was restored.");
+            }
             if (transaction != null)
             {
                 try
                 {
-                    SetStage("Restoring previous version", "The new version did not pass its health check.", 0);
+                    SetStage("Restoring previous version", "The new version did not pass its health check.", 0,
+                        "正在恢复原版本", "新版本未通过启动检查。");
                     WithSetupIdle(delegate { RollbackTransaction(transaction, launchedApplication, true, payloadHashes, AppendLog); });
                     rollback = " The previous UGSci version was restored and restarted.";
                     outcome = "rolled-back";
@@ -338,21 +580,60 @@ internal static class UGSciUpdateAssistant
             BeginInvoke((MethodInvoker)delegate {
                 ResultCode = UpdateFailed;
                 progress.Value = 0;
-                stageLabel.Text = setupPending ? "Setup still running" : "Update failed";
+                progress.Visible = false;
+                title.Text = Localized("UGSci 更新", "UGSci Update");
+                stageLabel.Text = setupPending ? Localized("安装程序仍在运行", "Setup still running") :
+                    Localized("更新未完成", "Update failed");
                 detailLabel.Text = error.Message + rollback;
+                if (outcome == "rolled-back")
+                {
+                    stageLabel.Text = Localized("已恢复原版本", "Previous version restored");
+                    detailLabel.Text = Localized("更新未完成，原版本已恢复。可查看日志了解详情。",
+                        "The update did not finish. The previous installation is available. See the log for details.");
+                }
+                if (outcome == "rollback-failed")
+                {
+                    stageLabel.Text = Localized("原版本恢复失败", "Could not restore the previous version");
+                    detailLabel.Text = Localized("请保留原安装目录和备份。查看更新日志，联系管理员恢复安装。",
+                        "Keep the installation folder and backup. See the update log and ask your administrator to recover the installation.");
+                }
+                if (cancelled)
+                {
+                    stageLabel.Text = Localized("已取消更新", "Update cancelled");
+                    progress.Visible = false;
+                    var retry = Controls["retryUpdate"] as Button;
+                    if (retry == null)
+                    {
+                        retry = AddAction("retryUpdate", Localized("重试更新", "Retry update"), true);
+                        retry.Click += delegate {
+                            if (!retry.Visible) return;
+                            retry.Visible = allowClose = closeButton.Enabled = false;
+                            title.Text = Localized("正在更新 UGSci", "Updating UGSci");
+                            progress.Visible = true;
+                            new Thread(RunUpdate) { IsBackground = true }.Start();
+                        };
+                    }
+                    retry.Visible = true;
+                }
                 logButton.Enabled = true;
                 closeButton.Enabled = true;
                 allowClose = true;
             });
         }
 
-        private void SetStage(string stage, string detail, int percent)
+        private void SetStage(string stage, string detail, int percent, string chineseStage = null, string chineseDetail = null)
         {
             if (IsDisposed) return;
             BeginInvoke((MethodInvoker)delegate {
-                stageLabel.Text = stage;
-                detailLabel.Text = detail;
+                stageLabel.Text = Localized(chineseStage ?? stage, stage);
+                detailLabel.Text = Localized(chineseDetail ?? detail, detail);
                 progress.Value = Math.Max(progress.Minimum, Math.Min(progress.Maximum, percent));
+                percentLabel.Text = progress.Value.ToString(CultureInfo.InvariantCulture) + "%";
+                sidebar.Step = progress.Value >= 96 ? 2 : progress.Value >= 76 ? 1 : 0;
+                if (fullInstallerPath == null)
+                    title.Text = progress.Value == 100 ? Localized("UGSci 已更新", "UGSci updated") :
+                        Localized("正在更新 UGSci", "Updating UGSci");
+                logButton.Enabled = true;
             });
             AppendLog(stage + ": " + detail);
         }
@@ -428,6 +709,20 @@ internal static class UGSciUpdateAssistant
             return protectedTarget ? new InstallBlock { Directory = target } : null;
         }
 
+        private static string ResolveInstallTarget()
+        {
+            string target = FindTrustedRegisteredInstallLocation() ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "UGSci");
+            if (!Path.IsPathRooted(target))
+                throw new InvalidDataException("Cannot determine the UGSci installation folder.");
+            return target;
+        }
+
+        private static string Localized(string chinese, string english)
+        {
+            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? chinese : english;
+        }
+
         private void RequireProtectedRecovery(InstallBlock blocked)
         {
             string detail = "An earlier installation must be recovered before any new Setup. Install folder: " +
@@ -436,8 +731,15 @@ internal static class UGSciUpdateAssistant
             AppendLog(detail);
             TryWriteFinalJournal("protected-recovery-required", detail);
             BeginInvoke((MethodInvoker)delegate {
-                stageLabel.Text = "Previous installation needs recovery";
-                detailLabel.Text = "Keep the installation and its backup. Open the log for the transaction location and ask your administrator to recover it before updating.";
+                title.Text = Localized("UGSci 更新", "UGSci Update");
+                var action = Controls["continueInstall"];
+                if (action != null) action.Visible = false;
+                stageLabel.Text = Localized("请先恢复上次安装", "Previous installation needs recovery");
+                detailLabel.Text = Localized("请保留安装目录和备份。打开日志查看上次安装记录的位置，联系管理员恢复后再更新。",
+                    "Keep the installation and its backup. Open the log for the transaction location and ask your administrator to recover it before updating.");
+                progress.Visible = false;
+                logButton.Text = Localized("查看日志", "Open log");
+                closeButton.Text = Localized("关闭", "Close");
                 allowClose = true;
                 closeButton.Enabled = true;
                 logButton.Enabled = true;
@@ -450,48 +752,240 @@ internal static class UGSciUpdateAssistant
                 ". No installation files were changed. Verified package: " + options.PackagePath);
             TryWriteFinalJournal("full-installer-offered", "Automatic recovery requires directory permissions at " + blocked);
             BeginInvoke((MethodInvoker)delegate {
-                stageLabel.Text = "Full installer available";
-                detailLabel.Text = "Windows protects this folder. Full Setup handles installation errors and removes its old backup after commit. Startup rollback is unavailable.";
-                allowClose = true;
-                closeButton.Enabled = true;
-                logButton.Enabled = true;
-                var full = new Button { Text = "Prepare verified full installer", Width = 225, Location = new Point(32, 214) };
-                Controls.Add(full);
-                full.Click += delegate {
-                    full.Enabled = false;
-                    closeButton.Enabled = false;
-                    allowClose = false;
+                Text = Localized("UGSci 更新", "UGSci Update");
+                title.Text = Localized("安装 UGSci", "Install UGSci");
+                stageLabel.Text = Localized("更新包已验证，需要管理员确认", "Download verified. Administrator approval needed");
+                detailLabel.Text = Localized(
+                    "请点击“继续安装”，在 Windows 提示中确认，然后按向导完成安装。",
+                    "Choose Continue, approve the Windows prompt, then finish in Setup.") +
+                    Environment.NewLine + Localized("安装后若启动失败，无法自动回滚。",
+                        "Startup rollback is unavailable with this package.") +
+                    Environment.NewLine + Localized("安装目录  ", "Install folder  ") + blocked;
+                progress.Visible = false;
+                allowClose = closeButton.Enabled = logButton.Enabled = true;
+                logButton.Text = Localized("查看日志", "Open log");
+                closeButton.Text = Localized("暂不更新", "Not now");
+                var full = AddAction("continueInstall", Localized("继续安装", "Continue to Setup"), true);
+                locateInstaller = AddAction("locateSetup", Localized("定位安装文件", "Show Setup file"), false);
+                locateInstaller.Visible = false;
+                ArrangeContent();
+                EventHandler onClick = delegate(object sender, EventArgs args) {
+                    if (!full.Enabled) return;
+                    bool locateOnly = sender == locateInstaller;
+                    full.Visible = full.Enabled = locateInstaller.Visible = allowClose = closeButton.Enabled = false;
+                    stageLabel.Text = Localized("正在准备安装向导", "Preparing Setup");
+                    detailLabel.Text = Localized("正在复核本地更新包，无需重新下载。", "Checking the downloaded package again.");
+                    progress.Value = 0;
+                    percentLabel.Text = "0%";
+                    progress.Visible = true;
                     TryWriteFinalJournal("full-installer-selected", null);
-                    var worker = new Thread(delegate() {
-                        try
+                    var worker = new Thread(delegate() { StartInteractiveSetup(blocked, full, locateOnly); }) { IsBackground = true };
+                    worker.SetApartmentState(ApartmentState.STA);
+                    worker.Start();
+                };
+                full.Click += onClick;
+                locateInstaller.Click += onClick;
+            });
+        }
+
+        // A user may leave the offer open for hours. Check the same installation
+        // again, including any transactions created while extraction was running.
+        private bool MayStartSetup(string target)
+        {
+            string pending = null;
+            WithSetupIdle(delegate {
+                if (!string.Equals(target, ResolveInstallTarget(), StringComparison.OrdinalIgnoreCase))
+                    throw new IOException(Localized("安装位置已变更，请从当前版本重新检查更新。",
+                        "Installation location changed. Check for updates again from the current installation."));
+                foreach (string pattern in new[] { "install-transaction-*.json", "install-transaction-*.json.invalid-*" })
+                    foreach (string path in Directory.GetFiles(stateRoot, pattern)) { pending = path; return; }
+                // A timed-out UAC prompt can leave a writer guard with no
+                // transaction. Revoke it atomically to prevent a late launch.
+                foreach (string guard in Directory.GetFiles(stateRoot, "install-transaction-*-guarded.json.writer"))
+                    RevokeWriter(guard);
+            });
+            if (pending == null) return true;
+            RequireProtectedRecovery(new InstallBlock { Directory = target, Journal = pending });
+            return false;
+        }
+
+        private void StartInteractiveSetup(string target, Button full, bool locateOnly)
+        {
+            try
+            {
+                if (!MayStartSetup(target)) return;
+                if (options.ParentPid > 0) WaitForParent(options.ParentPid, TimeSpan.FromMinutes(2));
+                // Keep the original locked while preparing the files and comparing
+                // the launch inputs. Never trust a previous path alone on retry.
+                using (var package = File.Open(options.PackagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (fullInstallerPath == null)
+                    {
+                        string root = Path.Combine(stateRoot, "full-" + Guid.NewGuid().ToString("N"));
+                        fullInstallerPath = PrepareVerifiedFullInstaller(options.PackagePath,
+                            options.ExpectedSha256, root, delegate(int n, string entry) {
+                                SetStage(Localized("正在准备安装向导", "Preparing Setup"), entry, n * 90 / 100);
+                            });
+                    }
+                    else VerifySha256(package, options.ExpectedSha256);
+                    package.Position = 0;
+                    using (var archive = new ZipArchive(package, ZipArchiveMode.Read, true))
+                    using (var setup = LockVerifiedMember(archive, fullInstallerPath, "Setup.exe"))
+                    using (var script = LockVerifiedMember(archive, fullInstallerPath, "install.ps1"))
+                    using (var checksums = LockVerifiedMember(archive, fullInstallerPath, "checksums.sha256"))
+                    using (var version = LockVerifiedMember(archive, fullInstallerPath, "version.json"))
+                    {
+                        if (!MayStartSetup(target)) return;
+                        AppendLog("Verified full installer ready for explicit installation: " + fullInstallerPath);
+                        TryWriteFinalJournal("full-installer-ready", null);
+                        if (locateOnly)
                         {
-                            if (fullInstallerPath == null)
-                            {
-                                string root = Path.Combine(stateRoot, "full-" + Guid.NewGuid().ToString("N"));
-                                fullInstallerPath = PrepareVerifiedFullInstaller(options.PackagePath,
-                                    options.ExpectedSha256, root, delegate(int n, string entry) {
-                                        SetStage("Preparing full installer", entry, n);
-                                    });
-                            }
-                            AppendLog("Verified full installer ready for explicit installation: " + fullInstallerPath);
-                            TryWriteFinalJournal("full-installer-ready", null);
                             Process.Start(new ProcessStartInfo {
                                 FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
                                 Arguments = "/select," + Quote(fullInstallerPath), UseShellExecute = false
                             });
-                            SetStage("Full installer ready", "Run the selected Setup.exe to install. This assistant has not applied the update.", 100);
+                            ShowInteractiveRetry(full, "full-installer-located", Localized(
+                                "请双击已选中的 Setup.exe，按向导完成安装。也可以在此重试。",
+                                "Run the selected Setup.exe to finish installing, or retry here."));
+                            return;
                         }
-                        catch (Exception error)
-                        {
-                            AppendLog(error.ToString());
-                            TryWriteFinalJournal("full-installer-preparation-failed", error.Message);
-                            SetStage("Full installer needs attention", error.Message, 0);
-                        }
-                        finally { BeginInvoke((MethodInvoker)delegate { allowClose = true; closeButton.Enabled = true; full.Enabled = true; }); }
-                    }) { IsBackground = true };
-                    worker.Start();
-                };
+                        SetStage(Localized("请确认 Windows 权限提示", "Approve the Windows prompt"),
+                            Localized("确认后会打开安装向导，请按向导完成安装。", "Continue in the Setup window after approval."), 90);
+                        // Setup's own manifest requests administrator approval.
+                        // No silent or deferred-commit flags on this manual path.
+                        var process = Process.Start(new ProcessStartInfo {
+                            FileName = fullInstallerPath, WorkingDirectory = Path.GetDirectoryName(fullInstallerPath),
+                            UseShellExecute = true
+                        });
+                        if (process == null) throw new InvalidOperationException("Windows did not start Setup.");
+                        BeginInvoke((MethodInvoker)delegate { ObserveInteractiveSetup(process, target, full); });
+                    }
+                }
+            }
+            catch (SetupStillRunningException error)
+            {
+                AppendLog(error.ToString());
+                ShowInteractiveRetry(full, "full-installer-busy", Localized(
+                    "另一个安装向导可能仍在运行。请先完成或关闭该向导，再重试安装。",
+                    "Another Setup may still be running. Finish or close it before retrying."));
+            }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                bool cancelled = error.NativeErrorCode == 1223;
+                AppendLog(error.ToString());
+                ShowInteractiveRetry(full, cancelled ? "full-installer-cancelled" : "full-installer-launch-failed",
+                    cancelled ? Localized("已取消管理员确认。准备好后可继续安装，无需重新下载。",
+                        "Approval cancelled. Retry when ready without downloading again.") : error.Message);
+            }
+            catch (Exception error)
+            {
+                AppendLog(error.ToString());
+                bool invalid = error is InvalidDataException || error is FileNotFoundException;
+                if (invalid) fullInstallerPath = null;
+                ShowInteractiveRetry(full, invalid ? "full-installer-verification-failed" : "full-installer-preparation-failed",
+                    error.Message);
+            }
+        }
+
+        private static FileStream LockVerifiedMember(ZipArchive archive, string setupPath, string name)
+        {
+            string root = Path.GetDirectoryName(setupPath);
+            string path = Path.Combine(root, name);
+            var entry = archive.GetEntry(name);
+            if (entry == null || IsLink(root) || IsLink(path))
+                throw new InvalidDataException("Missing or unsafe installer file: " + name);
+            var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            try
+            {
+                using (var original = entry.Open())
+                    if (file.Length != entry.Length || FileDigest(original) != FileDigest(file))
+                        throw new InvalidDataException(Localized("安装文件已变化，已阻止启动。重试将重新准备文件。",
+                            "Setup files changed. Launch blocked. Retry to prepare fresh files.") + " " + name);
+                return file;
+            }
+            catch { file.Dispose(); throw; }
+        }
+
+        private void ShowInteractiveRetry(Button full, string stage, string detail)
+        {
+            AppendLog(stage + ": " + detail);
+            TryWriteFinalJournal(stage, stage == "full-installer-located" ? null : detail);
+            BeginInvoke((MethodInvoker)delegate {
+                stageLabel.Text = Localized("更新尚未完成", "Update not completed");
+                detailLabel.Text = detail;
+                progress.Visible = false;
+                progress.Value = 0;
+                full.Visible = true;
+                full.Text = Localized("重试安装", "Retry Setup");
+                locateInstaller.Visible = fullInstallerPath != null &&
+                    stage != "full-installer-preparation-failed" && stage != "full-installer-busy";
+                full.Enabled = allowClose = closeButton.Enabled = true;
+                ArrangeContent();
             });
+        }
+
+        private void ObserveInteractiveSetup(Process process, string target, Button full)
+        {
+            AppendLog("Interactive Setup launched, PID " + process.Id);
+            TryWriteFinalJournal("full-installer-launched", null);
+            stageLabel.Text = Localized("请在安装向导中继续", "Continue in Setup");
+            detailLabel.Text = Localized("请按向导提示完成安装。关闭此窗口不会关闭安装向导。",
+                "Finish installing in the Setup window. Closing this assistant will not close Setup.");
+            progress.Visible = full.Visible = false;
+            closeButton.Text = Localized("关闭", "Close");
+            allowClose = closeButton.Enabled = true;
+            var timer = new System.Windows.Forms.Timer { Interval = 500 };
+            // Closing the assistant detaches, it never kills an installer.
+            FormClosedEventHandler detach = delegate { timer.Dispose(); process.Dispose(); };
+            FormClosed += detach;
+            timer.Tick += delegate {
+                int code;
+                try
+                {
+                    if (!process.HasExited) return;
+                    code = process.ExitCode;
+                }
+                catch (Exception error)
+                {
+                    FormClosed -= detach;
+                    detach(null, null);
+                    ReportUnconfirmedSetup(error);
+                    return;
+                }
+                FormClosed -= detach;
+                detach(null, null);
+                AppendLog("Interactive Setup exit code: " + code);
+                if (code != 0)
+                {
+                    full.Visible = true;
+                    ShowInteractiveRetry(full, "full-installer-incomplete", Localized(
+                        "安装向导未完成。请查看安装提示，确认后可以重试。",
+                        "Setup did not finish. Review its message before retrying.") + " (" + code + ")");
+                    return;
+                }
+                try
+                {
+                    string installed = FindInstalledExecutable();
+                    if (!string.Equals(Path.GetDirectoryName(installed), target, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Setup completed in a different location: " + installed);
+                    AppendLog("Interactive Setup version verified: " + options.TargetVersion + " at " + installed);
+                    TryWriteFinalJournal("full-installer-version-verified", null);
+                    stageLabel.Text = Localized("已核对安装版本", "Installed version verified");
+                    detailLabel.Text = "UGSci " + options.TargetVersion + Environment.NewLine +
+                        Localized("请打开应用确认是否正常启动。", "Open UGSci to check startup.");
+                }
+                catch (Exception error) { ReportUnconfirmedSetup(error); }
+            };
+            timer.Start();
+        }
+
+        private void ReportUnconfirmedSetup(Exception error)
+        {
+            AppendLog(error.ToString());
+            TryWriteFinalJournal("full-installer-unconfirmed", error.Message);
+            stageLabel.Text = Localized("安装版本尚未确认", "Installed version not confirmed");
+            detailLabel.Text = Localized("请在安装向导结束后打开 UGSci 核对版本，详情见日志。",
+                "After Setup exits, open UGSci to check the version. See the log for details.");
         }
 
         private static string PrepareVerifiedFullInstaller(string packagePath, string digest, string root, Action<int, string> report)
@@ -681,7 +1175,79 @@ internal static class UGSciUpdateAssistant
             catch (ArgumentException) { }
         }
 
-        private void RunSetup(string setup, string workingDirectory, string transactionFile, string expectedInstall)
+        private sealed class SetupRestoredException : Exception
+        {
+            public SetupRestoredException(Exception reason) : base(reason.Message, reason) { }
+        }
+
+        private string RunProtectedSetup(Stream package, string setup, string path, string target, out string cleanup)
+        {
+            string installed = null;
+            cleanup = null;
+            package.Position = 0;
+            using (var archive = new ZipArchive(package, ZipArchiveMode.Read, true))
+            using (LockVerifiedMember(archive, setup, "Setup.exe"))
+            using (LockVerifiedMember(archive, setup, "install.ps1"))
+            using (LockVerifiedMember(archive, setup, "checksums.sha256"))
+            using (LockVerifiedMember(archive, setup, "version.json"))
+            using (var health = new SetupHealthSession(path))
+            {
+                if (!SupportsSetupHealth(stagingRoot))
+                    throw new InvalidDataException("Setup cannot supervise startup recovery.");
+                try
+                {
+                    RunSetup(setup, stagingRoot, path, target, health, delegate {
+                        var receipt = ReadTransaction(path);
+                        if (receipt.stage != "registered" ||
+                            !string.Equals(receipt.install_dir, target, StringComparison.OrdinalIgnoreCase) ||
+                            !string.Equals(NormalizeVersion(receipt.target_version),
+                                NormalizeVersion(options.TargetVersion), StringComparison.OrdinalIgnoreCase) ||
+                            !Directory.Exists(receipt.backup_dir))
+                            throw new InvalidDataException("Setup did not register the requested recoverable installation.");
+                        installed = StartAndVerify(target);
+                        SetStage("Finishing update", "Startup verified. Cleaning the backup.", 99,
+                            "正在完成更新", "启动检查通过，正在清理备份。");
+                    });
+                }
+                catch (SetupStillRunningException) { preserveStaging = true; throw; }
+                catch (Exception error)
+                {
+                    if (health.Restored && !health.Committed && !File.Exists(path))
+                    {
+                        string executable = Path.Combine(target, "UGSci.exe");
+                        if (!File.Exists(executable)) executable = Path.Combine(target, "qwenpaw-desktop.exe");
+                        if (!File.Exists(executable)) throw new IOException("Restored executable not found.", error);
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo {
+                                FileName = executable, WorkingDirectory = target, UseShellExecute = false
+                            });
+                        }
+                        catch (Exception startError) { AppendLog(startError.ToString()); }
+                        throw new SetupRestoredException(error);
+                    }
+                    if (File.Exists(path))
+                    {
+                        AppendLog(error.ToString());
+                        var block = new InstallBlock { Directory = target, Journal = path };
+                        try { block.Backup = ReadTransaction(path).backup_dir; }
+                        catch (Exception invalid) { AppendLog(invalid.ToString()); }
+                        RequireProtectedRecovery(block);
+                        CleanupStaging();
+                        return null;
+                    }
+                    throw;
+                }
+                if (installed == null || File.Exists(path))
+                    throw new InvalidDataException("The installation receipt was not committed.");
+                if (File.Exists(path + ".cleanup"))
+                    cleanup = Localized("备份待清理，记录位于 ", "Backup cleanup pending. Receipt: ") + path + ".cleanup";
+            }
+            return installed;
+        }
+
+        private void RunSetup(string setup, string workingDirectory, string transactionFile, string expectedInstall,
+            SetupHealthSession health, Action verify)
         {
             var start = new ProcessStartInfo {
                 FileName = setup,
@@ -712,27 +1278,40 @@ internal static class UGSciUpdateAssistant
                 process = WaitForSetupLaunch(Task.Factory.StartNew(() => Process.Start(start)), budget);
             }
             catch (SetupStillRunningException) { if (!guarded) throw LegacyWriterPending(); throw; }
-            catch (System.ComponentModel.Win32Exception)
+            catch (System.ComponentModel.Win32Exception error)
             {
                 File.Delete(guard);
+                if (error.NativeErrorCode == 1223)
+                    throw new OperationCanceledException(Localized("已取消 Windows 授权，原安装未更改。",
+                        "Administrator approval was cancelled. The installation is unchanged."), error);
                 throw new InvalidOperationException(
                     "Administrator approval was cancelled or could not be started.");
             }
             using (process)
             {
                 if (process == null) throw new InvalidOperationException("UGSci Setup did not start.");
-                try { WaitForSetupExit(process, budget - elapsed.Elapsed); }
+                Exception healthError = null;
+                try
+                {
+                    if (health == null) WaitForSetupExit(process, budget - elapsed.Elapsed);
+                    else health.Monitor(process, budget - elapsed.Elapsed, verify);
+                }
                 catch (SetupStillRunningException) { if (!guarded) throw LegacyWriterPending(); throw; }
-                catch (System.ComponentModel.Win32Exception) { throw new SetupStillRunningException(); }
+                catch (Exception error)
+                {
+                    if (health == null || !process.HasExited) throw new SetupStillRunningException();
+                    healthError = error;
+                }
                 if (!guarded && process.ExitCode != 0)
                     throw LegacyWriterPending(ReadSetupFailure(Path.GetTempPath(), process.Id, started, AppendLog));
                 try { File.Delete(guard); }
                 catch (IOException) { throw new SetupStillRunningException(); }
                 catch (UnauthorizedAccessException) { throw new SetupStillRunningException(); }
-                if (process.ExitCode == 0) return;
+                if (process.ExitCode == 0 && healthError == null) return;
                 string detail = ReadSetupFailure(Path.GetTempPath(), process.Id, started, AppendLog);
+                if (healthError != null) AppendLog(healthError.ToString());
                 throw new InvalidOperationException("UGSci Setup failed with exit code " +
-                    process.ExitCode.ToString(CultureInfo.InvariantCulture) + ". " + detail);
+                    process.ExitCode.ToString(CultureInfo.InvariantCulture) + ". " + detail, healthError);
             }
         }
 
@@ -1126,6 +1705,7 @@ internal static class UGSciUpdateAssistant
                 const string prefix = "install-transaction-", suffix = "-guarded.json.writer.released";
                 string name = Path.GetFileName(retired);
                 string id = name.Substring(prefix.Length, name.Length - prefix.Length - suffix.Length);
+                if (id.EndsWith("-health", StringComparison.Ordinal)) id = id.Substring(0, id.Length - 7);
                 Guid parsed;
                 if (!Guid.TryParseExact(id, "N", out parsed)) continue;
                 string root = Path.Combine(Path.GetDirectoryName(stateDirectory), "u");

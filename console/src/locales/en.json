@@ -2425,6 +2425,17 @@
     "instructionsLoadFailed": "Instructions could not be loaded. Retry to continue."
   },
   "cronJobs": {
+    "taskDestination": "Delivery",
+    "localTask": "In-app automation",
+    "channelTask": "Send to channel",
+    "localHint": "The current agent runs this task. Results go to your inbox by default. Keep the QwenPaw service running at the scheduled time.",
+    "automaticTitle": "Optional, defaults to the task instructions",
+    "runAgent": "Run with agent",
+    "remindOnly": "Remind me",
+    "instructions": "Instructions",
+    "reminderPlaceholder": "For example, join the project meeting",
+    "reminderText": "Reminder",
+    "viewResult": "View result",
     "agentTask": "Agent task",
     "executionModel": "Execution model",
     "executionModelDefault": "Default",

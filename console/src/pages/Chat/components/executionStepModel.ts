@@ -1,4 +1,5 @@
 import {
+  AgentScopeRuntimeContentType,
   AgentScopeRuntimeMessageType,
   type IAgentScopeRuntimeMessage,
 } from "@agentscope-ai/chat";
@@ -89,3 +90,69 @@ export function describeExecutionStep(
 }
 
 export type ExecutionStep = ReturnType<typeof describeExecutionStep>;
+
+/** Summarize actual calls, not the success of the enclosing response.
+ * A later success may be a retry or an unrelated call. Preserve both counts
+ * without inferring whether the entire task succeeded or failed. */
+export function summarizeToolSteps(
+  messages: IAgentScopeRuntimeMessage[],
+  turnEnded: boolean,
+) {
+  let failed = 0;
+  let interrupted = 0;
+  let returned = 0;
+  let pending = 0;
+  let issue: ExecutionStep | undefined;
+  for (const message of messages) {
+    if (
+      !isToolLikeResponseMessageType(message.type) ||
+      !message.content?.length
+    )
+      continue;
+    const step = describeExecutionStep(message, turnEnded);
+    switch (step.state) {
+      case "failed":
+        failed++;
+        issue = step;
+        break;
+      case "interrupted":
+        interrupted++;
+        if (!failed) issue = step;
+        break;
+      case "returned":
+        returned++;
+        break;
+      default:
+        pending++;
+    }
+  }
+  return { failed, interrupted, returned, pending, issue };
+}
+
+/** Keep command lines, prompts, directory names and tool output out of the
+ * compact header. Only display the affected file name or delegated agent. */
+export function toolIssueTarget(step: ExecutionStep): string {
+  const input = step.message.content?.[0];
+  if (input?.type !== AgentScopeRuntimeContentType.DATA || input.delta)
+    return "";
+  const args = input.data?.arguments;
+  if (!args) return "";
+  try {
+    const params = typeof args === "string" ? JSON.parse(args) : args;
+    const target =
+      step.toolName === "chat_with_agent"
+        ? params?.to_agent
+        : params?.file_path ??
+          params?.path ??
+          params?.image_path ??
+          params?.video_path ??
+          params?.audio_path;
+    if (typeof target !== "string" || /^(?:data|blob):/i.test(target))
+      return "";
+    return (
+      target.split(/[?#]/, 1)[0].split(/[/\\]/).pop()?.trim().slice(0, 80) ?? ""
+    );
+  } catch {
+    return "";
+  }
+}
