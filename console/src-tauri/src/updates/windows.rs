@@ -60,6 +60,11 @@ fn creation_time(process: HANDLE) -> Result<u64, String> {
     Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
 }
 
+#[cfg(test)]
+pub(super) fn current_creation_time() -> u64 {
+    creation_time(unsafe { windows::Win32::System::Threading::GetCurrentProcess() }).unwrap()
+}
+
 impl Installer {
     pub(super) fn running(&self) -> Result<bool, String> {
         let process = match unsafe {
@@ -97,11 +102,13 @@ impl Installer {
 pub(super) fn handoff_process(
     pid: u32,
     installation: &super::coordination::Installation,
+    restart: &str,
 ) -> Result<(), String> {
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
         .map_err(|error| error.to_string())?;
-    let result = creation_time(process)
-        .and_then(|created| installation.handoff(&Installer { pid, created }));
+    let result = creation_time(process).and_then(|created| {
+        installation.handoff_with_restart(&Installer { pid, created }, Some(restart))
+    });
     let _ = unsafe { CloseHandle(process) };
     result
 }

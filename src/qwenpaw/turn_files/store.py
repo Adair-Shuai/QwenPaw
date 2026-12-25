@@ -225,6 +225,27 @@ class TurnFileStore:
                 _ACTIVE.pop(capture.id, None)
             raise
 
+    def delivered_version(
+        self,
+        capture: Capture,
+        path: Path,
+        metadata: str,
+    ) -> FileState | None:
+        """Find the frozen attachment, even if its source has since changed."""
+        with self._lock:
+            if capture.owner is not self or capture.finished:
+                return None
+            for root in capture.roots:
+                if path.is_relative_to(root.directory):
+                    key = root.key(path.relative_to(root.directory).as_posix())
+                    break
+            else:
+                key = (f"project:{path.parent}", path.name)
+            for item, state in reversed(capture.deliveries.items()):
+                if item[:2] == key and state.metadata_fingerprint == metadata:
+                    return state
+        return None
+
     def record_delivery(self, capture: Capture, path: str | Path) -> bool:
         """Freeze explicitly delivered bytes before later overwrites."""
         # pylint: disable=too-many-return-statements

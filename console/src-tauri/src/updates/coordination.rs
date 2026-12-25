@@ -19,6 +19,8 @@ use crate::{
 };
 
 pub(crate) const UPDATING: &str = "QwenPaw is updating. Please wait until the update finishes.";
+#[cfg(windows)]
+pub(super) const RESTART_TOKEN: &str = "UGSCI_UPDATE_RESTART_TOKEN";
 
 pub(crate) fn installation(app: &tauri::AppHandle) -> Result<String, String> {
     Ok(installation_directory(&app.config().identifier)?
@@ -69,7 +71,7 @@ pub(crate) fn register_desktop(identifier: &str) -> Result<Option<Registration>,
     let mut waiting_since = None;
     #[cfg(windows)]
     let mut attention = super::windows::InstallerAttention::default();
-    while installer_running(&directory)? {
+    while installer_blocks_startup(&directory)? {
         let started = waiting_since.get_or_insert_with(|| {
             startup_diagnostics::record(
                 "Wait for installer",
@@ -150,7 +152,7 @@ pub(crate) fn register(
     admission
         .try_lock_shared()
         .map_err(|_| UPDATING.to_string())?;
-    if installer_running(directory)? {
+    if installer_blocks_startup(directory)? {
         return Err(UPDATING.into());
     }
     let members = directory.join("members");
@@ -213,14 +215,14 @@ fn members(directory: &Path) -> Result<Vec<Member>, String> {
 
 pub(crate) fn ensure_available(app: &tauri::AppHandle, runtime: &Path) -> Result<(), String> {
     let directory = PathBuf::from(installation(app)?);
-    if busy(&directory.join("admission.lock"))? || installer_running(&directory)? {
+    if busy(&directory.join("admission.lock"))? || installer_blocks_startup(&directory)? {
         return Err(UPDATING.into());
     }
     // A runtime may be reused by another installation. Its install handoff
     // must also prevent that client from starting the old bundled Python.
     if let Ok(owner) = std::fs::read_to_string(runtime.join("update-installation")) {
         let owner = PathBuf::from(owner);
-        if busy(&owner.join("admission.lock"))? || installer_running(&owner)? {
+        if busy(&owner.join("admission.lock"))? || installer_blocks_startup(&owner)? {
             return Err(UPDATING.into());
         }
     }
@@ -375,15 +377,43 @@ impl Installation {
 
     #[cfg(windows)]
     pub(super) fn handoff(&self, installer: &super::windows::Installer) -> Result<(), String> {
+        self.handoff_with_restart(installer, None)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn handoff_with_restart(
+        &self,
+        installer: &super::windows::Installer,
+        restart: Option<&str>,
+    ) -> Result<(), String> {
         for runtime in &self.runtimes {
             runtime.mark_update(&self.directory)?;
         }
-        let bytes = serde_json::to_vec(installer).map_err(|e| e.to_string())?;
+        let mut record = serde_json::to_value(installer).map_err(|e| e.to_string())?;
+        if let Some(token) = restart {
+            record["restart_sha256"] = format!("{:x}", Sha256::digest(token.as_bytes())).into();
+        }
+        let bytes = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
         std::fs::write(self.directory.join("installer"), bytes).map_err(|e| e.to_string())
     }
 }
 
 fn installer_running(directory: &Path) -> Result<bool, String> {
+    installer_blocks(directory, None)
+}
+
+// The assistant waits for the restarted desktop and its daemon to become
+// healthy. Only that launch inherits the one-update token. Concurrent installs
+// always use installer_running(), even from the new application itself.
+fn installer_blocks_startup(directory: &Path) -> Result<bool, String> {
+    #[cfg(windows)]
+    let restart = std::env::var(RESTART_TOKEN).ok();
+    #[cfg(not(windows))]
+    let restart: Option<String> = None;
+    installer_blocks(directory, restart.as_deref())
+}
+
+fn installer_blocks(directory: &Path, restart: Option<&str>) -> Result<bool, String> {
     #[cfg(windows)]
     {
         let path = directory.join("installer");
@@ -397,18 +427,32 @@ fn installer_running(directory: &Path) -> Result<bool, String> {
                 ))
             }
         };
-        let installer: super::windows::Installer = serde_json::from_slice(&bytes)
+        #[derive(Deserialize)]
+        struct Record {
+            #[serde(flatten)]
+            installer: super::windows::Installer,
+            restart_sha256: Option<String>,
+        }
+        let record: Record = serde_json::from_slice(&bytes)
             .map_err(|e| format!("Cannot parse installer record {}: {e}", path.display()))?;
-        if installer
+        if record
+            .installer
             .running()
             .map_err(|e| format!("Cannot inspect installer record {}: {e}", path.display()))?
         {
+            if let (Some(token), Some(expected)) = (restart, record.restart_sha256) {
+                if !token.is_empty()
+                    && format!("{:x}", Sha256::digest(token.as_bytes())) == expected
+                {
+                    return Ok(false);
+                }
+            }
             return Ok(true);
         }
         let _ = std::fs::remove_file(path);
     }
     #[cfg(not(windows))]
-    let _ = directory;
+    let _ = (directory, restart);
     Ok(false)
 }
 
@@ -439,6 +483,31 @@ mod tests {
     fn missing_installer_record_remains_available() {
         let directory = TestDirectory::new();
         assert!(!installer_running(&directory.0).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_the_verified_restart_can_start_while_its_assistant_is_alive() {
+        let directory = TestDirectory::new();
+        let path = directory.child("installer");
+        // A reused PID cannot authorize even an otherwise matching token.
+        let token = uuid::Uuid::new_v4().to_string();
+        let digest = format!("{:x}", Sha256::digest(token.as_bytes()));
+        let mut record = serde_json::json!({
+            "pid": std::process::id(), "created": 0, "restart_sha256": digest
+        });
+        std::fs::write(&path, record.to_string()).unwrap();
+        assert!(!installer_blocks(&directory.0, Some(&token)).unwrap());
+        assert!(!path.exists());
+        record["created"] = super::super::windows::current_creation_time().into();
+        std::fs::write(&path, record.to_string()).unwrap();
+        assert!(installer_running(&directory.0).unwrap());
+        assert!(installer_blocks(&directory.0, Some("another update")).unwrap());
+        assert!(!installer_blocks(&directory.0, Some(&token)).unwrap());
+        assert!(installer_running(&directory.0).unwrap());
+        record.as_object_mut().unwrap().remove("restart_sha256");
+        std::fs::write(&path, record.to_string()).unwrap();
+        assert!(installer_blocks(&directory.0, Some(&token)).unwrap());
     }
 
     #[test]

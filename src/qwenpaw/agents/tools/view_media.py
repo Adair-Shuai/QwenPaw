@@ -358,7 +358,8 @@ def _oversized_remote_image_chunk(
     """Tell the agent how to process a downloaded oversized image."""
     return ToolChunk(
         is_last=True,
-        state=ToolResultState.SUCCESS,
+        state=ToolResultState.ERROR,
+        metadata={"error_code": "IMAGE_INLINE_LIMIT_EXCEEDED"},
         content=[
             TextBlock(
                 type="text",
@@ -374,12 +375,13 @@ def _oversized_remote_image_chunk(
     )
 
 
-def _image_error_chunk(error: str | None) -> ToolChunk:
+def _image_error_chunk(error: str | None, code: str) -> ToolChunk:
     """Build a text-only result for an unavailable remote image."""
     detail = error or "unknown error"
     return ToolChunk(
         is_last=True,
-        state=ToolResultState.SUCCESS,
+        state=ToolResultState.ERROR,
+        metadata={"error_code": code},
         content=[
             TextBlock(
                 type="text",
@@ -410,7 +412,8 @@ def _validate_url_extension(
     ):
         return ToolChunk(
             is_last=True,
-            state=ToolResultState.SUCCESS,
+            state=ToolResultState.ERROR,
+            metadata={"error_code": "MEDIA_FORMAT_UNSUPPORTED"},
             content=[
                 TextBlock(
                     type="text",
@@ -439,17 +442,19 @@ def _validate_media_path(
     )
     try:
         resolved = Path(_resolve_file_path(file_path))
-    except ValueError as e:
+    except (ValueError, OSError, RuntimeError) as e:
         return Path(file_path), ToolChunk(
             is_last=True,
-            state=ToolResultState.SUCCESS,
+            state=ToolResultState.ERROR,
+            metadata={"error_code": "MEDIA_PATH_INVALID"},
             content=[TextBlock(type="text", text=f"Error: {e}")],
         )
 
     if not resolved.exists() or not resolved.is_file():
         return resolved, ToolChunk(
             is_last=True,
-            state=ToolResultState.SUCCESS,
+            state=ToolResultState.ERROR,
+            metadata={"error_code": "MEDIA_FILE_UNAVAILABLE"},
             content=[
                 TextBlock(
                     type="text",
@@ -466,7 +471,8 @@ def _validate_media_path(
     ):
         return resolved, ToolChunk(
             is_last=True,
-            state=ToolResultState.SUCCESS,
+            state=ToolResultState.ERROR,
+            metadata={"error_code": "MEDIA_FORMAT_UNSUPPORTED"},
             content=[
                 TextBlock(
                     type="text",
@@ -517,16 +523,11 @@ async def _probe_multimodal_if_needed(
         from ...providers.provider_manager import ProviderManager
 
         model_info, _ = await run_sync_io(_get_active_model_info)
-        if model_info is None:
-            return None
-        if media_type == f"image" and model_info.supports_image is not None:
-            return None
-        if media_type == f"video" and model_info.supports_video is not None:
-            return None
-        if (
-            media_type not in {f"image", f"video"}
-            and model_info.supports_multimodal is not None
-        ):
+        capability = {
+            "image": "supports_image",
+            "video": "supports_video",
+        }.get(media_type, "supports_multimodal")
+        if model_info is None or getattr(model_info, capability) is not None:
             return None
 
         manager = ProviderManager.get_instance()
@@ -588,6 +589,30 @@ async def _probe_multimodal_if_needed(
         return None
 
 
+def _resolved_image_support() -> bool:
+    """Check resolved metadata when stored image support is absent."""
+    try:
+        from ..prompt import _get_active_model_slot
+        from ...providers.provider_manager import ProviderManager
+
+        active = _get_active_model_slot()
+        if not active:
+            return False
+        provider = ProviderManager.get_instance().get_provider(
+            active.provider_id,
+        )
+        if provider is None:
+            return False
+        resolved = provider.resolve_model_info(active.model)
+        return resolved.supports_image is True
+    except Exception:
+        logger.debug(
+            "Resolved image capability check failed",
+            exc_info=True,
+        )
+        return False
+
+
 def _check_multimodal_support(media_type: str = "image") -> bool:
     """Check whether the active model supports the given media type (sync).
 
@@ -617,26 +642,7 @@ def _check_multimodal_support(media_type: str = "image") -> bool:
             model_info.supports_multimodal is True and not other_modality_only
         ):
             return True
-        try:
-            from ..prompt import _get_active_model_slot
-            from ...providers.provider_manager import ProviderManager
-
-            active = _get_active_model_slot()
-            if not active:
-                return False
-            provider = ProviderManager.get_instance().get_provider(
-                active.provider_id,
-            )
-            if provider is None:
-                return False
-            resolved = provider.resolve_model_info(active.model)
-            return resolved.supports_image is True
-        except Exception:
-            logger.debug(
-                "Resolved image capability check failed",
-                exc_info=True,
-            )
-            return False
+        return _resolved_image_support()
     except Exception:
         return True
 
@@ -755,7 +761,7 @@ async def view_image(image_path: str) -> ToolChunk:
             download_limit,
         )
         if download_error is not None or image_bytes is None:
-            return _image_error_chunk(download_error)
+            return _image_error_chunk(download_error, "IMAGE_DOWNLOAD_FAILED")
 
         if len(image_bytes) > MAX_INLINE_MEDIA_BYTES:
             media_type, validation_error = await run_sync_io(
@@ -764,7 +770,7 @@ async def view_image(image_path: str) -> ToolChunk:
                 _remote_image_name(image_path),
             )
             if validation_error is not None or media_type is None:
-                return _image_error_chunk(validation_error)
+                return _image_error_chunk(validation_error, "IMAGE_INVALID")
             try:
                 local_path = await _stage_remote_image_for_compression(
                     image_bytes,
@@ -773,6 +779,7 @@ async def view_image(image_path: str) -> ToolChunk:
             except OSError as exc:
                 return _image_error_chunk(
                     f"failed to save oversized remote image: {exc}",
+                    "IMAGE_STAGING_FAILED",
                 )
             return _oversized_remote_image_chunk(
                 local_path,
@@ -785,7 +792,7 @@ async def view_image(image_path: str) -> ToolChunk:
             _remote_image_name(image_path),
         )
         if freeze_error is not None or frozen_image is None:
-            return _image_error_chunk(freeze_error)
+            return _image_error_chunk(freeze_error, "IMAGE_LOAD_FAILED")
 
         text_msg = (
             fallback_hint
@@ -810,7 +817,8 @@ async def view_image(image_path: str) -> ToolChunk:
     if freeze_error is not None or frozen_image is None:
         return ToolChunk(
             is_last=True,
-            state=ToolResultState.SUCCESS,
+            state=ToolResultState.ERROR,
+            metadata={"error_code": "IMAGE_LOAD_FAILED"},
             content=[
                 TextBlock(
                     type="text",
@@ -910,7 +918,8 @@ async def view_video(video_path: str) -> ToolChunk:
     except (OSError, ValueError) as exc:
         return ToolChunk(
             is_last=True,
-            state=ToolResultState.SUCCESS,
+            state=ToolResultState.ERROR,
+            metadata={"error_code": "VIDEO_STAGING_FAILED"},
             content=[TextBlock(text=f"Error: failed to stage video: {exc}")],
         )
     file_url = _path_to_file_url(str(snapshot))
@@ -1008,7 +1017,8 @@ async def view_audio(audio_path: str) -> ToolChunk:
             # error instead of sending an unsupported audio block.
             return ToolChunk(
                 is_last=True,
-                state=ToolResultState.SUCCESS,
+                state=ToolResultState.ERROR,
+                metadata={"error_code": "AUDIO_CONVERSION_FAILED"},
                 content=[
                     TextBlock(
                         type="text",
@@ -1026,7 +1036,8 @@ async def view_audio(audio_path: str) -> ToolChunk:
         except (OSError, ValueError) as exc:
             return ToolChunk(
                 is_last=True,
-                state=ToolResultState.SUCCESS,
+                state=ToolResultState.ERROR,
+                metadata={"error_code": "AUDIO_STAGING_FAILED"},
                 content=[
                     TextBlock(text=f"Error: failed to stage audio: {exc}"),
                 ],
@@ -1092,6 +1103,13 @@ async def view_audio(audio_path: str) -> ToolChunk:
 
     return ToolChunk(
         is_last=True,
-        state=ToolResultState.SUCCESS,
+        state=ToolResultState.ERROR,
+        metadata={
+            "error_code": (
+                "AUDIO_TRANSCRIPTION_DISABLED"
+                if provider_type == "disabled"
+                else "AUDIO_TRANSCRIPTION_FAILED"
+            ),
+        },
         content=[TextBlock(type="text", text=guidance)],
     )

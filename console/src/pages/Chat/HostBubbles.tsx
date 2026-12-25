@@ -68,7 +68,12 @@ import {
   UgsciAssistantVisual,
   type AssistantVisualState,
 } from "@/components/UgsciAssistantVisual";
-import { describeExecutionStep } from "./components/executionStepModel";
+import {
+  describeExecutionStep,
+  summarizeToolSteps,
+  toolIssueTarget,
+} from "./components/executionStepModel";
+import { useToolCallTurnEnded } from "@/components/Chat/ToolCards/shared/ToolCallTurnContext";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { hasTruncatedModelOutput } from "./completionNotice";
@@ -570,6 +575,7 @@ function DefaultHostResponseCard({
   );
   const expertGroup = React.useContext(ExpertGroupPresentation);
   const generating = AgentScopeRuntimeResponseBuilder.maybeGenerating(data);
+  const turnEnded = useToolCallTurnEnded();
   const expertReplies = useMemo(
     () =>
       expertGroup ? collectExpertReplies(data.output || [], generating) : [],
@@ -711,6 +717,32 @@ function DefaultHostResponseCard({
                 </React.Fragment>
               );
             }
+            const { issue, returned, failed, interrupted, pending } =
+              summarizeToolSteps(block.messages, turnEnded);
+            const expertTitle = block.expertCount
+              ? t("expertChat.collaborationTrace", { count: block.expertCount })
+              : undefined;
+            const running =
+              !turnEnded &&
+              (presentation.status === "generating" ||
+                (presentation.status === "finished" && pending > 0));
+            const title =
+              expertTitle ??
+              t(
+                running
+                  ? "chat.messageDisplay.stepsRunning"
+                  : presentation.titleKey,
+                { count: stepCount },
+              );
+            const issueLabel =
+              issue && (issue.labelKey ? t(issue.labelKey) : issue.toolName);
+            const status = running
+              ? "generating"
+              : presentation.status !== "finished" || !issue
+              ? presentation.status
+              : failed
+              ? "error"
+              : "interrupted";
             return (
               <LazyAccordion
                 stateKey={block.messages.map((item) =>
@@ -727,13 +759,47 @@ function DefaultHostResponseCard({
                   messageDisplayMode,
                   presentation.status,
                 )}
-                status={presentation.status}
+                status={status}
                 title={
-                  block.expertCount
-                    ? t("expertChat.collaborationTrace", {
-                        count: block.expertCount,
-                      })
-                    : t(presentation.titleKey, { count: stepCount })
+                  issue ? (
+                    <span className={styles.stepIssue} data-failed={failed > 0}>
+                      {expertTitle ||
+                      running ||
+                      presentation.status === "error" ||
+                      presentation.status === "interrupted" ? (
+                        <span>{title}</span>
+                      ) : null}
+                      {returned > 0 && (
+                        <span>
+                          {t("chat.execution.completedCount", {
+                            count: returned,
+                          })}
+                        </span>
+                      )}
+                      <span className={styles.stepIssueDetail}>
+                        <AlertTriangle size={14} aria-hidden="true" />
+                        <bdi>
+                          {[issueLabel, toolIssueTarget(issue)]
+                            .filter(Boolean)
+                            .join(" ")}
+                        </bdi>
+                        {failed > 0 && (
+                          <span>
+                            {t("chat.execution.failedCount", { count: failed })}
+                          </span>
+                        )}
+                        {interrupted > 0 && (
+                          <span>
+                            {t("chat.execution.interruptedCount", {
+                              count: interrupted,
+                            })}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                  ) : (
+                    title
+                  )
                 }
                 defaultOpen={presentation.defaultOpen}
                 renderChildren={() => (

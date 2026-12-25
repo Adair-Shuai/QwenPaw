@@ -49,6 +49,7 @@ from .context.base import ContextManager
 from .context.overflow_recovery import call_with_overflow_recovery
 from .context.scroll.serialize import is_headline_only, strip_headline
 from .context.types import DecisionCompactionResult
+from .delivery_guard import DeliveryGuard
 from .injected_events import merge_injected_events
 from .skill_system import get_workspace_skills_dir
 from .utils.image_freezing import freeze_local_images_async
@@ -346,6 +347,8 @@ class QwenPawAgent(Agent):
     _injected_events: asyncio.Queue[Any] | None = None
     # Reply ID, sole completion call ID and text from that model call.
     _goal_answer: tuple[str, str, str] | None = None
+    _delivery_guard: DeliveryGuard | None = None
+    _check_deliveries = False
 
     def __init__(
         self,
@@ -549,6 +552,8 @@ class QwenPawAgent(Agent):
         # ``400 MissingParameter: input.content.text`` — one empty turn
         # would otherwise poison the rest of the session.
         block_list = drop_empty_text_blocks(list(blocks or []))
+        if self._delivery_guard is not None:
+            self._delivery_guard.evidence.observe(block_list)
         tool_call_extras = collect_transient_tool_call_extras(block_list)
 
         super()._save_to_context(block_list, usage)
@@ -1633,8 +1638,18 @@ class QwenPawAgent(Agent):
                 dict(completion) if isinstance(completion, dict) else None
             )
 
+        guard = self._delivery_guard
+        can_continue = False
+        if guard is not None:
+            can_continue = (
+                guard.evidence.can_attempt(self._tool_schema_index)
+                and tool_choice != "none"
+                and self.state.cur_iter + 1 < self.react_config.max_iters
+            )
         if not isasyncgen(result):
             capture_completion(result)
+            if guard is not None:
+                return await guard.review(result, can_continue=can_continue)
             return result
 
         async def capture_stream():
@@ -1646,6 +1661,8 @@ class QwenPawAgent(Agent):
             finally:
                 await result.aclose()
 
+        if guard is not None:
+            return guard.stream(capture_stream(), can_continue=can_continue)
         return capture_stream()
 
     async def _recover_model_overflow(
@@ -1914,8 +1931,29 @@ class QwenPawAgent(Agent):
         from ..turn_files.lifecycle import record_tool_activity
 
         record_tool_activity()
-        async for evt in super()._execute_tool_call(tool_call, kept_rules):
-            yield evt
+        stream = super()._execute_tool_call(tool_call, kept_rules)
+        if getattr(tool_call, "name", None) != "send_file_to_user":
+            async for evt in stream:
+                yield evt
+            return
+
+        from ..turn_files.verification import active_delivery
+
+        guard = self._delivery_guard
+        # Events may be consumed by different tasks. Keep the table
+        # requirements scoped to this invocation, never across a yield.
+        try:
+            while True:
+                token = active_delivery.set(guard.evidence if guard else None)
+                try:
+                    event = await anext(stream)
+                except StopAsyncIteration:
+                    return
+                finally:
+                    active_delivery.reset(token)
+                yield event
+        finally:
+            await stream.aclose()
 
     def _recover_goal_answer(
         self,
@@ -2013,8 +2051,8 @@ class QwenPawAgent(Agent):
             )
             return
 
-        if steering is not None:
-            await steering.consume()
+        if steering is not None and await steering.consume():
+            self.set_delivery_request(self.state.context)
 
         # ModelInfo controls per-model request normalization. Only learned
         # rejections belong here; a global lookup can misclassify fallbacks.
@@ -2348,6 +2386,21 @@ class QwenPawAgent(Agent):
             return
 
         # Model produced text (wants to stop).
+        guard = self._delivery_guard
+        if guard is not None and guard.continuation:
+            # Never overrule a limit, an explicit mode exit or a pending
+            # request to continue. There is no reset of the iteration budget.
+            if (
+                stop_result.action == StopAction.TERMINATE
+                and not stop_result.reason
+                and stop_result.final_message is None
+            ):
+                stop_result = StopHandlerResult(
+                    action=StopAction.INTERRUPT_AND_CONTINUE,
+                    reason="missing delivery evidence",
+                    continuation_message=guard.continuation,
+                )
+            guard.continuation = ""
         if stop_result.action == StopAction.INTERRUPT_AND_CONTINUE:
             self._goal_answer = None
             logger.info(
@@ -2383,6 +2436,7 @@ class QwenPawAgent(Agent):
                 await steering.close()
             elif await steering.consume(final=True):
                 # Keep the response/task and enter another reasoning step.
+                self.set_delivery_request(self.state.context)
                 return
         completion = (outgoing_msg.metadata or {}).get(COMPLETION_METADATA_KEY)
         self._model_completion = (
@@ -2716,9 +2770,26 @@ class QwenPawAgent(Agent):
             self._pending_context_save = None
             await run_sync_io(self._context_manager.on_save, self, pending)
 
+    def set_delivery_request(self, inputs: Any) -> None:
+        """Start fresh on the latest user input, including mid-turn steers."""
+        self._delivery_guard = None
+        if not self._check_deliveries:
+            return
+        guard = DeliveryGuard.for_input(
+            inputs,
+            getattr(self, "_workspace_dir", None),
+        )
+        if guard is not None:
+            from ..loop.gates.runner import active_stop_scope
+
+            if active_stop_scope(self._get_stop_handlers()) == "default":
+                self._delivery_guard = guard
+
     async def _reply(self, **kwargs: Any) -> Any:
         """Drain history writes off the event loop at stream boundaries."""
         self._goal_answer = None
+        self._check_deliveries = kwargs.get("structured_schema") is None
+        self.set_delivery_request(kwargs.get("inputs"))
         # One user turn: the omission count accumulates across every
         # reasoning iteration this turn runs, including the ones a tool call
         # starts.
@@ -2763,6 +2834,8 @@ class QwenPawAgent(Agent):
             finally:
                 self._defer_context_save = False
                 self._goal_answer = None
+                self._delivery_guard = None
+                self._check_deliveries = False
 
     def _register_tool_call_hooks(self) -> None:
         """Register per-tool default timeouts on the ToolCoordinator."""

@@ -27,8 +27,8 @@ import GenericToolCard from "../cards/GenericToolCard";
 // ---------------------------------------------------------------------------
 
 const STREAM_INPUT_PREVIEW_CHARS = 4 * 1024;
-const ERROR_STATUSES = new Set(["failed", "rejected", "canceled"]);
-const TOOL_ERROR_STATES = new Set(["error", "interrupted", "denied"]);
+const INTERRUPTED_STATES = new Set(["interrupted", "canceled", "cancelled"]);
+const TOOL_ERROR_STATES = new Set(["error", "failed", "rejected", "denied"]);
 
 interface DerivedToolStatus {
   status: ToolCallStatus;
@@ -56,20 +56,20 @@ export function deriveToolStatus(
   const unfinished: DerivedToolStatus = turnEnded
     ? { status: "error", interrupted: true }
     : { status: "calling", interrupted: false };
-  if (!resultItem) return unfinished;
-
   const resultData = (resultItem?.data ?? {}) as Record<string, unknown>;
   const toolState = resultData.state as string;
-  if (toolState && TOOL_ERROR_STATES.has(toolState)) {
-    return { status: "error", interrupted: toolState === "interrupted" };
-  }
-
   const rawStatus =
-    (data.status as string) || (resultItem.status as string) || "";
-  if (rawStatus === "completed") return { status: "done", interrupted: false };
-  if (ERROR_STATUSES.has(rawStatus)) {
-    return { status: "error", interrupted: rawStatus === "canceled" };
+    (data.status as string) || (resultItem?.status as string) || "";
+  for (const state of [toolState, rawStatus]) {
+    if (INTERRUPTED_STATES.has(state)) {
+      return { status: "error", interrupted: true };
+    }
+    if (TOOL_ERROR_STATES.has(state)) {
+      return { status: "error", interrupted: false };
+    }
   }
+  if (!resultItem) return unfinished;
+  if (rawStatus === "completed") return { status: "done", interrupted: false };
   return unfinished;
 }
 
