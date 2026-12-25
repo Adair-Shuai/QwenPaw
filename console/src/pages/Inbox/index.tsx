@@ -705,7 +705,10 @@ export default function InboxPage() {
               </div>
             </div>
           ) : (
-            <Empty description={pushMessagesEmptyDescription} />
+            <Empty
+              image={<Bell size={36} strokeWidth={1.4} />}
+              description={pushMessagesEmptyDescription}
+            />
           )}
           {selectedSourceTypeFilter === "community" && <CommunityInboxState />}
         </div>
@@ -786,7 +789,10 @@ export default function InboxPage() {
               ))}
             </div>
           ) : (
-            <Empty description={t("inbox.emptyApprovals")} />
+            <Empty
+              image={<SafetyOutlined size={36} strokeWidth={1.4} />}
+              description={t("inbox.emptyApprovals")}
+            />
           )}
         </div>
       ),

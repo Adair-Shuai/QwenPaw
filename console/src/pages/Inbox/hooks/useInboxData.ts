@@ -186,7 +186,17 @@ export const mapEventToPushMessage = (
   const isBuiltinUpdate = isSkillAutomation && isBuiltinAutoUpdateEvent(event);
   let title = event.title;
   let content = isCommunity ? event.body : stripExecutionTimeText(event.body);
-  if (event.source_type === "heartbeat") {
+  if (event.source_type === "memory") {
+    const builtins: Record<string, [string, string]> = {
+      auto_dream_result: ["Auto-dream result", "autoDream"],
+      auto_memory_result: ["Auto-memory result", "autoMemory"],
+      auto_fin_result: ["Auto Fin result", "autoFin"],
+      daily_paper_result: ["Daily Paper result", "dailyPaper"],
+    };
+    const entry = builtins[event.event_type];
+    if (entry && title === entry[0])
+      title = t("inbox.notifications." + entry[1]);
+  } else if (event.source_type === "heartbeat") {
     content = getHeartbeatSummary(event.status, t);
   } else if (isBuiltinUpdate) {
     title = t("inbox.skillBuiltinAutoUpdateTitle");

@@ -5157,6 +5157,16 @@
     }
   },
   "inbox": {
+    "notifications": {
+      "low": "低優先度",
+      "autoMemory": "自動メモリ整理の結果",
+      "autoDream": "メモリ統合の結果",
+      "dailyPaper": "本日の論文の結果",
+      "autoFin": "財務タスクの結果",
+      "high": "高優先度",
+      "urgent": "緊急",
+      "memoryCounts": "メモリの整理が完了しました。{{scanned}} 件のファイルをスキャンし、{{units}} 件の記憶を抽出しました。"
+    },
     "title": "受信トレイ",
     "tabApprovals": "承認",
     "tabPushMessages": "プッシュ通知",

@@ -1489,6 +1489,16 @@
     }
   },
   "inbox": {
+    "notifications": {
+      "low": "Ưu tiên thấp",
+      "autoMemory": "Kết quả sắp xếp bộ nhớ tự động",
+      "autoDream": "Kết quả hợp nhất bộ nhớ",
+      "dailyPaper": "Kết quả bài báo hằng ngày",
+      "autoFin": "Kết quả tác vụ tài chính",
+      "high": "Ưu tiên cao",
+      "urgent": "Khẩn cấp",
+      "memoryCounts": "Đã hoàn tất bảo trì bộ nhớ. Đã quét {{scanned}} tệp và trích xuất {{units}} mục bộ nhớ."
+    },
     "title": "Hộp thư",
     "tabApprovals": "Phê duyệt",
     "tabPushMessages": "Tin nhắn đẩy",

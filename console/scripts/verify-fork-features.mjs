@@ -235,6 +235,7 @@ const suites = {
     "src/pages/Import/useImportJob.test.ts",
     "src/pages/Inbox/components/CommunityInboxState.test.tsx",
     "src/pages/Inbox/components/CommunityRelatedResources.test.tsx",
+    "src/pages/Inbox/components/PushMessageCard.test.tsx",
     "src/pages/Inbox/hooks/useInboxData.test.ts",
     "src/pages/Inbox/hooks/useTraceViewer.test.ts",
     "src/pages/Inbox/index.test.tsx",
@@ -1145,6 +1146,12 @@ requireCases("src/pages/Chat/components/BrowserSpeechButton.test.tsx", [
   "shows microphone access errors and waits for an explicit retry",
   "explains %s and links to transcription settings",
   "uses local recognition only for an installed pack (%s)",
+]);
+requireCases("src/pages/Inbox/components/PushMessageCard.test.tsx", [
+  "summarizes only successful memory maintenance and preserves warnings",
+]);
+requireCases("src/pages/Inbox/hooks/useInboxData.test.ts", [
+  "localizes only registered memory result titles and preserves the original body",
 ]);
 requireCases("src/pages/Inbox/index.test.tsx", [
   "shows the compact file approval with both experts and submits the exact inbox request",

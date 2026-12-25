@@ -3494,6 +3494,16 @@
     }
   },
   "inbox": {
+    "notifications": {
+      "low": "Prioritas rendah",
+      "autoMemory": "Hasil penataan memori otomatis",
+      "autoDream": "Hasil konsolidasi memori",
+      "dailyPaper": "Hasil makalah harian",
+      "autoFin": "Hasil tugas keuangan",
+      "high": "Prioritas tinggi",
+      "urgent": "Mendesak",
+      "memoryCounts": "Pemeliharaan memori selesai. {{scanned}} berkas dipindai dan {{units}} unit memori diekstrak."
+    },
     "title": "Kotak Masuk",
     "tabApprovals": "Persetujuan",
     "tabPushMessages": "Pesan Push",

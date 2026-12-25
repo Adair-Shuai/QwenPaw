@@ -247,6 +247,26 @@ describe("PushMessageCard cron title rewriting", () => {
     expect(container.textContent).toContain("Slack HQ");
   });
 
+  it("summarizes only successful memory maintenance and preserves warnings", () => {
+    const content = "AutoDream completed. Files: 8 scanned. Extracted: 3 units";
+    const metadata = {
+      sourceType: "memory",
+      eventType: "auto_dream_result",
+      status: "success",
+    };
+    const result = mount(message({ content, metadata }));
+    expect(result.container.textContent).toContain("inbox.notifications.memoryCounts");
+    expect(tCalls).toContainEqual({
+      key: "inbox.notifications.memoryCounts",
+      opts: { scanned: "8", units: "3" },
+    });
+    const warning = mount(
+      message({ content, metadata: { ...metadata, severity: "warning" } }),
+    );
+    expect(warning.container.textContent).toContain(content);
+    expect(warning.container.textContent).not.toContain("inbox.notifications.memoryCounts");
+  });
+
   it("renders the sender username behind the translation key", () => {
     const { container } = mount(
       message({ sender: { userId: "u", username: "bob" } }),
@@ -285,9 +305,9 @@ describe("PushMessageCard priority tag", () => {
   const priorityCases: Array<
     [NonNullable<PushMessage["metadata"]>["priority"], string, boolean, boolean]
   > = [
-    ["urgent", "URGENT", true, false],
-    ["high", "HIGH", false, true],
-    ["low", "LOW", false, true],
+    ["urgent", "inbox.notifications.urgent", true, false],
+    ["high", "inbox.notifications.high", false, true],
+    ["low", "inbox.notifications.low", false, true],
   ];
 
   it.each(priorityCases)(

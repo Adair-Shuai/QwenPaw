@@ -5209,6 +5209,16 @@
     }
   },
   "inbox": {
+    "notifications": {
+      "low": "Prioridade baixa",
+      "autoMemory": "Resultado da organização automática da memória",
+      "autoDream": "Resultado da consolidação da memória",
+      "dailyPaper": "Resultado dos artigos do dia",
+      "autoFin": "Resultado da tarefa financeira",
+      "high": "Prioridade alta",
+      "urgent": "Urgente",
+      "memoryCounts": "Manutenção da memória concluída. Arquivos examinados: {{scanned}}. Unidades de memória extraídas: {{units}}."
+    },
     "title": "Colheita diária de IA",
     "tabApprovals": "Aprovações",
     "tabPushMessages": "Mensagens push",

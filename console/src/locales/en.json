@@ -1126,6 +1126,16 @@
     }
   },
   "inbox": {
+    "notifications": {
+      "low": "Low",
+      "autoMemory": "Auto-memory result",
+      "autoDream": "Auto-dream result",
+      "dailyPaper": "Daily Paper result",
+      "autoFin": "Auto Fin result",
+      "high": "High",
+      "urgent": "Urgent",
+      "memoryCounts": "Memory maintenance completed. Scanned {{scanned}} files and extracted {{units}} units."
+    },
     "title": "Inbox",
     "tabApprovals": "Approvals",
     "tabPushMessages": "Push Messages",

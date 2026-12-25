@@ -47,6 +47,13 @@ const CHANNEL_COLORS = {
   community: "var(--app-accent)",
 };
 
+const channelKeys: Record<string, string> = {
+  heartbeat: "inbox.sourceTypeHeartbeat",
+  memory: "inbox.sourceTypeMemory",
+  cron: "inbox.sourceTypeCron",
+  mail: "inbox.sourceTypeMail",
+};
+
 const normalizeCronTaskName = (title: string): string =>
   title
     .replace(/^(cron result|heartbeat result)\s*[:：]\s*/i, "")
@@ -57,8 +64,32 @@ export function PushMessageCard(props: PushMessageCardProps) {
   const { message, onView, onDelete, selected = false, onSelectChange } = props;
   const { t } = useTranslation();
   const IconComponent = CHANNEL_ICONS[message.channelType];
-  const channelColor = CHANNEL_COLORS[message.channelType];
   const sourceType = (message.metadata?.sourceType || "").toLowerCase();
+  const channelKey = Object.prototype.hasOwnProperty.call(
+    channelKeys,
+    sourceType,
+  )
+    ? channelKeys[sourceType]
+    : undefined;
+  const isMemoryResult =
+    sourceType === "memory" &&
+    message.metadata?.status === "success" &&
+    message.metadata?.severity !== "warning" &&
+    message.metadata?.severity !== "error" &&
+    ["auto_dream_result", "auto_memory_result"].includes(
+      message.metadata?.eventType || "",
+    );
+  const counts =
+    isMemoryResult &&
+    message.content.match(
+      /^(?:AutoDream|AutoMemory) completed[\s\S]*?Files:\s*(\d+) scanned[\s\S]*?Extracted:\s*(\d+) unit/i,
+    );
+  const preview = counts
+    ? t("inbox.notifications.memoryCounts", {
+        scanned: counts[1],
+        units: counts[2],
+      })
+    : message.content;
   const isCronMessage = sourceType === "cron";
   const isCommunity = sourceType === "community";
   const displayTitle = isCronMessage
@@ -101,11 +132,13 @@ export function PushMessageCard(props: PushMessageCardProps) {
           <Avatar
             size={36}
             src={isCommunity ? message.sender.avatarUrl : undefined}
-            style={{ backgroundColor: channelColor }}
+            style={{ backgroundColor: CHANNEL_COLORS[message.channelType] }}
             icon={<IconComponent size={18} />}
           />
           <div className={styles.channelDetails}>
-            <div className={styles.channelName}>{message.channelName}</div>
+            <div className={styles.channelName}>
+              {channelKey ? t(channelKey) : message.channelName}
+            </div>
             <div className={styles.senderInfo}>
               {t("inbox.from")} {message.sender.username}
             </div>
@@ -128,7 +161,9 @@ export function PushMessageCard(props: PushMessageCardProps) {
                 message.metadata.priority === "urgent" ? "error" : "warning"
               }
             >
-              {message.metadata.priority.toUpperCase()}
+              {t("inbox.notifications." + message.metadata.priority, {
+                defaultValue: message.metadata.priority.toUpperCase(),
+              })}
             </Tag>
           ) : null}
           <Popconfirm
@@ -157,7 +192,7 @@ export function PushMessageCard(props: PushMessageCardProps) {
       </div>
       <div className={styles.cardBody}>
         <h4 className={styles.messageTitle}>{displayTitle}</h4>
-        <p className={styles.messageContent}>{message.content}</p>
+        <p className={styles.messageContent}>{preview}</p>
         {isCommunity && (
           <time dateTime={message.createdAt.toISOString()}>
             {message.createdAt.toLocaleString()}

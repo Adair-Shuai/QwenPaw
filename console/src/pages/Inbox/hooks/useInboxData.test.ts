@@ -80,6 +80,32 @@ afterEach(() => {
 });
 
 describe("useInboxData", () => {
+  it("localizes only registered memory result titles and preserves the original body", async () => {
+    const original = {
+      source_type: "memory",
+      event_type: "auto_dream_result",
+      title: "Auto-dream result",
+      body: "Original details",
+    };
+    mocks.getInboxEvents.mockResolvedValue({
+      events: [
+        event(original),
+        event({ ...original, id: "b", title: "Personal note" }),
+      ],
+    });
+    const { result } = renderHook(() => useInboxData());
+    await waitFor(() => expect(result.current.pushMessages).toHaveLength(2));
+    expect(result.current.pushMessages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: "inbox.notifications.autoDream",
+          content: "Original details",
+        }),
+        expect.objectContaining({ title: "Personal note" }),
+      ]),
+    );
+  });
+
   it("keeps local messages and reports an isolated community source failure until recovery", async () => {
     mocks.getInboxEvents.mockResolvedValue({
       events: [event({ id: "local-cron" })],
