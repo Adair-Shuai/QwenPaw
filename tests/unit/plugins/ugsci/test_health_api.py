@@ -83,3 +83,98 @@ def test_health_endpoint_returns_complete_capability_snapshot(
         key in str(data)
         for key in ("executable_path", "install_dir", "module_paths")
     )
+
+
+def test_workspace_health_uses_registered_target_and_preserves_catalog(
+    tmp_path,
+    monkeypatch,
+):
+    import sqlite3
+    from contextlib import closing
+    from qwenpaw.config import utils
+    from qwenpaw.services import reveal_file
+
+    root = tmp_path / "目录 #1"
+    profile = SimpleNamespace(workspace_dir=str(root))
+    registry = SimpleNamespace(
+        agents=SimpleNamespace(profiles={"geo": profile}),
+    )
+    monkeypatch.setattr(utils, "load_config", lambda: registry)
+    opened = []
+    monkeypatch.setattr(reveal_file, "open_in_file_manager", opened.append)
+    app = FastAPI()
+    app.include_router(health_api.build_health_router(tmp_path))
+    client = TestClient(
+        app,
+        base_url="http://localhost",
+        client=("127.0.0.1", 51000),
+    )
+    base = "/health/workspace/geo/"
+    target = {"workspace_dir": str(root)}
+
+    def check():
+        return client.post(base + "check", json=target).json()["code"]
+
+    assert check() == "WORKSPACE_MISSING"
+    assert not root.exists()
+    root.mkdir()
+    assert check() == "OK"
+    assert not list(root.iterdir())
+    catalog = root / "transcript_catalog.db"
+    with closing(sqlite3.connect(catalog)) as db:
+        db.execute("CREATE TABLE history (title TEXT)")
+        db.execute(
+            "INSERT INTO history VALUES (?)",
+            ("attempt to write a readonly database",),
+        )
+        db.commit()
+        before = catalog.read_bytes()
+        db.execute("BEGIN IMMEDIATE")
+        assert check() == "CATALOG_BUSY"
+        db.rollback()
+        assert check() == "OK"
+        assert catalog.read_bytes() == before
+    assert client.post(base + "reveal", json=target).is_success
+    remote = TestClient(
+        app,
+        base_url="http://localhost",
+        client=("192.0.2.10", 51000),
+    )
+    assert remote.post(base + "reveal", json=target).status_code == 403
+    assert (
+        client.post(
+            base + "reveal",
+            json=target,
+            headers={"Origin": "https://example.org"},
+        ).status_code
+        == 403
+    )
+    profile.workspace_dir = str(tmp_path)
+    for action in ("check", "reveal"):
+        assert client.post(base + action, json=target).status_code == 409
+    assert opened == [root]
+    assert (
+        client.post("/health/workspace/missing/check", json=target).status_code
+        == 404
+    )
+
+
+def test_workspace_health_distinguishes_permission_and_invalid_index(
+    tmp_path,
+    monkeypatch,
+):
+    import errno
+
+    catalog = tmp_path / "transcript_catalog.db"
+    catalog.write_bytes(b"not a valid SQLite database")
+    assert health_api.probe_workspace(tmp_path) == "CATALOG_INVALID"
+    original = Path.open
+
+    def readonly(path, mode="r", *args, **kwargs):
+        if path == catalog and mode == "r+b":
+            raise PermissionError(errno.EACCES, "denied")
+        return original(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", readonly)
+    assert health_api.probe_workspace(tmp_path) == "CATALOG_ACCESS_DENIED"
+    assert catalog.read_bytes() == b"not a valid SQLite database"

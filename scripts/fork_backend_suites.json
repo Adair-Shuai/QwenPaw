@@ -2579,6 +2579,11 @@
       "test_unverified_or_uncertain_mutations_are_never_replayed",
       "test_tops_repair_is_only_for_the_selected_check_and_never_for_a_write",
       "test_catalog_only_is_never_readback_evidence"
+    ],
+    "tests/unit/plugins/ugsci/test_health_api.py": [
+      "test_health_endpoint_returns_complete_capability_snapshot",
+      "test_workspace_health_uses_registered_target_and_preserves_catalog",
+      "test_workspace_health_distinguishes_permission_and_invalid_index"
     ]
   }
 }
