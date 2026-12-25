@@ -1,0 +1,24 @@
+{
+  "folders": [{ "path": "." }],
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "UGSci 离线测试",
+        "type": "process",
+        "command": "${workspaceFolder}/../../.venv/Scripts/python.exe",
+        "args": ["-I", "-B", "${workspaceFolder}/dev.py", "--test"],
+        "group": { "kind": "build", "isDefault": true },
+        "problemMatcher": []
+      },
+      {
+        "label": "启动 DSH Web",
+        "type": "process",
+        "command": "${workspaceFolder}/../../.venv/Scripts/python.exe",
+        "args": ["-I", "-B", "${workspaceFolder}/dev.py"],
+        "problemMatcher": [],
+        "presentation": { "panel": "dedicated", "reveal": "always" }
+      }
+    ]
+  }
+}

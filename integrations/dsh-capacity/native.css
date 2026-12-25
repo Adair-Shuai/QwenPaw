@@ -1,0 +1,86 @@
+.ugsci-native {
+  --app-bg:var(--dsw-alias-bg-base); --app-surface:var(--dsw-alias-bg-base);
+  --app-surface-subtle:var(--dsw-alias-bg-layer-1); --app-border:var(--dsw-alias-border-l2);
+  --app-text:var(--dsw-alias-label-primary); --app-text-secondary:var(--dsw-alias-label-secondary);
+  --app-accent:var(--dsw-alias-button-primary-fill); --app-accent-hover:var(--dsw-alias-button-primary-hover);
+  --app-accent-text:var(--app-text); --app-accent-soft:var(--dsw-alias-interactive-bg-active);
+  --app-text-inverse:var(--dsw-alias-label-primary-foreground); --app-success-text:var(--dsw-alias-state-success-primary);
+  --app-warning-bg:var(--dsw-alias-state-warn-tertiary); --app-warning-text:var(--dsw-alias-state-warn-label);
+  --app-warning-border:var(--dsw-alias-state-warn-primary); --app-error-text:var(--dsw-alias-state-error-primary);
+  --app-radius:8px; --app-hit-target:30px;
+  color:var(--app-text); background:var(--app-bg); position:relative;
+  width:100%;height:100%;min-width:0;min-height:0;flex:1;overflow:hidden;
+  font-size:14px;line-height:1.5;container:uc / inline-size;
+}
+.ugsci-native :is(button,input,select,textarea){font-family:inherit}
+.ugsci-native,.ugsci-native * {box-sizing:border-box}
+.ugsci-native .sc-workflow .sc-header .sc-actions button {font-size:13px}
+.ugsci-native .sc-workflow .sc-header .sc-muted {font-size:12px}
+.ugsci-native .sc-workflow .sc-header .sc-actions button:not(:disabled):hover {background:var(--dsw-alias-interactive-bg-hover)}
+.ugsci-native .sc-workflow .sc-header .sc-actions button.uc-calculate:not(:disabled):hover {background:var(--app-accent-hover);color:var(--app-text-inverse)}
+.ugsci-native :is(button,input,select,textarea):focus-visible {outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.uc-home {overflow:auto;height:100%;padding:26px clamp(18px,5cqw,54px)}
+.uc-top,.uc-intro,.uc-filter,.uc-list button,.uc-home button {display:flex;align-items:center;gap:10px}
+.uc-home :is(h1,h2,h3,p){margin:0}
+.uc-home :is(p,small,time),.uc-note,.uc-filter {color:var(--app-text-secondary);font-size:13px}
+.uc-top,.uc-intro,.uc-filter {justify-content:space-between}
+.uc-top h1 {font-size:21px;font-weight:600;letter-spacing:-.4px}
+.uc-home button,.uc-home input {border:1px solid var(--app-border);border-radius:9px;background:transparent;color:inherit;padding:7px 12px;font-size:14px;line-height:18px}
+.uc-home button {justify-content:center;cursor:pointer;white-space:nowrap}
+.uc-home button:disabled {opacity:.5;cursor:default}
+.uc-home button:hover,.ugsci-native .sc-workflow .uc-return:hover {background:var(--dsw-alias-interactive-bg-hover)}
+.uc-home button.uc-primary {color:var(--app-text-inverse);background:var(--app-accent);border-color:transparent;gap:5px}
+.uc-home button.uc-primary:hover {background:var(--app-accent-hover)}
+.uc-home .uc-back {font-size:13px}
+.uc-projects {max-width:910px;margin:38px auto 0}
+.uc-intro h2 {font-size:16px;font-weight:600;margin-bottom:4px}
+.uc-empty {margin:26px 0 0;border:1px solid var(--app-border);border-radius:16px;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:36px 20px}
+.uc-empty svg {color:var(--dsw-alias-brand-primary);margin-bottom:18px}
+.uc-empty h3 {font-size:18px;font-weight:600;margin-bottom:6px}
+.uc-empty button {margin-top:20px}
+.uc-filter {margin:32px 0 8px}
+.uc-filter input {max-width:60%;color:var(--app-text)}
+.uc-list button {width:100%;border:none;justify-content:flex-start;text-align:left;gap:14px;padding:14px 10px}
+.uc-list strong,.uc-list small {display:block;overflow:hidden;text-overflow:ellipsis}
+.uc-list strong {font-weight:500;line-height:22px}
+.uc-list button span:first-of-type {min-width:0;flex:1}
+.uc-list svg {color:var(--dsw-alias-brand-primary)}
+.uc-note {font-size:12px;margin-top:22px;line-height:1.7;color:var(--dsw-alias-label-tertiary)}
+.uc-progress {position:absolute;z-index:8;top:0;left:0;width:35%;height:2px;background:var(--dsw-alias-brand-primary);animation:uc-load 1.5s ease-in-out infinite}
+@keyframes uc-load {from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+@media(prefers-reduced-motion:reduce){.uc-progress{width:100%;animation:none}}
+.uc-warning {padding:18px 0;color:var(--app-error-text)}
+.uc-warning button {margin-top:12px}
+.ugsci-native .sc-app {font-family:inherit;line-height:1.5}
+.ugsci-native .sc-workflow .sc-sidebar {width:184px;gap:12px;padding:14px 10px;background:var(--app-surface);border-right:1px solid var(--app-border)}
+.ugsci-native .sc-workflow .uc-return {background:none;border:0;justify-content:flex-start;display:flex;align-items:center;gap:9px;font-size:14px;font-weight:500;padding:6px 10px}
+.uc-return span {font-size:20px;line-height:16px}
+.ugsci-native .sc-workflow .sc-flow-nav button {min-height:32px;padding:5px 8px}
+.ugsci-native .sc-workflow .sc-header {padding:12px 20px!important;flex-wrap:wrap}
+.ugsci-native .sc-workflow .sc-header .sc-actions {flex-wrap:wrap}
+.ugsci-native .sc-header button.uc-calculate {background:var(--app-accent);color:var(--app-text-inverse)}
+.ugsci-native .sc-workflow :is(.sc-body,.sc-node-toolbar,.sc-content-tabs){background:var(--app-surface)}
+.ugsci-native .sc-workflow .sc-node-toolbar h2 {font-size:19px}
+.ugsci-native .sc-workflow .sc-body {padding:20px 24px}
+.ugsci-native .sc-workflow .sc-field :is(input,textarea,select),.ugsci-native .sc-project-select select {border-radius:8px;color:var(--app-text);background:var(--app-surface)}
+.ugsci-native .sc-workflow .sc-field {font-size:13px;gap:6px}
+.ugsci-native .sc-workflow .sc-step-text {font-size:13px}
+.ugsci-native .sc-workflow .sc-assistant {background:var(--app-surface);width:320px}
+.ugsci-native .sc-workflow .sc-sidebar footer {display:none}
+.ugsci-native .sc-workflow .sc-header h2 {overflow-wrap:anywhere}
+@container uc (max-width:750px){
+  .ugsci-native .sc-workflow .sc-sidebar {width:148px;padding:8px 6px}
+  .ugsci-native .sc-workflow .sc-header {padding:8px 12px!important}
+  .ugsci-native .sc-workflow .sc-body {padding:14px}
+  .ugsci-native .sc-workflow .sc-step-number {display:none}
+  .ugsci-native .sc-workflow .sc-flow-nav button {padding:5px 7px}
+}
+@container uc (max-width:540px){
+  .uc-intro {flex-wrap:wrap}
+  .uc-list time {display:none}
+  .ugsci-native .sc-workflow {flex-direction:column}
+  .ugsci-native .sc-workflow .sc-sidebar {width:100%;height:auto;flex-direction:row;align-items:center;overflow:auto;flex-shrink:0;border-bottom:1px solid var(--app-border)}
+  .ugsci-native .sc-workflow .sc-flow-nav {display:flex;flex-direction:row;flex:none;overflow:visible;align-items:center}
+  .ugsci-native .sc-workflow .sc-project-select {min-width:128px}
+  .ugsci-native .sc-workflow .sc-flow-nav button {width:auto}
+}
