@@ -1670,7 +1670,10 @@ describe("merged host bubbles behavior", () => {
     },
   );
 
-  it("retains the same step group and expansion key when history prepends reasoning", () => {
+  function assertHistoryExpansionAfterPrepend(
+    hasToolResult: boolean,
+    groupName: string | RegExp,
+  ) {
     setAssistantMessageDisplayPreference("result-collapsed");
     setShowThinkingPreference(true);
     const output = [
@@ -1698,6 +1701,13 @@ describe("merged host bubbles behavior", () => {
         ],
       },
     ];
+    const receipt = {
+      id: "tool-result",
+      type: AgentScopeRuntimeMessageType.FUNCTION_CALL_OUTPUT,
+      role: "tool",
+      status: "completed",
+      content: [{ type: "data", data: { call_id: "T", output: "ok" } }],
+    };
     const card = (start: number) =>
       provider(
         <EagerHistoryContent>
@@ -1708,7 +1718,7 @@ describe("merged host bubbles behavior", () => {
                 id: "B",
                 metadata: { turn_id: "B", qwenpaw_history: true },
                 status: "completed",
-                output: output.slice(start),
+                output: [...output.slice(start), ...(hasToolResult ? [receipt] : [])],
               } as never
             }
           />
@@ -1717,25 +1727,33 @@ describe("merged host bubbles behavior", () => {
     const accordion = vi.spyOn(lazyAccordion, "default");
     try {
       const view = render(card(1));
-      const group = screen.getByRole("button", {
-        name: "chat.messageDisplay.stepsCompleted",
-      });
+      const group = screen.getByRole("button", { name: groupName });
+      expect(group).toHaveAttribute("aria-expanded", "false");
       const key = accordion.mock.lastCall?.[0].stateKey;
       expect(key).toBeTruthy();
       fireEvent.click(group);
       view.rerender(card(0));
       expect(screen.getByText("earlier")).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", {
-          name: "chat.messageDisplay.stepsCompleted",
-        }),
-      ).toBe(group);
+      expect(screen.getByRole("button", { name: groupName })).toBe(group);
+      expect(group).toHaveAttribute("aria-expanded", "true");
       expect(accordion.mock.lastCall?.[0].stateKey).toEqual(
         expect.arrayContaining(key as string[]),
       );
     } finally {
       accordion.mockRestore();
     }
+  }
+
+  it("retains the same step group and expansion key when history prepends reasoning", () => {
+    assertHistoryExpansionAfterPrepend(true, "chat.messageDisplay.stepsCompleted");
+  });
+
+  it("retains an interrupted tool group after history prepends reasoning without a receipt", () => {
+    assertHistoryExpansionAfterPrepend(
+      false,
+      /chat\.execution\.actions\.shell.*chat\.execution\.interruptedCount/,
+    );
+    expect(screen.queryByRole("button", { name: "chat.messageDisplay.stepsCompleted" })).toBeNull();
   });
 
   it.each(["expanded", "result-collapsed", "process-collapsed"] as const)(

@@ -113,6 +113,8 @@ requireCases("src/features/files-workspace/DeliveryFileActions.test.tsx", [
   "opens floating preview from the card and copies the exact image target",
 ]);
 requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "retains the same step group and expansion key when history prepends reasoning",
+  "retains an interrupted tool group after history prepends reasoning without a receipt",
   "verifies Chinese reply links in a single scoped batch only after streaming and downloads the real ZIP",
   "ignores late file verification after a chat switch and fails closed on lookup errors",
   "keeps reply links inert during archive failures and restores only the archived version on retry",
