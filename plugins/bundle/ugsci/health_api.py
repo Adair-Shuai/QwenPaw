@@ -4,12 +4,17 @@ engines."""
 
 from __future__ import annotations
 
+import errno
 import json
+import sqlite3
+import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
 from .domain_engine.service import list_engines_with_probes
 from .domain.deterministic.providers import default_registry
@@ -158,12 +163,121 @@ def build_health_snapshot(plugin_dir: Path) -> dict[str, Any]:
     }
 
 
+class WorkspaceTarget(BaseModel):
+    workspace_dir: str
+
+
+def _workspace(agent_id: str, target: WorkspaceTarget) -> Path:
+    # Resolve from the host registry even when agent startup failed. A stale
+    # browser must not inspect or open the new location after a profile change.
+    from qwenpaw.config.utils import load_config
+
+    profile = load_config().agents.profiles.get(agent_id)
+    if profile is None:
+        raise HTTPException(404, "AGENT_NOT_FOUND")
+    if (
+        not profile.workspace_dir
+        or profile.workspace_dir != target.workspace_dir
+    ):
+        raise HTTPException(409, "WORKSPACE_CHANGED")
+    return Path(profile.workspace_dir).expanduser().absolute()
+
+
+def probe_workspace(root: Path) -> str:
+    """Check the execution identity, without creating/rebuilding a catalog."""
+    try:
+        root.stat()
+        if not root.is_dir():
+            return "WORKSPACE_NOT_DIRECTORY"
+        with tempfile.NamedTemporaryFile(
+            dir=root,
+            prefix=".qwenpaw-check-",
+        ) as f:
+            f.write(b"1")
+            f.flush()
+    except FileNotFoundError:
+        return "WORKSPACE_MISSING"
+    except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+            return "WORKSPACE_FULL"
+        if exc.errno in (errno.EACCES, errno.EROFS, errno.EPERM):
+            return "WORKSPACE_ACCESS_DENIED"
+        return "WORKSPACE_IO_ERROR"
+
+    return _probe_catalog(root / "transcript_catalog.db")
+
+
+def _probe_catalog(catalog: Path) -> str:
+    try:
+        # A new agent may not have a database yet. Never manufacture one here.
+        with catalog.open("r+b"):
+            pass
+    except FileNotFoundError:
+        return "OK"
+    except PermissionError:
+        return "CATALOG_ACCESS_DENIED"
+    except OSError as exc:
+        return (
+            "CATALOG_READONLY"
+            if exc.errno == errno.EROFS
+            else "CATALOG_IO_ERROR"
+        )
+    try:
+        with closing(
+            sqlite3.connect(
+                catalog.as_uri() + "?mode=rw",
+                uri=True,
+                timeout=0.5,
+            ),
+        ) as db:
+            db.execute("PRAGMA schema_version").fetchone()
+            db.execute("BEGIN IMMEDIATE")
+            db.rollback()
+    except sqlite3.Error as exc:
+        code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+        return {
+            sqlite3.SQLITE_BUSY: "CATALOG_BUSY",
+            sqlite3.SQLITE_LOCKED: "CATALOG_BUSY",
+            sqlite3.SQLITE_NOTADB: "CATALOG_INVALID",
+            sqlite3.SQLITE_CORRUPT: "CATALOG_INVALID",
+            sqlite3.SQLITE_READONLY: "CATALOG_READONLY",
+            sqlite3.SQLITE_FULL: "WORKSPACE_FULL",
+        }.get(code, "CATALOG_IO_ERROR")
+    return "OK"
+
+
 def build_health_router(plugin_dir: Path) -> APIRouter:
     router = APIRouter()
 
     @router.get("/health")
     def health_endpoint() -> dict[str, Any]:
         return build_health_snapshot(plugin_dir)
+
+    @router.post("/health/workspace/{agent_id}/check")
+    def check_workspace(agent_id: str, target: WorkspaceTarget) -> dict:
+        code = probe_workspace(_workspace(agent_id, target))
+        return {"agent_id": agent_id, "code": code}
+
+    @router.post("/health/workspace/{agent_id}/reveal")
+    def reveal_workspace(
+        agent_id: str,
+        target: WorkspaceTarget,
+        request: Request,
+    ) -> dict[str, str]:
+        from qwenpaw.app.auth import is_loopback_ip, resolve_client_ip
+        from qwenpaw.app.routers.community_connection import is_local_request
+        from qwenpaw.services.reveal_file import open_in_file_manager
+
+        if not is_local_request(request) or not is_loopback_ip(
+            resolve_client_ip(request),
+        ):
+            raise HTTPException(403, "WORKSPACE_REVEAL_LOCAL_ONLY")
+        root = _workspace(agent_id, target)
+        try:
+            open_in_file_manager(root if root.is_dir() else root.parent)
+        except OSError as exc:
+            raise HTTPException(409, "WORKSPACE_REVEAL_FAILED") from exc
+        return {"agent_id": agent_id, "code": "OPENED"}
 
     return router
 
