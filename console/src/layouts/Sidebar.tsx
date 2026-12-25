@@ -1102,9 +1102,10 @@ export default function Sidebar({
         <ConversationToggle expanded={!collapsed} toggle={toggleConversation} />
       )}
       {dualSidebar && (
-        <NavigationDock>
-          {(dragHandle) => (
+        <NavigationDock mobile={isMobile}>
+          {(dragHandle, iconsOnly) => (
             <DualSidebarNavigation
+              iconsOnly={iconsOnly}
               entries={rail.entries}
               selectedKey={
                 settingsActive ? "core.settings-center" : selectedKey
@@ -1151,6 +1152,7 @@ export default function Sidebar({
                 renderEntry={(entry) => renderNavItem(entry, true)}
                 showPrimary={false}
                 railLayout={{
+                  iconsOnly,
                   simplified: !!simpleRail,
                   toggle: () => setSimpleRail(!simpleRail),
                   tools: rail.tools,

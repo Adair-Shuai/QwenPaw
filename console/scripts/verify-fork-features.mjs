@@ -2350,6 +2350,8 @@ requireCases("src/layouts/NavigationDock.test.tsx", [
 ]);
 requireCases("src/layouts/Sidebar.render.test.tsx", [
   "keeps the mounted feature navigation and account stable across docking and titlebar collapse",
+  "shows left rail names on hover and keyboard focus without inline labels",
+  "keeps rail labels visible on mobile or touch-only screens ($mobile, $noHover)",
 ]);
 
 requireCases("src/plugins/flowForgeWorkbench.test.tsx", [
