@@ -524,6 +524,7 @@
     ],
     "tests/unit/app/uno/test_api.py": [
       "test_mounted_uno_answers_from_owned_chats_and_memory",
+      "test_disconnected_local_question_releases_pending_read",
       "test_daily_digest_and_recall_use_real_scoped_evidence",
       "test_invalid_dates_never_turn_into_a_wide_model_search",
       "test_extended_followups_keep_only_filters_and_expire_with_scope",

@@ -673,26 +673,7 @@ async def test_expired_console_session_stops_model_or_discards_its_answer(
     assert len(calls) == int(stage == "answer")
 
 
-async def test_disconnected_model_request_closes_operation_and_unlocks(
-    console,
-    monkeypatch,
-):
-    """Drive the actual mounted ASGI app with an interrupted request."""
-    ready = asyncio.Event()
-    stopped = asyncio.Event()
-    body = {"question": "青山的记忆", "agent_ids": ["lab"], "use_model": True}
-
-    async def interrupted(_messages, *, before_send):
-        await before_send()
-        if stopped.is_set():
-            return '{"points":[{"text":"沿用甲线方案","source":1,"quote":"沿用甲线方案"}]}'
-        try:
-            ready.set()
-            await asyncio.Event().wait()
-        finally:
-            stopped.set()
-
-    monkeypatch.setattr(synthesis, "_call", interrupted)
+async def _disconnect_after_started(console, body, ready):
     sent = []
     initial = True
 
@@ -721,6 +702,57 @@ async def test_disconnected_model_request_closes_operation_and_unlocks(
         "server": ("127.0.0.1", 80),
     }
     await asyncio.wait_for(console.app(scope, receive, send), 10)
+    return sent
+
+
+async def test_disconnected_local_question_releases_pending_read(
+    console,
+    monkeypatch,
+):
+    from plugins.bundle.uno.core.state import UnoState
+
+    ready = asyncio.Event()
+    stopped = asyncio.Event()
+    original = UnoState.settings
+
+    async def delayed(state, scope):
+        if not stopped.is_set():
+            ready.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+        return await original(state, scope)
+
+    monkeypatch.setattr(UnoState, "settings", delayed)
+    body = {"question": "青山的记忆", "use_model": False}
+    sent = await _disconnect_after_started(console, body, ready)
+    assert stopped.is_set()
+    assert all(message.get("status", 499) == 499 for message in sent)
+    assert (await _ask(console, **body))["mode"] == "local"
+
+
+async def test_disconnected_model_request_closes_operation_and_unlocks(
+    console,
+    monkeypatch,
+):
+    """Drive the actual mounted ASGI app with an interrupted request."""
+    ready = asyncio.Event()
+    stopped = asyncio.Event()
+    body = {"question": "青山的记忆", "agent_ids": ["lab"], "use_model": True}
+
+    async def interrupted(_messages, *, before_send):
+        await before_send()
+        if stopped.is_set():
+            return '{"points":[{"text":"沿用甲线方案","source":1,"quote":"沿用甲线方案"}]}'
+        try:
+            ready.set()
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(synthesis, "_call", interrupted)
+    sent = await _disconnect_after_started(console, body, ready)
     assert ready.is_set() and stopped.is_set()
     assert all(row.get("status", 499) == 499 for row in sent)
     assert "甲线" not in str(sent)

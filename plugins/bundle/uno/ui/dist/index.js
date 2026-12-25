@@ -23,7 +23,7 @@ const n = D().React, {
   useLayoutEffect: Q,
   useMemo: it,
   useReducer: lt,
-  useRef: F,
+  useRef: H,
   useState: T,
   useSyncExternalStore: ut
 } = n;
@@ -365,7 +365,7 @@ const jt = [
   ["path", { d: "M18 6 6 18", key: "1bl5f8" }],
   ["path", { d: "m6 6 12 12", key: "d8bk6v" }]
 ], Gt = z("x", jt);
-class P extends Error {
+class F extends Error {
   constructor(t, o, a) {
     super(o), this.name = "ApiError", this.status = t, this.reason = a;
   }
@@ -385,13 +385,13 @@ async function Z(e, t = {}) {
     const c = await p.json().catch(() => null);
     if (!p.ok) {
       const f = c?.detail?.reason ?? c?.reason;
-      throw new P(
+      throw new F(
         p.status,
         "Uno request failed",
         typeof f == "string" ? f : void 0
       );
     }
-    if (c === null) throw new P(502, "Invalid Uno response");
+    if (c === null) throw new F(502, "Invalid Uno response");
     return c;
   } finally {
     clearTimeout(u), a?.removeEventListener("abort", l);
@@ -403,7 +403,7 @@ const ue = {
       signal: e
     });
     if (!Array.isArray(a?.agents) || !Array.isArray(a.attention) || !Array.isArray(a.items) || !Array.isArray(a.issues))
-      throw new P(404, "Uno overview unavailable");
+      throw new F(404, "Uno overview unavailable");
     return a;
   },
   async attention(e) {
@@ -412,7 +412,7 @@ const ue = {
       timeout: 15e3
     });
     if (!Number.isInteger(t?.count) || typeof t.quiet != "boolean")
-      throw new P(404, "Uno attention unavailable");
+      throw new F(404, "Uno attention unavailable");
     return t;
   },
   async feedback(e, t, o) {
@@ -424,7 +424,7 @@ const ue = {
         body: JSON.stringify({ action: t })
       }
     ) !== void 0)
-      throw new P(502, "Invalid Uno feedback response");
+      throw new F(502, "Invalid Uno feedback response");
   },
   async ask(e, t) {
     const o = await Z("/uno/ask", {
@@ -435,7 +435,7 @@ const ue = {
       retries: 0
     });
     if (typeof o?.answer != "string" || !Array.isArray(o.items) || !Array.isArray(o.issues))
-      throw new P(502, "Invalid Uno response");
+      throw new F(502, "Invalid Uno response");
     return o;
   }
 }, Vt = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({ __proto__: null, unoApi: ue }, Symbol.toStringTag, { value: "Module" })), de = (e) => D().getApiUrl(e), ae = () => D().getApiToken();
@@ -545,7 +545,7 @@ function ne(e, t) {
   return Array.isArray(o) ? t(...o) : t("部分信息未能获取", "Some information was unavailable");
 }
 function Le(e, t) {
-  if (e instanceof P) {
+  if (e instanceof F) {
     if (e.reason) return ne(e.reason, t);
     if (e.status === 401 || e.status === 403)
       return ne("UNO_OWNER_REQUIRED", t);
@@ -603,116 +603,122 @@ function Zt(e, t, o) {
   };
 }
 function en(e, t, o, a) {
-  const [r, s] = T(), [i, l] = T(), [u, p] = T(!1), [c, f] = T(""), [g, v] = T(), w = F(null), k = F(), { say: A } = R(), E = X(
-    async (_ = {}) => {
-      if (w.current || !e()) return;
-      const C = new AbortController();
-      w.current = C;
-      const { signal: S } = C;
-      v(void 0), f(""), p(!0);
-      let x = _;
+  const [r, s] = T(), [i, l] = T(), [u, p] = T(!1), [c, f] = T(""), [g, _] = T(), E = H(null), k = H(), { say: S } = R(), w = X(
+    async (N = {}) => {
+      if (E.current || !e()) return;
+      const v = new AbortController();
+      E.current = v;
+      const { signal: C } = v;
+      _(void 0), f(""), p(!0);
+      let x = N;
       try {
-        if ("item" in _) {
-          const { item: N, action: m } = _;
+        if ("item" in N) {
+          const { item: b, action: m } = N;
           try {
-            await ue.feedback(N.id, m, S);
-          } catch (b) {
-            if (!(b instanceof P) || b.status !== 409 || b.reason !== "UNO_NOTICE_STALE")
-              throw b;
+            await ue.feedback(b.id, m, C);
+          } catch (A) {
+            if (!(A instanceof F) || A.status !== 409 || A.reason !== "UNO_NOTICE_STALE")
+              throw A;
             x = {};
           }
-          if (S.aborted || !e()) return;
+          if (C.aborted || !e()) return;
           s(
-            (b) => b && {
-              ...b,
+            (A) => A && {
+              ...A,
               attention_revision: void 0,
-              attention: b.attention.filter((M) => M.id !== N.id)
+              attention: A.attention.filter((U) => U.id !== b.id)
             }
           ), f(
-            "item" in x ? m === "snooze" ? A("已推迟 1 小时", "Snoozed for 1 hour") : A("已忽略这条提醒", "Alert dismissed") : A(
+            "item" in x ? m === "snooze" ? S("已推迟 1 小时", "Snoozed for 1 hour") : S("已忽略这条提醒", "Alert dismissed") : S(
               "这条提醒已处理或已失效。",
               "This alert was already handled or has expired."
             )
           ), window.dispatchEvent(new Event(ke));
         }
         if (!("item" in x)) {
-          const { agent: N } = x, m = await ue.overview(S, N);
-          if (S.aborted || !e() || !a(m.scope_revision))
+          const { agent: b } = x, m = await ue.overview(C, b);
+          if (C.aborted || !e() || !a(m.scope_revision))
             return;
-          const b = k.current, M = new Set(m.agents.map((U) => U.agent_id));
-          if (b && (b.memory !== m.include_memory || b.proactive !== m.proactive || [...b.agents].some(
-            (U) => (!N || N === U) && !M.has(U)
+          const A = k.current, U = new Set(m.agents.map((M) => M.agent_id));
+          if (A && (A.memory !== m.include_memory || A.proactive !== m.proactive || [...A.agents].some(
+            (M) => (!b || b === M) && !U.has(M)
           ))) {
-            if (N) {
+            if (b) {
               window.dispatchEvent(new Event(le));
               return;
             }
             o();
           }
-          N ? M.has(N) && b?.agents.add(N) : k.current = {
-            agents: M,
+          b ? U.has(b) && A?.agents.add(b) : k.current = {
+            agents: U,
             memory: m.include_memory,
             proactive: m.proactive
           }, l({ server: m.generated_at, received: Date.now() }), s(
-            (U) => U && N ? Zt(U, m, N) : m
-          ), N && !m.issues.length && m.agents.some((U) => U.agent_id === N) && f(
-            A("已重新读取该专家的进展", "Expert progress refreshed")
+            (M) => M && b ? Zt(M, m, b) : m
+          ), b && !m.issues.length && m.agents.some((M) => M.agent_id === b) && f(
+            S("已重新读取该专家的进展", "Expert progress refreshed")
           );
         }
-      } catch (N) {
-        !S.aborted && e() && !t(N) && v({ cause: N, operation: x });
+      } catch (b) {
+        !C.aborted && e() && !t(b) && _({ cause: b, operation: x });
       } finally {
-        w.current === C && (w.current = null, p(!1));
+        E.current === v && (E.current = null, p(!1));
       }
     },
-    [e, t, o, a, A]
+    [e, t, o, a, S]
   );
-  return re(() => (E(), () => {
-    w.current?.abort(), w.current = null;
-  }), [E]), { data: r, clock: i, busy: u, notice: c, error: g, run: E };
+  return re(() => (w(), () => {
+    E.current?.abort(), E.current = null;
+  }), [w]), { data: r, clock: i, busy: u, notice: c, error: g, run: w };
 }
 function tn(e, t, o) {
-  const [a, r] = T([]), [s, i] = T(), [l, u] = T(!1), [p, c] = T(), f = p !== void 0 || s !== void 0 && a.some((_) => _.id === s && _.request.use_model), g = F(), v = F(0);
-  re(() => () => g.current?.abort(), []);
-  const w = X(() => {
-    g.current?.abort(), g.current = void 0, i(void 0), c(void 0), u(!1), r([]);
+  const [a, r] = T([]), [s, i] = T(), [l, u] = T(!1), [p, c] = T(), f = p !== void 0 || s !== void 0 && a.some((v) => v.id === s && v.request.use_model), g = H(), _ = H(0);
+  re(() => () => g.current?.controller.abort(), []);
+  const E = X(() => {
+    g.current?.controller.abort(), g.current = void 0, i(void 0), c(void 0), u(!1), r([]);
   }, []);
   return {
     turns: a,
     pending: s,
-    ask: async (_, C) => {
-      if (g.current || !e() || _.use_model && f)
+    ask: async (v, C) => {
+      if (g.current || !e() || v.use_model && f)
         return;
-      _.use_model && u(!1);
-      const S = new AbortController();
-      g.current = S;
-      const { signal: x } = S, N = C ?? ++v.current, m = (b) => {
+      v.use_model && u(!1);
+      const x = new AbortController(), { signal: b } = x, m = C ?? ++_.current;
+      g.current = { id: m, controller: x };
+      const A = (U) => {
         r(
-          (M) => M.map((U) => U.id === N ? { ...U, ...b } : U)
+          (M) => M.map((B) => B.id === m ? { ...B, ...U } : B)
         );
       };
-      C !== void 0 ? m({ error: void 0 }) : r((b) => [...b, { id: N, request: _ }]), i(N);
+      C !== void 0 ? A({ error: void 0, stopped: !1 }) : r((U) => [...U, { id: m, request: v }]), i(m);
       try {
-        const b = await ue.ask(_, x);
-        !x.aborted && e() && o(b.scope_revision) && m({
-          result: b,
-          clock: { server: b.generated_at, received: Date.now() }
+        const U = await ue.ask(v, b);
+        !b.aborted && e() && o(U.scope_revision) && A({
+          result: U,
+          clock: { server: U.generated_at, received: Date.now() }
         });
-      } catch (b) {
-        !x.aborted && e() && !t(b) && m({ error: b });
+      } catch (U) {
+        !b.aborted && e() && !t(U) && A({ error: U });
       } finally {
-        g.current === S && (g.current = void 0, i(void 0));
+        g.current?.controller === x && (g.current = void 0, i(void 0));
       }
     },
-    reset: w,
+    stop: (v) => {
+      const C = g.current;
+      !C || C.id !== v || !e() || (g.current = void 0, C.controller.abort(), i(void 0), r(
+        (x) => x.map((b) => b.id === v ? { ...b, stopped: !0 } : b)
+      ));
+    },
+    reset: E,
     model: l,
     setModel: u,
     modelBusy: f,
     checking: p,
-    startCheck: (_) => {
-      f || !e() || (u(!1), c(_));
+    startCheck: (v) => {
+      f || !e() || (u(!1), c(v));
     },
-    finishCheck: (_) => c((C) => C === _ ? void 0 : C)
+    finishCheck: (v) => c((C) => C === v ? void 0 : C)
   };
 }
 const De = 3600;
@@ -721,13 +727,13 @@ function Me(e, t, o) {
   return re(() => {
     if (p === void 0) return;
     let g;
-    const v = () => {
+    const _ = () => {
       window.clearTimeout(g);
-      const w = Math.ceil((p - Ae(t)) * 1e3);
-      w <= 0 ? c() : g = window.setTimeout(v, Math.min(w, 2147483647));
+      const E = Math.ceil((p - Ae(t)) * 1e3);
+      E <= 0 ? c() : g = window.setTimeout(_, Math.min(E, 2147483647));
     };
-    return v(), document.addEventListener("visibilitychange", v), () => {
-      window.clearTimeout(g), document.removeEventListener("visibilitychange", v);
+    return _(), document.addEventListener("visibilitychange", _), () => {
+      window.clearTimeout(g), document.removeEventListener("visibilitychange", _);
     };
   }, [p, t]), { label: r ? l ? o(r + " 已到期，请复查", "Expired " + r + ". Recheck status.") : o(r + " 到期", "Expires " + r) : "", expired: l, canSnooze: u };
 }
@@ -814,23 +820,23 @@ function aa({
     if (!Number.isFinite(t.server)) return;
     let f;
     const g = () => {
-      const v = Ae(t), w = na(e, v);
-      if (!w) {
+      const _ = Ae(t), E = na(e, _);
+      if (!E) {
         i(void 0);
         return;
       }
-      i({ source: e, topic: w.topic, count: w.experts.size });
-      let k = w.latest;
-      for (const A of w.experts.values()) k = Math.min(k, A);
+      i({ source: e, topic: E.topic, count: E.experts.size });
+      let k = E.latest;
+      for (const S of E.experts.values()) k = Math.min(k, S);
       f = window.setTimeout(
         g,
-        Math.ceil((k + Ze - v) * 1e3)
+        Math.ceil((k + Ze - _) * 1e3)
       );
     };
     if (typeof window.requestIdleCallback == "function") {
-      const v = window.requestIdleCallback(g, { timeout: 450 });
+      const _ = window.requestIdleCallback(g, { timeout: 450 });
       return () => {
-        window.cancelIdleCallback(v), window.clearTimeout(f);
+        window.cancelIdleCallback(_), window.clearTimeout(f);
       };
     }
     return f = window.setTimeout(g, 0), () => window.clearTimeout(f);
@@ -986,19 +992,19 @@ function ia({
   compare: a,
   clock: r
 }) {
-  const { say: s } = R(), i = F(null), [l, u] = T(!1), [p, c] = T(""), [f, g] = T(0), v = l && e.length > Ee, w = v && (e.length > ce || !!p), k = w ? Be(p) : "", A = it(() => k ? e.filter(
-    ({ evidence: m, topic: b, kind: M }) => [
+  const { say: s } = R(), i = H(null), [l, u] = T(!1), [p, c] = T(""), [f, g] = T(0), _ = l && e.length > Ee, E = _ && (e.length > ce || !!p), k = E ? Be(p) : "", S = it(() => k ? e.filter(
+    ({ evidence: m, topic: A, kind: U }) => [
       m.title,
       m.agent_name || m.agent_id,
-      b,
-      nt(M, s)
-    ].some((U) => U && Be(U).includes(k))
-  ) : e, [e, k, s]), E = Math.max(0, Math.ceil(A.length / ce) - 1), _ = v ? Math.min(f, E) : 0, C = _ * ce, S = A.slice(
-    C,
-    C + (v ? ce : Ee)
+      A,
+      nt(U, s)
+    ].some((M) => M && Be(M).includes(k))
+  ) : e, [e, k, s]), w = Math.max(0, Math.ceil(S.length / ce) - 1), N = _ ? Math.min(f, w) : 0, v = N * ce, C = S.slice(
+    v,
+    v + (_ ? ce : Ee)
   ), x = (m) => {
     g(m), i.current?.scrollIntoView?.({ block: "start" });
-  }, N = s(
+  }, b = s(
     "按专家、标题或主题筛选",
     "Filter by expert, title or topic"
   );
@@ -1007,43 +1013,43 @@ function ia({
     {
       className: h.more,
       type: "button",
-      "aria-expanded": v,
+      "aria-expanded": _,
       onClick: () => {
-        g(0), c(""), u(!v);
+        g(0), c(""), u(!_);
       }
     },
-    v ? s("收起提醒", "Show fewer") : s("查看全部提醒", "Show all")
-  )), a && r && !p && e.length > 1 && /* @__PURE__ */ n.createElement(aa, { items: e, clock: r, prefill: a }), w && /* @__PURE__ */ n.createElement("div", { className: h.alertFilter }, /* @__PURE__ */ n.createElement(
+    _ ? s("收起提醒", "Show fewer") : s("查看全部提醒", "Show all")
+  )), a && r && !p && e.length > 1 && /* @__PURE__ */ n.createElement(aa, { items: e, clock: r, prefill: a }), E && /* @__PURE__ */ n.createElement("div", { className: h.alertFilter }, /* @__PURE__ */ n.createElement(
     "input",
     {
       type: "search",
       maxLength: 100,
-      placeholder: N,
-      "aria-label": N,
+      placeholder: b,
+      "aria-label": b,
       value: p,
       onChange: (m) => {
         c(m.target.value), g(0);
       }
     }
-  ), S.length > 0 && /* @__PURE__ */ n.createElement("div", { className: h.actions }, /* @__PURE__ */ n.createElement("span", { role: "status" }, C + 1, "–", C + S.length, " / ", A.length), /* @__PURE__ */ n.createElement(
+  ), C.length > 0 && /* @__PURE__ */ n.createElement("div", { className: h.actions }, /* @__PURE__ */ n.createElement("span", { role: "status" }, v + 1, "–", v + C.length, " / ", S.length), /* @__PURE__ */ n.createElement(
     "button",
     {
       type: "button",
-      disabled: !_,
+      disabled: !N,
       "aria-label": s("上一页提醒", "Previous alerts"),
-      onClick: () => x(_ - 1)
+      onClick: () => x(N - 1)
     },
     /* @__PURE__ */ n.createElement(At, { size: 16 })
   ), /* @__PURE__ */ n.createElement(
     "button",
     {
       type: "button",
-      disabled: _ >= E,
+      disabled: N >= w,
       "aria-label": s("下一页提醒", "Next alerts"),
-      onClick: () => x(_ + 1)
+      onClick: () => x(N + 1)
     },
     /* @__PURE__ */ n.createElement(Te, { size: 16 })
-  ))), S.length ? /* @__PURE__ */ n.createElement("ul", null, S.map((m) => /* @__PURE__ */ n.createElement(
+  ))), C.length ? /* @__PURE__ */ n.createElement("ul", null, C.map((m) => /* @__PURE__ */ n.createElement(
     ca,
     {
       item: m,
@@ -1111,7 +1117,7 @@ function ua({
 }) {
   const { say: a } = R(), [r, s] = T(!1), { data: i, busy: l, run: u } = e;
   if (!i) return null;
-  const { agents: p, attention: c, items: f, issues: g, limited: v } = i, w = p.reduce((E, _) => E + _.chat_count, 0), k = p.reduce((E, _) => E + _.running_count, 0), A = {
+  const { agents: p, attention: c, items: f, issues: g, limited: _ } = i, E = p.reduce((w, N) => w + N.chat_count, 0), k = p.reduce((w, N) => w + N.running_count, 0), S = {
     idle: a("空闲", "Idle"),
     running: a("执行中", "Working"),
     starting: a("启动中", "Starting"),
@@ -1128,19 +1134,19 @@ function ua({
       p.length === 1 ? "1 expert" : p.length + " experts"
     ),
     /* @__PURE__ */ n.createElement(Ue, { size: 13, className: h.directoryArrow }),
-    /* @__PURE__ */ n.createElement("span", null, a(w + " 个会话", w === 1 ? "1 chat" : w + " chats")),
+    /* @__PURE__ */ n.createElement("span", null, a(E + " 个会话", E === 1 ? "1 chat" : E + " chats")),
     k > 0 && /* @__PURE__ */ n.createElement("span", null, a(k + " 个进行中", k + " running"))
-  ), p.length ? /* @__PURE__ */ n.createElement("ul", null, p.map((E) => /* @__PURE__ */ n.createElement("li", { key: E.agent_id }, /* @__PURE__ */ n.createElement(
+  ), p.length ? /* @__PURE__ */ n.createElement("ul", null, p.map((w) => /* @__PURE__ */ n.createElement("li", { key: w.agent_id }, /* @__PURE__ */ n.createElement(
     "button",
     {
       type: "button",
-      onClick: () => t(E.agent_id),
+      onClick: () => t(w.agent_id),
       title: a("只查这位专家", "Focus on this expert")
     },
-    /* @__PURE__ */ n.createElement("span", null, E.name || E.agent_id),
-    /* @__PURE__ */ n.createElement("span", null, A[E.status], " ·", " ", a(
-      E.chat_count + " 个会话",
-      E.chat_count === 1 ? "1 chat" : E.chat_count + " chats"
+    /* @__PURE__ */ n.createElement("span", null, w.name || w.agent_id),
+    /* @__PURE__ */ n.createElement("span", null, S[w.status], " ·", " ", a(
+      w.chat_count + " 个会话",
+      w.chat_count === 1 ? "1 chat" : w.chat_count + " chats"
     ))
   )))) : /* @__PURE__ */ n.createElement("p", null, a(
     "可在 UGSci 设置中检查专家范围。",
@@ -1152,10 +1158,10 @@ function ua({
     at,
     {
       issues: g,
-      limited: v,
+      limited: _,
       agents: p,
       busy: l,
-      retry: (E) => void u({ agent: E })
+      retry: (w) => void u({ agent: w })
     }
   ), c.length ? /* @__PURE__ */ n.createElement(
     ia,
@@ -1169,18 +1175,18 @@ function ua({
   ) : /* @__PURE__ */ n.createElement("p", { className: h.emptyNotice }, i.proactive ? a("目前没有新提醒。", "No new alerts.") : /* @__PURE__ */ n.createElement(se, { to: "/settings/ugsci" }, a("主动提醒已关闭", "Proactive alerts are off"))), /* @__PURE__ */ n.createElement("section", { className: h.progress }, /* @__PURE__ */ n.createElement("h3", null, a("最近进展", "Recent work")), f.length === 0 && /* @__PURE__ */ n.createElement("p", null, a(
     "当前范围暂无工作记录。可试着向 Uno 询问过往会话。",
     "No recent activity here. Ask Uno about earlier work."
-  )), f.slice(0, r ? void 0 : 4).map((E, _) => /* @__PURE__ */ n.createElement(
+  )), f.slice(0, r ? void 0 : 4).map((w, N) => /* @__PURE__ */ n.createElement(
     tt,
     {
       key: JSON.stringify([
-        E.agent_id,
-        E.chat_id,
-        E.message_id,
-        E.task_id,
-        E.updated_at,
-        _
+        w.agent_id,
+        w.chat_id,
+        w.message_id,
+        w.task_id,
+        w.updated_at,
+        N
       ]),
-      item: E,
+      item: w,
       clock: e.clock
     }
   )), f.length > 4 && /* @__PURE__ */ n.createElement(
@@ -1234,17 +1240,17 @@ function pa({
   agents: t,
   stream: o
 }) {
-  const { say: a } = R(), { turns: r, pending: s, ask: i } = e, l = s ?? r[r.length - 1]?.id, u = F(null), p = F();
+  const { say: a } = R(), { turns: r, pending: s, ask: i } = e, l = s ?? r[r.length - 1]?.id, u = H(null), p = H();
   return Q(() => {
     const c = o.current, f = p.current;
     p.current = void 0;
     const g = s === void 0 && f ? f.reply : u.current;
     if (!c?.clientHeight || !g || !c.contains(g) || s === void 0 && f && Math.abs(c.scrollTop - f.top) > 1)
       return;
-    const v = g.querySelector(
+    const _ = g.querySelector(
       `.${h.answerText}, .${h.failure}`
-    ), w = g.getBoundingClientRect().top, k = g.parentElement?.getBoundingClientRect().top ?? w, A = v?.getBoundingClientRect().top ?? w, E = A - c.clientHeight / 2, _ = k >= E ? k : w >= E ? w : A, C = Math.min(16, c.clientHeight / 15);
-    c.scrollTop += _ - c.getBoundingClientRect().top - C, s !== void 0 && (p.current = { reply: g, top: c.scrollTop });
+    ), E = g.getBoundingClientRect().top, k = g.parentElement?.getBoundingClientRect().top ?? E, S = _?.getBoundingClientRect().top ?? E, w = S - c.clientHeight / 2, N = k >= w ? k : E >= w ? E : S, v = Math.min(16, c.clientHeight / 15);
+    c.scrollTop += N - c.getBoundingClientRect().top - v, s !== void 0 && (p.current = { reply: g, top: c.scrollTop });
   }, [s, r, o]), /* @__PURE__ */ n.createElement(
     "div",
     {
@@ -1252,21 +1258,31 @@ function pa({
       "aria-label": a("与 Uno 对话", "Chat with Uno"),
       className: h.turns
     },
-    r.map(({ id: c, request: f, result: g, error: v, clock: w }) => {
-      const k = f.agent_ids?.[0], A = k ? t.find((E) => E.agent_id === k)?.name || k : a("全部专家", "All experts");
-      return /* @__PURE__ */ n.createElement("article", { key: c, className: h.turn }, /* @__PURE__ */ n.createElement("div", { className: h.question }, /* @__PURE__ */ n.createElement("span", null, A), /* @__PURE__ */ n.createElement("p", null, f.question)), /* @__PURE__ */ n.createElement(
+    r.map(({ id: c, request: f, result: g, error: _, stopped: E, clock: k }) => {
+      const S = f.agent_ids?.[0], w = S ? t.find((N) => N.agent_id === S)?.name || S : a("全部专家", "All experts");
+      return /* @__PURE__ */ n.createElement("article", { key: c, className: h.turn }, /* @__PURE__ */ n.createElement("div", { className: h.question }, /* @__PURE__ */ n.createElement("span", null, w), /* @__PURE__ */ n.createElement("p", null, f.question)), /* @__PURE__ */ n.createElement(
         "div",
         {
           className: h.assistant,
           ref: l === c ? u : void 0
         },
         /* @__PURE__ */ n.createElement("div", { className: h.identity }, /* @__PURE__ */ n.createElement(he, { size: 17, "aria-hidden": !0 }), /* @__PURE__ */ n.createElement("strong", null, "Uno"), s === c ? /* @__PURE__ */ n.createElement("span", { role: "status" }, f.use_model ? a("正在检索并分析…", "Searching and analysing…") : a("正在本地查找…", "Searching locally…")) : g && /* @__PURE__ */ n.createElement("span", null, g.mode === "model" ? a("全局模型分析", "Global model") : a("本地检索", "Local search"))),
+        s === c && /* @__PURE__ */ n.createElement(
+          "button",
+          {
+            type: "button",
+            className: h.more,
+            onClick: () => e.stop(c)
+          },
+          a("停止等待", "Stop waiting")
+        ),
+        E && /* @__PURE__ */ n.createElement("p", { role: "status" }, a("已停止等待", "Stopped waiting")),
         g && /* @__PURE__ */ n.createElement(n.Fragment, null, /* @__PURE__ */ n.createElement(
           sa,
           {
             answer: g.answer,
             items: g.items,
-            clock: w
+            clock: k
           }
         ), /* @__PURE__ */ n.createElement(
           at,
@@ -1275,9 +1291,9 @@ function pa({
             limited: g.limited,
             agents: t,
             busy: s !== void 0,
-            retry: (E) => void i({
+            retry: (N) => void i({
               ...f,
-              agent_ids: E ? [E] : f.agent_ids,
+              agent_ids: N ? [N] : f.agent_ids,
               use_model: !1
             })
           }
@@ -1289,8 +1305,8 @@ function pa({
             conversation: e
           }
         )),
-        v !== void 0 && /* @__PURE__ */ n.createElement("p", { role: "alert", className: h.failure }, Le(v, a)),
-        s !== c && (v !== void 0 || g?.model_issue) && /* @__PURE__ */ n.createElement(
+        _ !== void 0 && /* @__PURE__ */ n.createElement("p", { role: "alert", className: h.failure }, Le(_, a)),
+        s !== c && (E || _ !== void 0 || g?.model_issue) && /* @__PURE__ */ n.createElement(
           "button",
           {
             className: h.more,
@@ -1319,22 +1335,22 @@ function ha({
   input: u,
   onSubmit: p
 }) {
-  const { say: c, language: f } = R(), { turns: g, pending: v, ask: w, model: k, setModel: A, modelBusy: E } = i, _ = v !== void 0 || k && E, [C, S] = T(e), [x, N] = T(!1), m = !g.length && !C && !k && !x;
+  const { say: c, language: f } = R(), { turns: g, pending: _, ask: E, model: k, setModel: S, modelBusy: w } = i, N = _ !== void 0 || k && w, [v, C] = T(e), [x, b] = T(!1), m = !g.length && !v && !k && !x;
   Q(() => t(m), [m, t]);
-  const b = (y) => {
-    const B = y.trim();
-    if (_ || x || !B || B.length > 2e3) return;
-    const V = g.filter(
-      (j) => j.result && j.error === void 0 && (j.request.agent_ids?.[0] || "") === r
-    ).slice(-3), $ = V.length === 3 ? V[2].result?.follow_up : null, W = {
-      question: B,
+  const A = (y) => {
+    const P = y.trim();
+    if (N || x || !P || P.length > 2e3) return;
+    const W = g.filter(
+      (G) => G.result && G.error === void 0 && (G.request.agent_ids?.[0] || "") === r
+    ).slice(-3), j = W.length === 3 ? W[2].result?.follow_up : null, K = {
+      question: P,
       language: f,
       use_model: k,
       ...r ? { agent_ids: [r] } : {},
-      ...V.length ? { previous_questions: V.map((j) => j.request.question) } : {}
+      ...W.length ? { previous_questions: W.map((G) => G.request.question) } : {}
     };
-    $ && typeof $ == "object" && !Array.isArray($) && Object.keys($).length && (W.follow_up = $), p(), w(W), S(""), u.current?.focus({ preventScroll: !0 });
-  }, M = [
+    j && typeof j == "object" && !Array.isArray(j) && Object.keys(j).length && (K.follow_up = j), p(), E(K), C(""), u.current?.focus({ preventScroll: !0 });
+  }, U = [
     r ? c("这位专家最近做了什么？", "What has this expert been working on?") : c("各位专家最近做了什么？", "What have the experts been working on?"),
     c("有哪些任务需要我跟进？", "Which tasks need my attention?"),
     ...l ? [
@@ -1343,14 +1359,14 @@ function ha({
         "What important memories were recorded recently?"
       )
     ] : []
-  ], U = c("向 Uno 提问", "Ask Uno"), K = c("使用全局模型", "Use global model"), G = c("发送", "Send"), H = g[g.length - 1], O = H?.result, I = !_ && !C && H?.error === void 0 && O?.items.length && typeof O.scoped == "boolean" && typeof O.topic == "string" ? O.topic.trim() : "", d = c("检索「" + I + "」", "Search «" + I + "»"), L = I && O?.scoped && d.length <= 2e3, q = I && l && (H.request.agent_ids?.[0] || "") === r && O?.items.some((y) => y.kind !== "memory");
-  return /* @__PURE__ */ n.createElement("footer", { className: h.composerShell }, /* @__PURE__ */ n.createElement("div", { className: h.measure }, !g.length && !C && /* @__PURE__ */ n.createElement("div", { className: h.starters }, M.map((y) => /* @__PURE__ */ n.createElement(
+  ], M = c("向 Uno 提问", "Ask Uno"), B = c("使用全局模型", "Use global model"), V = c("发送", "Send"), $ = g[g.length - 1], O = $?.result, I = !N && !v && $?.error === void 0 && O?.items.length && typeof O.scoped == "boolean" && typeof O.topic == "string" ? O.topic.trim() : "", d = c("检索「" + I + "」", "Search «" + I + "»"), L = I && O?.scoped && d.length <= 2e3, q = I && l && ($.request.agent_ids?.[0] || "") === r && O?.items.some((y) => y.kind !== "memory");
+  return /* @__PURE__ */ n.createElement("footer", { className: h.composerShell }, /* @__PURE__ */ n.createElement("div", { className: h.measure }, !g.length && !v && /* @__PURE__ */ n.createElement("div", { className: h.starters }, U.map((y) => /* @__PURE__ */ n.createElement(
     "button",
     {
       type: "button",
       key: y,
       onClick: () => {
-        k ? (S(y), u.current?.focus()) : b(y);
+        k ? (C(y), u.current?.focus()) : A(y);
       }
     },
     y
@@ -1375,7 +1391,7 @@ function ha({
       {
         type: "button",
         onClick: () => {
-          A(!1), S(c("那相关记忆呢？", "What about memories?")), u.current?.focus();
+          S(!1), C(c("那相关记忆呢？", "What about memories?")), u.current?.focus();
         }
       },
       c("查相关记忆", "Find related memories")
@@ -1385,13 +1401,13 @@ function ha({
     {
       className: h.composer,
       onSubmit: (y) => {
-        y.preventDefault(), b(C);
+        y.preventDefault(), A(v);
       }
     },
     /* @__PURE__ */ n.createElement(
       "textarea",
       {
-        "aria-label": U,
+        "aria-label": M,
         ref: u,
         maxLength: 2e3,
         rows: 2,
@@ -1405,12 +1421,12 @@ function ha({
           "询问专家进展，或查找历史会话…",
           "Ask about progress or find a chat…"
         ),
-        value: C,
-        onChange: (y) => S(y.target.value),
-        onCompositionStart: () => N(!0),
-        onCompositionEnd: () => N(!1),
+        value: v,
+        onChange: (y) => C(y.target.value),
+        onCompositionStart: () => b(!0),
+        onCompositionEnd: () => b(!1),
         onKeyDown: (y) => {
-          y.key === "Enter" && !y.shiftKey && !y.nativeEvent.isComposing && y.keyCode !== 229 && !x && (y.preventDefault(), b(C));
+          y.key === "Enter" && !y.shiftKey && !y.nativeEvent.isComposing && y.keyCode !== 229 && !x && (y.preventDefault(), A(v));
         }
       }
     ),
@@ -1432,21 +1448,21 @@ function ha({
       {
         type: "button",
         "aria-pressed": k,
-        disabled: E,
+        disabled: w,
         className: h.model,
-        onClick: () => A(!k),
-        title: K
+        onClick: () => S(!k),
+        title: B
       },
       /* @__PURE__ */ n.createElement(Ht, { size: 15, "aria-hidden": !0 }),
-      K
-    ), C.length >= 1800 && /* @__PURE__ */ n.createElement("span", { className: h.length }, C.length, "/2000"), /* @__PURE__ */ n.createElement(
+      B
+    ), v.length >= 1800 && /* @__PURE__ */ n.createElement("span", { className: h.length }, v.length, "/2000"), /* @__PURE__ */ n.createElement(
       "button",
       {
         type: "submit",
         className: h.send,
-        disabled: _ || !C.trim() || x,
-        "aria-label": G,
-        title: G
+        disabled: N || !v.trim() || x,
+        "aria-label": V,
+        title: V
       },
       /* @__PURE__ */ n.createElement(vt, { size: 19, "aria-hidden": !0 })
     ))
@@ -1471,20 +1487,20 @@ function fa() {
     t = f;
     const g = oe();
     try {
-      const { unoApi: v } = await Promise.resolve().then(() => Vt);
+      const { unoApi: _ } = await Promise.resolve().then(() => Vt);
       if (f.signal.aborted || !g()) return;
-      const w = await v.attention(f.signal);
+      const E = await _.attention(f.signal);
       if (f.signal.aborted || !g()) return;
-      ve(w.quiet ? 0 : Math.max(0, w.count)), window.dispatchEvent(
-        new CustomEvent(Ne, { detail: w })
+      ve(E.quiet ? 0 : Math.max(0, E.count)), window.dispatchEvent(
+        new CustomEvent(Ne, { detail: E })
       ), r = 0;
-    } catch (v) {
+    } catch (_) {
       if (f.signal.aborted || !g()) return;
       ve(0);
-      const w = Qe(v);
-      w && window.dispatchEvent(
-        new CustomEvent(Ce, { detail: w })
-      ), v?.status === 404 && (Pe = de("/uno")), r = Math.min(4, r + 1);
+      const E = Qe(_);
+      E && window.dispatchEvent(
+        new CustomEvent(Ce, { detail: E })
+      ), _?.status === 404 && (Pe = de("/uno")), r = Math.min(4, r + 1);
     } finally {
       t === f && (t = void 0, a = Date.now() + 9e4 * 2 ** r, s());
     }
@@ -1519,7 +1535,7 @@ function wa() {
   Q(() => {
     const l = Ye(s), u = (p) => {
       const c = p.detail;
-      (c === 401 || c === 403 || c === 409) && r(new P(c, "Uno access changed"));
+      (c === 401 || c === 403 || c === 409) && r(new F(c, "Uno access changed"));
     };
     return window.addEventListener(Ce, u), () => {
       l(), window.removeEventListener(Ce, u);
@@ -1527,7 +1543,7 @@ function wa() {
   }, [s]);
   const i = X((l) => {
     const u = Qe(l);
-    return u ? (r(new P(u, "Uno access changed")), !0) : l instanceof P && l.reason === "UNO_STATE_UNAVAILABLE" ? (r(l), !0) : !1;
+    return u ? (r(new F(u, "Uno access changed")), !0) : l instanceof F && l.reason === "UNO_STATE_UNAVAILABLE" ? (r(l), !0) : !1;
   }, []);
   return a ? /* @__PURE__ */ n.createElement("div", { className: h.blocked, role: "alert" }, /* @__PURE__ */ n.createElement(he, { size: 26, "aria-hidden": !0 }), /* @__PURE__ */ n.createElement("p", null, a.status === 409 ? e(
     "可见范围已变更，请刷新后重新提问。",
@@ -1538,22 +1554,22 @@ function va({
   invalidate: e,
   reload: t
 }) {
-  const { say: o } = R(), [a] = T(oe), [r, s] = T(""), [i, l] = T(!0), [u, p] = T(!1), [c, f] = T(!0), [g, v] = T({ key: 0, initialText: "" }), w = F(null), k = F(null), A = F(), E = X(
-    (d) => A.current === null ? !1 : typeof d != "string" || !d || (A.current === void 0 && (A.current = d), A.current === d) ? !0 : (A.current = null, t(), !1),
+  const { say: o } = R(), [a] = T(oe), [r, s] = T(""), [i, l] = T(!0), [u, p] = T(!1), [c, f] = T(!0), [g, _] = T({ key: 0, initialText: "" }), E = H(null), k = H(null), S = H(), w = X(
+    (d) => S.current === null ? !1 : typeof d != "string" || !d || (S.current === void 0 && (S.current = d), S.current === d) ? !0 : (S.current = null, t(), !1),
     [t]
-  ), _ = tn(a, e, E), C = _.turns.length > 0, S = _.reset, x = X(
+  ), N = tn(a, e, w), v = N.turns.length > 0, C = N.reset, x = X(
     (d = "") => {
-      S(), l(!0), v((L) => ({ key: L.key + 1, initialText: d })), k.current && (k.current.scrollTop = 0);
+      C(), l(!0), _((L) => ({ key: L.key + 1, initialText: d })), k.current && (k.current.scrollTop = 0);
     },
-    [S]
-  ), N = en(a, e, x, E), { data: m, busy: b, run: M } = N, U = c && !C && !r && !b && !N.error && _.pending === void 0 && m?.proactive, K = (d) => {
-    U && a() && w.current?.value === "" && x(d);
+    [C]
+  ), b = en(a, e, x, w), { data: m, busy: A, run: U } = b, M = c && !v && !r && !A && !b.error && N.pending === void 0 && m?.proactive, B = (d) => {
+    M && a() && E.current?.value === "" && x(d);
   };
   Q(() => {
     p(!1);
     const d = (L) => {
       const q = L.detail;
-      if (!(!q || !a() || !E(q.scope_revision)) && m?.proactive && Number.isInteger(q.count)) {
+      if (!(!q || !a() || !w(q.scope_revision)) && m?.proactive && Number.isInteger(q.count)) {
         const y = !!(m.attention_revision && q.attention_revision && m.attention_revision !== q.attention_revision);
         p(
           !q.quiet && (y || q.count !== m.attention.length)
@@ -1561,17 +1577,17 @@ function va({
       }
     };
     return window.addEventListener(Ne, d), () => window.removeEventListener(Ne, d);
-  }, [m, a, E]), Q(() => {
-    g.key > 0 && w.current?.focus();
+  }, [m, a, w]), Q(() => {
+    g.key > 0 && E.current?.focus();
   }, [g]);
-  const G = (d) => {
-    d !== r ? (s(d), x()) : w.current?.focus();
+  const V = (d) => {
+    d !== r ? (s(d), x()) : E.current?.focus();
   };
   Q(() => {
     r && m && !m.agents.some((d) => d.agent_id === r) && s("");
   }, [r, m]);
-  const H = o("刷新简报", "Refresh briefing"), O = o("Uno 设置", "Uno settings"), I = o("新对话", "New chat");
-  return /* @__PURE__ */ n.createElement("div", { className: h.page, "data-uno": !0 }, /* @__PURE__ */ n.createElement("header", { className: h.header }, /* @__PURE__ */ n.createElement("div", { className: h.identity }, /* @__PURE__ */ n.createElement(he, { size: 22, "aria-hidden": !0 }), /* @__PURE__ */ n.createElement("strong", null, "Uno"), /* @__PURE__ */ n.createElement("span", null, o("跨专家助理", "Cross-expert assistant"))), /* @__PURE__ */ n.createElement("div", { className: h.actions }, C && /* @__PURE__ */ n.createElement(
+  const $ = o("刷新简报", "Refresh briefing"), O = o("Uno 设置", "Uno settings"), I = o("新对话", "New chat");
+  return /* @__PURE__ */ n.createElement("div", { className: h.page, "data-uno": !0 }, /* @__PURE__ */ n.createElement("header", { className: h.header }, /* @__PURE__ */ n.createElement("div", { className: h.identity }, /* @__PURE__ */ n.createElement(he, { size: 22, "aria-hidden": !0 }), /* @__PURE__ */ n.createElement("strong", null, "Uno"), /* @__PURE__ */ n.createElement("span", null, o("跨专家助理", "Cross-expert assistant"))), /* @__PURE__ */ n.createElement("div", { className: h.actions }, v && /* @__PURE__ */ n.createElement(
     "button",
     {
       type: "button",
@@ -1585,15 +1601,15 @@ function va({
     "button",
     {
       type: "button",
-      title: H,
-      "aria-label": H,
+      title: $,
+      "aria-label": $,
       className: u ? h.changed : void 0,
-      disabled: b,
+      disabled: A,
       onClick: () => {
-        l(!0), k.current && (k.current.scrollTop = 0), M();
+        l(!0), k.current && (k.current.scrollTop = 0), U();
       }
     },
-    /* @__PURE__ */ n.createElement(Ke, { size: 16, className: b ? h.spin : void 0 }),
+    /* @__PURE__ */ n.createElement(Ke, { size: 16, className: A ? h.spin : void 0 }),
     u && /* @__PURE__ */ n.createElement("span", null, o("提醒有变化", "Alerts changed"))
   ), /* @__PURE__ */ n.createElement(
     se,
@@ -1607,7 +1623,7 @@ function va({
     },
     /* @__PURE__ */ n.createElement(Dt, { size: 17 }),
     /* @__PURE__ */ n.createElement("span", null, o("关注与提醒", "Topics & alerts"))
-  ))), /* @__PURE__ */ n.createElement("div", { ref: k, className: h.stream }, /* @__PURE__ */ n.createElement("div", { className: h.measure }, C && /* @__PURE__ */ n.createElement(
+  ))), /* @__PURE__ */ n.createElement("div", { ref: k, className: h.stream }, /* @__PURE__ */ n.createElement("div", { className: h.measure }, v && /* @__PURE__ */ n.createElement(
     "button",
     {
       type: "button",
@@ -1618,17 +1634,17 @@ function va({
     /* @__PURE__ */ n.createElement(Ue, { size: 16, "aria-hidden": !0 }),
     i ? o("收起工作简报", "Hide briefing") : o("查看工作简报", "View briefing"),
     m && m.attention.length > 0 && /* @__PURE__ */ n.createElement("span", null, m.attention.length)
-  ), (i || N.error) && /* @__PURE__ */ n.createElement(la, { brief: N }), i && /* @__PURE__ */ n.createElement(
+  ), (i || b.error) && /* @__PURE__ */ n.createElement(la, { brief: b }), i && /* @__PURE__ */ n.createElement(
     ua,
     {
-      brief: N,
-      focus: G,
-      compare: U ? K : void 0
+      brief: b,
+      focus: V,
+      compare: M ? B : void 0
     }
   ), m && /* @__PURE__ */ n.createElement(
     pa,
     {
-      conversation: _,
+      conversation: N,
       agents: m.agents,
       stream: k
     }
@@ -1643,10 +1659,10 @@ function va({
       },
       agents: m.agents,
       agent: r,
-      setAgent: G,
-      conversation: _,
+      setAgent: V,
+      conversation: N,
       memory: m.include_memory,
-      input: w,
+      input: E,
       onSubmit: () => l(!1)
     }
   ));
@@ -1693,17 +1709,17 @@ function Ca(e, t) {
   return e.proactive === t.proactive && e.include_memory === t.include_memory && e.completion_alerts === t.completion_alerts && JSON.stringify(e.watch_topics) === JSON.stringify(t.watch_topics) && e.quiet_start === t.quiet_start && e.quiet_end === t.quiet_end && JSON.stringify(e.excluded_agent_ids) === JSON.stringify(t.excluded_agent_ids);
 }
 function Aa() {
-  const { React: e, antd: t } = D(), o = D().useNavigate?.(), { Switch: a, Select: r, Button: s, Spin: i, Input: l } = t, [u, p] = e.useState(null), [c, f] = e.useState(!0), [g, v] = e.useState(""), [w, k] = e.useState(!1), [A, E] = e.useState(""), [_, C] = e.useState(""), S = e.useRef(null), x = e.useRef(null), N = e.useCallback(
+  const { React: e, antd: t } = D(), o = D().useNavigate?.(), { Switch: a, Select: r, Button: s, Spin: i, Input: l } = t, [u, p] = e.useState(null), [c, f] = e.useState(!0), [g, _] = e.useState(""), [E, k] = e.useState(!1), [S, w] = e.useState(""), [N, v] = e.useState(""), C = e.useRef(null), x = e.useRef(null), b = e.useCallback(
     async (d) => {
-      if (d && S.current) return;
-      x.current?.() || (d = void 0, p(null), C("")), S.current?.abort();
+      if (d && C.current) return;
+      x.current?.() || (d = void 0, p(null), v("")), C.current?.abort();
       const L = new AbortController();
-      S.current = L;
+      C.current = L;
       const { signal: q } = L, y = ka();
       x.current = y;
-      const B = () => !q.aborted && y();
-      f(!0), v(""), k(!1), E("");
-      let V = !1, $ = !1;
+      const P = () => !q.aborted && y();
+      f(!0), _(""), k(!1), w("");
+      let W = !1, j = !1;
       try {
         if (d) {
           const fe = await ye(pe, {
@@ -1714,9 +1730,9 @@ function Aa() {
             body: JSON.stringify(d),
             signal: q
           });
-          if (!B()) return;
-          if ($ = fe.status === 409, !fe.ok && !$) throw new Error();
-          if (V = fe.ok, V) {
+          if (!P()) return;
+          if (j = fe.status === 409, !fe.ok && !j) throw new Error();
+          if (W = fe.ok, W) {
             window.dispatchEvent(new Event(_e));
             try {
               localStorage.setItem(_e, String(Date.now()));
@@ -1724,87 +1740,87 @@ function Aa() {
             }
           }
         }
-        const W = await ye(pe, {
+        const K = await ye(pe, {
           signal: q,
           cache: "no-store"
         });
-        if (!B()) return;
-        if (W.status === 404 || W.status === 403) {
-          p(null), v(
-            W.status === 403 ? "请使用本机控制台或已登录的所有者账号管理 Uno。" : "当前服务版本不支持 Uno，请检查主程序版本。"
+        if (!P()) return;
+        if (K.status === 404 || K.status === 403) {
+          p(null), _(
+            K.status === 403 ? "请使用本机控制台或已登录的所有者账号管理 Uno。" : "当前服务版本不支持 Uno，请检查主程序版本。"
           );
           return;
         }
-        if (!W.ok) throw new Error();
-        const j = await W.json();
-        if (!B()) return;
-        if (!Na(j)) throw new Error();
-        p(j), $ || d && !Ca(j.preferences, d.preferences) ? v("设置已变化，下面显示的是最新状态。请核对后重新选择。") : d && (d.preferences.watch_topics.length > d.expected.watch_topics.length && C(""), k(!0));
+        if (!K.ok) throw new Error();
+        const G = await K.json();
+        if (!P()) return;
+        if (!Na(G)) throw new Error();
+        p(G), j || d && !Ca(G.preferences, d.preferences) ? _("设置已变化，下面显示的是最新状态。请核对后重新选择。") : d && (d.preferences.watch_topics.length > d.expected.watch_topics.length && v(""), k(!0));
       } catch {
-        if (!B()) return;
-        p(null), v(
-          V ? "已提交修改，暂时无法确认是否生效。请重新读取 Uno 设置。" : d ? "未能确认修改结果，请重新读取 Uno 设置。" : "无法读取 Uno 设置，请检查服务状态后重试。"
+        if (!P()) return;
+        p(null), _(
+          W ? "已提交修改，暂时无法确认是否生效。请重新读取 Uno 设置。" : d ? "未能确认修改结果，请重新读取 Uno 设置。" : "无法读取 Uno 设置，请检查服务状态后重试。"
         );
       } finally {
-        S.current === L && (y() || (x.current = null, p(null), C(""), v("服务或账号已切换，请重新读取 Uno 设置。")), S.current = null, f(!1));
+        C.current === L && (y() || (x.current = null, p(null), v(""), _("服务或账号已切换，请重新读取 Uno 设置。")), C.current = null, f(!1));
       }
     },
     []
   );
   e.useEffect(() => {
     const d = () => {
-      x.current = null, p(null), C(""), N();
+      x.current = null, p(null), v(""), b();
     }, L = () => {
       x.current && !x.current() && d();
     }, q = (y) => {
       (y.key === _e || y.key === "qwenpaw_auth_token" || y.key === null) && d();
     };
     return d(), window.addEventListener("storage", q), window.addEventListener("qwenpaw:auth-changed", d), window.addEventListener("qwenpaw:api-base-changed", d), window.addEventListener("qwenpaw:workspace-changed", d), window.addEventListener("focus", L), document.addEventListener("visibilitychange", L), () => {
-      S.current?.abort(), S.current = null, window.removeEventListener("storage", q), window.removeEventListener("qwenpaw:auth-changed", d), window.removeEventListener("qwenpaw:api-base-changed", d), window.removeEventListener("qwenpaw:workspace-changed", d), window.removeEventListener("focus", L), document.removeEventListener("visibilitychange", L);
+      C.current?.abort(), C.current = null, window.removeEventListener("storage", q), window.removeEventListener("qwenpaw:auth-changed", d), window.removeEventListener("qwenpaw:api-base-changed", d), window.removeEventListener("qwenpaw:workspace-changed", d), window.removeEventListener("focus", L), document.removeEventListener("visibilitychange", L);
     };
-  }, [N]);
-  const m = u?.preferences, b = u?.task_receipts !== !1, M = (d) => {
-    m && !c && N({ expected: m, preferences: { ...m, ...d } });
-  }, U = u?.agents ?? {}, K = m?.excluded_agent_ids ?? [], G = (d) => {
+  }, [b]);
+  const m = u?.preferences, A = u?.task_receipts !== !1, U = (d) => {
+    m && !c && b({ expected: m, preferences: { ...m, ...d } });
+  }, M = u?.agents ?? {}, B = m?.excluded_agent_ids ?? [], V = (d) => {
     const L = d.map((y) => y.trim());
     if (L.some((y) => {
-      const B = Array.from(y).length;
-      return B < 2 || B > 40 || !/[\p{L}\p{N}]/u.test(y) || new RegExp("\\p{C}", "u").test(y);
+      const P = Array.from(y).length;
+      return P < 2 || P > 40 || !/[\p{L}\p{N}]/u.test(y) || new RegExp("\\p{C}", "u").test(y);
     })) {
-      E("每个主题需有 2 到 40 个字符，包含文字或数字。");
+      w("每个主题需有 2 到 40 个字符，包含文字或数字。");
       return;
     }
     if (new Set(
       L.map((y) => y.normalize("NFKC").toLowerCase().replace(/\s+/g, " "))
     ).size !== L.length) {
-      E("已经关注了这个主题。");
+      w("已经关注了这个主题。");
       return;
     }
-    M({ watch_topics: L });
-  }, H = () => {
-    m && !c && m.watch_topics.length < 8 && _.trim() && G([...m.watch_topics, _]);
-  }, O = K.filter(
-    (d) => !Object.prototype.hasOwnProperty.call(U, d)
-  ), I = Object.entries(U).map(([d, L]) => ({
+    U({ watch_topics: L });
+  }, $ = () => {
+    m && !c && m.watch_topics.length < 8 && N.trim() && V([...m.watch_topics, N]);
+  }, O = B.filter(
+    (d) => !Object.prototype.hasOwnProperty.call(M, d)
+  ), I = Object.entries(M).map(([d, L]) => ({
     label: L,
     value: d
   }));
-  return /* @__PURE__ */ e.createElement("section", { "aria-labelledby": "ugsci-uno-title", "aria-busy": c }, /* @__PURE__ */ e.createElement("h2", { id: "ugsci-uno-title" }, "Uno"), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-group" }, !m && c && /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement(i, { size: "small" })), g && /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row", role: "alert" }, /* @__PURE__ */ e.createElement("span", null, g), /* @__PURE__ */ e.createElement(s, { disabled: c, onClick: () => N() }, "重新读取")), m && /* @__PURE__ */ e.createElement(e.Fragment, null, o && /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "跨专家工作简报"), /* @__PURE__ */ e.createElement("p", null, "查看近期进展，查找记忆，或输入“对照「项目名」”核对多位专家的记录。")), /* @__PURE__ */ e.createElement(s, { disabled: c, onClick: () => o("/uno") }, "打开 Uno")), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "主动提醒"), /* @__PURE__ */ e.createElement("p", null, "控制台打开时，Uno 会在入口标记待审批、近期失败和超时的任务。不会自动批准或重试。")), /* @__PURE__ */ e.createElement(
+  return /* @__PURE__ */ e.createElement("section", { "aria-labelledby": "ugsci-uno-title", "aria-busy": c }, /* @__PURE__ */ e.createElement("h2", { id: "ugsci-uno-title" }, "Uno"), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-group" }, !m && c && /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement(i, { size: "small" })), g && /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row", role: "alert" }, /* @__PURE__ */ e.createElement("span", null, g), /* @__PURE__ */ e.createElement(s, { disabled: c, onClick: () => b() }, "重新读取")), m && /* @__PURE__ */ e.createElement(e.Fragment, null, o && /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "跨专家工作简报"), /* @__PURE__ */ e.createElement("p", null, "查看近期进展，查找记忆，或输入“对照「项目名」”核对多位专家的记录。")), /* @__PURE__ */ e.createElement(s, { disabled: c, onClick: () => o("/uno") }, "打开 Uno")), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "主动提醒"), /* @__PURE__ */ e.createElement("p", null, "控制台打开时，Uno 会在入口标记待审批、近期失败和超时的任务。不会自动批准或重试。")), /* @__PURE__ */ e.createElement(
     a,
     {
       "aria-label": "Uno 主动提醒",
       checked: m.proactive,
       disabled: c,
-      onChange: (d) => M({ proactive: d })
+      onChange: (d) => U({ proactive: d })
     }
-  )), m.proactive && /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row ugsci-uno-exclusions" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "关注主题"), /* @__PURE__ */ e.createElement("p", null, b ? "关注后，标题包含关键词的会话有新一轮结束或后台任务完成时会提醒你。" : "关注后，标题包含关键词的会话有新一轮结束时会提醒你。", "最多 8 个关键词，仅保存在服务所在设备。")), m.watch_topics.length > 0 && /* @__PURE__ */ e.createElement("div", { className: "ugsci-uno-topics" }, m.watch_topics.map((d) => /* @__PURE__ */ e.createElement(
+  )), m.proactive && /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row ugsci-uno-exclusions" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "关注主题"), /* @__PURE__ */ e.createElement("p", null, A ? "关注后，标题包含关键词的会话有新一轮结束或后台任务完成时会提醒你。" : "关注后，标题包含关键词的会话有新一轮结束时会提醒你。", "最多 8 个关键词，仅保存在服务所在设备。")), m.watch_topics.length > 0 && /* @__PURE__ */ e.createElement("div", { className: "ugsci-uno-topics" }, m.watch_topics.map((d) => /* @__PURE__ */ e.createElement(
     s,
     {
       key: d,
       size: "small",
       disabled: c,
       "aria-label": "取消关注 " + d,
-      onClick: () => G(
+      onClick: () => V(
         m.watch_topics.filter((L) => L !== d)
       )
     },
@@ -1815,29 +1831,29 @@ function Aa() {
     {
       "aria-label": "关注主题",
       placeholder: m.watch_topics.length >= 8 ? "已关注 8 个主题" : "输入项目名或关键词",
-      value: _,
+      value: N,
       disabled: c || m.watch_topics.length >= 8,
       onChange: (d) => {
-        C(d.target.value), E("");
+        v(d.target.value), w("");
       },
       onPressEnter: (d) => {
-        d.nativeEvent.isComposing || d.keyCode === 229 || (d.preventDefault(), H());
+        d.nativeEvent.isComposing || d.keyCode === 229 || (d.preventDefault(), $());
       }
     }
   ), /* @__PURE__ */ e.createElement(
     s,
     {
-      disabled: c || m.watch_topics.length >= 8 || !_.trim(),
-      onClick: H
+      disabled: c || m.watch_topics.length >= 8 || !N.trim(),
+      onClick: $
     },
     "关注"
-  )), A && /* @__PURE__ */ e.createElement("p", { role: "alert" }, A)), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "后台任务完成提醒"), /* @__PURE__ */ e.createElement("p", null, b ? "同时提醒最近 24 小时内完成的后台任务。" : "当前版本只能核实会话进展和审批，无法读取独立的后台任务回执。")), /* @__PURE__ */ e.createElement(
+  )), S && /* @__PURE__ */ e.createElement("p", { role: "alert" }, S)), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "后台任务完成提醒"), /* @__PURE__ */ e.createElement("p", null, A ? "同时提醒最近 24 小时内完成的后台任务。" : "当前版本只能核实会话进展和审批，无法读取独立的后台任务回执。")), /* @__PURE__ */ e.createElement(
     a,
     {
       "aria-label": "后台任务完成提醒",
-      checked: b && m.completion_alerts,
-      disabled: c || !b,
-      onChange: (d) => M({ completion_alerts: d })
+      checked: A && m.completion_alerts,
+      disabled: c || !A,
+      onChange: (d) => U({ completion_alerts: d })
     }
   )), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "免打扰时段"), /* @__PURE__ */ e.createElement("p", null, "按服务所在设备的时间隐藏角标，打开 Uno 仍可查看。")), /* @__PURE__ */ e.createElement(
     a,
@@ -1845,7 +1861,7 @@ function Aa() {
       "aria-label": "Uno 免打扰时段",
       checked: m.quiet_start !== null,
       disabled: c,
-      onChange: (d) => M({
+      onChange: (d) => U({
         quiet_start: d ? 22 : null,
         quiet_end: d ? 8 : null
       })
@@ -1859,7 +1875,7 @@ function Aa() {
         (d) => d.value !== m.quiet_end
       ),
       disabled: c,
-      onChange: (d) => M({ quiet_start: d })
+      onChange: (d) => U({ quiet_start: d })
     }
   ), /* @__PURE__ */ e.createElement("span", null, "至"), /* @__PURE__ */ e.createElement(
     r,
@@ -1870,15 +1886,15 @@ function Aa() {
         (d) => d.value !== m.quiet_start
       ),
       disabled: c,
-      onChange: (d) => M({ quiet_end: d })
+      onChange: (d) => U({ quiet_end: d })
     }
-  )))), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "检索专家记忆"), /* @__PURE__ */ e.createElement("p", null, "提问时查找允许读取的本地记忆。关闭后仍可查阅", b ? "会话和任务" : "会话", "。")), /* @__PURE__ */ e.createElement(
+  )))), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "检索专家记忆"), /* @__PURE__ */ e.createElement("p", null, "提问时查找允许读取的本地记忆。关闭后仍可查阅", A ? "会话和任务" : "会话", "。")), /* @__PURE__ */ e.createElement(
     a,
     {
       "aria-label": "检索专家记忆",
       checked: m.include_memory,
       disabled: c,
-      onChange: (d) => M({ include_memory: d })
+      onChange: (d) => U({ include_memory: d })
     }
   )), /* @__PURE__ */ e.createElement("div", { className: "ugsci-pref-row ugsci-uno-exclusions" }, /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement("strong", null, "排除专家"), /* @__PURE__ */ e.createElement("p", null, "这些专家的工作、记忆和提醒都不会出现在 Uno 中。新启用的可见专家默认纳入。"), O.length > 0 && /* @__PURE__ */ e.createElement("p", null, "另有 ", O.length, " 位暂不可用的专家仍被排除。")), /* @__PURE__ */ e.createElement(
     r,
@@ -1892,12 +1908,12 @@ function Aa() {
       disabled: c || !I.length,
       maxTagCount: "responsive",
       options: I,
-      value: K.filter(
-        (d) => Object.prototype.hasOwnProperty.call(U, d)
+      value: B.filter(
+        (d) => Object.prototype.hasOwnProperty.call(M, d)
       ),
-      onChange: (d) => M({ excluded_agent_ids: [...O, ...d] })
+      onChange: (d) => U({ excluded_agent_ids: [...O, ...d] })
     }
-  )))), w && /* @__PURE__ */ e.createElement("p", { role: "status" }, "Uno 设置已生效。"));
+  )))), E && /* @__PURE__ */ e.createElement("p", { role: "status" }, "Uno 设置已生效。"));
 }
 function $e({ standalone: e = !1 }) {
   return xe(), n.createElement(
@@ -1976,7 +1992,7 @@ Ta();
 function La({
   onChecked: e
 }) {
-  const { say: t } = R(), o = F(e);
+  const { say: t } = R(), o = H(e);
   return o.current = e, re(() => {
     const a = oe(), r = new AbortController(), s = (i) => {
       !r.signal.aborted && a() && o.current(i);

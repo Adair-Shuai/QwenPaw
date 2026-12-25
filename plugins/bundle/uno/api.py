@@ -189,7 +189,7 @@ async def while_connected(
     request: Request,
     operation: Coroutine[Any, Any, _Reply],
 ) -> _Reply:
-    """Stop a one-shot generation when the client leaves or starts over."""
+    """Cancel the active question when its client stops waiting."""
     cancelled = asyncio.create_task(_client_left(request))
     running = asyncio.create_task(operation)
     try:
@@ -211,7 +211,7 @@ async def while_connected(
 @router.post("/ask")
 async def ask(body: Ask, request: Request, service: Service) -> Answer:
     if not body.use_model:
-        return await service.ask(body)
+        return await while_connected(request, service.ask(body))
     # A double click, retried HTTP request or another tab must not trigger
     # concurrent submissions of a user's material to the model.
     state = request.app.state

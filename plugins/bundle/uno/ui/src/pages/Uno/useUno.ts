@@ -210,6 +210,7 @@ interface Turn {
   result?: UnoAnswer;
   clock?: BriefClock;
   error?: unknown;
+  stopped?: boolean;
 }
 
 export function useConversation(
@@ -225,17 +226,27 @@ export function useConversation(
     checking !== undefined ||
     (pending !== undefined &&
       turns.some((turn) => turn.id === pending && turn.request.use_model));
-  const active = useRef<AbortController>();
+  const active = useRef<{ id: number; controller: AbortController }>();
   const sequence = useRef(0);
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => active.current?.controller.abort(), []);
   const reset = useCallback(() => {
-    active.current?.abort();
+    active.current?.controller.abort();
     active.current = undefined;
     setPending(undefined);
     setChecking(undefined);
     setModel(false);
     setTurns([]);
   }, []);
+  const stop = (id: number) => {
+    const running = active.current;
+    if (!running || running.id !== id || !current()) return;
+    active.current = undefined;
+    running.controller.abort();
+    setPending(undefined);
+    setTurns((prev) =>
+      prev.map((turn) => (turn.id === id ? { ...turn, stopped: true } : turn)),
+    );
+  };
   const startCheck = (id: number) => {
     if (modelBusy || !current()) return;
     setModel(false);
@@ -250,15 +261,15 @@ export function useConversation(
     // of earlier turns. Leave any draft and its selected expert untouched.
     if (request.use_model) setModel(false);
     const controller = new AbortController();
-    active.current = controller;
     const { signal } = controller;
     const id = retry ?? ++sequence.current;
+    active.current = { id, controller };
     const update = (patch: Partial<Turn>) => {
       setTurns((prev) =>
         prev.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)),
       );
     };
-    if (retry !== undefined) update({ error: undefined });
+    if (retry !== undefined) update({ error: undefined, stopped: false });
     else setTurns((prev) => [...prev, { id, request }]);
     setPending(id);
     try {
@@ -271,7 +282,7 @@ export function useConversation(
     } catch (error) {
       if (!signal.aborted && current() && !invalidate(error)) update({ error });
     } finally {
-      if (active.current === controller) {
+      if (active.current?.controller === controller) {
         active.current = undefined;
         setPending(undefined);
       }
@@ -281,6 +292,7 @@ export function useConversation(
     turns,
     pending,
     ask,
+    stop,
     reset,
     model,
     setModel,

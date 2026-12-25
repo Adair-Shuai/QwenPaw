@@ -121,7 +121,7 @@ export function Conversation({
       aria-label={say("与 Uno 对话", "Chat with Uno")}
       className={styles.turns}
     >
-      {turns.map(({ id, request, result, error, clock }) => {
+      {turns.map(({ id, request, result, error, stopped, clock }) => {
         const agent = request.agent_ids?.[0];
         const label = agent
           ? agents.find((a) => a.agent_id === agent)?.name || agent
@@ -155,6 +155,18 @@ export function Conversation({
                   )
                 )}
               </div>
+              {pending === id && (
+                <button
+                  type="button"
+                  className={styles.more}
+                  onClick={() => conversation.stop(id)}
+                >
+                  {say("停止等待", "Stop waiting")}
+                </button>
+              )}
+              {stopped && (
+                <p role="status">{say("已停止等待", "Stopped waiting")}</p>
+              )}
               {result && (
                 <>
                   <AnswerText
@@ -190,7 +202,7 @@ export function Conversation({
                 </p>
               )}
               {pending !== id &&
-                (error !== undefined || result?.model_issue) && (
+                (stopped || error !== undefined || result?.model_issue) && (
                   <button
                     className={styles.more}
                     type="button"

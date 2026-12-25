@@ -337,6 +337,56 @@ test("loads the bundled Uno entry, shows a real reminder badge and opens the exa
   }
 });
 
+test("stops one pending answer, preserves the draft and ignores its late response during an explicit retry", async () => {
+  const { mount } = await hostFixture();
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  const requests = [];
+  host.fetch = (path, options) => {
+    if (path !== "/uno/ask" || !JSON.parse(options.body).use_model)
+      return original(path, options);
+    return new Promise((resolve) => {
+      requests.push({
+        signal: options.signal,
+        body: JSON.parse(options.body),
+        answer: (answer) =>
+          resolve(Response.json({
+            mode: "model", answer, items: [], issues: [], limited: false,
+            scope_revision: "synthetic", generated_at: 1742000001,
+          })),
+      });
+    });
+  };
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  const click = (name) => fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.change(input, { target: { value: "先查本地记录" } });
+  click("发送");
+  await screen.findByRole("button", { name: "查看来源 1" });
+  click("使用全局模型");
+  fireEvent.change(input, { target: { value: "继续比较实验结论" } });
+  click("发送");
+  await waitFor(() => assert.equal(requests.length, 1));
+  fireEvent.change(input, { target: { value: "下一个问题的草稿" } });
+  click("停止等待");
+  assert.equal(requests[0].signal.aborted, true);
+  assert.equal(input.value, "下一个问题的草稿");
+  assert.ok(screen.getByRole("button", { name: "查看来源 1" }));
+  assert.ok(screen.getByText("已停止等待"));
+  assert.equal(requests.length, 1);
+  click("用全局模型重试原问题");
+  await waitFor(() => assert.equal(requests.length, 2));
+  assert.deepEqual(requests[1].body, requests[0].body);
+  await act(() => requests[0].answer("迟到的旧答案"));
+  assert.equal(screen.queryByText("迟到的旧答案"), null);
+  assert.ok(screen.getByRole("button", { name: "停止等待" }));
+  await act(() => requests[1].answer("本次重试的答案"));
+  assert.ok(await screen.findByText("本次重试的答案"));
+  assert.equal(screen.getByRole("log").querySelectorAll("article").length, 2);
+  assert.equal(input.value, "下一个问题的草稿");
+  assert.equal(screen.queryByRole("button", { name: "停止等待" }), null);
+});
+
 test("adds Uno to the host settings without replacing GenUI and verifies a preference by rereading it", async () => {
   const { mount, calls } = await hostFixture();
   mount("/uno");
