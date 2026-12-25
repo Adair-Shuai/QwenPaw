@@ -140,6 +140,9 @@ export function prepareFileReferenceMarkdown(content: string): string {
         )
           continue;
         if (previous && /[\w@:/\\.]/.test(previous)) continue;
+        // A streamed price can end at "$4.95/". Turning the digits into a
+        // link would also make the preceding dollar look like a math delimiter.
+        if (previous === "$" && /^\d/.test(name)) continue;
         edits.push({
           start: start + nameStart,
           end: start + nameStart + name.length,

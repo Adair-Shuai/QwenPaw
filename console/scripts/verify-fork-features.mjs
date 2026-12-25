@@ -1119,6 +1119,10 @@ requireCases("src/hooks/useToolCallControl.test.ts", [
   "ignores slow polling results from a previous tool after switching identity",
 ]);
 requireCases("src/pages/Chat/AssistantMarkdown.test.tsx", [
+  "shows dollar amounts as plain text: %s",
+  "still renders %s math with KaTeX",
+  "renders only the formula when prices and math share %s",
+  "keeps dollar amounts as plain text while a reply streams",
   "keeps single tildes literal in streamed ranges and history with plugins=%s",
   "preserves escaped tildes backslashes and tilde-bearing file destinations",
   "preserves double-tilde formatting code links tables and math with plugins=%s",
@@ -1146,6 +1150,7 @@ requireCases("src/features/files-workspace/internalFileLinks.test.ts", [
 ]);
 requireCases("src/pages/Chat/fileReferenceMarkdown.test.ts", [
   "keeps Chinese engineering filenames whole without linking URL tails or code blocks",
+  "keeps per-unit prices literal without losing numeric directories",
   "preserves every byte and reference in a large mixed file list",
   "keeps slash-separated prose literal across Unicode words and inline formatting",
   "recognizes separated and explicitly formatted paths while excluding joined prose",

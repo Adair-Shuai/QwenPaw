@@ -34,6 +34,14 @@ describe("file reference Markdown adaptation", () => {
     );
   });
 
+  it("keeps per-unit prices literal without losing numeric directories", () => {
+    const price = "价格 $1.65/ 和 ~$4.95/";
+    expect(prepareFileReferenceMarkdown(price)).toBe(price);
+    expect(prepareFileReferenceMarkdown(price + " 2026/")).toBe(
+      price + " [2026/](" + DIRECTORY_REFERENCE_HREF_PREFIX + "2026%2F)",
+    );
+  });
+
   it("preserves every byte and reference in a large mixed file list", () => {
     const rows = Array.from({ length: 1500 }, (_, i) => ({
       source: `查看 src/file${i}.ts:12，保留文字 ${i}。\n`,

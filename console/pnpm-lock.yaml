@@ -26,8 +26,8 @@ importers:
         specifier: ^2.6.8
         version: 2.6.8(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       "@ant-design/x-markdown":
-        specifier: ^2.2.2
-        version: 2.9.0(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: ^2.10.0
+        version: 2.10.0(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       "@codesandbox/sandpack-react":
         specifier: ^2.20.0
         version: 2.20.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -67,6 +67,9 @@ importers:
       "@xterm/xterm":
         specifier: ^6.0.0
         version: 6.0.0
+      acorn:
+        specifier: ^8.18.0
+        version: 8.18.0
       ahooks:
         specifier: ^3.9.6
         version: 3.9.7(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -501,10 +504,10 @@ packages:
     peerDependencies:
       react: ">=16.9.0"
 
-  "@ant-design/x-markdown@2.9.0":
+  "@ant-design/x-markdown@2.10.0":
     resolution:
       {
-        integrity: sha512-IwYUky9Fi3y86wouFQ3rjx/DyKFUm/eAidiU/leVD0u6hAfN4INDWltWuZqe1FRRwOE7DJdSxweDyD6+/B6oQg==,
+        integrity: sha512-R49v405eZ/Z/rvv6Vp3Fo7TmI9gERwNOsFtIpK+DwKcueHm69sk58yCKhg2zMQ9R6i5pWkNIEtxPkdMAPS7M0w==,
       }
     peerDependencies:
       react: ">=18.0.0"
@@ -9082,7 +9085,7 @@ snapshots:
       "@ant-design/graphs": 2.1.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       "@ant-design/icons": 5.6.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       "@ant-design/x": 2.2.2(antd@5.29.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      "@ant-design/x-markdown": 2.9.0(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      "@ant-design/x-markdown": 2.10.0(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       ahooks: 3.9.7(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       antd: 5.29.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       antd-style: 3.7.1(@types/react@18.3.31)(antd@5.29.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -9304,13 +9307,13 @@ snapshots:
       resize-observer-polyfill: 1.5.1
       throttle-debounce: 5.0.2
 
-  "@ant-design/x-markdown@2.9.0(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)":
+  "@ant-design/x-markdown@2.10.0(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)":
     dependencies:
       clsx: 2.1.1
       dompurify: 3.4.13
       html-react-parser: 5.2.17(@types/react@18.3.31)(react@18.3.1)
       katex: 0.16.47
-      marked: 15.0.12
+      marked: 16.4.2
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     transitivePeerDependencies:
