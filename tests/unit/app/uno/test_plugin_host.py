@@ -136,3 +136,8 @@ async def test_watches_real_new_completed_turns_only_and_keeps_links(console):
         "chat-lab",
         "chat-qa",
     }
+    focused = await api.post("ask", json={"question": "我关注的岩心有变化吗？"})
+    assert focused.status_code == 200
+    assert [item["chat_id"] for item in focused.json()["items"]] == [
+        "chat-lab",
+    ]

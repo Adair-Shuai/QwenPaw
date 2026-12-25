@@ -144,3 +144,89 @@ async def test_mounted_inline_date_uses_only_the_original_message_day(console):
     assert invalid.status_code == 200
     assert "核对日期" in invalid.json()["answer"]
     assert invalid.json()["items"] == []
+
+
+async def test_same_expert_previous_day_comparison_uses_both_message_dates(
+    console,
+):
+    store = console.workspaces["lab"].transcript_store
+    for day, value in ((27, 16), (28, 17), (29, 18)):
+        stamp = datetime(2024, 2, day, 12).astimezone().isoformat()
+        turn = {
+            "session_id": "private-lab",
+            "user_id": "default",
+            "channel": "console",
+            "turn_id": f"sample-{day}",
+        }
+        store.start_turn(**turn, created_at=stamp)
+        store.upsert_message(
+            **turn,
+            ordinal=0,
+            created_at=stamp,
+            message=Message(
+                id=f"reading-{day}",
+                role=Role.ASSISTANT,
+                content=[TextContent(text=f"青山项目孔隙度为 {value}%。")],
+            ),
+        )
+        store.finish_turn(**turn, status="completed", finished_at=stamp)
+    for first in (
+        "实验专家2024年2月29日青山项目的进展",
+        "实验专家2024年2月29日青山孔隙度是多少？",
+    ):
+        response = await console.api.post(
+            "ask",
+            json={"question": "和前一天比有什么变化？", "previous_questions": [first]},
+        )
+        assert response.status_code == 200
+        answer = response.json()
+        assert [item["message_id"] for item in answer["items"]] == [
+            "reading-28",
+            "reading-29",
+        ]
+        assert all(item["agent_id"] == "lab" for item in answer["items"])
+        assert (
+            "[1] 2024-02-28" in answer["answer"] and "17%" in answer["answer"]
+        )
+        assert (
+            "[2] 2024-02-29" in answer["answer"] and "18%" in answer["answer"]
+        )
+        assert "16%" not in answer["answer"]
+    only_one = await console.api.post(
+        "ask",
+        json={
+            "question": "与前一天相比呢？",
+            "previous_questions": ["实验专家2024年2月27日青山孔隙度是多少？"],
+        },
+    )
+    assert "只查到一天" in only_one.json()["answer"]
+
+
+def test_yesterday_comparison_preserves_scope_and_rejects_gaps():
+    people = {"lab": "实验专家", "qa": "复核专家"}
+    answer = plan_question(
+        Ask(
+            question="和昨天比有什么变化？",
+            previous_questions=["今天实验专家青山项目有什么进展？"],
+        ),
+        people,
+        _NOW,
+    )
+    assert answer.agent_ids == ["lab"] and answer.query == "青山项目"
+    assert (
+        answer.window
+        == plan_question(
+            Ask(question="昨天和今天青山项目的进展"),
+            people,
+            _NOW,
+        ).window
+    )
+    with pytest.raises(InvalidPeriod):
+        plan_question(
+            Ask(
+                question="和昨天比有什么变化？",
+                previous_questions=["2024年2月29日青山项目的进展"],
+            ),
+            people,
+            _NOW,
+        )

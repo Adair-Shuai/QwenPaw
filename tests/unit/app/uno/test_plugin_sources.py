@@ -1551,13 +1551,13 @@ async def test_nested_workspaces_never_supply_a_parent_memory(
     assert await sources.directory(host.manager) == {"alpha": "Alpha"}
 
     opened = []
-    read = retrieval_memory.read_regular_file
+    read = retrieval_memory.read_permitted
 
     def observe(path, *args, **kwargs):
         opened.append(path)
         return read(path, *args, **kwargs)
 
-    monkeypatch.setattr(retrieval_memory, "read_regular_file", observe)
+    monkeypatch.setattr(retrieval_memory, "read_permitted", observe)
     data = await sources.collect(
         host.manager,
         owner="default",
@@ -1567,6 +1567,7 @@ async def test_nested_workspaces_never_supply_a_parent_memory(
         memory_only=memory_only,
     )
     assert [item.excerpt for item in data.items] == ["Needle parent note"]
+    assert opened
     assert other not in opened
     assert "private" not in data.model_dump_json()
 
@@ -1718,3 +1719,71 @@ async def test_overview_preview_follows_the_latest_confirmed_turn(
     # There is no need to preview both conversations to fix the ordering.
     assert opened.count(ws.transcript_store._store_path(old.storage_id)) <= 1
     assert len(opened) <= 3
+
+
+async def test_direct_session_headers_open_once_except_for_matching_recheck(
+    host,
+    monkeypatch,
+):
+    chat = _chat("local")
+    other = _chat("private", user="other")
+    ws = await host.add("alpha", [chat, other])
+    hit = _session_note(ws, chat, "hit", "Needle personal note")
+    miss = _session_note(ws, chat, "miss", "Something else")
+    hidden = _session_note(ws, other, "hidden", "Needle hidden note")
+    inspected = []
+    permitted = []
+    read = retrieval_memory.read_permitted
+
+    def observe(path, *args, **kwargs):
+        inspected.append(path)
+        note = read(path, *args, **kwargs)
+        if note is not None:
+            permitted.append(path)
+        return note
+
+    monkeypatch.setattr(retrieval_memory, "read_permitted", observe)
+    result = await sources.collect(
+        host.manager,
+        owner="default",
+        memory_only=True,
+        query="Needle",
+    )
+    assert not result.issues and not result.limited
+    assert [entry.excerpt for entry in result.items] == [
+        "Needle personal note",
+    ]
+    assert inspected.count(hit) == 2
+    assert inspected.count(miss) == inspected.count(hidden) == 1
+    assert hidden not in permitted and permitted.count(miss) == 1
+    assert permitted.count(hit) == 2
+
+
+async def test_numeric_answers_require_the_actual_reply_and_matching_subject(
+    host,
+):
+    chat = _chat("one", name="青山项目孔隙度为 52%")
+    workspace = await host.add("alpha", [chat])
+    _exchange(
+        workspace,
+        chat,
+        1,
+        "青山项目孔隙度是 31% 吗？",
+        "白塔项目的孔隙度为 38%。",
+    )
+    _exchange(
+        workspace,
+        chat,
+        2,
+        "测量结果？",
+        "青山项目已提交 6 组复测数据，孔隙度为 18%。",
+    )
+    _exchange(workspace, chat, 3, "青山项目孔隙度为 51%。", "暂未确认。")
+    options = {"owner": "default", "numeric": True}
+    data = await sources.collect(host.manager, query="青山孔隙度", **options)
+    assert not data.issues and not data.limited
+    (hit,) = data.items
+    assert hit.message_id == "part-2-1" and hit.role == "assistant"
+    assert "18%" in hit.excerpt
+    absent = await sources.collect(host.manager, query="青山的温度", **options)
+    assert not absent.items

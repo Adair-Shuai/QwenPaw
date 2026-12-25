@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter, defaultdict
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from threading import Event
 from typing import NamedTuple
 
 from qwenpaw.app.agent_startup import AgentStartupStatus
-from .models import Issue, Snapshot
+from .models import Issue, NoteRevision, Snapshot
 from .retrieval import Query, Window, in_window, plan_query, ranked
 from .retrieval_memory import MemoryAccess, PendingNotes, search_memory
 from .sources_activity import (
@@ -27,6 +28,7 @@ from .sources_catalog import (
     current,
     fetch_catalog,
     load_config,
+    local_memory_sessions,
     memory_delegates,
     memory_sessions,
     parent_references,
@@ -192,7 +194,7 @@ async def profile_directory(
     excluded: frozenset[str] = frozenset(),
     *,
     chat_revisions: dict[str, bytes] | None = None,
-    memory_revisions: dict[str, dict[str, bytes]] | None = None,
+    memory_revisions: dict[str, dict[str, NoteRevision]] | None = None,
 ) -> dict[str, Profile]:
     """Eligible origins and memory roots. Never load transcript bodies."""
     snapshot = Snapshot()
@@ -346,6 +348,30 @@ async def _read_content(
                 and not metadata_only
                 and (query.phrase or memory_only)
             ):
+                # A worker may finish after timeout. Publish its private
+                # ownership index only if the whole read completed in time.
+                local = (
+                    replace(catalog)
+                    if memory_only and deferred is None
+                    else None
+                )
+                access = MemoryAccess(
+                    session_dir=profile.session_dir,
+                    nested=profile.nested,
+                    pending=deferred[agent_id]
+                    if deferred is not None
+                    else None,
+                )
+                access.resolve = (
+                    partial(
+                        local_memory_sessions,
+                        local,
+                        owner,
+                        access.delegated,
+                    )
+                    if local is not None
+                    else partial(memory_sessions, catalog, grouped[agent_id])
+                )
                 memory = await asyncio.to_thread(
                     search_memory,
                     profile.path,
@@ -356,23 +382,13 @@ async def _read_content(
                     agent_name=profile.name,
                     stop=stop,
                     window=window,
-                    access=MemoryAccess(
-                        session_dir=profile.session_dir,
-                        nested=profile.nested,
-                        resolve=(
-                            partial(
-                                memory_sessions,
-                                catalog,
-                                grouped[agent_id],
-                            )
-                            if not memory_only or deferred is not None
-                            else None
-                        ),
-                        pending=deferred[agent_id]
-                        if deferred is not None
-                        else None,
-                    ),
+                    access=access,
                 )
+                if local is not None:
+                    catalog.revision, catalog.chats = (
+                        local.revision,
+                        local.chats,
+                    )
                 if memory.pending:
                     pending[agent_id] = memory.pending
                 if memory.revisions:
@@ -416,10 +432,11 @@ async def _session_notes(
         for key, current_catalog in scoped.items()
         if current_catalog.profile == catalogs[key].profile
         and current_catalog.workspace is catalogs[key].workspace
+        and current_catalog.revision == catalogs[key].revision
     }
     required = set()
     for key, catalog in scoped.items():
-        references = {sid for _, sid in pending[key].values()}
+        references = {note.session_id for note in pending[key].values()}
         required.update(memory_delegates(catalog, references))
     parents = await _parents(
         manager,
@@ -510,6 +527,28 @@ def _historical_items(snapshot: Snapshot, window: Window) -> None:
     ]
 
 
+def _rank_snapshot(
+    snapshot: Snapshot,
+    plan: Query,
+    limit: int,
+    memory_only: bool,
+):
+    if plan.target:
+        # Titles, tasks and user requests cannot establish a measurement.
+        snapshot.items = [
+            item
+            for item in snapshot.items
+            if item.kind in {"message", "memory"} and plan.score(item.excerpt)
+        ]
+    cap = max(1, min(limit, 200))
+    snapshot.limited |= len(snapshot.items) > cap
+    snapshot.items = ranked(
+        snapshot.items,
+        cap,
+        search=bool(plan.phrase) or memory_only,
+    )
+
+
 async def collect(
     manager,
     *,
@@ -524,6 +563,8 @@ async def collect(
     include_approvals: bool = False,
     window: Window = None,
     literal: bool = False,
+    numeric: bool = False,
+    initial_profiles: dict[str, Profile] | None = None,
 ) -> Snapshot:
     """Collect Console evidence for a server-verified local account."""
     if not owner or not owner.strip():
@@ -537,6 +578,12 @@ async def collect(
         snapshot,
         profiles_only=memory_only,
     )
+    if (
+        initial_profiles is not None
+        and selected is None
+        and not snapshot.issues
+    ):
+        initial_profiles.update({k: c.profile for k, c in catalogs.items()})
     rows = []
     parents = {}
     requesters = {}
@@ -554,7 +601,7 @@ async def collect(
                     profiles_only=True,
                     access_only=True,
                 )
-    plan = plan_query(query, literal=literal)
+    plan = plan_query(query, literal=literal, numeric=numeric)
     results = {}
     if include_memory or not memory_only:
         results, pending = await _read_content(
@@ -634,11 +681,5 @@ async def collect(
         overview=not plan.phrase and not memory_only and window is None,
     )
     _historical_items(snapshot, window)
-    cap = max(1, min(limit, 200))
-    snapshot.limited |= len(snapshot.items) > cap
-    snapshot.items = ranked(
-        snapshot.items,
-        cap,
-        search=bool(plan.phrase) or memory_only,
-    )
+    _rank_snapshot(snapshot, plan, limit, memory_only)
     return snapshot

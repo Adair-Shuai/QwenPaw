@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 """Regression coverage for offline search of local expert memory."""
 
+import os
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
 
 import pytest
 
 import qwenpaw
-from plugins.bundle.uno.core import retrieval_memory
+from plugins.bundle.uno.core import memory_file, retrieval_memory
+from plugins.bundle.uno.core.memory_file import _header, _remaining
 from plugins.bundle.uno.core.models import Evidence
 from plugins.bundle.uno.core.retrieval import plan_query, ranked, safe_text
 from plugins.bundle.uno.core.retrieval_memory import search_memory
@@ -358,3 +361,309 @@ def test_reme_malformed_indexes_and_unverified_headers_are_not_text(
     _write(tmp_path, "memory/note.md", content)
     assert not _search(tmp_path).items
     assert not _search(tmp_path, "Private").items
+
+
+def test_only_authorized_notes_read_beyond_owner_metadata(
+    tmp_path,
+    monkeypatch,
+):
+    bodies = []
+
+    def capture(stream, length):
+        data = _remaining(stream, length)
+        bodies.append(data)
+        return data
+
+    monkeypatch.setattr(memory_file, "_remaining", capture)
+    path = _write(tmp_path, "memory/record.md", "")
+    for header in [
+        "user_id: other",
+        "user_id: alice\nchannel: mail",
+        "metadata: {app_id: archive}",
+        "user_id: alice\nuser_id: other",
+        "session_id: qpsid_sha256_" + "d" * 64,
+        "session_id: invalid",
+    ]:
+        # Deliberately invalid UTF-8 after the header distinguishes early
+        # refusal from filtering after decoding the entire file.
+        path.write_bytes(
+            f"\ufeff\r\n---\r\n{header}\r\n---\r\n".encode() + b"\xff" * 8000,
+        )
+        result = _search(tmp_path, "needle")
+        assert not result.failed and not result.items
+        assert not bodies
+    path.write_bytes(b"---\nuser_id: alice\n---\nneedle")
+    (hit,) = _search(tmp_path, "needle").items
+    assert hit.line == 4 and bodies == [b"needle"]
+
+
+def test_deferred_authorization_checks_binding_before_body(
+    tmp_path,
+    monkeypatch,
+):
+    sid = "qpsid_sha256_" + "0" * 64
+    binding = retrieval_memory.SessionBinding(
+        "chat-one",
+        datetime(2019, 1, 1, tzinfo=timezone.utc),
+    )
+    path = _write(
+        tmp_path,
+        "memory/daily.md",
+        f"---\nsession_id: {sid}\n---\nneedle",
+    )
+    completed = []
+
+    def capture(stream, length):
+        completed.append(length)
+        return _remaining(stream, length)
+
+    monkeypatch.setattr(memory_file, "_remaining", capture)
+    first = _search(tmp_path, "needle")
+    assert path in first.pending and not first.items and not completed
+    for available in (False, True):
+        resolved = retrieval_memory.MemoryAccess(
+            resolve=lambda active=available: {sid: binding} if active else {},
+            pending=first.pending,
+        )
+        authorized = search_memory(
+            tmp_path,
+            ("memory",),
+            plan_query("needle"),
+            owner="alice",
+            agent_id="lab",
+            agent_name="Lab",
+            stop=Event(),
+            access=resolved,
+        )
+        assert len(authorized.items) == int(available)
+        assert len(completed) == int(available)
+    assert authorized.items[0].chat_id == "chat-one"
+
+
+def test_header_stream_does_not_follow_file_replacement(tmp_path):
+    path = _write(tmp_path, "memory/note.md", "needle")
+    original = path.stat()
+    _write(tmp_path, "other.md", "secret").replace(path)
+    with pytest.raises(ValueError, match="changed on open"):
+        memory_file.read_permitted(path, tmp_path, original, 500, lambda _: 1)
+
+    def extend(_):
+        with path.open("ab") as target:
+            target.write(b"edited")
+        return 1
+
+    with pytest.raises((ValueError, OSError)):
+        memory_file.read_permitted(path, tmp_path, path.stat(), 500, extend)
+    path.unlink()
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "separator",
+    ["\n", "\r", "\r\n", "\u0085", "\u2028", "\u2029", "\v", "\x1d"],
+)
+def test_restricted_header_stops_before_body(tmp_path, monkeypatch, separator):
+    path = tmp_path / "MEMORY.md"
+    header = separator.join(("\ufeff", " ---", 'user_id: "other"', "----", ""))
+    path.write_bytes(header.encode() + b"private payload\xff")
+    positions = []
+
+    def observe(stream, *args, **kwargs):
+        prefix = _header(stream, *args, **kwargs)
+        positions.append(
+            (len(prefix), os.lseek(stream.fileno(), 0, os.SEEK_CUR)),
+        )
+        return prefix
+
+    monkeypatch.setattr(memory_file, "_header", observe)
+    result = _search(tmp_path)
+    assert not (result.items or result.failed)
+    boundary = len(header.encode()) - int(separator == "\r\n")
+    assert positions == [(boundary, boundary)]
+    path.write_bytes(header.replace("other", "alice").encode() + b"needle")
+    assert _search(tmp_path, "needle").items[0].line == 5
+
+
+@pytest.mark.parametrize(
+    ("prefix", "line"),
+    [
+        ("x" * 42013, 1),
+        ("长" * 24004, 1),
+        ("- " + "长" * 14000, 1),
+        ("# " + "长" * 14000 + "\n", 2),
+        ("\n" * 161, 162),
+    ],
+)
+def test_long_first_line_is_searchable(tmp_path, prefix, line):
+    _write(tmp_path, "MEMORY.md", prefix + " needle")
+    result = _search(tmp_path, "needle")
+    assert result.items[0].line == line
+    assert "needle" in result.items[0].excerpt
+    assert not result.limited and not result.failed
+
+
+def test_header_budget_and_cancellation_are_bounded(tmp_path, monkeypatch):
+    path = _write(
+        tmp_path,
+        "MEMORY.md",
+        "---\n" + "x" * 41000 + "\n---\nneedle",
+    )
+    result = _search(tmp_path, "needle")
+    assert result.limited and not result.failed and not result.items
+    path.write_bytes(b"---\nuser_id: alice\n---\nneedle")
+    stop = Event()
+
+    def decide(_):
+        stop.set()
+        return 1
+
+    with path.open("rb") as stream, pytest.raises(ValueError):
+        _remaining(stream, -1)
+    assert stream.closed
+
+    def forbid(*_):
+        pytest.fail("Unexpected body read")
+
+    monkeypatch.setattr(memory_file, "_remaining", forbid)
+    assert (
+        memory_file.read_permitted(
+            path,
+            tmp_path,
+            path.stat(),
+            128,
+            decide,
+            stop,
+        )
+        is None
+    )
+
+
+def test_pending_note_rechecks_owner_and_content(tmp_path):
+    sid = "qpsid_sha256_" + "a" * 64
+    path = _write(
+        tmp_path,
+        "memory/record.md",
+        f"---\nuser_id: alice\nsession_id: {sid}\n---\nneedle",
+    )
+    result = _search(tmp_path, "needle")
+    record = result.pending[path]
+    binding = retrieval_memory.SessionBinding(
+        "chat",
+        datetime(2019, 1, 1, tzinfo=timezone.utc),
+    )
+    access = retrieval_memory.MemoryAccess(
+        resolve=lambda: {sid: binding},
+        pending=result.pending,
+    )
+    assert (
+        access.read_note(tmp_path, "other", path, record.info, result) is None
+    )
+    path.write_bytes(path.read_bytes().replace(b"alice", b"other"))
+    info = record.info
+    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+    assert (
+        access.read_note(tmp_path, "alice", path, path.stat(), result) is None
+    )
+
+
+def test_invalid_day_preserves_other_authorized_notes(tmp_path):
+    sid = "qpsid_sha256_" + "b" * 64
+    for day in ("2020-02-29", "2026-02-31"):
+        _write(
+            tmp_path,
+            f"memory/{day}/daily.md",
+            f"---\nsession_id: {sid}\n---\nneedle {day}",
+        )
+    first = _search(tmp_path, "needle")
+    assert len(first.pending) == 2
+    binding = retrieval_memory.SessionBinding(
+        "chat",
+        datetime(2019, 1, 1, tzinfo=timezone.utc),
+    )
+    result = search_memory(
+        tmp_path,
+        ("memory",),
+        plan_query("needle"),
+        owner="alice",
+        agent_id="lab",
+        agent_name="Lab",
+        stop=Event(),
+        access=retrieval_memory.MemoryAccess(
+            resolve=lambda: {sid: binding},
+            pending=first.pending,
+        ),
+    )
+    assert [item.excerpt for item in result.items] == ["needle 2020-02-29"]
+
+
+def test_recheck_new_owner_header_stops_before_body(tmp_path, monkeypatch):
+    path = _write(
+        tmp_path,
+        "MEMORY.md",
+        "---\nuser_id: alice\n---\nneedle original",
+    )
+    result = _search(tmp_path, "needle")
+    assert len(result.items) == 1
+    assert retrieval_memory.verify_notes(tmp_path, (), result.revisions)
+    info = path.stat()
+    path.write_bytes(path.read_bytes().replace(b"alice", b"other"))
+    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+    def forbid(*_):
+        pytest.fail("The owner changed before body recheck")
+
+    monkeypatch.setattr(memory_file, "_remaining", forbid)
+    assert not retrieval_memory.verify_notes(tmp_path, (), result.revisions)
+
+
+def test_streaming_boundaries_across_utf8_sequences_and_padding(tmp_path):
+    path = tmp_path / "MEMORY.md"
+    for n in range(12):
+        for ending in ["\n", "\r", "\u0085", "\u2028", "\u2029"]:
+            for close in ["---", "  ---- ", "\u3000---\t"]:
+                header = (
+                    "\ufeff\n  ---\nuser_id: other\nlabel: "
+                    + "x" * n
+                    + "跨"
+                    + ending
+                    + close
+                    + ending
+                ).encode()
+                path.write_bytes(header + b"private text")
+                prefixes = []
+                assert (
+                    memory_file.read_permitted(
+                        path,
+                        tmp_path,
+                        path.stat(),
+                        1024,
+                        prefixes.append,
+                    )
+                    is None
+                )
+                assert prefixes == [header]
+
+
+@pytest.mark.parametrize(
+    ("question", "right", "wrong"),
+    [
+        ("青山孔隙度", "青山项目，孔隙度为 21%", "白塔项目，孔隙度为 21%"),
+        ("A2井压力", "A2井压力 9.2 MPa", "A20井压力 7.1 MPa"),
+        ("青山项目的压力", "青山项目实测压力：7 MPa", "青山项目温度为 7 ℃"),
+        ("41号井含水率", "41号井含水率是 78%", "141号井含水率是 79%"),
+        ("松柏工期", "松柏项目工期约为 31 天", "松柏项目工期尚未确定，预算为 5 万"),
+        ("白塔项目孔隙度", "白塔项目孔隙度 11%", "白塔项目，青山项目孔隙度 22%"),
+        ("蓝桥的成本", "蓝桥的成本为 5 万", "蓝桥的成本为 5 万吗？"),
+    ],
+)
+def test_value_queries_require_a_bound_numeric_reading(question, right, wrong):
+    query = plan_query(question, numeric=True)
+    assert query.score(right) == 1 and not query.score(wrong)
+    assert query.excerpt(right) and not query.excerpt(wrong)
+    assert query.score(query.excerpt("前文" * 1000 + "。" + right)) == 1
+
+
+def test_long_whitespace_is_not_a_number_or_a_cross_paragraph_link():
+    query = plan_query("青山孔隙度", numeric=True)
+    assert not query.excerpt("青山项目孔隙度" + " " * 80000 + "未记录")
+    assert not query.excerpt("青山项目\n\n孔隙度为 13%")

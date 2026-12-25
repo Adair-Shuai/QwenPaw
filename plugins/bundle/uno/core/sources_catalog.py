@@ -25,6 +25,7 @@ from qwenpaw.app.chats.models import (
     SessionSource,
 )
 from qwenpaw.app.chats.resolver import is_app_owned_chat
+from .models import NoteRevision
 from .retrieval import safe_text
 from .retrieval_memory import SessionBinding, verify_notes
 
@@ -149,6 +150,27 @@ def memory_sessions(
     }
 
 
+def local_memory_sessions(
+    catalog: Catalog,
+    owner: str,
+    deferred: set[str],
+) -> dict[str, SessionBinding]:
+    """Resolve notes against a local ownership index in the reading worker."""
+    catalog.revision, catalog.chats = _snapshot(
+        catalog.profile.path / "chats.json",
+        parse=True,
+    )
+    visible = visible_chats({catalog.profile.agent_id: catalog}, owner)
+    permitted = memory_sessions(catalog, list(visible.values()))
+    deferred.update(
+        _reme_id(chat.session_id)
+        for chat in catalog.chats
+        if chat.source == SessionSource.subagent
+    )
+    deferred.difference_update(permitted)
+    return permitted
+
+
 def _read_bytes(path: Path, limit: int) -> bytes:
     info = path.lstat()
     if info.st_nlink != 1:
@@ -225,26 +247,27 @@ async def current(
     *,
     profiles_only: bool,
     expected_chat: bytes | None = None,
-    expected_notes: dict[str, bytes] | None = None,
+    expected_notes: dict[str, NoteRevision] | None = None,
 ) -> bool:
     """Reject data from retired workspaces or replaced ownership records."""
     profile = catalog.profile
-    if not profiles_only and catalog.status != AgentStartupStatus.FAILED:
+    if catalog.revision or (
+        not profiles_only and catalog.status != AgentStartupStatus.FAILED
+    ):
         expected_chat = catalog.revision
 
     def verify() -> bool:
         if _profile(profile.agent_id, profile.path, profile.nested) != profile:
             return False
-        if expected_notes and not verify_notes(
+        if expected_chat is not None and (
+            _snapshot(profile.path / "chats.json", parse=False)[0]
+            != expected_chat
+        ):
+            return False
+        return not expected_notes or verify_notes(
             profile.path,
             profile.nested,
             expected_notes,
-        ):
-            return False
-        return (
-            expected_chat is None
-            or _snapshot(profile.path / "chats.json", parse=False)[0]
-            == expected_chat
         )
 
     if not await asyncio.to_thread(verify):

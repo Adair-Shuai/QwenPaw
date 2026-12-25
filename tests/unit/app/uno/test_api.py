@@ -907,3 +907,104 @@ async def test_optional_model_fallback_does_not_repeat_or_call_tools(
     assert fallback["mode"] == "local" and "甲线方案" in fallback["answer"]
     assert fallback["model_issue"] == "MODEL_INVALID_RESPONSE"
     assert not (await _ask(console, "NONE-7742-z", use_model=True))["items"]
+
+
+@pytest.mark.parametrize("route", ["overview", "attention"])
+async def test_full_overview_reuses_profiles_only_until_recheck(
+    console,
+    monkeypatch,
+    route,
+):
+    from plugins.bundle.uno.core import sources
+
+    calls = []
+    original = sources.load_config
+
+    def observed():
+        calls.append(True)
+        return original()
+
+    monkeypatch.setattr(sources, "load_config", observed)
+    response = await console.api.get(route)
+    assert response.status_code == 200 and len(calls) == 4
+    first = response.json()["scope_revision"]
+    console.profiles["qa"].enabled = False
+    updated = await console.api.get(route)
+    assert updated.status_code == 200 and len(calls) == 8
+    assert updated.json()["scope_revision"] != first
+    assert "复核专家" not in updated.text
+
+
+async def test_scoped_topic_shortcut_replays_a_real_literal_match(console):
+    question = "帮我总结一下青山项目最近的进展"
+    one = await _ask(console, question, agent_ids=["lab"])
+    assert one["topic"] == "青山项目" and one["scoped"]
+    more = await _ask(console, f"检索「{one['topic']}」")
+    assert {entry["agent_id"] for entry in more["items"]} == {"lab", "qa"}
+    (console.workspaces["lab"].workspace_dir / "MEMORY.md").write_text(
+        "青山项目的孔隙度为 18%。",
+        encoding="utf-8",
+    )
+    partial = await _ask(console, "青山孔隙度是多少？", agent_ids=["lab"])
+    assert partial["items"] and partial["topic"] is None
+    answer = await _ask(console, "青山项目两位专家的结论有什么差异？")
+    assert "对照" in answer["answer"]
+    assert {entry["agent_id"] for entry in answer["items"]} == {"lab", "qa"}
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "白塔孔隙度是多少？",
+        "白塔项目孔隙度是多少？",
+        "青山项目的压力是多少？",
+        "查一下青山项目温度为多少",
+        "青山含水率是多少？",
+    ],
+)
+async def test_missing_metric_never_reports_another_project_or_unit(
+    console,
+    question,
+):
+    (console.workspaces["qa"].workspace_dir / "MEMORY.md").write_text(
+        "青山项目已提交 6 组复测数据，孔隙度为 21%。\n"
+        "青山项目待补数据，南江项目的压力为 12 MPa。\n"
+        "青山项目的温度未确认，北岭温度是 50 ℃。\n"
+        "青山含水率是多少？\n",
+        encoding="utf-8",
+    )
+    result = await _ask(console, question, use_model=True)
+    assert not result["items"] and "没有找到" in result["answer"]
+    assert result["mode"] == "local" and not result["model_issue"]
+    assert "18%" not in result["answer"] and "21%" not in result["answer"]
+
+
+async def test_value_lookup_keeps_subject_and_metric_through_followups(
+    console,
+):
+    for expert, pct in (("qa", "21%"), ("lab", "18%")):
+        (console.workspaces[expert].workspace_dir / "MEMORY.md").write_text(
+            f"青山项目 1 号样品孔隙度为 {pct}，白塔孔隙度为 33%。\n"
+            "孔隙度为 14%，青山项目的压力为 19 MPa。\n",
+            encoding="utf-8",
+        )
+    previous = []
+    filters = None
+    for question in ("青山孔隙度是多少？", "今天", "那相关记忆呢？", "展开说说"):
+        result = await _ask(
+            console,
+            question,
+            previous_questions=previous,
+            follow_up=filters,
+        )
+        filters = result["follow_up"]
+        previous = [*previous[-2:], question]
+        assert len(result["items"]) == 2
+        assert all(i["kind"] == "memory" for i in result["items"])
+        assert "18%" in result["answer"] and "21%" in result["answer"]
+        assert "33%" not in str(result) and "14%" not in str(result)
+    pressure = await _ask(console, "青山项目的压力是多少？")
+    assert "19 MPa" in pressure["answer"]
+    assert "孔隙度" not in str(pressure)
+    unrelated = await _ask(console, "检索「青山」")
+    assert len(unrelated["items"]) >= 4

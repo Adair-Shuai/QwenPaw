@@ -47,6 +47,30 @@ def by_expert(items: list[Evidence]) -> list[Evidence]:
     return [*first.values(), *other]
 
 
+def repeated_replies(
+    items: list[Evidence],
+    annotations: dict[int, list[str]],
+) -> dict[int, list[int]]:
+    """Group identical excerpts in one conversation without losing links."""
+    first: dict[tuple[str, str, str], int] = {}
+    groups: dict[int, list[int]] = {}
+    for index, item in enumerate(items, 1):
+        if item.kind != "message" or item.role != "assistant":
+            continue
+        if (
+            not item.chat_id
+            or not item.excerpt
+            or item.state
+            or index in annotations
+        ):
+            continue
+        key = item.agent_id, item.chat_id, item.excerpt
+        representative = first.setdefault(key, index)
+        if representative != index:
+            groups.setdefault(representative, []).append(index)
+    return groups
+
+
 # A narrow, unambiguous pattern. Do not compare bare numbers, ranges, prices,
 # dates, estimates without units, or values sharing only part of a label.
 _MEASURE = re.compile(

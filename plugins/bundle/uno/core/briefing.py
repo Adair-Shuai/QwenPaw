@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
-from .comparison import by_expert, measurement_note
+from .comparison import by_expert, measurement_note, repeated_replies
 from ..bridge.tasks import task_store
 from .models import Attention, Evidence, Preferences, Snapshot
 from .planning import Plan
+from .periods import adjacent_days
 from .retrieval import plan_query
 
 ANSWER_LIMIT = 12
@@ -20,6 +22,25 @@ _STATES = {
     "completed": ("已完成", "Completed"),
     "cancelled": ("已取消", "Cancelled"),
 }
+
+
+def _day(item: Evidence) -> str:
+    if item.updated_at is None:
+        return ""
+    return datetime.fromtimestamp(item.updated_at).date().isoformat()
+
+
+def _by_day(items: list[Evidence]) -> list[Evidence]:
+    """Keep both dates visible even if the latest day fills the answer."""
+    first = {}
+    rest = []
+    for entry in items:
+        day = _day(entry)
+        if day and day not in first:
+            first[day] = entry
+        else:
+            rest.append(entry)
+    return [*(first[day] for day in sorted(first)), *rest]
 
 
 def evidence_for(
@@ -78,6 +99,13 @@ def evidence_for(
     matches = [item for item in candidates if plan.in_window(item.updated_at)]
     if plan.intent == "compare":
         matches = by_expert(matches)
+    if adjacent_days(plan.window) and plan.intent in {
+        "search",
+        "value",
+        "memory",
+        "overview",
+    }:
+        matches = _by_day(matches)
     return (
         matches[:ANSWER_LIMIT],
         snapshot.limited or len(matches) > ANSWER_LIMIT,
@@ -95,6 +123,7 @@ def _describe(
     index: int,
     en: bool,
     summary: str = "",
+    dated: bool = False,
 ) -> str:
     title = _plain(item.title, 58)
     excerpt = _plain(item.excerpt, 126)
@@ -128,8 +157,39 @@ def _describe(
         action = excerpt
     else:
         action = title
-    sections = [_plain(item.agent_name, 44), label, action]
+    sections = [
+        _day(item) if dated else "",
+        _plain(item.agent_name, 44),
+        label,
+        action,
+    ]
     return f"[{index}] " + " · ".join(part for part in sections if part)
+
+
+def _detail_lines(items, summaries, plan: Plan, en: bool) -> list[str]:
+    dated = adjacent_days(plan.window)
+    groups = (
+        repeated_replies(items, summaries)
+        if plan.intent == "compare" and not dated
+        else {}
+    )
+    folded = {index for ids in groups.values() for index in ids}
+    lines = []
+    for index, item in enumerate(items, 1):
+        if index in folded or (len(lines) >= 5 and index not in summaries):
+            continue
+        summary = " ".join(summaries.get(index, []))
+        line = _describe(item, index, en, summary, dated)
+        if extra := groups.get(index):
+            citations = " ".join(f"[{other}]" for other in extra)
+            label = "Same excerpt" if en else "相同摘录"
+            line += f"  · {label} {citations}"
+        lines.append(line)
+    if len(items) > len(lines) + len(folded):
+        lines.append(
+            "See the remaining sources below." if en else "其余记录见下方来源。",
+        )
+    return lines
 
 
 def _specific(plan: Plan, total: int, en: bool) -> str | None:
@@ -214,6 +274,10 @@ def _no_matches(
         "search": (
             "没有找到相关依据。可以换一个关键词，或扩大专家范围。",
             "No matching evidence. Try a keyword or a wider scope.",
+        ),
+        "value": (
+            "没有找到同时写明所问对象、指标和数值的依据。请核对项目名或指标名称。",
+            "No source matched the subject, metric and value together.",
         ),
         "compare": (
             "暂时没有可对照的记录。可以换一个项目关键词或扩大专家范围。",
@@ -308,6 +372,10 @@ def local_answer(
             if total == 1
             else f"Found {total} matches from {experts}.",
         ),
+        "value": (
+            f"找到了 {total} 条带数值的原始记录。请核对样品、单位和时间。",
+            f"Found {total} reading{suffix}. Check the sample, unit and time.",
+        ),
     }
     lines = [_specific(plan, total, en) or headers[plan.intent][int(en)]]
     if plan.intent == "compare" and count > 1 and plan.query:
@@ -319,16 +387,13 @@ def local_answer(
     summaries: dict[int, list[str]] = {}
     for index, text in findings or []:
         summaries.setdefault(index, []).append(text)
-    shown = 0
-    for index, item in enumerate(items, 1):
-        if index <= 5 or index in summaries:
-            summary = " ".join(summaries.get(index, []))
-            lines.append(_describe(item, index, en, summary))
-            shown += 1
-    if len(items) > shown:
+    if adjacent_days(plan.window) and len({_day(item) for item in items}) == 1:
         lines.append(
-            "See the remaining sources below." if en else "其余记录见下方来源。",
+            "Only one day has matching records. A change cannot be inferred."
+            if en
+            else "只查到一天的记录，暂时无法判断两天之间的变化。",
         )
+    lines.extend(_detail_lines(items, summaries, plan, en))
     if plan.window and any(
         item.kind in {"message", "memory", "chat"} for item in items
     ):

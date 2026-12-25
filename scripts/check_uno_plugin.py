@@ -99,7 +99,7 @@ async def _verify_sources(page, ask, capture):
     scope = page.get_by_role("combobox", name="提问范围")
     area = page.locator("[data-uno]")
     await scope.select_option("default")
-    work = await ask("青山项目的进展")
+    work = await ask("帮我总结一下青山项目最近的进展")
     assert work["scoped"] and work["topic"] == "青山项目"
     assert {item["agent_id"] for item in work["items"]} == {"default"}
     await page.get_by_role("button", name="查相关记忆").click()
@@ -167,13 +167,29 @@ async def _verify_comparison(page, ask, requests, capture):
     assert requests == ["POST"] * 3
     compared = await ask()
     assert "18%" in compared["answer"] and "21%" in compared["answer"]
+    assert compared["answer"].count("相同摘录") == 2
+    replies = [i for i in compared["items"] if i.get("message_id")]
+    assert len({i["message_id"] for i in replies}) == 4
+    for index, item in enumerate(compared["items"], 1):
+        if item.get("message_id"):
+            assert compared["answer"].count(item["excerpt"]) == 1
+            assert f"[{index}]" in compared["answer"]
     assert {i["agent_id"] for i in compared["items"][:2]} == {
         "default",
         "reviewer",
     }
     await expect(area).to_contain_text("请核对")
+    await expect(area).to_contain_text("相同摘录")
     await page.set_viewport_size({"width": 1440, "height": 900})
     await capture("comparison")
+    reading = await ask("青山孔隙度是多少？")
+    assert "21%" in reading["answer"] and "18%" in reading["answer"]
+    assert all(i["role"] == "assistant" for i in reading["items"])
+    missing = await ask("白塔项目孔隙度是多少？")
+    assert not missing["items"] and "没有找到" in missing["answer"]
+    await area.get_by_role("log").locator("article").last.get_by_text(
+        re.compile("没有找到同时写明"),
+    ).wait_for()
     disabled = await ask("最近记录了哪些重要记忆？")
     assert not disabled["items"] and "关闭" in disabled["answer"]
 

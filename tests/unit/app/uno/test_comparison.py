@@ -87,6 +87,38 @@ def test_comparison_gives_each_expert_a_turn_and_cites_measured_differences():
     assert "10 MPa [1]" in answer and "14 MPa [2]" in answer
 
 
+def test_repeated_comparison_quotes_keep_each_citation_and_context():
+    text = "岩心复测后孔隙度为 18%。"
+    a = _reply("甲", text, message_id="latest", updated_at=22.0)
+    b = _reply("乙", text, message_id="peer", updated_at=20.0)
+    older = _reply("甲", text, message_id="old", updated_at=10.0)
+    other = _reply("甲", text, chat_id="other", message_id="other-reply")
+    answer = _answer(a, b, older, other)
+    assert answer.count(text) == 3
+    assert "相同摘录 [3]" in answer
+    assert "[2] 乙" in answer and "[4] 甲" in answer
+    assert "Same excerpt [3]" in _answer(a, b, older, lang="en")
+    plan = plan_question(Ask(question="对照「青山」"), {}, 1.0)
+    snapshot = Snapshot(items=[older, b, other, a])
+    matches, _ = evidence_for(plan, snapshot, [])
+    assert [item.message_id for item in matches] == [
+        "latest",
+        "peer",
+        "old",
+        "other-reply",
+    ]
+    annotated = local_answer(
+        plan,
+        matches,
+        snapshot,
+        Preferences(),
+        "zh",
+        False,
+        findings=[(3, "历史复测值")],
+    )
+    assert "历史复测值" in annotated and "相同摘录" not in annotated
+
+
 @pytest.mark.parametrize(
     "other",
     [

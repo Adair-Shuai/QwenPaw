@@ -27,10 +27,10 @@ from .models import (
     SettingsView,
     Snapshot,
 )
-from .periods import InvalidPeriod
+from .periods import InvalidPeriod, adjacent_days
 from .planning import Plan, is_help, plan_question
 from .proactive import ProactiveEngine, is_quiet
-from .retrieval import safe_text
+from .retrieval import plan_query, safe_text
 from .scope import Directory, attention_revision, display_names
 from .state import SNOOZE_SECONDS, UnoState
 
@@ -44,7 +44,16 @@ def _topic(plan: Plan, items: list[Evidence]) -> str | None:
         return None
     if not any(c.isalnum() for c in text) or safe_text(text) != text:
         return None
-    return text
+    # The expand-to-all button quotes this phrase literally. A fuzzy match
+    # alone cannot justify a shortcut that would immediately return no hits.
+    exact = plan_query(text, literal=True)
+    if any(
+        exact.score(item.excerpt)
+        or (item.kind != "memory" and exact.score(item.title))
+        for item in items
+    ):
+        return text
+    return None
 
 
 def _follow_up(plan: Plan, directory: Directory) -> FollowUp | None:
@@ -150,7 +159,9 @@ class UnoService:
         include_approvals: bool = False,
         window: tuple[float, float] | None = None,
         literal: bool = False,
+        numeric: bool = False,
         limit: int = 40,
+        initial_profiles: dict[str, sources.Profile] | None = None,
     ) -> Snapshot:
         if ids == []:
             return Snapshot()
@@ -167,6 +178,8 @@ class UnoService:
             include_approvals=include_approvals,
             window=window,
             literal=literal,
+            numeric=numeric,
+            initial_profiles=initial_profiles,
         )
 
     async def _directory(self, prefs: Preferences) -> Directory:
@@ -197,20 +210,45 @@ class UnoService:
             raise ScopeChanged()
         await self._check(prefs)
 
-    async def overview(self, agent_id: str | None) -> Overview:
-        prefs = await self.state.settings(self.owner.scope)
-        directory = await self._directory(prefs)
+    async def _work(
+        self,
+        prefs: Preferences,
+        *,
+        agent_id: str | None = None,
+        metadata_only: bool = False,
+    ) -> tuple[Directory, Snapshot, list[Attention]]:
+        # The full catalog already loaded the initial profiles. Retain only
+        # those labels and roots for the duration of this request, and still
+        # compare against a fresh directory after all source/approval reads.
+        initial: dict[str, sources.Profile] = {}
+        directory = await self._directory(prefs) if agent_id else None
         snapshot = await self._collect(
             prefs,
             ids=[agent_id] if agent_id else None,
-            include_approvals=prefs.proactive,
+            include_approvals=prefs.proactive and not metadata_only,
+            metadata_only=metadata_only,
+            initial_profiles=initial,
         )
+        if directory is None:
+            directory = (
+                Directory.from_profiles(self.owner.scope, prefs, initial)
+                if initial
+                else await self._directory(prefs)
+            )
         attention = await self.engine.attention(
             self.owner.scope,
             snapshot,
             prefs,
         )
         await self._check_snapshot(prefs, directory, snapshot)
+        return directory, snapshot, attention
+
+    async def overview(self, agent_id: str | None) -> Overview:
+        prefs = await self.state.settings(self.owner.scope)
+        directory, snapshot, attention = await self._work(
+            prefs,
+            agent_id=agent_id,
+        )
         directory.label_overview(snapshot, attention)
         return Overview(
             task_receipts=task_store is not None,
@@ -228,31 +266,17 @@ class UnoService:
             include_memory=prefs.include_memory,
         )
 
-    async def _notices(
-        self,
-        prefs: Preferences,
-        directory: Directory,
-    ) -> list[Attention]:
-        snapshot = await self._collect(prefs, metadata_only=True)
-        notices = await self.engine.attention(
-            self.owner.scope,
-            snapshot,
-            prefs,
-        )
-        await self._check_snapshot(prefs, directory, snapshot)
-        return notices
-
     async def badge(self) -> Badge:
         prefs = await self.state.settings(self.owner.scope)
-        directory = await self._directory(prefs)
         if not prefs.proactive or is_quiet(prefs):
+            directory = await self._directory(prefs)
             await self._check(prefs)
             return Badge(
                 count=0,
                 quiet=True,
                 scope_revision=directory.revision,
             )
-        notices = await self._notices(prefs, directory)
+        directory, _, notices = await self._work(prefs, metadata_only=True)
         return Badge(
             count=len(notices),
             quiet=False,
@@ -264,7 +288,7 @@ class UnoService:
         prefs = await self.state.settings(self.owner.scope)
         if not prefs.proactive:
             raise ScopeChanged()
-        notices = await self._notices(prefs, await self._directory(prefs))
+        _, _, notices = await self._work(prefs, metadata_only=True)
         found = next((item for item in notices if item.id == notice_id), None)
         if found is None:
             raise StaleNotice()
@@ -296,6 +320,7 @@ class UnoService:
             include_approvals=plan.intent == "attention",
             window=plan.window,
             literal=plan.literal,
+            numeric=plan.intent == "value",
             limit=200 if plan.window or plan.intent == "compare" else 40,
         )
         attention: list[Attention] = []
@@ -409,7 +434,8 @@ class UnoService:
                     local_generator=local_generator,
                     render=(
                         briefing
-                        if plan.intent in {"compare", "overview"}
+                        if plan.intent in {"compare", "overview", "value"}
+                        or adjacent_days(plan.window)
                         else None
                     ),
                 )

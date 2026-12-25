@@ -431,3 +431,66 @@ def test_privacy_preferences_reject_ambiguous_or_unbounded_input(fields):
 def test_requests_never_infer_model_consent_or_owner(fields):
     with pytest.raises(ValidationError):
         Ask(**fields)
+
+
+@pytest.mark.parametrize(
+    ("question", "intent", "topic"),
+    [
+        ("青山进展怎么样了？", "search", "青山"),
+        ("青山项目怎么样了？", "search", "青山项目"),
+        ("青山项目进展到哪了？", "search", "青山项目"),
+        ("帮我总结一下青山项目最近的进展", "search", "青山项目"),
+        ("我关注的青山有变化吗？", "updates", "青山"),
+        ("我关注的和田有没有新变化？", "updates", "和田"),
+        ("青山项目两位专家的结论有什么差异？", "compare", "青山项目"),
+        ("两位专家对青山项目的结论有何不同？", "compare", "青山项目"),
+        ("两位专家对青山项目的看法一致吗？", "compare", "青山项目"),
+        ("两位智能体对青山的结果有分歧吗？", "compare", "青山"),
+        ("今天有哪些人完成了任务？", "completed", ""),
+        ("青山孔隙度是多少？", "value", "青山孔隙度"),
+        ("请问青山孔隙度现在是多少？", "value", "青山孔隙度"),
+        ("我想知道青山的孔隙度具体是多少", "value", "青山的孔隙度"),
+        ("检索「青山进展怎么样了」", "search", "青山进展怎么样了"),
+    ],
+)
+def test_colloquial_project_progress_and_comparison(question, intent, topic):
+    parsed = plan(question)
+    assert (parsed.intent, parsed.query, parsed.agent_ids) == (
+        intent,
+        topic,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["昨天", "再看昨天的", "昨日", "yesterday", "2026-12-23"],
+)
+def test_date_only_refines_previous_topic_scope_and_intent(text):
+    prior = ["今天实验专家青山项目有什么进展？"]
+    result = plan(text, previous_questions=prior)
+    assert result.history == 1 and result.agent_ids == ["lab"]
+    assert result.query == "青山项目" and result.window == plan("昨天").window
+    assert result.intent == "search"
+    notes = plan(text, previous_questions=["实验专家青山项目的记忆"])
+    assert notes.memory_only and notes.agent_ids == ["lab"]
+    assert notes.query == "青山项目" and notes.window == result.window
+    fresh = plan("昨天所有专家的进展", previous_questions=prior)
+    assert fresh.intent == "overview" and fresh.agent_ids is None
+    assert fresh.query == "" and fresh.history == 0
+
+
+def test_switch_other_experts_keeps_explicit_user_scope():
+    prior = ["今天实验专家青山项目有什么进展？"]
+    for question, allowed, expected in [
+        ("换成复核专家", None, ["qa"]),
+        ("改看复核专家", ["lab"], []),
+        ("那其他专家呢？", None, ["planner", "qa"]),
+        ("那其他专家呢？", ["qa", "lab"], ["qa"]),
+        ("那其余智能体呢？", ["lab"], []),
+    ]:
+        follow = plan(question, agent_ids=allowed, previous_questions=prior)
+        assert follow.agent_ids == expected
+        assert follow.query == "青山项目" and follow.window == plan("今天").window
+    unknown = plan("那其他专家呢？", previous_questions=["@unknown 进展"])
+    assert unknown.agent_ids == []

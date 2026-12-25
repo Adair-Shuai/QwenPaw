@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from . import sources
-from .models import Attention, Evidence, Preferences, Snapshot
+from .models import Attention, Evidence, NoteRevision, Preferences, Snapshot
 
 _PROCESS_KEY = secrets.token_bytes(32)
 
@@ -53,7 +53,7 @@ class Directory:
         preferences: Preferences,
         *,
         chat_revisions: dict[str, bytes] | None = None,
-        memory_revisions: dict[str, dict[str, bytes]] | None = None,
+        memory_revisions: dict[str, dict[str, NoteRevision]] | None = None,
     ) -> Directory:
         profiles = await sources.profile_directory(
             manager,
@@ -61,6 +61,15 @@ class Directory:
             chat_revisions=chat_revisions,
             memory_revisions=memory_revisions,
         )
+        return cls.from_profiles(owner, preferences, profiles)
+
+    @classmethod
+    def from_profiles(
+        cls,
+        owner: str,
+        preferences: Preferences,
+        profiles: dict[str, sources.Profile],
+    ) -> Directory:
         names = {key: profile.name for key, profile in profiles.items()}
         # Expert and workspace revocations must invalidate a mounted page
         # even when proactive reminders are paused or in quiet hours.

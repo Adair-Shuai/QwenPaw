@@ -145,3 +145,53 @@ def previous_day(
         return (end - _DAY).timestamp(), end.timestamp()
     except (OSError, OverflowError, ValueError) as exc:
         raise InvalidPeriod() from exc
+
+
+_COMPARE_PREVIOUS = re.compile(
+    r"(?:(?:跟|和|与)(?P<day>昨天|昨日|前一天|上一天)(?:对?比|相比|比较)(?:一下)?"
+    r"|(?:对比|比较)(?:一下)?(?P<target>昨天|昨日|前一天|上一天))"
+    r"[，, ]*(?:(?:有(?:哪些|何|什么|啥)?|有没有)?(?:变化|不同|差异)(?:吗|呢)?|怎么样|呢)?$",
+)
+
+
+def compare_previous(
+    text: str,
+    window: Window | None,
+    now: float,
+) -> Window | None:
+    """Carry the selected day back once. Never silently fill a wider gap."""
+    match = _COMPARE_PREVIOUS.fullmatch(text)
+    if not match:
+        return None
+    today = calendar_window("今天", now)[1]
+    current = window or today
+    if not current:
+        raise InvalidPeriod()
+    if (match["day"] or match["target"]) in {"昨天", "昨日"} and current != today:
+        raise InvalidPeriod()
+    earlier = previous_day("前一天", current, now)
+    if earlier:
+        combined = earlier[0], current[1]
+        if adjacent_days(combined):
+            return combined
+    raise InvalidPeriod()
+
+
+def adjacent_days(window: Window | None) -> bool:
+    """Compare local calendar boundaries, since a day need not last 24h."""
+    if not window:
+        return False
+    try:
+        start, end = map(datetime.fromtimestamp, window)
+        return (
+            start
+            == start.replace(
+                hour=0,
+                minute=0,
+                second=0,
+                microsecond=0,
+            )
+            and end == start + 2 * _DAY
+        )
+    except (OverflowError, OSError, ValueError):
+        return False

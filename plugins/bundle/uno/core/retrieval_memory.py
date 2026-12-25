@@ -10,18 +10,16 @@ import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from pathlib import Path
 from threading import Event
 
 import yaml
 
 import qwenpaw
-from qwenpaw.portability.skill_transfer import (
-    read_regular_file,
-    reject_source_aliases,
-)
-from .models import Evidence, topic_key
+from qwenpaw.portability.skill_transfer import reject_source_aliases
+from .memory_file import HeaderLimit, read_permitted
+from .models import Evidence, NoteRevision, topic_key
 from .retrieval import Query, Window, in_window, safe_text
 
 _MAX_ENTRIES = 1500
@@ -37,7 +35,19 @@ _YAML_BOUNDARY = re.compile(r"-{3,}")
 _NON_MEMORY = frozenset(
     {"plugins", "skills", "state", "sessions", "transcripts", "secrets"},
 )
-PendingNotes = dict[Path, tuple[os.stat_result, str]]
+
+
+@dataclass(frozen=True)
+class PendingNote:
+    info: os.stat_result
+    session_id: str
+    owner: str
+    session_dir: str
+    start: int
+    header_digest: bytes
+
+
+PendingNotes = dict[Path, PendingNote]
 
 
 @dataclass
@@ -51,7 +61,10 @@ class MemoryResults:
         default_factory=dict,
         repr=False,
     )
-    revisions: dict[str, bytes] = field(default_factory=dict, repr=False)
+    revisions: dict[str, NoteRevision] = field(
+        default_factory=dict,
+        repr=False,
+    )
 
 
 def _own_folder(directory: Path, folder: Path, nested: tuple[Path, ...]):
@@ -70,10 +83,14 @@ def _own_folder(directory: Path, folder: Path, nested: tuple[Path, ...]):
     return True
 
 
+def _same_header(expected: bytes, prefix: bytes) -> bool | None:
+    return True if hashlib.sha256(prefix).digest() == expected else None
+
+
 def verify_notes(
     directory: Path,
     nested: tuple[Path, ...],
-    expected: dict[str, bytes],
+    expected: dict[str, NoteRevision],
 ) -> bool:
     """Recheck the exact authorized Markdown, including its owner header."""
     for relative, digest in expected.items():
@@ -83,13 +100,14 @@ def verify_notes(
         info = path.lstat()
         if info.st_nlink != 1 or not stat.S_ISREG(info.st_mode):
             return False
-        data = read_regular_file(
+        check = read_permitted(
             path,
-            root=directory,
-            expected=info,
-            max_bytes=_MAX_FILE_BYTES,
+            directory,
+            info,
+            _MAX_FILE_BYTES,
+            partial(_same_header, digest.header),
         )
-        if _revision(info, data) != digest:
+        if check is None or _revision(info, check[0]) != digest.content:
             return False
     return True
 
@@ -377,16 +395,18 @@ class SessionBinding:
     def permits(self, path: Path, info: os.stat_result) -> bool:
         if self.created_at.tzinfo is None:
             return False
-        if info.st_mtime < self.created_at.timestamp():
+        try:
+            if info.st_mtime < self.created_at.timestamp():
+                return False
+            # The earliest possible local creation date is in UTC-12.
+            day = path.parent.name
+            if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+                earliest = self.created_at.astimezone(
+                    timezone(timedelta(hours=-12)),
+                )
+                return date.fromisoformat(day) >= earliest.date()
+        except (OverflowError, OSError, ValueError):
             return False
-        # ReMe can use any local timezone. A daily file from before the
-        # earliest possible creation date stays private even after copying.
-        day = path.parent.name
-        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
-            earliest = self.created_at.astimezone(
-                timezone(timedelta(hours=-12)),
-            )
-            return date.fromisoformat(day) >= earliest.date()
         return True
 
 
@@ -398,6 +418,7 @@ class MemoryAccess:
     resolve: Callable[[], dict[str, SessionBinding]] | None = None
     pending: PendingNotes | None = None
     nested: tuple[Path, ...] = ()
+    delegated: set[str] = field(default_factory=set)
 
     @cached_property
     def sessions(self) -> dict[str, SessionBinding]:
@@ -405,37 +426,70 @@ class MemoryAccess:
 
     def authorized_files(self):
         return [
-            (path, info)
-            for path, (info, session_id) in (self.pending or {}).items()
-            if (binding := self.sessions.get(session_id))
-            and binding.permits(path, info)
+            (path, record.info)
+            for path, record in (self.pending or {}).items()
+            if (binding := self.sessions.get(record.session_id))
+            and binding.permits(path, record.info)
         ]
 
-    def open_note(self, text, owner, path, info, result):
+    def _authorize(self, owner, path, info, result, prefix: bytes):
+        header = hashlib.sha256(prefix).digest()
+        if self.pending is None:
+            scope = _Scope(owner, self.session_dir)
+            start = _body(prefix.decode("utf-8-sig").splitlines(), scope)
+            if start is None:
+                return None
+            session_id = scope.session_id
+        else:
+            # Reuse only the parsed header decision from this request. The
+            # fresh header must match byte for byte, including access fields.
+            record = self.pending[path]
+            if (
+                record.owner != owner
+                or record.session_dir != self.session_dir
+                or record.header_digest != header
+            ):
+                return None
+            session_id = record.session_id
+            start = record.start
+        chat_id = None
+        if session_id:
+            binding = self.sessions.get(session_id)
+            if self.resolve is None or session_id in self.delegated:
+                result.pending[path] = PendingNote(
+                    info,
+                    session_id,
+                    owner,
+                    self.session_dir,
+                    start,
+                    header,
+                )
+                return None
+            if not binding or not binding.permits(path, info):
+                return None
+            chat_id = binding.chat_id
+        return start, chat_id, header
+
+    def read_note(self, directory, owner, path, info, result, stop=None):
+        selected = read_permitted(
+            path,
+            directory,
+            info,
+            _MAX_FILE_BYTES,
+            partial(self._authorize, owner, path, info, result),
+            stop,
+        )
+        if selected is None:
+            return None
+        data, (start, chat_id, header) = selected
+        text = data.decode("utf-8-sig")
         # Never index a key fragment on another line in the same file.
         if _PRIVATE.search(text) or "\x00" in text:
             return None
         lines = text.splitlines()
-        scope = _Scope(owner, self.session_dir)
-        start = _body(lines, scope)
-        session_id = scope.session_id
-        if start is None or (
-            self.pending is not None and session_id != self.pending[path][1]
-        ):
-            # A note cannot shed its access marker between the two reads.
-            return None
-        chat_id = None
-        if session_id:
-            if self.resolve is None:
-                result.pending[path] = info, session_id
-                return None
-            binding = self.sessions.get(session_id)
-            if not binding or not binding.permits(path, info):
-                return None
-            chat_id = binding.chat_id
         if "<!--" in text and not _strip_comments(lines, start):
             return None
-        return lines, start, chat_id
+        return data, lines, start, chat_id, header
 
 
 def search_memory(
@@ -478,29 +532,23 @@ def search_memory(
                 access.nested,
             ):
                 continue
-            data = read_regular_file(
-                path,
-                root=directory,
-                expected=info,
-                max_bytes=_MAX_FILE_BYTES,
-            )
-            note = access.open_note(
-                data.decode("utf-8-sig"),
-                owner,
-                path,
-                info,
-                result,
-            )
+            note = access.read_note(directory, owner, path, info, result, stop)
+        except HeaderLimit:
+            result.limited = True
+            continue
         except (OSError, ValueError):
             result.failed = True
             continue
         if note is None:
             continue
-        lines, start, chat_id = note
+        data, lines, start, chat_id, header = note
         hits = _best_lines(lines, start, query, stop, result)
         relative = path.relative_to(directory).as_posix()
         if hits:
-            result.revisions[relative] = _revision(info, data)
+            result.revisions[relative] = NoteRevision(
+                header,
+                _revision(info, data),
+            )
         for score, line, excerpt in hits:
             result.items.append(
                 Evidence(

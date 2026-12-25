@@ -8,7 +8,12 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from .models import Ask, FollowUp, RetrievalIntent
-from .periods import InvalidPeriod, calendar_window, previous_day
+from .periods import (
+    InvalidPeriod,
+    calendar_window,
+    compare_previous,
+    previous_day,
+)
 
 Intent = Literal[RetrievalIntent, "help"]
 
@@ -28,7 +33,7 @@ _MEMORY = re.compile(
 )
 _UPDATES = re.compile(
     r"(?:我)?关注的(?:项目|主题|关键词|任务)|关注主题|"
-    r"(?:我)?关注的(?=.+(?:进度|进展|动态|更新|新消息))|"
+    r"(?:我)?关注的(?=.+(?:进度|进展|动态|更新|新消息|变化))|"
     r"\b(?:watched (?:topics?|projects?)|topics? I follow)\b",
     re.I,
 )
@@ -61,7 +66,8 @@ _COMPLETED = re.compile(
     re.I,
 )
 _FOLLOW = re.compile(
-    r"^(?:那(?:么)?|然后|后来|接下来|还有|继续|再(?:帮我|看下|查查)|"
+    r"^(?:那(?:么)?|然后|后来|接下来|还有|继续|换成|改看|"
+    r"再(?:帮我|看下|看一下|看看?|查一下|查查)|"
     r"what about\b|how about\b|and\b|then\b)[，, ]*",
     re.I,
 )
@@ -92,16 +98,21 @@ _GENERIC = re.compile(
     re.I,
 )
 _SEARCH_VERBS = re.compile(
-    r"^(?:(?:帮我|请|给我|找出|搜一搜|搜索|查找|找一找|检索|查询|查一下|"
+    r"^(?:(?:帮我|请问|请|我想知道|我想了解|给我|找出|搜一搜|搜索|查找|找一找|检索|查询|查一下|"
     r"查一查|找一下|搜一下|调取|关于|相关的|一下|回忆|告诉我|有没有|谁在处理|汇总|总结|"
-    r"回顾|梳理|看看|看下|跟我说说|说说|简述|请问|最新的?|最近的?|"
+    r"回顾|梳理|看看|看下|跟我说说|说说|简述|最新的?|最近的?|"
     r"在(?=会话|聊天)|从(?=会话|聊天)|"
     r"please\b|search(?: for)?\b|find\b|look up\b|about\b)\s*)+",
     re.I,
 )
+_VALUE_REQUEST = re.compile(
+    r"(?:目前|现在|具体)?(?:是|为|有)?多少(?:呢|啊|来着)?$",
+)
 _TOPIC_END = re.compile(
-    r"(?:相关的?|(?:的|有)?(?:最新|最近|近期)?(?:新?进展|进度|情况|近况|动态|更新)|"
-    r"怎么样|有什么(?:决定|结论|约定|记录|变化)?|做了什么|如何|有哪些|了吗|吗|的|呢|吧|啊)++$",
+    r"(?:相关的?|(?:的|有没有|有什么|有)?(?:最新|最近|近期|目前|现在)?的?"
+    r"(?:新?进展|进度|情况|近况|动态|更新|新消息)|"
+    r"到哪(?:一?步|里|儿)?了|(?:怎么样|怎样|如何)了?|"
+    r"有什么(?:决定|结论|约定|记录|变化)?|做了什么|有哪些|了吗|吗|的|呢|吧|啊)++$",
 )
 _EXPLICIT_SEARCH = re.compile(
     r"^(?:(?:请|帮我|给我|please\b)\s*)*(?:检索|搜索|search\b|look up\b)",
@@ -119,8 +130,15 @@ _COMPARE = re.compile(
     r"(?:对照|对比|比较|比一比|\bcompare\b)(?:一下)?\s*",
     re.I,
 )
+_EXPERT_GROUP = re.compile(
+    r"(?:各(?:位|个)?|不同|(?:这|那)?(?:两|几|多|[二三四五六七八九十]|\d+)(?:位|名|个))"
+    r"(?:专家|智能体)(?:关于|对)?",
+)
+_DIFFERENCE = re.compile(
+    r"(?:有(?:什么|何)不(?:同|一样)|有(?:什么|何)(?:差异|分歧)|"
+    r"(?:是否)?(?:一致|相同|一样)吗?|有(?:没有)?(?:差异|分歧)吗)$",
+)
 _COMPARE_TERMS = re.compile(
-    r"(?:各(?:位|个)?|不同)(?:专家|智能体)(?:关于|对)?|"
     r"的?(?:意见|看法|结论|判断|建议|说法|差异|分歧|结果|记录)(?:有何不同)?$|"
     r"\b(?:across|between|from|opinions?|findings?|results?|different)\b",
     re.I,
@@ -233,13 +251,9 @@ def _comparison_subject(
     if match := _COMPARE.match(text):
         text = text[match.end() :].strip()
     elif (
-        len(selected or []) >= 2
-        or re.search(r"(?:各(?:位|个)?|不同)(?:专家|智能体)", text)
-    ) and re.search(
-        r"(?:有(?:什么|何)不(?:同|一样)|有(?:什么|何)(?:差异|分歧))$",
-        text,
-    ):
-        text = re.sub(r"有(?:什么|何)(?:不(?:同|一样)|差异|分歧)$", "", text)
+        len(selected or []) >= 2 or _EXPERT_GROUP.search(text)
+    ) and _DIFFERENCE.search(text):
+        text = _DIFFERENCE.sub("", text)
     else:
         return None
     subject, notes = _NOTE_REQUEST.subn("", text)
@@ -251,7 +265,7 @@ def _comparison_subject(
             subject,
         ):
             subject = subject[1:]
-    return _COMPARE_TERMS.sub(" ", subject), notes
+    return _COMPARE_TERMS.sub(" ", _EXPERT_GROUP.sub(" ", subject)), notes
 
 
 def _quoted_intent(verb: str) -> Intent:
@@ -278,6 +292,50 @@ def _digest_window(text: str, now: float) -> tuple[float, float] | None:
         if pattern.search(text):
             return calendar_window(default, now)[1]
     return None
+
+
+def _classify(text: str) -> tuple[Intent, str]:
+    intent: Intent = "overview"
+    for matcher, kind in (
+        (_MEMORY, "memory"),
+        (_UPDATES, "updates"),
+        (_ATTENTION, "attention"),
+        (_FAILED, "failed"),
+        (_RUNNING, "running"),
+        (_COMPLETED, "completed"),
+    ):
+        if matcher.search(text):
+            intent = kind
+            text = matcher.sub(" ", text)
+            if kind == "attention":
+                text = _FAILED.sub(" ", text)
+            break
+    if intent == "updates":
+        text = re.sub(
+            r"(?:最近|近期|目前)?(?:有没有|有(?:什么|哪些|啥)?|是否有)新?变化(?:吗|了|呢)?$",
+            "",
+            text,
+        )
+    if intent in {"attention", "updates", "failed", "completed", "running"}:
+        text = re.sub(
+            r"有哪些[人事]|有人|批准|或者|有什么变化|新消息|"
+            r"(?<!\S)或(?!\S)|\b(?:there|something|anything)\b",
+            " ",
+            text,
+            flags=re.I,
+        )
+    if intent == "memory":
+        text = re.sub(
+            r"长期|记载|重要|记录|^\s*(?:从|你|中|里|中的|里的)(?=的|\s|关于|有)|"
+            r"那个|那件|那份|那条|东西叫(?:做)?什么|用的是|还是|时要|"
+            r"\b(?:important|recorded|long.term|in|from|saved)\b",
+            " ",
+            text,
+            flags=re.I,
+        ).strip()
+        text = re.sub(r"^(?:从|你)\s+", "", text)
+        text = re.sub(r"^(?:之前|以前|上次)的(?=.)", "", text)
+    return intent, text
 
 
 def _parse(
@@ -326,40 +384,17 @@ def _parse(
             notes_only=bool(notes),
         )
     original = text
-    intent: Intent = "overview"
-    for matcher, kind in (
-        (_MEMORY, "memory"),
-        (_UPDATES, "updates"),
-        (_ATTENTION, "attention"),
-        (_FAILED, "failed"),
-        (_RUNNING, "running"),
-        (_COMPLETED, "completed"),
-    ):
-        if matcher.search(text):
-            intent = kind
-            text = matcher.sub(" ", text)
-            if kind == "attention":
-                text = _FAILED.sub(" ", text)
-            break
-    if intent in {"attention", "updates", "failed", "completed", "running"}:
-        text = re.sub(
-            r"有哪些事|有人|批准|或者|有什么变化|新消息|"
-            r"(?<!\S)或(?!\S)|\b(?:there|something|anything)\b",
-            " ",
-            text,
-            flags=re.I,
-        )
-    if intent == "memory":
-        text = re.sub(
-            r"长期|记载|重要|记录|^\s*(?:从|你|中|里|中的|里的)(?=的|\s|关于|有)|"
-            r"那个|那件|那份|那条|东西叫(?:做)?什么|用的是|还是|时要|"
-            r"\b(?:important|recorded|long.term|in|from|saved)\b",
-            " ",
-            text,
-            flags=re.I,
-        ).strip()
-        text = re.sub(r"^(?:从|你)\s+", "", text)
-        text = re.sub(r"^(?:之前|以前|上次)的(?=.)", "", text)
+    intent, text = _classify(text)
+    if intent in {"overview", "memory"} and _VALUE_REQUEST.search(text):
+        subject = _topic(_VALUE_REQUEST.sub("", text))
+        if subject:
+            return Plan(
+                "value",
+                subject,
+                selected,
+                window,
+                notes_only=intent == "memory",
+            )
     query = _topic(text)
     if query and intent == "overview":
         intent = "search"
@@ -379,13 +414,56 @@ def _turn(
     text = _GREETING.sub("", question).strip(" ,，.。!！?？")
     if previous is None:
         return _parse(text, directory, selected, now)
-    if back := previous_day(text, previous.window, now):
-        return replace(previous, window=back, history=previous.history + 1)
     shortened, prefixed = _FOLLOW.subn("", text, count=1)
+    window = previous_day(text, previous.window, now) or compare_previous(
+        shortened,
+        previous.window,
+        now,
+    )
+    if window:
+        return replace(previous, window=window, history=previous.history + 1)
     more = _REFER_BACK.fullmatch(shortened)
     if not (more or prefixed or text.endswith("呢")):
-        return _parse(text, directory, selected, now)
+        current = _parse(text, directory, selected, now)
+        if current.intent == "overview" and current.window:
+            # A date alone refines the last turn. A full request such as
+            # “昨天所有专家的进展” must still start a new, explicit scope.
+            other, _ = calendar_window(text, now)
+            if other.strip() in {"", "的"}:
+                return replace(
+                    previous,
+                    window=current.window,
+                    history=previous.history + 1,
+                )
+        return current
+    if re.fullmatch(
+        r"(?:其他|其余|其它|别的)的?(?:专家|智能体)(?:的)?呢?",
+        shortened,
+    ):
+        # A relative switch may never escape a manual expert selection
+        # or turn an unresolved @mention into an all-expert search.
+        others = previous.agent_ids
+        if previous.agent_ids:
+            others = [
+                key
+                for key in (directory if selected is None else selected)
+                if key in directory and key not in previous.agent_ids
+            ]
+        return replace(
+            previous,
+            agent_ids=others,
+            history=previous.history + 1,
+        )
     current = _parse("" if more else shortened, directory, None, now)
+    return _refine(current, previous, selected, shortened)
+
+
+def _refine(
+    current: Plan,
+    previous: Plan,
+    selected: list[str] | None,
+    shortened: str,
+) -> Plan:
     scope = current.agent_ids
     if scope is None:
         scope = previous.agent_ids
@@ -397,6 +475,14 @@ def _turn(
     # narrow the date or change the expert without losing the topic.
     topic = current.query or previous.query
     intent = current.intent
+    if intent == "memory" and not current.query and previous.intent == "value":
+        return replace(
+            previous,
+            agent_ids=scope,
+            window=current.window or previous.window,
+            history=previous.history + 1,
+            notes_only=True,
+        )
     if intent in {"search", "overview"} and (
         not current.query or previous.intent in {"memory", "compare"}
     ):
@@ -413,7 +499,9 @@ def _turn(
         states=previous.states if intent != current.intent else current.states,
         notes_only=current.notes_only
         or (
-            intent == "compare" and previous.memory_only and not current.query
+            intent in {"compare", "value"}
+            and previous.memory_only
+            and not current.query
         ),
     )
 

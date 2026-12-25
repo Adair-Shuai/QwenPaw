@@ -47,7 +47,26 @@ class HistoryResults:
     contexts: set[str] = field(default_factory=set, repr=False)
 
 
+def _value_excerpt(text, query, counts, result):
+    label = query.target.label
+    if (
+        label not in text.lower()
+        and label not in normalize("NFKC", text).lower()
+    ):
+        return ""
+    excerpt = query.excerpt(text)
+    if not excerpt:
+        return ""
+    counts[label] += 1
+    if counts[label] > _HITS_PER_TERM:
+        result.limited = True
+        return ""
+    return excerpt
+
+
 def _excerpt(text: str, query: Query, counts: dict, result: HistoryResults):
+    if query.target:
+        return _value_excerpt(text, query, counts, result)
     value = text.lower()
     if not any(term in value for term in counts) or not query.accepts(value):
         if text.isascii():
@@ -207,6 +226,7 @@ def _visible_hits(
             if (
                 not row["message_id"]
                 or row["superseded_at"] is not None
+                or (query.target is not None and row["role"] != "assistant")
                 or _internal_message(row, text)
             ):
                 turn.blocked = True
@@ -234,7 +254,7 @@ def _visible_hits(
                     score,
                     stamp if window else event_time(row["created_at"]),
                 )
-        if not query.requests:
+        if not query.requests and not query.target:
             context = turn.context(allow_title=latest_title)
             if context and context[2] not in result.contexts:
                 result.contexts.add(context[2])

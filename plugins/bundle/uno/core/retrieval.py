@@ -11,6 +11,7 @@ from unicodedata import normalize
 
 from qwenpaw.app.community_report import redact_report_text
 from .models import Evidence, topic_match, topic_offset
+from .values import ValueTarget
 
 Window = tuple[float, float] | None
 
@@ -110,6 +111,7 @@ class Query:
     anchors: tuple[str, ...]
     identifiers: tuple[str, ...] = ()
     requests: bool = False
+    target: ValueTarget | None = None
 
     def accepts(self, value: str) -> bool:
         """Do not substitute an adjacent project, work lot or release."""
@@ -121,6 +123,8 @@ class Query:
         if not self.phrase or not text:
             return 0.0
         value = _normal(text)
+        if self.target:
+            return float(self.target.span(value) is not None)
         if topic_match(value, self.phrase):
             return 1.0
         # A specific equipment or release ID cannot be substituted by a
@@ -134,6 +138,13 @@ class Query:
 
     def excerpt(self, text: str) -> str:
         """Keep context around the match even on long Markdown lines."""
+        if self.target:
+            normalized = normalize("NFKC", redacted_source(text))
+            interval = self.target.span(normalized.lower())
+            if interval is None:
+                return ""
+            start, end = interval
+            return safe_text(normalized[start:end])
         if len(text) <= 240:
             return safe_text(text)
         text = redacted_source(text)
@@ -145,11 +156,19 @@ class Query:
         return ("…" if start else "") + safe_text(text[start:], 239)
 
 
-def plan_query(text: str, *, literal: bool = False) -> Query:
+def plan_query(
+    text: str,
+    *,
+    literal: bool = False,
+    numeric: bool = False,
+) -> Query:
     """Recognize common question wrappers without consulting a model."""
     phrase = _normal(text[:2000])
     if not phrase:
         return Query("", (), ())
+    if numeric:
+        target = ValueTarget.parse(phrase)
+        return Query(phrase, (target.label,), (target.label,), target=target)
     if literal:
         return Query(phrase, (phrase,), (phrase,))
     terms = []

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Uno's internal evidence and the narrower, owner-only HTTP contract."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 from unicodedata import normalize
 
 from pydantic import (
@@ -75,6 +75,11 @@ class ScopeChanged(RuntimeError):
     """Pending evidence is no longer authorized or current."""
 
 
+class NoteRevision(NamedTuple):
+    header: bytes
+    content: bytes
+
+
 class AgentSummary(_Model):
     agent_id: str
     name: str
@@ -138,7 +143,7 @@ class Snapshot(_Model):
         exclude=True,
         repr=False,
     )
-    memory_revisions: dict[str, dict[str, bytes]] = Field(
+    memory_revisions: dict[str, dict[str, NoteRevision]] = Field(
         default_factory=dict,
         exclude=True,
         repr=False,
@@ -234,6 +239,7 @@ RetrievalIntent = Literal[
     "completed",
     "memory",
     "compare",
+    "value",
     "search",
 ]
 
@@ -260,6 +266,8 @@ class FollowUp(_ScopedResult):
 
     @model_validator(mode="after")
     def validate_window(self) -> "FollowUp":
+        if self.intent == "value" and not self.query.strip():
+            raise ValueError("A value lookup requires a metric.")
         # Bound dates before converting them to a local civil day.
         if self.window is not None:
             start, end = self.window
