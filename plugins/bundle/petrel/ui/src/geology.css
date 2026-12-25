@@ -1,0 +1,119 @@
+.pt-geology{flex:1;min-height:280px;container-type:inline-size;font-size:13px}
+.pt-geology .pg-layout{max-width:1520px;margin:0 auto;display:grid;grid-template-columns:minmax(306px,31%) minmax(0,1fr);gap:16px;padding:1px 3px 20px 1px;align-items:start}
+.pt-geology :is(.pg-left,.pg-right){display:grid;min-width:0;gap:14px;grid-template-columns:minmax(0,1fr);align-items:start}
+.pt-geology .pg-card{padding:18px;border-radius:13px;background:var(--card);border:1px solid var(--line);box-shadow:0 1px 3px #152f3f04;min-width:0;overflow-wrap:anywhere}
+.pt-geology h3{font-size:15px;margin:0 0 13px;letter-spacing:.2px;line-height:1.5}
+.pt-geology .pg-line{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.pt-geology .pg-line:has(>h3){margin-bottom:12px;min-height:22px}
+.pt-geology .pg-line h3{margin:0}
+.pt-geology .pg-line.wrap{flex-wrap:wrap}
+.pt-geology .pg-line select{flex:1;min-width:120px}
+.pt-geology .pg-space{margin-top:13px}
+.pt-geology .pg-line b{font-size:14px}
+.pt-geology .pg-link{padding:0;font-size:12px;color:var(--accent)}
+.pt-geology .pg-summary,.pt-geology .pg-chips,.pt-geology .pg-counts{display:flex;align-items:center;flex-wrap:wrap;gap:7px 12px;margin-top:12px;font-size:12px}
+.pt-geology .pg-summary b{font-weight:600;color:var(--accent)}
+.pt-geology .pg-chips{gap:6px;margin:12px 0}
+.pt-geology .pg-chips button{font-size:12px;background:var(--bg);padding:3px 8px}
+.pt-geology .pg-chips button:hover,.pt-geology .pg-tag,.pt-geology .pg-counts span{color:var(--accent);background:var(--soft)}
+.pt-geology .pg-counts{gap:5px}
+.pt-geology .pg-filter{color:var(--muted);font-size:12px;margin:10px 0}
+.pt-geology .pg-filter select{width:0;min-width:0;max-width:100%;text-overflow:ellipsis}
+.pt-geology .pg-help-actions{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.pt-geology .pg-help-actions .pg-note{margin:0;flex:1 1 170px}
+.pt-geology .pg-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:8px;margin-bottom:14px}
+.pt-geology .pg-pick{background:var(--bg);line-height:1.7;padding:10px 12px;border-radius:9px;overflow-wrap:anywhere}
+.pt-geology .pg-pick label{margin-top:5px;display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.pt-geology .pg-pick select{width:auto;max-width:100%;font-size:12px;padding:5px}
+.pt-geology .pg-pick small{margin:6px 0 0}
+.pt-geology .pg-impact{display:block;margin:4px 0 10px;color:var(--muted);line-height:1.75}
+.pt-geology .pg-survey select{max-width:100%;text-overflow:ellipsis;margin-bottom:9px}
+.pt-geology .pg-survey input{flex:1 1 130px;min-width:0;width:0;margin-bottom:9px}
+.pt-geology .pg-survey .pg-line.wrap{row-gap:0}
+.pt-geology .pg-well ul{padding-inline-start:20px;line-height:1.8;margin:10px 0;color:var(--ink)}
+.pt-geology .pg-well p{margin:4px 0;line-height:1.8}
+.pt-geology .pg-review{container-type:inline-size}
+.pt-geology .pg-scroll-note{display:none}
+@container(max-width:630px){.pt-geology .pg-scroll-note{display:block;margin:7px 0;color:var(--muted);font-size:12px}}
+.pt-geology .pg-tag,.pt-geology .pg-counts span{font-size:12px;border-radius:6px;padding:3px 7px}
+.pt-geology .pg-modes{display:flex;gap:5px;background:var(--bg);border-radius:9px;padding:3px;margin-bottom:14px}
+.pt-geology .pg-modes button{flex:1}
+.pt-geology .pg-modes button[aria-pressed=true]{background:var(--card);color:var(--accent);font-weight:600;box-shadow:0 1px 4px #144d4520}
+.pt-geology .pg-note,.pt-geology .pg-id,.pt-geology small{font-size:12px;color:var(--muted);line-height:1.65;display:block;margin:8px 0 10px}
+.pt-geology .pg-note:last-child,.pt-geology .pg-id:last-child,.pt-geology p:last-child{margin-bottom:0}
+.pt-geology .pg-id{font-variant-numeric:tabular-nums}
+.pt-geology .pg-wide{width:100%;min-height:36px}
+.pt-geology .pg-fields{display:flex;align-items:end;gap:8px;margin:10px 0}
+.pt-geology .pg-fields label{flex:1;min-width:0;font-size:12px}
+.pt-geology .pg-register input,.pt-geology .pg-fields :is(select,input){display:block;margin-top:6px}
+.pt-geology .pg-register{padding:10px 0 14px}
+.pt-geology .pg-check{display:flex;align-items:center;gap:6px;font-size:13px;margin:12px 0}
+.pt-geology .pg-check input{width:15px;height:15px;accent-color:var(--accent)}
+.pt-geology textarea{font-family:inherit;line-height:1.7;min-height:105px;display:block}
+.pt-geology .pg-warning{color:#9b5b14;background:#eab34a23;padding:9px 11px;line-height:1.6;border-radius:8px;font-size:12px;margin-top:10px}
+.pt-geology .pg-details,.pt-geology .pg-sources details{margin-top:12px;font-size:12px;line-height:1.7;border-top:1px solid var(--line);padding-top:10px}
+.pt-geology summary{cursor:pointer;list-style-position:inside;color:var(--muted);font-weight:500;overflow-wrap:anywhere}
+.pt-geology details[open]>summary{margin-bottom:9px;color:var(--accent)}
+.pt-geology details details{margin-top:9px}
+.pt-geology details ul{padding-left:20px;margin:6px 0}
+.pt-geology details li{margin-bottom:3px}
+.pt-geology details pre{font:12px/1.65 Consolas,monospace;max-height:280px;overflow:auto;border-radius:6px;background:var(--bg);padding:9px;white-space:pre-wrap;word-break:break-word}
+.pt-geology .pg-sources em{font-style:normal;color:var(--accent);font-weight:600}
+.pt-geology .pg-proposal{border-top:1px solid var(--line);padding-top:16px;margin-top:17px;line-height:1.65}
+.pt-geology .pg-proposal>.pg-wide{margin-top:14px}
+.pt-geology .pg-load{margin-top:12px;padding:10px 12px;border-radius:9px;background:var(--bg)}
+.pt-geology .pg-load label{display:block;font-size:12px;font-weight:600}
+.pt-geology .pg-load select{display:block;margin-top:5px;font-size:12px;font-weight:400;max-width:100%}
+.pt-geology .pg-load .pg-note{margin:7px 0 0}
+.pt-geology .pg-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:4px 0 14px}
+.pt-geology .pg-stats>div{background:var(--bg);border-radius:9px;padding:12px}
+.pt-geology .pg-stats small{margin:0}
+.pt-geology .pg-stats b{display:block;font-size:21px;font-weight:600;margin:5px 0;font-variant-numeric:tabular-nums}
+.pt-geology .pg-table{overflow-x:auto}
+.pt-geology table{width:100%;text-align:left;font-size:12px;border-collapse:collapse}
+.pt-geology th{color:var(--muted);font-weight:500}
+.pt-geology th,.pt-geology td{padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.pt-geology .pg-route{margin:18px 0 0;padding:0;list-style:none}
+.pt-geology .pg-route li{display:flex;gap:12px;align-items:flex-start;padding:12px 3px;border-top:1px solid var(--line)}
+.pt-geology .pg-route li span{display:grid;place-items:center;border-radius:8px;background:var(--soft);color:var(--accent);min-width:30px;height:30px;font-weight:600;font-variant-numeric:tabular-nums}
+.pt-geology .pg-route li small{margin:3px 0}
+@container(max-width:1030px){.pt-geology .pg-stats{grid-template-columns:repeat(2,1fr)}.pt-geology .pg-layout{gap:10px}.pt-geology .pg-card{padding:13px}}
+@container(max-width:785px){.pt-geology .pg-layout{grid-template-columns:minmax(0,1fr)}.pt-geology .pg-stats b{font-size:18px}.pt-geology .pg-stats>div{padding:9px}.pt-geology .pg-line.wrap select{flex-basis:100%}}
+@media(prefers-color-scheme:dark){.pt-geology .pg-warning{color:#efb870}}
+.pt-geology .pg-map-row{display:grid;grid-template-columns:auto minmax(66px,1fr) minmax(90px,1.6fr) 22px;gap:5px;align-items:center;margin:6px 0;font-size:12px}
+.pt-geology .pg-map-row input{font-size:12px;margin:0;padding:5px 6px}
+.pt-geology .pg-map-row+button{margin-bottom:10px}
+.pt-geology .pg-table+.pg-table{margin-top:18px}
+.pt-geology .pg-support label{font-size:12px;color:var(--muted)}
+.pt-geology .pg-support input{display:inline-block;width:90px;font-size:13px;padding:5px 8px;color:var(--ink)}
+.pt-geology .pg-coverage{margin-top:10px}
+.pt-geology .pg-coverage .pg-table{margin-top:8px;font-variant-numeric:tabular-nums}
+.pt-geology .pg-answer{line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:9px;background:var(--bg);padding:13px}
+.pt-geology .pg-diff{background:var(--bg);border-radius:8px;padding:11px;margin:11px 0;line-height:1.6;font-size:12px}
+.pt-geology .pg-diff p{margin:5px 0;color:var(--muted)}
+.pt-geology .pg-validation{font-variant-numeric:tabular-nums}
+.pt-geology .pg-validation td:nth-last-child(2){font-weight:600}
+.pt-geology .pg-wide+.pg-wide{margin-top:8px}
+
+.pt-geology .pg-review>summary{font-size:14px;line-height:1.6;font-weight:600;color:var(--ink)}
+.pt-geology .pg-review[open]>summary{margin-bottom:12px}
+.pt-geology .pg-review .pg-table{margin-top:12px;font-variant-numeric:tabular-nums;max-width:100%}
+.pt-geology .pg-review .pg-table table{width:100%;white-space:nowrap}
+.pt-geology .pg-review .pg-line select{width:0;min-width:min(180px,100%);text-overflow:ellipsis}
+.pt-geology .pg-review .pg-space{width:100%;box-sizing:border-box}
+
+
+.pt-geology .pg-point-summary,.pt-geology .pg-point-record{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:var(--card);font-size:12px;font-variant-numeric:tabular-nums}
+.pt-geology .pg-point-summary .pg-summary{margin-top:6px}
+.pt-geology .pg-point-record .pg-line b,.pt-geology .pg-point-summary .pg-line b{font-size:13px}
+.pt-geology .pg-point-chart{margin:9px 0;color:var(--muted)}
+.pt-geology .pg-point-bars{margin:6px 0 2px;display:flex;height:70px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0,transparent calc(50% - 1px),var(--line) calc(50% - 1px),var(--line) 50%)}
+.pt-geology .pg-point-bars>*{flex:1;min-width:0}
+.pt-geology .pg-point-bars button{height:100%;padding:0;display:flex;align-items:end;background:transparent;border:0;border-radius:0;justify-content:center}
+.pt-geology .pg-point-bars button span{display:block;width:clamp(2px,83%,32px);background:var(--accent);opacity:.48;border-radius:3px 3px 0 0}
+.pt-geology .pg-point-bars button:is(:hover,[aria-pressed=true]) span{opacity:1}
+.pt-geology .pg-point-bars button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pt-geology .pg-point-value{padding:8px 10px;border-radius:7px;background:var(--soft)}
+.pt-geology .pg-point-value small{margin:1px 0 0}
+.pt-geology .pg-point-record p.pg-warning{color:var(--ink);font-weight:600}
+

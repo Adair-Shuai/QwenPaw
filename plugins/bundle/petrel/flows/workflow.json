@@ -1,0 +1,158 @@
+{
+  "id": "petrel-workflow",
+  "name": "Petrel · 运行已有 Petrel 工作流",
+  "description": "回读唯一工作流，传入参数并等待 Petrel 确认，运行后再次检查定义。建模结果应另接目标对象复查节点。",
+  "version": "1.0",
+  "inputs": [
+    {
+      "name": "project",
+      "label": "目标工程令牌（从本次工程盘点中获取）",
+      "type": "string",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    {
+      "name": "workflow_id",
+      "label": "工作流 ID",
+      "type": "string",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    {
+      "name": "bindings",
+      "label": "输入变量（JSON 对象）",
+      "type": "object",
+      "required": false,
+      "default": {},
+      "maxProperties": 64
+    }
+  ],
+  "nodes": {
+    "describe": {
+      "class_type": "Tool.petrel_workflows_describe",
+      "label": "检查目标与输入变量",
+      "inputs": {
+        "project": "${inputs.project}",
+        "workflow_id": "${inputs.workflow_id}"
+      }
+    },
+    "target": {
+      "class_type": "Tool.petrel_flow_value",
+      "label": "提取工作流 ID",
+      "inputs": {
+        "response": [
+          "describe",
+          0
+        ],
+        "field": "result.id"
+      }
+    },
+    "run": {
+      "class_type": "Tool.petrel_workflows_run",
+      "label": "确认并执行原生工作流",
+      "inputs": {
+        "project": "${inputs.project}",
+        "bindings": "${inputs.bindings}",
+        "workflow_id": [
+          "target",
+          0
+        ]
+      }
+    },
+    "executed": {
+      "class_type": "Tool.petrel_flow_value",
+      "label": "提取已执行工作流 ID",
+      "inputs": {
+        "response": [
+          "run",
+          0
+        ],
+        "field": "result.id"
+      }
+    },
+    "check": {
+      "class_type": "Tool.petrel_workflows_describe",
+      "label": "复读工作流定义",
+      "inputs": {
+        "project": "${inputs.project}",
+        "workflow_id": [
+          "executed",
+          0
+        ]
+      }
+    }
+  },
+  "edges": [
+    {
+      "id": "e-describe-target-response",
+      "source": "describe",
+      "target": "target",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "response"
+    },
+    {
+      "id": "e-target-run-workflow_id",
+      "source": "target",
+      "target": "run",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "workflow_id"
+    },
+    {
+      "id": "e-run-executed-response",
+      "source": "run",
+      "target": "executed",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "response"
+    },
+    {
+      "id": "e-executed-check-workflow_id",
+      "source": "executed",
+      "target": "check",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "workflow_id"
+    }
+  ],
+  "outputs": [
+    "describe",
+    "run",
+    "check"
+  ],
+  "metadata": {
+    "positions": {
+      "describe": {
+        "x": 60,
+        "y": 180
+      },
+      "target": {
+        "x": 380,
+        "y": 180
+      },
+      "run": {
+        "x": 700,
+        "y": 180
+      },
+      "executed": {
+        "x": 1020,
+        "y": 180
+      },
+      "check": {
+        "x": 1340,
+        "y": 180
+      }
+    },
+    "source": "petrel"
+  },
+  "start_id": null
+}

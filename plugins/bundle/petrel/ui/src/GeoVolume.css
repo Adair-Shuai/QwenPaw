@@ -1,0 +1,152 @@
+.g3-inspector {
+  margin-top: 14px;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.gp-view button.g3-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  justify-content: flex-start;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--soft);
+  padding: 9px 10px;
+  gap: 8px;
+}
+.g3-toggle span {
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: auto;
+}
+.g3-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 0 2px;
+}
+.g3-block .gp-help {
+  margin: 0;
+}
+.g3-tools,
+.g3-reading {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+.g3-tools select {
+  width: auto;
+  max-width: 100%;
+  padding: 4px 8px;
+}
+.g3-tools button {
+  border: 1px solid var(--line);
+}
+.g3-tools button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.g3-tools small {
+  margin-left: auto;
+}
+.g3-tools .g3-slider {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: 1;
+  min-width: 175px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.gp-view .g3-slider input {
+  flex: 1;
+  min-width: 55px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  margin: 0;
+  padding: 0;
+}
+.g3-slider b {
+  font-size: 12px;
+  min-width: 39px;
+  text-align: right;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.g3-stage {
+  position: relative;
+  background: linear-gradient(144deg, #edf4f7, #f7fafb 50%, #e0eaf1);
+  border-radius: 9px;
+  border: 1px solid #d7e1e5;
+}
+.g3-stage canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  touch-action: none;
+  cursor: grab;
+}
+.g3-stage canvas.moving {
+  cursor: grabbing;
+}
+.g3-stage canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.g3-stage span {
+  position: absolute;
+  pointer-events: none;
+  font-size: 11px;
+  padding: 3px 6px;
+  background: #ffffffdc;
+  color: #234456;
+  border-radius: 4px;
+}
+.g3-direction {
+  top: 6px;
+  right: 6px;
+}
+.g3-stage span.g3-empty {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  font-size: 14px;
+}
+.g3-reading {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.g3-reading b {
+  color: var(--accent);
+}
+@container (max-width:460px) {
+  .gp-view button.g3-toggle {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .g3-toggle span {
+    font-size: 11px;
+  }
+  .g3-tools {
+    gap: 6px;
+  }
+  .g3-tools select {
+    font-size: 12px;
+    padding: 4px;
+  }
+  .g3-tools .g3-slider {
+    flex-basis: 100%;
+  }
+}

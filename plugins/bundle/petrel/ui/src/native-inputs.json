@@ -1,0 +1,68 @@
+{
+  "ConvertHorizonToSurface": {
+    "Horizon": "Horizon",
+    "TemplateSurface": "Surface",
+    "FillInFault": "boolean",
+    "SampleByTriangles": "boolean"
+  },
+  "EliminateInside": {
+    "Surface": "Surface",
+    "PolylineSet": "PolylineSet"
+  },
+  "EliminateOutside": {
+    "Surface": "Surface",
+    "PolylineSet": "PolylineSet"
+  },
+  "Expand": {
+    "Surface": "Surface",
+    "NumberOfCells": "integer",
+    "UseTrend": "boolean"
+  },
+  "Extrapolate": {
+    "Surface": "Surface",
+    "UseMinCurvature": "boolean"
+  },
+  "ExtrapolateWithinBoundary": {
+    "Surface": "Surface",
+    "UseMinCurvature": "boolean",
+    "Boundary": "PolylineSet",
+    "ClearWithinBoundaryFirst": "boolean"
+  },
+  "GetSurfaceArea": {
+    "Surface": "Surface",
+    "In3D": "boolean"
+  },
+  "MaximumCurvature": {
+    "Surface": "Surface"
+  },
+  "MeanCurvature": {
+    "Surface": "Surface"
+  },
+  "MinimumCurvature": {
+    "Surface": "Surface"
+  },
+  "RecalculateSavedSearches": {},
+  "Refine": {
+    "Surface": "Surface",
+    "RefinementCoefficient": "integer"
+  },
+  "RefreshGroupAttributeSearches": {},
+  "Resample": {
+    "Surface": "Surface",
+    "LayoutSurface": "Surface"
+  },
+  "VolumeAndAreaVersusDepth": {
+    "Surface": "Surface",
+    "MinZ": "number",
+    "IncZ": "number",
+    "MaxZ": "number",
+    "Boundary": "PolylineSet",
+    "UseFastComputation": "boolean"
+  },
+  "VolumeBelowSurface": {
+    "TopSurface": "Surface",
+    "BaseSurface": "Surface",
+    "Boundary": "PolylineSet",
+    "FastComputation": "boolean"
+  }
+}
