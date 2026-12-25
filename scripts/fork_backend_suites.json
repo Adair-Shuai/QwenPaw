@@ -272,6 +272,9 @@
       "tests/unit/runtime/test_console_turn_state.py",
       "tests/unit/runtime/test_message_convert.py",
       "tests/unit/app/test_task_tracker.py",
+      "tests/unit/app/test_replay_fifo.py",
+      "tests/unit/app/test_replay_store.py",
+      "tests/unit/app/test_replay_snapshot.py",
       "tests/unit/runtime/test_console_edit_resend.py"
     ],
     "desktop_footprint": [
@@ -1397,6 +1400,21 @@
     ],
     "tests/unit/plugins/test_plugin_config_update.py": [
       "test_failed_startup_preserves_explicit_enable_intent"
+    ],
+    "tests/unit/app/test_replay_fifo.py": [
+      "test_bound_turn_metadata_still_enables_fifo",
+      "test_replay_stops_only_at_confirmed_last_page",
+      "test_console_projection_preserves_long_turn_metadata",
+      "test_fifo_restores_evicted_messages_in_creation_order",
+      "test_failed_persistence_never_authorizes_fifo_completion"
+    ],
+    "tests/unit/app/test_replay_store.py": [
+      "test_tool_response_key_does_not_decode_large_data",
+      "test_replay_header_size_tracks_only_response_changes",
+      "test_replay_limit_requires_history_resync"
+    ],
+    "tests/unit/app/test_replay_snapshot.py": [
+      "test_preserves_terminal_status_and_canonical_output"
     ],
     "tests/unit/app/test_steering.py": [
       "test_final_model_input_steers_same_run_without_interrupt",

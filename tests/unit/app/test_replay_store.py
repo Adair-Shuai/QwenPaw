@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -238,3 +239,43 @@ def test_replay_limit_requires_history_resync() -> None:
     assert store.requires_resync is True
     assert store.approx_bytes() == 0
     assert list(store.replay()) == [RECONNECT_REQUIRED_SSE]
+
+
+def test_tool_response_key_does_not_decode_large_data() -> None:
+    """Tool output keys must not put an entire result through json.loads."""
+    frame = _sse(
+        {
+            "type": "data",
+            "delta": False,
+            "object": "content",
+            "msg_id": "tool",
+            "index": 0,
+            "data": {"first": "x" * 512, "response": "y" * (1024 * 1024)},
+        },
+    )
+    assert 256 < frame.index('"response"') < 2048
+    with patch(
+        "qwenpaw.app.replay_store.json.loads",
+        wraps=json.loads,
+    ) as load:
+        assert _fold(frame) == [frame]
+        load.assert_not_called()
+
+
+def test_replay_header_size_tracks_only_response_changes() -> None:
+    """Count UTF-8 bytes once per header, even across partial snapshots."""
+    store = ReplayStore(max_bytes=1024)
+    start = {"object": "response", "metadata": {"scope": "专家"}}
+    store.append(_sse(start))
+    store.append(_message("a", []))
+    before = store.approx_bytes()
+    store.append(_sse({"object": "response", "metadata": {"scope": "专家组"}}))
+    assert store.approx_bytes() == before + len("组".encode("utf-8"))
+    store.append(_content("a", "正文"))
+    estimate = store.approx_bytes()
+    store.append(_content("a", "追加"))
+    assert store.approx_bytes() == estimate + len("追加".encode("utf-8"))
+    assert not store.requires_resync
+    store.append(_sse({"object": "response", "extra": "文" * 300}))
+    assert store.requires_resync
+    assert store.approx_bytes() == 0

@@ -769,6 +769,7 @@ export default function TurnFileSummary({
   const scopeKey = JSON.stringify([
     filesWorkspaceScopeKey(scope),
     scope.chatId,
+    scope.projectDirOverride,
     runtimeSessionId,
     responseId,
     clientMessageId,
@@ -790,6 +791,7 @@ export default function TurnFileSummary({
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let latestTurn: TurnFileManifest | undefined;
+    let confirmedEmpty = false;
     setCaptureState(undefined);
     const requestScope: SessionFilesScope = {
       kind: "session",
@@ -816,26 +818,31 @@ export default function TurnFileSummary({
       try {
         const initial = attempt === 0 && revision === 0;
         const shared = initial && !(legacyId && clientMessageId);
-        const result = await turnFilesApi.list(
+        let result = await turnFilesApi.list(
           requestScope,
           shared ? {} : { ...identityFilter, refresh: !initial },
         );
         if (!active) return;
         // A truncated recent page cannot prove that a client ID is unique.
-        if (legacyId && clientMessageId && result.has_more) {
-          setResolved({ key: scopeKey, turn: null });
-          return;
-        }
+        if (legacyId && clientMessageId && result.has_more) return;
         let turn = find(result.turns);
         // Recent results are shared by all cards. Older turns need an exact
         // query because the history can exceed the server's recent-page limit.
         if (!turn && shared) {
-          const historical = await turnFilesApi.list(
-            requestScope,
-            identityFilter,
-          );
+          result = await turnFilesApi.list(requestScope, identityFilter);
           if (!active) return;
-          turn = find(historical.turns);
+          turn = find(result.turns);
+        }
+        // Only an empty, complete identity lookup allows live file links.
+        // A failed or ambiguous archive lookup might hide an older version.
+        if (
+          !latestTurn &&
+          !confirmedEmpty &&
+          !result.has_more &&
+          !result.turns.length
+        ) {
+          confirmedEmpty = true;
+          setResolved({ key: scopeKey, turn: null });
         }
         if (turn) {
           turn = normalizeTurnFileCapture(turn);
@@ -861,8 +868,6 @@ export default function TurnFileSummary({
       } catch {
         failed = true;
       }
-      if (active && !latestTurn && !attempt)
-        setResolved({ key: scopeKey, turn: null });
       if (active && attempt < RETRY_DELAYS.length)
         timer = setTimeout(() => {
           attempt += 1;

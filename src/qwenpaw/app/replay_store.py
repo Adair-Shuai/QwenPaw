@@ -71,6 +71,7 @@ _HEAD_WINDOW = 256
 # ``_HEAD_WINDOW``. Missing it keeps the store on the legacy path, which
 # never evicts completed messages and overflows on long runs.
 _RESPONSE_PROBE_WINDOW = 2048
+_RESPONSE_MARKER = re.compile(r'"object"\s*:\s*"response"')
 
 # Merging is the only path that parses, so it is the only one that needs
 # a bound. The largest events of a run are the multi-megabyte
@@ -169,6 +170,21 @@ class _MergeSlot:
 
 
 _Slot = Union[_RawSlot, _MergeSlot]
+
+
+def _response_candidate(sse: str) -> bool:
+    """Keep the legacy probe, but do not decode arbitrary tool data.
+
+    A large tool result may contain its own "response" key. Only widen
+    the probe for an object marker, without copying the payload prefix.
+    The decoded top-level object is still checked before switching modes.
+    """
+    marker = sse.find('"response"', 0, _RESPONSE_PROBE_WINDOW)
+    if marker == -1:
+        return False
+    return marker + len('"response"') <= _HEAD_WINDOW or bool(
+        _RESPONSE_MARKER.search(sse, 0, _RESPONSE_PROBE_WINDOW),
+    )
 
 
 def _head(sse: str) -> Optional[str]:
@@ -347,6 +363,7 @@ class ReplayStore:
         self._retained_bytes = 0
         self._requires_resync = False
         self._state: ReplayMessageState | None = None
+        self._header_bytes = 0
         self._completed: OrderedDict[str, int] = OrderedDict()
         self._orders: dict[str, int] = {}
         self._sizes: dict[str, int] = {}
@@ -379,8 +396,11 @@ class ReplayStore:
         """Fold one SSE line into the replay copy."""
         if self._requires_resync:
             return
-        if isinstance(sse, ReplayEvent):
-            sse = sse.replay
+        # The console already identified the response before projecting it.
+        # A long scope or anchor can push its marker past even the wide probe.
+        projected = sse.replay if isinstance(sse, ReplayEvent) else None
+        if projected is not None:
+            sse = projected
         if (
             self._state is not None
             and len(sse.encode("utf-8")) > self._max_bytes
@@ -389,7 +409,8 @@ class ReplayStore:
             return
         if (
             self._state is not None
-            or '"response"' in sse[:_RESPONSE_PROBE_WINDOW]
+            or projected is not None
+            or _response_candidate(sse)
         ):
             try:
                 event = json.loads(_payload(sse))
@@ -476,6 +497,12 @@ class ReplayStore:
                 and content[-1].get("type") == "text"
             )
             state.apply(event)
+            if kind == "response":
+                # Messages and deltas only mutate output. Serializing the
+                # unchanged metadata per token would hold the tracker lock.
+                self._header_bytes = len(
+                    self._encode(self._response_header()).encode("utf-8"),
+                )
             if (
                 receipt
                 and kind == "message"
@@ -525,16 +552,18 @@ class ReplayStore:
                     )
         self._trim_state()
 
-    def _state_size(self) -> int:
+    def _response_header(self) -> dict[str, Any]:
         assert self._state is not None
-        header = {
+        return {
             key: value
             for key, value in self._state.response.items()
             if key != "output"
         }
+
+    def _state_size(self) -> int:
         return (
             sum(self._sizes.values())
-            + len(self._encode(header).encode("utf-8"))
+            + self._header_bytes
             + sum(
                 len(value.encode("utf-8")) for value in self._controls.values()
             )
@@ -543,17 +572,18 @@ class ReplayStore:
     def _trim_state(self) -> None:
         state = self._state
         assert state is not None
+        size = self._state_size()
         while self._completed and (
             len(self._completed) > self._completed_limit
-            or self._state_size() > self._max_bytes
+            or size > self._max_bytes
             or len(state.messages) + len(self._controls) > self._max_slots
         ):
             message_id, sequence = self._completed.popitem(last=False)
             self._evicted_through = max(self._evicted_through, sequence)
             state.remove(message_id)
             self._orders.pop(message_id, None)
-            self._sizes.pop(message_id, None)
-        self._retained_bytes = self._state_size()
+            size -= self._sizes.pop(message_id, 0)
+        self._retained_bytes = size
         if (
             self._retained_bytes > self._max_bytes
             or len(state.messages) + len(self._controls) > self._max_slots
@@ -562,6 +592,7 @@ class ReplayStore:
 
     def _discard_state(self) -> None:
         self._state = None
+        self._header_bytes = 0
         self._completed.clear()
         self._orders.clear()
         self._sizes.clear()
@@ -575,11 +606,7 @@ class ReplayStore:
         """Freeze the bounded replay state while the tracker lock is held."""
         if self._state is None or not self.has_evicted:
             return None
-        header = {
-            key: value
-            for key, value in self._state.response.items()
-            if key != "output"
-        }
+        header = self._response_header()
         messages = sorted(
             (self._orders[key], self._encode(value))
             for key, value in self._state.messages.items()

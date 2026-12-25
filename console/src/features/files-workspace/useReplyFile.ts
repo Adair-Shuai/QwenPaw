@@ -3,6 +3,7 @@ import type { FileTarget } from "./types";
 import type { VerifiedFileReference } from "../../api/modules/workspace";
 
 export interface References {
+  settled: boolean;
   check: (path: string) => Promise<VerifiedFileReference | undefined>;
 }
 export type Find = (
@@ -41,8 +42,9 @@ export function useReplyFile(
     };
   }, [check, path]);
   if (!candidate || !context) return candidate;
+  // Profile settings are scoped to the agent, independent of turn archives.
+  if (profile) return context.refs.settled ? candidate : null;
   if (!context.find) return null;
-  if (profile) return candidate;
   if (archived !== undefined) return archived && { ...candidate, ...archived };
   if (
     !result ||

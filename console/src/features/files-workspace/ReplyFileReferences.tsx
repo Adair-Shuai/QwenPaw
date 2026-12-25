@@ -88,7 +88,11 @@ function indexTurn(
 // History can mount the same answer twice during initial layout. Reuse that
 // single verification burst, never across answers, agents or project roots.
 const recent = new Map<string, Map<string, ReturnType<typeof checkPath>>>();
-function createReferences(scope: SessionFilesScope, responseId: string) {
+function createReferences(
+  scope: SessionFilesScope,
+  responseId: string,
+  settled: boolean,
+) {
   const key = JSON.stringify([scope, responseId]);
   function check(path: string) {
     let files = recent.get(key);
@@ -101,7 +105,7 @@ function createReferences(scope: SessionFilesScope, responseId: string) {
     files.set(path, pending);
     return pending;
   }
-  return { scope, check };
+  return { scope, check, settled };
 }
 
 const Publish = createContext<
@@ -133,6 +137,7 @@ export function ReplyFileProvider({
               projectDirOverride,
             },
             responseId,
+            settled,
           )
         : undefined,
     [agentId, sessionId, chatId, projectDirOverride, responseId, settled],

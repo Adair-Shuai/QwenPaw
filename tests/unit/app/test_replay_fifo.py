@@ -9,8 +9,12 @@ from uuid import uuid4
 
 import pytest
 
+from qwenpaw.app.channels.console.channel import _replay_event
 from qwenpaw.app.chats.transcript import TranscriptStore
-from qwenpaw.app.chats.transcript_recorder import TranscriptRecorder
+from qwenpaw.app.chats.transcript_recorder import (
+    TRANSCRIPT_TURN_ID_CONTEXT_KEY,
+    TranscriptRecorder,
+)
 from qwenpaw.app.replay_persistence import ReplayEvent, replay_receipt
 from qwenpaw.app.replay_snapshot import ReplayPrefix, materialize_replay
 from qwenpaw.app.replay_store import ReplayStore
@@ -309,6 +313,72 @@ async def test_bound_turn_metadata_still_enables_fifo(tmp_path):
         output = json.loads(materialize_replay(events)[0][6:])["output"]
         assert [item["id"] for item in output] == [
             f"message-{index}" for index in range(40)
+        ]
+        assert [item["content"][0]["text"] for item in output] == [
+            f"{index}:" + "x" * 4096 for index in range(40)
+        ]
+    finally:
+        store.close()
+
+
+@pytest.mark.asyncio
+async def test_console_projection_preserves_long_turn_metadata():
+    """The console identifies the response even beyond the raw probe."""
+    turn_id = str(uuid4())
+    request = AgentRequest(
+        session_id="session",
+        user_id="user",
+        channel="console",
+        request_context={TRANSCRIPT_TURN_ID_CONTEXT_KEY: turn_id},
+    )
+    envelope = Envelope(session_id=request.session_id)
+    anchor = "用户消息" * 600
+    envelope.bind_turn(turn_id, anchor, "scope")
+    replay = ReplayStore()
+    async for event in envelope.emit_response_created():
+        raw = event.model_dump_json()
+        projected = _replay_event(event, raw, request)
+        assert isinstance(projected, ReplayEvent)
+        assert projected == f"data: {raw}\n\n"
+        assert '"response"' not in projected.replay[:2048]
+        replay.append(projected)
+    assert replay.is_materialized
+    snapshot = json.loads(list(replay.replay())[0][6:])
+    assert snapshot["metadata"]["initial_user_message_id"] == anchor
+    assert snapshot["metadata"]["turn_id"] == turn_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("count", "length", "reads"),
+    [(40, 4096, 1), (46, 64, 2), (9, 600_000, 2)],
+)
+async def test_replay_stops_only_at_confirmed_last_page(
+    tmp_path,
+    count,
+    length,
+    reads,
+):
+    """A byte-limited short page must not drop the rest of the turn."""
+    store, recorder, replay = setup(tmp_path)
+    try:
+        await recorder.start()
+        for index in range(count):
+            item = message(index)
+            item.content = [TextContent(text=f"{index}:" + "x" * length)]
+            await record(recorder, replay, item)
+        prefix = replay.capture()
+        assert prefix and len(prefix.messages) == 5
+        with patch.object(
+            store,
+            "read_replay_page",
+            wraps=store.read_replay_page,
+        ) as read:
+            events = [event async for event in prefix]
+        assert read.call_count == reads
+        output = json.loads(materialize_replay(events)[0][6:])["output"]
+        assert [item["id"] for item in output] == [
+            f"message-{index}" for index in range(count)
         ]
     finally:
         store.close()

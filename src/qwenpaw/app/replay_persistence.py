@@ -6,6 +6,12 @@ from dataclasses import dataclass
 from typing import Any
 
 
+class ReplayPage(list[tuple[int, str]]):
+    """A bounded page whose reader can confirm it reached the last row."""
+
+    exhausted: bool = False
+
+
 @dataclass(frozen=True)
 class ReplayReceipt:
     """A committed message and its durable replay reader."""

@@ -85,6 +85,8 @@ requireCases("src/features/files-workspace/DeliveryFileActions.test.tsx", [
 requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
   "verifies Chinese reply links in a single scoped batch only after streaming and downloads the real ZIP",
   "ignores late file verification after a chat switch and fails closed on lookup errors",
+  "keeps reply links inert during archive failures and restores only the archived version on retry",
+  "never looks up a live file for ambiguous or truncated historical attempts",
   "opens only unique available archived reply files and never substitutes a mutable namesake",
   "shows one file card only after a steered reply completes and restores it from history",
 ]);

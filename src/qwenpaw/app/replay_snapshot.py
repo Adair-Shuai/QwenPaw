@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
 
 from .replay_message_state import materialize_replay
-from .replay_persistence import ReplayReceipt
+from .replay_persistence import ReplayPage, ReplayReceipt
 
 
 @dataclass
@@ -56,6 +56,9 @@ class ReplayPrefix:
                 else:
                     yield f"data: {payload}\n\n"
                 after = ordinal
+            # Older readers return plain lists and still need an empty probe.
+            if isinstance(page, ReplayPage) and page.exhausted:
+                break
         for _, event in self.messages[index:]:
             yield event
         for event in self.controls:

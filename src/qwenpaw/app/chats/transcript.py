@@ -18,6 +18,7 @@ from ...constant import QWENPAW_CLIENT_MESSAGE_ID_KEY
 from ...schemas import Message, TextContent
 from ...token_usage.turn_usage import TURN_USAGE_META_KEY
 from ...utils.sqlite_uri import sqlite_uri
+from ..replay_persistence import ReplayPage
 from .steer_store import SteerStoreMixin, steer_fork_boundary
 from .models import session_storage_identity
 from .context_revisions import (
@@ -2279,7 +2280,8 @@ class TranscriptStore(SteerStoreMixin):
         containing response is finalized. Later completions are excluded.
         """
         del user_id, channel
-        result: list[tuple[int, str]] = []
+        result = ReplayPage()
+        limit = 40
         size = 0
         with self._read_connection() as connection:
             rows = connection.execute(
@@ -2289,8 +2291,8 @@ class TranscriptStore(SteerStoreMixin):
                 "'$.sequence_number') <= ? "
                 "AND (role != 'user' OR json_extract(envelope_json, "
                 "'$.metadata.input_kind') = 'steer') "
-                "ORDER BY ordinal LIMIT 40",
-                (session_id, turn_id, after, through),
+                "ORDER BY ordinal LIMIT ?",
+                (session_id, turn_id, after, through, limit),
             )
             for row in rows:
                 payload = str(row["payload_json"])
@@ -2301,6 +2303,10 @@ class TranscriptStore(SteerStoreMixin):
                     break
                 result.append((int(row["ordinal"]), payload))
                 size += length
+            else:
+                # A short page only proves exhaustion if the cursor ran out,
+                # not when the byte budget stopped iteration early.
+                result.exhausted = len(result) < limit
         return result
 
     def commit_turn(

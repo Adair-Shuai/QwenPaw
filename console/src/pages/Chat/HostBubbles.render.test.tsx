@@ -851,6 +851,7 @@ function fileAnswer(
   text: string,
   status = AgentScopeRuntimeRunStatus.Completed,
   chatId = "chat",
+  legacy = false,
 ) {
   return provider(
     <TurnFilesScopeProvider
@@ -864,7 +865,8 @@ function fileAnswer(
       <HostResponseCard
         id="answer"
         data={{
-          id: "response_archive",
+          id: legacy ? "response_1730000000000-abc" : "response_archive",
+          ...(legacy ? { client_message_id: "client" } : {}),
           status,
           output: [
             {
@@ -1006,6 +1008,81 @@ it("ignores late file verification after a chat switch and fails closed on looku
   } finally {
     verify.mockRestore();
     list.mockRestore();
+  }
+});
+
+it("keeps reply links inert during archive failures and restores only the archived version on retry", async () => {
+  const { list, scope } = mockArchivedFiles();
+  const archive = await turnFilesApi.list(scope);
+  list.mockClear().mockRejectedValue(new Error("archive unavailable"));
+  const verify = vi
+    .spyOn(workspaceApi, "resolveFileReferences")
+    .mockResolvedValue([
+      {
+        requested: "report.txt",
+        path: "report.txt",
+        directory: false,
+        root: "project",
+      },
+    ]);
+  vi.useFakeTimers();
+  try {
+    render(fileAnswer("report.txt"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12000);
+    });
+    expect(screen.getByText("report.txt")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "report.txt" })).toBeNull();
+    expect(verify).not.toHaveBeenCalled();
+    list.mockResolvedValue(archive);
+    fireEvent.click(screen.getByRole("button", { name: "turnFiles.retry" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(list).toHaveBeenLastCalledWith(scope, {
+      responseId: "response_archive",
+      refresh: true,
+    });
+    expect(screen.getByRole("link", { name: "report.txt" })).toHaveAttribute(
+      "data-file-reference",
+      "output/report.txt",
+    );
+    expect(verify).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    list.mockRestore();
+    verify.mockRestore();
+  }
+});
+
+it("never looks up a live file for ambiguous or truncated historical attempts", async () => {
+  const { list, scope } = mockArchivedFiles();
+  const [turn] = (await turnFilesApi.list(scope)).turns;
+  const verify = vi
+    .spyOn(workspaceApi, "resolveFileReferences")
+    .mockResolvedValue([]);
+  try {
+    for (const result of [
+      { turns: [turn], has_more: true },
+      { turns: [turn, { ...turn, id: "another", response_id: "another" }] },
+    ]) {
+      list.mockClear().mockResolvedValue(result);
+      const view = render(fileAnswer("report.txt", undefined, "chat", true));
+      await act(async () => {
+        await list.mock.results[0].value;
+      });
+      expect(list).toHaveBeenCalledWith(
+        scope,
+        expect.objectContaining({ clientMessageId: "client" }),
+      );
+      expect(screen.getByText("report.txt")).toBeVisible();
+      expect(screen.queryByRole("link", { name: "report.txt" })).toBeNull();
+      expect(verify).not.toHaveBeenCalled();
+      view.unmount();
+    }
+  } finally {
+    list.mockRestore();
+    verify.mockRestore();
   }
 });
 
