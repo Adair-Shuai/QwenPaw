@@ -1,0 +1,135 @@
+{
+  "id": "petrel-derive",
+  "name": "Petrel · 派生连续属性并核对统计值",
+  "description": "对连续网格属性执行 y = scale × x + offset。保留源属性，用新属性 ID 复查采样统计值。",
+  "version": "1.0",
+  "inputs": [
+    {
+      "name": "project",
+      "label": "目标工程令牌（从本次工程盘点中获取）",
+      "type": "string",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    {
+      "name": "property_id",
+      "label": "源属性 ID",
+      "type": "string",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    {
+      "name": "name",
+      "label": "新对象名称（不得重名）",
+      "type": "string",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    {
+      "name": "scale",
+      "label": "乘数",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "offset",
+      "label": "偏移量（与源属性同单位）",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "name": "max_cells",
+      "label": "复查采样格数上限",
+      "type": "integer",
+      "required": false,
+      "minimum": 1,
+      "default": 10000,
+      "maximum": 1000000
+    }
+  ],
+  "nodes": {
+    "create": {
+      "class_type": "Tool.petrel_properties_derive",
+      "label": "确认并写入新属性",
+      "inputs": {
+        "project": "${inputs.project}",
+        "property_id": "${inputs.property_id}",
+        "name": "${inputs.name}",
+        "scale": "${inputs.scale}",
+        "offset": "${inputs.offset}"
+      }
+    },
+    "derived": {
+      "class_type": "Tool.petrel_flow_value",
+      "label": "提取新属性 ID",
+      "inputs": {
+        "response": [
+          "create",
+          0
+        ],
+        "field": "result.id"
+      }
+    },
+    "stats": {
+      "class_type": "Tool.petrel_properties_stats",
+      "label": "复查新属性",
+      "inputs": {
+        "project": "${inputs.project}",
+        "max_cells": "${inputs.max_cells}",
+        "property_id": [
+          "derived",
+          0
+        ]
+      }
+    }
+  },
+  "edges": [
+    {
+      "id": "e-create-derived-response",
+      "source": "create",
+      "target": "derived",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "response"
+    },
+    {
+      "id": "e-derived-stats-property_id",
+      "source": "derived",
+      "target": "stats",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "property_id"
+    }
+  ],
+  "outputs": [
+    "create",
+    "stats"
+  ],
+  "metadata": {
+    "positions": {
+      "create": {
+        "x": 60,
+        "y": 180
+      },
+      "derived": {
+        "x": 380,
+        "y": 180
+      },
+      "stats": {
+        "x": 700,
+        "y": 180
+      }
+    },
+    "source": "petrel"
+  },
+  "start_id": null
+}

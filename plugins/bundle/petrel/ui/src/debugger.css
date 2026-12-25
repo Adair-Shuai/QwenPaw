@@ -1,0 +1,85 @@
+.pt-root .pt-breakpoint {
+  align-self:center; padding:9px 4px; width:24px; margin-inline:-3px; flex:none;
+}
+.pt-breakpoint i {
+  border:1.5px solid var(--muted); opacity:.56; width:11px; height:11px; border-radius:50%;
+}
+.pt-breakpoint.on i, .pt-breakpoint:hover i {
+  background:#da5046; border-color:#c7463d; opacity:1;
+}
+.pt-root .pt-breakpoint:not(:disabled):hover {background:#cb3c3012}
+.pt-root .pt-step.pd-stop {border-color:#df9a28; box-shadow:0 0 0 2px #df9a2825}
+.pd-complete .pt-num {background:var(--soft); color:var(--accent)}
+.pt-step.pd-complete.selected .pt-num {background:var(--accent);color:var(--card)}
+.pt-step .pt-meta {padding-left:64px}
+.pt-step .pt-step-title>span:last-child{min-width:0;line-height:1.5}
+.pt-step .pt-meta{line-height:1.6}
+.pt-debug .pd-error button.pt-button{white-space:normal;overflow-wrap:anywhere}
+.pt-step+.pt-step:before {left:52px}
+.pt-step+.pt-step:after {left:49px}
+.pt-debug {
+  display:flex; flex-direction:column; gap:6px; min-width:0; padding:10px 15px;
+  border-bottom:1px solid var(--line); font-size:12px; color:var(--muted);
+  overflow:auto; flex:none; max-height:42%; scrollbar-width:thin;
+}
+.pt-debug>* {flex:none}
+.pt-debug .pd-line {display:flex; align-items:center; gap:7px; flex-wrap:wrap}
+.pt-debug .pd-state {font-weight:600;color:var(--ink)}
+.pt-debug progress {height:6px;accent-color:var(--accent);flex:1;min-width:32px;max-width:120px}
+.pt-debug button,.pt-debug .pt-button,.pt-debug .pt-primary {padding:3px 9px;font-size:12px}
+.pt-debug .pt-button {color:var(--ink);align-self:start}
+.pt-debug select {width:auto;min-width:56px;padding:3px 6px}
+.pt-debug .pd-hint {margin-left:auto}
+.pt-debug .pd-error {background:#d73a2a09;border-radius:6px;padding:6px 10px;color:var(--alert);overflow-wrap:anywhere}
+.pt-debug .pd-error button {text-decoration:underline}
+.pt-debug .pd-history>summary {color:var(--accent);font-weight:600}
+.pd-history>.pt-scroll {max-height:200px}
+.pd-history details {border-top:1px solid var(--line);padding:4px 0;overflow-wrap:anywhere}
+.pd-history summary b {color:var(--accent);margin-left:8px;font-weight:500}
+.pd-summary {
+  display:flex; align-items:center; gap:5px 12px; flex-wrap:wrap;
+  padding:6px 9px; margin-top:7px; border-radius:6px; color:var(--muted);
+  background:var(--bg); font-size:12px; overflow-wrap:anywhere;
+}
+.pd-summary b,.pd-summary strong{color:var(--ink);font-weight:550}
+.pt-root .pd-review,.pd-history summary b.pd-review{color:#945709;font-weight:600}
+[data-theme="dark"] .pt-root .pd-review,.dark .pt-root .pd-review{color:#f9c071}
+.pd-evidence>*,.pd-case>*{min-width:0;overflow-wrap:anywhere}
+.pd-evidence .pd-note,.pd-case .pd-note{width:100%;line-height:1.6}
+.pd-tops{display:flex;flex-wrap:wrap;gap:4px 12px;min-width:0;width:100%;padding-top:5px;border-top:1px solid var(--line)}
+.pd-tops>*{min-width:0;overflow-wrap:anywhere}
+.pt-debug [role="alert"]{overflow-wrap:anywhere}
+.pd-case{
+  display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;width:100%;min-width:0;
+  padding-top:6px;border-top:1px solid var(--line);color:var(--muted);font-size:12px
+}
+.pd-error .pd-case{margin-top:6px}
+.pt-root .pd-case .pt-button{font-size:12px;padding:4px 8px;white-space:normal;color:var(--accent)}
+.pd-summary details{width:100%;color:var(--alert)}
+.pd-summary .pd-tops details{color:var(--muted)}
+.pd-summary .pd-tops summary{color:var(--accent);cursor:pointer}
+.pd-history pre {
+  padding:8px; background:var(--bg);color:var(--ink);
+  font:12px/1.5 Consolas,monospace;white-space:pre-wrap;word-break:break-all;
+}
+@container(max-width:1020px){
+  .pt-debug{padding:7px 9px;gap:4px}
+  .pt-debug span.pd-hint{display:none}
+  .pt-debug .pd-line{gap:5px}
+}
+@container(max-width:820px){
+  .pt-debug{max-height:320px}
+}
+@container(max-width:450px){
+  .pt-step+.pt-step:before{left:45px}
+  .pt-step+.pt-step:after{left:42px}
+  .pt-step .pt-meta{padding-left:58px}
+  .pt-step .pt-row{
+    display:grid;grid-template-columns:18px minmax(0,1fr) repeat(3,28px);
+    grid-template-areas:"break title up down remove" ". chip chip chip chip";
+  }
+  .pt-step .pt-chip{grid-area:chip;justify-self:start;margin-left:35px}
+  .pt-step .pt-delete{grid-area:remove}
+  .pt-step .pt-step-title{grid-area:title}
+  .pt-top>.pt-row{flex-wrap:wrap;justify-content:center}
+}

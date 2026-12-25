@@ -1,0 +1,12 @@
+{
+  "id": "petrel",
+  "name": "Petrel 建模",
+  "version": "1.17.1",
+  "type": "general",
+  "author": "UGSci",
+  "description": "独立 Petrel 工作台，含专属智能体、可复用子流程、并行建模试验、断点调试、逐组交接、模拟方案核查及本机曲线和动态场后处理。",
+  "entry": {"backend": "plugin.py", "frontend":"ui/dist/index.js"},
+  "dependencies": [],
+  "qwenpaw_version": {"min": "2.3.1b3", "max": "3.0.0"},
+  "meta": {"category": "domain-enhancement", "features": ["petrel", "ocean", "flowforge"]}
+}

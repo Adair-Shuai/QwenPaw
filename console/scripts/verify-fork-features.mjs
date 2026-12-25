@@ -31,6 +31,32 @@ requireCases("src/plugins/brainstorm.test.tsx", [
   "preserves an answer on model failure and can retry from the same question",
   "opens a saved discussion with its summary from history",
 ]);
+requireCases("src/plugins/storageDispatch.test.tsx", [
+  "invalidates old allocations and submits only enabled sites for a signed scenario",
+  "opens strategy results and applies a zero well limit to the draft",
+  "uses the field map to stop a well and keeps the previous study on a rejected constraint",
+  "keeps well and node settings across peak and resource studies and returns the group quota",
+]);
+
+requireCases("src/plugins/petrelWorkbench.test.tsx", [
+  "separates registration, actual context and executable support and honors cancellation",
+  "warns about the check before native confirmation and permits no request on cancel",
+  "anchors unsafe IDs to the field and never treats matching ordinary text as a coded fault",
+  "reviews only the same project and PID, without double submission or clearing a dirty flag",
+  "keeps a real breakpoint and stops at an unverified command without exposing a retry",
+  "pauses online case reads on a changed project flag and rechecks state without replaying the operation",
+  "rejects mixed case pages and retries only the selected read before appending linked statistics",
+  "filters local E300 well controls and jumps to the next printed report without transmitting log data",
+  "reads local E100 well transitions from both export formats without uploading or persisting their names",
+  "keeps local result selection offline when no instance or matching summary is available",
+  "inserts a self-contained section and rebases its references without running it",
+  "applies a scoped preview and restores exact parameters and breakpoints with undo",
+  "builds native nodes and preserves links and breakpoints through removal undo and reload",
+  "merges unrelated browser drafts and refuses to overwrite a newer revision",
+  "rejects malformed imports without replacing an edited workflow",
+  "keeps sanitized lesson counts separate from drafts and other experts",
+]);
+
 requireCases("src/plugins/storageLedger.test.tsx", [
   "opens a duplicate well day and saves its source row and review reason",
   "creates a project from the library and records data in its own scope",
@@ -405,6 +431,7 @@ const suites = {
     "src/plugins/researchAgenda.test.tsx",
     "src/plugins/brainstorm.test.tsx",
     "src/plugins/storageLedger.test.tsx",
+    "src/plugins/storageDispatch.test.tsx",
     "src/plugins/surfaceNetwork.test.tsx",
     "src/plugins/pluginRuntimeCleanup.test.ts",
     "src/plugins/pawapp-sdk/sessionRouting.test.ts",
@@ -476,6 +503,7 @@ const suites = {
     "src/stores/codingTabsStore.test.ts",
     "src/pages/Chat/components/ChatActionGroup/ChatActionGroup.test.tsx",
     "src/plugins/ugsciSidebarBundle.test.tsx",
+    "src/plugins/petrelWorkbench.test.tsx",
     "src/plugins/ugsciSettings.test.tsx",
     "src/plugins/domainEngines.test.tsx",
     "src/plugins/capabilitiesWorkspace.test.tsx",

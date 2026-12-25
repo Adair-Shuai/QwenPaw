@@ -1,0 +1,115 @@
+.pt-root .pt-sim{--sim-2:#bc661d;--sim-3:#7058bd;flex:1 1 0;min-height:0;min-width:0;display:flex;flex-direction:column;gap:12px}
+.pt-root .pt-sim[hidden],.pt-sim [hidden]{display:none!important}
+[data-theme=dark] .pt-sim,.dark .pt-sim{--sim-2:#f4ad6b;--sim-3:#baabff}
+.pt-root .pt-eclipse{flex-basis:100%;font-size:12px;margin-top:6px}
+.pt-root .pt-eclipse summary{color:var(--accent);cursor:pointer}
+.pt-root .pt-eclipse details{margin-top:6px}
+.pt-sim .sim-page{display:flex;flex:1 1 0;min-width:0;min-height:0;flex-direction:column}
+.pt-sim .sim-row,.pt-sim .sim-legends,.pt-sim .sim-legends>div{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.pt-sim .sim-head,.pt-sim .sim-title{justify-content:space-between}
+.pt-sim .sim-head>div{border-radius:10px;border:1px solid var(--line);background:var(--card);padding:4px;gap:3px}
+.pt-sim .sim-head button{font-weight:600;padding:6px 14px;font-size:13px}
+.pt-sim .sim-head>span,.pt-sim .sim-title>span,.pt-sim .sim-note,
+.pt-sim .sim-title p,.pt-sim .sim-status,.pt-sim .sim-title small{font-size:12px;color:var(--muted)}
+.pt-sim .sim-layout{display:grid;grid-template-columns:clamp(290px,26%,380px) minmax(0,1fr);gap:13px;flex:1;min-height:0}
+.pt-sim .sim-browser,.pt-sim .sim-details{overflow-wrap:anywhere;scrollbar-gutter:stable;padding:17px}
+.pt-sim .sim-browser{display:flex;flex-direction:column;gap:13px}
+.pt-sim .sim-browser>*{flex-shrink:0}
+.pt-sim .sim-browser .sim-directory{flex:1 0 298px;display:flex;flex-direction:column;gap:10px;min-height:298px}
+.pt-sim .sim-browser :is(p,h3),.pt-sim .sim-details :is(p,h2){margin:0}
+.pt-sim .sim-browser h3{font-size:16px;font-weight:650}
+.pt-sim .sim-browser .pt-button{font-size:13px}
+.pt-sim .sim-browser .pt-primary{font-size:13px;padding:8px 15px}
+.pt-sim .sim-browser select,.pt-sim .sim-browser input,.pt-sim .sim-controls select,.pt-sim .sim-controls input{font-size:13px;border:1px solid var(--line);background:var(--card);border-radius:7px;color:var(--ink);padding:7px 9px;max-width:100%;min-height:34px}
+.pt-sim .sim-browser .sim-row select{flex:1;min-width:120px}
+.pt-sim .sim-browser label{font-size:12px;color:var(--muted)}
+.pt-sim .sim-browser label select{display:block;width:100%;font-weight:600;font-size:14px;margin-top:6px}
+.pt-sim .sim-scope input{display:block;width:100%;margin:5px 0}
+.pt-sim .sim-status{padding:10px;border:1px solid var(--line);border-radius:9px}
+.pt-sim .sim-status span{color:var(--ink);background:var(--bg);border-radius:6px;padding:3px 7px}
+.pt-sim .sim-status p{margin-top:7px}
+.pt-sim .sim-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(82px,35%);gap:7px}
+.pt-sim .sim-items{flex:1 1 0;min-height:110px;overflow-anchor:none}
+.pt-sim .sim-items button{width:100%;text-align:left;justify-content:space-between;border-bottom:1px solid var(--line);font-weight:500;border-radius:3px;padding:8px 10px;font-size:13px}
+.pt-sim .sim-items button[aria-pressed=true]{box-shadow:inset 3px 0 var(--accent)}
+.pt-sim .sim-items button>span:last-child,.pt-sim .sim-items button>span>span,.pt-sim .sim-items small{font:12px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--muted);font-variant-numeric:tabular-nums}
+.pt-sim .sim-items button>span>span{display:block}
+.pt-sim .sim-items button:disabled{opacity:.7}
+.pt-sim .sim-picked{border-top:1px solid var(--line);padding-top:10px;font-size:12px}
+.pt-sim .sim-picked .sim-row{margin-top:8px}
+.pt-sim .sim-picked .sim-row button{flex:auto}
+.pt-sim .sim-working{font-size:12px;color:var(--accent);justify-content:space-between}
+.pt-sim .sim-error{padding:10px;border:1px solid var(--alert);border-radius:8px;color:var(--alert);font-size:13px;line-height:1.65}
+.pt-sim .sim-error button{margin-top:8px}
+.pt-sim .sim-hint{background:var(--bg);border-left:3px solid var(--sim-2);font-size:12px;padding:8px 11px;line-height:1.6;border-radius:2px 6px 6px 2px;color:var(--ink)}
+.pt-sim .sim-details{padding:20px 24px}
+.pt-sim .sim-intro{max-width:660px;margin:clamp(15px,6vh,90px) auto;padding:8px}
+.pt-sim .sim-label{color:var(--accent);font-size:12px;font-weight:650;letter-spacing:.09em}
+.pt-sim .sim-intro h2{font-weight:620;line-height:1.5;margin:10px 0;font-size:clamp(20px,2.2vw,27px)}
+.pt-sim .sim-intro p,.pt-sim .sim-intro li span{color:var(--muted);font-size:14px;line-height:1.8}
+.pt-sim .sim-intro ol{list-style:none;counter-reset:sim-list;padding:0;margin:27px 0 0;max-width:580px}
+.pt-sim .sim-intro li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:3px 13px;align-items:center;padding:14px 0;border-top:1px solid var(--line);counter-increment:sim-list}
+.pt-sim .sim-intro li::before{content:counter(sim-list,decimal-leading-zero);grid-row:span 2;background:var(--soft);color:var(--accent);width:32px;height:32px;border-radius:50%;font:600 13px/32px Consolas,monospace;text-align:center}
+.pt-sim .sim-title h2{font-size:20px;line-height:1.5}
+.pt-sim .sim-title small{font-weight:500}
+.pt-sim .sim-title .sim-period{display:flex;flex-wrap:wrap;gap:2px 12px}
+.pt-sim .sim-period span{min-width:0;overflow-wrap:anywhere}
+.pt-sim .sim-controls{font-size:12px;color:var(--muted);margin:14px 0}
+.pt-sim .sim-controls select{width:auto;max-width:100%}
+.pt-sim .sim-controls label{display:inline-flex;align-items:center;gap:4px}
+.pt-sim .sim-legends{gap:6px 14px;font-size:12px;margin-top:10px}
+.pt-sim .sim-legends>div{flex-wrap:nowrap;min-width:0}
+.pt-sim .sim-legends i,.pt-sim .sim-hover i{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none}
+.pt-sim .sim-legends button{padding:0 4px;color:var(--muted)}
+.pt-sim .sim-plot{min-width:0}
+.pt-sim .sim-plot svg{cursor:crosshair;display:block;touch-action:pan-y}
+.pt-sim .sim-plot text{fill:var(--muted);font-variant-numeric:tabular-nums}
+.pt-sim .sim-hover{display:flex;gap:12px;min-height:24px;flex-wrap:wrap;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;padding:4px 0}
+.pt-sim .sim-hover i{margin-right:6px}
+.pt-sim .sim-diff{margin:14px 0 0;padding:12px;border-radius:10px;border:1px solid var(--line);font-size:13px}
+.pt-sim .sim-diff p{margin-top:6px;color:var(--muted);font-size:12px}
+.pt-sim .sim-stats{margin-top:15px;padding:10px 0 0;border-top:1px solid var(--line);font-size:13px}
+.pt-sim .sim-stats .sim-title strong{display:block;border-left:3px solid var(--sim-trace);padding-left:9px}
+.pt-sim .sim-numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));margin:10px 0 12px;gap:7px;font-size:12px;color:var(--muted)}
+.pt-sim .sim-numbers span{padding:8px 10px;background:var(--bg);border-radius:7px}
+.pt-sim .sim-numbers b{display:block;color:var(--ink);line-height:1.7;font-variant-numeric:tabular-nums;font-weight:600;font-size:15px}
+.pt-sim .sim-stats .sim-hint{margin-bottom:10px}
+.pt-sim .sim-table{margin:11px 0;min-width:0}
+.pt-sim .sim-table summary{cursor:pointer;color:var(--accent);font-size:13px}
+.pt-sim .sim-table .sim-row{margin-top:8px;gap:5px}
+.pt-sim .sim-table .sim-overflow{overflow:auto;max-height:260px;max-width:100%;margin-top:10px}
+.pt-sim .sim-table table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
+.pt-sim .sim-table :is(th,td){text-align:right;padding:5px 10px;border-bottom:1px solid var(--line)}
+.pt-sim .sim-table th{position:sticky;top:0;background:var(--bg)}
+.pt-sim .sim-table :is(th,td):first-child{text-align:left}
+@container(max-width:900px){
+  .pt-sim .sim-details,.pt-sim .sim-browser{padding:13px}
+  .pt-sim .sim-layout{grid-template-columns:275px minmax(0,1fr)}
+  .pt-sim .sim-head>span{display:none}
+}
+@container(max-width:730px){
+  .pt-sim .sim-layout{display:flex;flex-direction:column;overflow:auto}
+  .pt-sim .sim-layout>.pt-pane{flex:none;overflow:visible;scrollbar-gutter:auto}
+  .pt-sim .sim-browser .sim-directory{flex:none;height:315px}
+  .pt-sim .sim-intro{margin:0;padding:3px}
+  .pt-sim .sim-head>div{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .pt-sim .sim-head button{padding:6px 1px;font-size:12px}
+  .pt-sim .sim-numbers{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pt-sim .sim-controls :is(select,label){width:100%}
+  .pt-sim .sim-controls input{flex:auto}
+  .pt-sim .sim-row>*,.pt-sim .sim-legends span{min-width:0;max-width:100%}
+  .pt-sim .sim-layout button{white-space:normal;overflow-wrap:anywhere}
+  .pt-sim .sim-legends button{flex:none}
+}
+/* The host sidebar can leave less space than the browser viewport. */
+@container(max-width:301px){
+  .pt-sim .sim-head>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pt-sim .sim-head button{min-width:0;white-space:normal}
+  .pt-sim .sim-layout>.pt-pane{padding:9px}
+  .pt-sim .sim-filters{grid-template-columns:minmax(0,1fr)}
+  .pt-sim .sim-filters select{width:100%}
+  .pt-sim .sim-browser .sim-row select{min-width:0;flex-basis:100%}
+  .pt-sim .sim-numbers{grid-template-columns:minmax(0,1fr)}
+  .pt-sim .sim-diff{padding:8px}
+  .pt-sim .sim-label{overflow-wrap:anywhere}
+}

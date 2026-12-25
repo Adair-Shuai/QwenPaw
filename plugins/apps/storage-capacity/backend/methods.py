@@ -262,6 +262,56 @@ def _compute_pz(unit, p, output, value, warnings, steps):
     return start_pz
 
 
+def cycle_check(x, y, fit, inventory, warnings, steps):
+    """OLS case deletion in O(n), retaining the original cycle origin."""
+    rises = [i for i in range(1, len(x)) if y[i] > y[i-1]]
+    fit["withdrawn_pct"] = 100 * x[-1] / inventory
+    fit["rise_count"] = len(rises)
+    if rises:
+        i = max(rises, key=lambda j: y[j] - y[j-1])
+        warnings.append(
+            f"采气段 p/Z 回升 {len(rises)} 次，最大在第 {i} → {i+1} 点"
+            f"（+{y[i]-y[i-1]:.5g} MPa）。核对稳压时间、压力基准、Z 和同期注气记录。"
+        )
+    if len(x) < 4:
+        steps.append("仅三点，逐点留一后不足三点。建议补充独立稳压测点。")
+        return
+    xm = mean(x)
+    sxx = sum((a-xm)**2 for a in x)
+    changes = []
+    invalid = []
+    for i, (a, residual) in enumerate(zip(x, fit["residuals"]), 1):
+        weight = (a-xm)/sxx
+        denom = 1 - 1/len(x) - (a-xm)*weight
+        if denom <= 1e-12:
+            invalid.append(i)
+            continue
+        delta = residual/denom
+        slope = fit["slope"] - delta*weight
+        intercept = fit["intercept"] - delta*(1/len(x)-xm*weight)
+        estimate = -intercept/slope if slope < 0 else 0
+        span = (x[-2] if i == len(x) else x[-1]) - (x[1] if i == 1 else 0)
+        if not math.isfinite(estimate) or estimate <= x[-1] or estimate/span > 100:
+            invalid.append(i)
+        else:
+            changes.append((abs(estimate/inventory-1)*100, i, estimate))
+    fit["unstable_count"] = len(invalid)
+    if invalid:
+        warnings.append(
+            f"留一复算有 {len(invalid)} 组不满足物质平衡或稳定性要求，"
+            f"请先复核第 {invalid[0]} 点及采气覆盖范围。"
+        )
+    if changes:
+        change, index, estimate = max(changes, key=lambda row: row[0])
+        fit.update(influence_point=index, influence_pct=change)
+        steps.append(
+            f"固定周期起点，逐点留一复算。有效的 {len(changes)}/{len(x)} 组中，"
+            f"移除第 {index} 点（累采 {x[index-1]:.5g} 亿m³）影响最大，"
+            f"期初有效库存变为 {estimate:.6g} 亿m³，变化幅度 {change:.3g}%。"
+            "仅用于敏感性复核，保留全部原始点，不能视为置信区间。"
+        )
+
+
 def _compute_pz_regression(unit, output, value, warnings, steps):
     """Apply compute pz regression without changing calculation order."""
     rows = unit.get("series") or []
@@ -286,6 +336,7 @@ def _compute_pz_regression(unit, output, value, warnings, steps):
         warnings.append("回归撤采比例过低，需扩大压差区间复核")
     value["effective_inventory"] = effective
     start_pz = fit["intercept"]
+    cycle_check(x, y, fit, effective, warnings, steps)
     output["diagnostics"] = fit
     output["plot"] = [
         {"x": a, "y": b, "fitted": fit["intercept"] + fit["slope"] * a}

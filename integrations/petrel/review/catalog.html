@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-##HASH##'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Petrel · 接口与步骤速查</title>
+<style>##STYLE##</style>
+</head>
+<body>
+<header><div class="brand-wrap">
+<div class="brand">
+<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="0" y="0" width="48" height="48" rx="12" fill="#106960"/>
+<path d="M8 32C16 38 29 23 40 29L40 34C31 28 17 44 8 37Z" fill="#f4ce89"/>
+<path d="M8 23C16 29 28 14 40 20L40 25C29 19 17 34 8 28Z" fill="#96d9cb"/>
+<path d="M8 14C16 20 28 5 40 11L40 16C28 10 17 25 8 19Z" fill="#fff"/></svg>
+<div><h1>Petrel 接口速查</h1><p id="version">##TARGET##</p></div></div>
+<a class="primary" href="http://127.0.0.1:5173/petrel" target="_blank" rel="noreferrer noopener">打开 5173 工作台　↗</a>
+</div></header>
+<main>
+<nav id="sections" aria-label="接口目录"></nav>
+<div class="intro"><span id="intro"></span><button class="text" id="origins">查看数据来源</button></div>
+<div class="search">
+<label for="query" class="search-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="M12.3 12.3L18 18"/></svg><input type="search" id="query" placeholder="搜索" aria-label="搜索" maxlength="200" autocomplete="off" spellcheck="false"/><kbd>/</kbd></label>
+<select id="filter" aria-label="筛选类别"></select>
+<select id="library" aria-label="筛选程序集" hidden></select>
+<button class="reset" id="reset">重置</button>
+</div>
+<div class="panel">
+<section class="list" aria-label="搜索结果">
+<div class="head"><strong id="summary" role="status"></strong><div class="pager"><button id="prev" aria-label="上一页">‹</button><span id="page"></span><button id="next" aria-label="下一页">›</button></div></div>
+<div id="items"></div>
+</section>
+<article aria-label="详细信息" id="detail" tabindex="-1"></article>
+</div>
+<dialog id="origin"><h2>本机公开声明与插件功能</h2>
+<p>本页只读取生成时写入的索引和扩展参数说明。公开声明的数量包含类型、方法、属性、事件、字段和构造函数。成员重载分别计数。直接填参的范围由插件适配和实际许可共同决定。</p>
+<p>检索不访问工程或网络。下载的节点草稿不含工程令牌或运行记录。在工作台导入后，请先核对工程、步骤和参数。独立工作流可能写入模型、文件或执行外部程序，提交前请复核全部步骤。</p>
+<div id="hashes"></div>
+<button class="primary" id="close">知道了</button></dialog>
+</main>
+<script id="index" type="application/json">##DATA##</script>
+<script>##JS##</script>
+</body></html>

@@ -1,0 +1,31 @@
+.pt-lib .pt-panehead{flex-wrap:wrap;gap:4px 6px}
+.pt-lib .ol-toggle,.pt-lib .ol-switch,.pt-lib .ol-guide button{
+  color:var(--accent);font-size:12px;line-height:1.5;
+  white-space:normal;overflow-wrap:anywhere;max-width:100%;padding:4px 5px
+}
+.pt-lib .ol-toggle{margin-left:auto}
+.pt-lib .pt-add .ol-cn{font-size:12px;color:var(--ink)}
+.pt-lib .pt-add>span{min-width:0}
+.pt-lib .pt-add svg{flex:none}
+.pt-lib .ol-guide{
+  background:var(--bg);padding:9px;border-radius:8px;
+  display:grid;gap:6px;grid-template-columns:minmax(0,1fr);
+  font-size:12px;color:var(--muted);overflow-wrap:anywhere;
+  line-height:1.55;margin:6px 0 9px
+}
+.pt-lib .ol-guide b{color:var(--ink);font-weight:600}
+.pt-lib .ol-guide p{margin:0}
+.pt-lib .ol-guide button,.pt-lib .ol-switch{
+  justify-content:center;border:1px solid var(--line);border-radius:6px;
+  background:var(--card);text-align:center;min-height:28px;width:100%
+}
+.pt-lib .ol-switch{margin:4px 0}
+.pt-lib .ol-request{border-top:1px solid var(--line);padding-top:7px}
+.pt-lib .ol-request summary{cursor:pointer;color:var(--accent);font-weight:600}
+.pt-lib .ol-request[open]>*+*{display:block;margin-top:8px}
+.pt-lib .ol-request select,.pt-lib .ol-request textarea{
+  display:block;width:100%;font-size:12px;color:var(--ink);
+  margin-top:3px;padding:6px;white-space:pre-wrap;overflow-wrap:anywhere
+}
+.pt-lib .ol-request textarea{resize:vertical}
+.pt-lib .ol-guide button:hover,.pt-lib .ol-switch:hover{background:var(--soft)}

@@ -1,0 +1,179 @@
+{
+  "id": "petrel-plane",
+  "name": "Petrel · 创建构造面并核算面积",
+  "description": "用原点、网格点数、步长和高程增量创建新面。Petrel 确认后，将新面 ID 传给面积计算。",
+  "version": "1.0",
+  "inputs": [
+    {
+      "name": "project",
+      "label": "目标工程令牌（从本次工程盘点中获取）",
+      "type": "string",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    {
+      "name": "name",
+      "label": "新对象名称（不得重名）",
+      "type": "string",
+      "required": true,
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^\\S(?:.*\\S)?$"
+    },
+    {
+      "name": "nx",
+      "label": "I 方向网格点数",
+      "type": "integer",
+      "required": true,
+      "minimum": 2,
+      "maximum": 500
+    },
+    {
+      "name": "ny",
+      "label": "J 方向网格点数",
+      "type": "integer",
+      "required": true,
+      "minimum": 2,
+      "maximum": 500
+    },
+    {
+      "name": "x0",
+      "label": "原点 X（工程坐标）",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "y0",
+      "label": "原点 Y（工程坐标）",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "z0",
+      "label": "原点标高 Z（Ocean 原生单位）",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "dx",
+      "label": "I 方向水平步长",
+      "type": "number",
+      "required": true,
+      "exclusiveMinimum": 0
+    },
+    {
+      "name": "dy",
+      "label": "J 方向水平步长",
+      "type": "number",
+      "required": true,
+      "exclusiveMinimum": 0
+    },
+    {
+      "name": "dz_di",
+      "label": "I 方向每步 Z 增量",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "name": "dz_dj",
+      "label": "J 方向每步 Z 增量",
+      "type": "number",
+      "required": false,
+      "default": 0
+    },
+    {
+      "name": "in_3d",
+      "label": "三维面积（关闭则计算投影面积）",
+      "type": "boolean",
+      "required": false,
+      "default": true
+    }
+  ],
+  "nodes": {
+    "create": {
+      "class_type": "Tool.petrel_surfaces_plane",
+      "label": "确认并创建构造面",
+      "inputs": {
+        "project": "${inputs.project}",
+        "name": "${inputs.name}",
+        "nx": "${inputs.nx}",
+        "ny": "${inputs.ny}",
+        "x0": "${inputs.x0}",
+        "y0": "${inputs.y0}",
+        "z0": "${inputs.z0}",
+        "dx": "${inputs.dx}",
+        "dy": "${inputs.dy}",
+        "dz_di": "${inputs.dz_di}",
+        "dz_dj": "${inputs.dz_dj}"
+      }
+    },
+    "surface": {
+      "class_type": "Tool.petrel_flow_value",
+      "label": "提取新面 ID",
+      "inputs": {
+        "response": [
+          "create",
+          0
+        ],
+        "field": "result.id"
+      }
+    },
+    "area": {
+      "class_type": "Tool.petrel_surfaces_area",
+      "label": "计算新面面积",
+      "inputs": {
+        "project": "${inputs.project}",
+        "in_3d": "${inputs.in_3d}",
+        "surface_id": [
+          "surface",
+          0
+        ]
+      }
+    }
+  },
+  "edges": [
+    {
+      "id": "e-create-surface-response",
+      "source": "create",
+      "target": "surface",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "response"
+    },
+    {
+      "id": "e-surface-area-surface_id",
+      "source": "surface",
+      "target": "area",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "surface_id"
+    }
+  ],
+  "outputs": [
+    "create",
+    "area"
+  ],
+  "metadata": {
+    "positions": {
+      "create": {
+        "x": 60,
+        "y": 180
+      },
+      "surface": {
+        "x": 380,
+        "y": 180
+      },
+      "area": {
+        "x": 700,
+        "y": 180
+      }
+    },
+    "source": "petrel"
+  },
+  "start_id": null
+}

@@ -405,6 +405,19 @@ export function NodeResult({ result, dirty, cat, onMethod }) {
           </button>
         </div>
       )}
+      {r.diagnostics?.withdrawn_pct != null && (
+        <div className="sc-table-wrap">
+          <table className="sc-table">
+            <caption>采气周期复核 · 多点 p/Z</caption>
+            <thead><tr><th>撤采比例</th><th>回升次数</th><th>留一不稳定组</th></tr></thead>
+            <tbody><tr>
+              <td>{r.diagnostics.withdrawn_pct.toFixed(2)}%</td>
+              <td>{r.diagnostics.rise_count}</td>
+              <td>{r.diagnostics.unstable_count ?? "需至少四点"}</td>
+            </tr></tbody>
+          </table>
+        </div>
+      )}
       {r.steps?.map((s, i) => (
         <p key={i}>{s}</p>
       ))}

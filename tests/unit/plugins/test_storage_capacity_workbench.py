@@ -593,3 +593,16 @@ def test_evidence_xlsx_csv_pptx_mapping_preserves_location_and_rejects_bad_numbe
     ppt = intake.extract("input.pptx", raw.getvalue())
     assert ppt["tables"][0]["label"] == "第 1 页 表 1"
     assert ppt["tables"][0]["rows"][1] == ["A", "25"]
+
+def test_cycle_influence_matches_refits():
+    x = [0, 1, 2, 3, 4]
+    y = [12, 11, 11.1, 9, 8]
+    fit = methods.fit_line(x, y)
+    inventory = -fit["intercept"] / fit["slope"]
+    warnings, steps = [], []
+    methods.cycle_check(x, y, fit, inventory, warnings, steps)
+    refits = [methods.fit_line(x[:i]+x[i+1:], y[:i]+y[i+1:]) for i in range(5)]
+    changes = [abs(-f["intercept"]/f["slope"]/inventory-1)*100 for f in refits]
+    assert fit["influence_pct"] == pytest.approx(max(changes))
+    assert fit["influence_point"] == changes.index(max(changes))+1
+    assert fit["rise_count"] == 1 and warnings and steps

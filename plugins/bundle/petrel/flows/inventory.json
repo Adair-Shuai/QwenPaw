@@ -1,0 +1,177 @@
+{
+  "id": "petrel-inventory",
+  "name": "Petrel · 工程盘点",
+  "description": "锁定当前工程，列出一页井、角点网格、模拟方案和已保存工作流。检查 has_more 决定是否继续。",
+  "version": "1.0",
+  "inputs": [
+    {
+      "name": "limit",
+      "label": "每类对象的返回上限",
+      "type": "integer",
+      "required": false,
+      "default": 20,
+      "minimum": 1,
+      "maximum": 200
+    },
+    {
+      "name": "offset",
+      "label": "每类对象跳过的条数",
+      "type": "integer",
+      "required": false,
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1000000
+    }
+  ],
+  "nodes": {
+    "info": {
+      "class_type": "Tool.petrel_project_info",
+      "label": "读取当前工程",
+      "inputs": {}
+    },
+    "token": {
+      "class_type": "Tool.petrel_flow_value",
+      "label": "锁定本次工程",
+      "inputs": {
+        "response": [
+          "info",
+          0
+        ],
+        "field": "project"
+      }
+    },
+    "wells": {
+      "class_type": "Tool.petrel_wells_list",
+      "label": "井目录",
+      "inputs": {
+        "limit": "${inputs.limit}",
+        "offset": "${inputs.offset}",
+        "project": [
+          "token",
+          0
+        ]
+      }
+    },
+    "grids": {
+      "class_type": "Tool.petrel_grids_list",
+      "label": "角点网格",
+      "inputs": {
+        "limit": "${inputs.limit}",
+        "offset": "${inputs.offset}",
+        "project": [
+          "token",
+          0
+        ]
+      }
+    },
+    "cases": {
+      "class_type": "Tool.petrel_cases_list",
+      "label": "模拟方案",
+      "inputs": {
+        "limit": "${inputs.limit}",
+        "offset": "${inputs.offset}",
+        "project": [
+          "token",
+          0
+        ]
+      }
+    },
+    "workflows": {
+      "class_type": "Tool.petrel_workflows_list",
+      "label": "原生工作流",
+      "inputs": {
+        "limit": "${inputs.limit}",
+        "offset": "${inputs.offset}",
+        "project": [
+          "token",
+          0
+        ]
+      }
+    }
+  },
+  "edges": [
+    {
+      "id": "e-info-token-response",
+      "source": "info",
+      "target": "token",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "response"
+    },
+    {
+      "id": "e-token-wells-project",
+      "source": "token",
+      "target": "wells",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "project"
+    },
+    {
+      "id": "e-token-grids-project",
+      "source": "token",
+      "target": "grids",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "project"
+    },
+    {
+      "id": "e-token-cases-project",
+      "source": "token",
+      "target": "cases",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "project"
+    },
+    {
+      "id": "e-token-workflows-project",
+      "source": "token",
+      "target": "workflows",
+      "kind": "data",
+      "source_handle": "result",
+      "source_slot": 0,
+      "target_handle": "project"
+    }
+  ],
+  "outputs": [
+    "info",
+    "token",
+    "wells",
+    "grids",
+    "cases",
+    "workflows"
+  ],
+  "metadata": {
+    "positions": {
+      "info": {
+        "x": 40,
+        "y": 330
+      },
+      "token": {
+        "x": 350,
+        "y": 330
+      },
+      "wells": {
+        "x": 670,
+        "y": 0
+      },
+      "grids": {
+        "x": 670,
+        "y": 230
+      },
+      "cases": {
+        "x": 670,
+        "y": 460
+      },
+      "workflows": {
+        "x": 670,
+        "y": 690
+      }
+    },
+    "source": "petrel"
+  },
+  "start_id": null
+}
