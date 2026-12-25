@@ -1802,6 +1802,8 @@
     ],
     "tests/unit/plugins/test_pawapp_service_lifecycle.py": [],
     "tests/unit/plugins/test_bundled_startup_safety.py": [
+      "test_mirrored_bundles_share_one_activation",
+      "test_missing_previous_activation_tree_preserves_candidate",
       "test_startup_recovery_waits_for_real_lifecycle_teardown",
       "test_disabled_startup_candidate_commits_without_importing_code",
       "test_healthy_candidate_cleanup_failure_never_rolls_back_live_code",

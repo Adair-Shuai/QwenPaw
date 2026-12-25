@@ -508,6 +508,61 @@ def test_failed_first_bundled_install_removes_unhealthy_candidate(
     assert not target.exists()
 
 
+@pytest.mark.parametrize("versions", [("2.0.0", "2.0.0"), ("2.0.0", "3.0.0")])
+def test_mirrored_bundles_share_one_activation(
+    monkeypatch,
+    tmp_path,
+    versions,
+):
+    roots = [tmp_path / "first", tmp_path / "second"]
+    plugins = tmp_path / "installed"
+    target = plugins / "critical-plugin"
+    _write_plugin(target, "1.0.0")
+    for root, version in zip(roots, versions):
+        _write_plugin(root / "critical-plugin", version)
+    monkeypatch.setattr(bundled, "_get_bundled_plugins_dirs", lambda: roots)
+    monkeypatch.setattr(
+        "qwenpaw.config.utils.get_plugins_dir",
+        lambda: plugins,
+    )
+    synced = bundled.ensure_bundled_plugins_installed(
+        defer_activation_cleanup=True,
+    )
+    assert synced == ["critical-plugin"]
+    assert bundled._read_manifest(target)["version"] == max(versions)
+    assert bundled.rollback_bundled_plugin_activation(
+        "critical-plugin",
+        plugins_dir=plugins,
+    )
+    assert bundled._read_manifest(target)["version"] == "1.0.0"
+    assert not bundled.rollback_bundled_plugin_activation(
+        "critical-plugin",
+        plugins_dir=plugins,
+    )
+    assert bundled._read_manifest(target)["version"] == "1.0.0"
+
+
+def test_missing_previous_activation_tree_preserves_candidate(tmp_path):
+    plugins = tmp_path / "installed"
+    target, _, marker = bundled._bundled_activation_paths(
+        "critical-plugin",
+        plugins_dir=plugins,
+    )
+    _write_plugin(target, "2.0.0")
+    bundled._write_bundled_activation_marker(
+        marker,
+        plugin_id="critical-plugin",
+        had_previous=True,
+    )
+    with pytest.raises(ValueError, match="previous"):
+        bundled.rollback_bundled_plugin_activation(
+            "critical-plugin",
+            plugins_dir=plugins,
+        )
+    assert bundled._read_manifest(target)["version"] == "2.0.0"
+    assert marker.exists()
+
+
 def test_interrupted_bundled_activation_restores_previous_tree(
     tmp_path,
 ) -> None:

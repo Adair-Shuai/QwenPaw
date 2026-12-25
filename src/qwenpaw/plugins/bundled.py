@@ -561,10 +561,23 @@ def rollback_bundled_plugin_activation(
     )
     if previous.is_symlink() or marker.is_symlink():
         raise ValueError("bundled activation artifacts may not be symlinks")
-    _remove_plugin_tree(target)
     restored = previous.is_dir()
+    if not restored:
+        if not marker.exists():
+            return False
+        evidence = json.loads(marker.read_text(encoding="utf-8"))
+        if (
+            not isinstance(evidence, dict)
+            or evidence.get("plugin_id") != plugin_id
+            or evidence.get("schema_version") != 1
+            or evidence.get("had_previous") is not False
+        ):
+            raise ValueError(
+                f"Cannot roll back '{plugin_id}' without its previous tree",
+            )
+    _remove_plugin_tree(target)
     if restored:
-        previous.replace(target)
+        _replace_bundle_path(previous, target)
     marker.unlink(missing_ok=True)
     return restored
 
@@ -1115,6 +1128,9 @@ def ensure_bundled_plugins_installed(
     installed_or_updated: list[str] = []
     skip_ids = skip_ids or set()
 
+    # Package and checkout roots can both advertise the same plugin. Choose
+    # one source before opening an activation transaction for that plugin.
+    candidates: dict[str, tuple[Path, dict[str, Any]]] = {}
     for bundled_dir in bundled_dirs:
         for item in sorted(bundled_dir.iterdir()):
             if not item.is_dir():
@@ -1142,40 +1158,50 @@ def ensure_bundled_plugins_installed(
                     plugin_id,
                 )
                 continue
-            target_dir = plugins_dir / plugin_id
+            current = candidates.get(plugin_id)
+            version = _version_tuple(
+                str(bundled_manifest.get("version", "0.0.0")),
+            )
+            if current is None or version > _version_tuple(
+                str(current[1].get("version", "0.0.0")),
+            ):
+                candidates[plugin_id] = (item, bundled_manifest)
 
-            if is_plugin_uninstalled(
+    for plugin_id, (item, bundled_manifest) in candidates.items():
+        target_dir = plugins_dir / plugin_id
+
+        if is_plugin_uninstalled(
+            plugin_id,
+            plugins_dir=plugins_dir,
+            plugin_dir=target_dir,
+        ):
+            logger.debug(
+                "Skipping bundled plugin '%s' — user has uninstalled it",
+                plugin_id,
+            )
+            continue
+        try:
+            # A prior process may have exited after publishing a bundled
+            # candidate but before PluginLoader could confirm it. Restore
+            # the last-known-good tree, then retry the current bundle.
+            recover_interrupted_bundled_activation(
                 plugin_id,
                 plugins_dir=plugins_dir,
-                plugin_dir=target_dir,
+            )
+            if _install_or_update_plugin(
+                item,
+                target_dir,
+                plugin_id,
+                bundled_manifest,
+                force=force,
+                defer_activation_cleanup=defer_activation_cleanup,
             ):
-                logger.debug(
-                    "Skipping bundled plugin '%s' — user has uninstalled it",
-                    plugin_id,
-                )
-                continue
-            try:
-                # A prior process may have exited after publishing a bundled
-                # candidate but before PluginLoader could confirm it. Restore
-                # the last-known-good tree, then retry the current bundle.
-                recover_interrupted_bundled_activation(
-                    plugin_id,
-                    plugins_dir=plugins_dir,
-                )
-                if _install_or_update_plugin(
-                    item,
-                    target_dir,
-                    plugin_id,
-                    bundled_manifest,
-                    force=force,
-                    defer_activation_cleanup=defer_activation_cleanup,
-                ):
-                    installed_or_updated.append(plugin_id)
-            except Exception:
-                logger.exception(
-                    "Failed to sync bundled plugin '%s'",
-                    plugin_id,
-                )
+                installed_or_updated.append(plugin_id)
+        except Exception:
+            logger.exception(
+                "Failed to sync bundled plugin '%s'",
+                plugin_id,
+            )
     if installed_or_updated:
         logger.info(
             "Bundled plugins installed/updated: %s",
