@@ -25,6 +25,7 @@ class BrowserReport(TypedDict, total=False):
     via_more: bool
     pinned_badge: bool
     recovered_badge: bool
+    keyboard_sources: bool
     ready_ms: float
     menu: list[str]
     question: dict[str, object]
@@ -413,7 +414,22 @@ with fixture.serve(dist) as origin, sync_playwright() as pw:
                     )
                 field.fill("查一下青山的进展")
                 field.press("Enter")
-                page.get_by_role("button", name="查看来源 1", exact=True).click()
+                citation = page.get_by_role(
+                    "button",
+                    name="查看来源 1",
+                    exact=True,
+                )
+                citation.wait_for()
+                if not args.native:
+                    sources = page.locator("article details").first
+                    assert sources.locator("details").count() == 0
+                    summary = sources.locator(":scope > summary")
+                    summary.press("Enter")
+                    sources.locator("details").first.wait_for(state="attached")
+                    summary.press("Space")
+                    assert not sources.evaluate("(group) => group.open")
+                    report["keyboard_sources"] = True
+                citation.click()
                 assert report["question"] == {
                     "question": "查一下青山的进展",
                     "language": "zh",

@@ -1,5 +1,5 @@
 import React from "react";
-import { useId } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 import { Link } from "../../core/navigation";
 import {
   ArrowUpRight,
@@ -146,19 +146,21 @@ export function AnswerText({
 }) {
   const { say } = useUnoLanguage();
   const group = useId();
+  const [disclosure, setDisclosure] = useState<{ citation?: number }>();
   const open = (number: number) => {
     const list = document.getElementById(group);
-    const row = document.getElementById(group + "-" + number);
-    if (
-      !(list instanceof HTMLDetailsElement) ||
-      !(row instanceof HTMLDetailsElement)
-    )
-      return;
+    if (!(list instanceof HTMLDetailsElement)) return;
     list.open = true;
+    setDisclosure({ citation: number });
+  };
+  useLayoutEffect(() => {
+    if (!disclosure?.citation) return;
+    const row = document.getElementById(group + "-" + disclosure.citation);
+    if (!(row instanceof HTMLDetailsElement)) return;
     row.open = true;
     row.querySelector("summary")?.focus({ preventScroll: true });
     row.scrollIntoView?.({ block: "nearest" });
-  };
+  }, [disclosure, group]);
   return (
     <>
       <div className={styles.answerText}>
@@ -179,20 +181,31 @@ export function AnswerText({
         })}
       </div>
       {items.length > 0 && (
-        <details className={styles.references} id={group}>
+        <details
+          className={styles.references}
+          id={group}
+          onToggle={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              event.currentTarget.open
+            )
+              setDisclosure((previous) => previous ?? {});
+          }}
+        >
           <summary>
             <ChevronRight size={14} className={styles.caret} aria-hidden />
             {say("来源", "Sources")} · {items.length}
           </summary>
-          {items.map((item, index) => (
-            <Evidence
-              key={index}
-              item={item}
-              clock={clock}
-              index={index + 1}
-              id={group + "-" + (index + 1)}
-            />
-          ))}
+          {disclosure &&
+            items.map((item, index) => (
+              <Evidence
+                key={index}
+                item={item}
+                clock={clock}
+                index={index + 1}
+                id={group + "-" + (index + 1)}
+              />
+            ))}
         </details>
       )}
     </>

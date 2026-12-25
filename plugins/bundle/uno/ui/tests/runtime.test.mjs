@@ -120,6 +120,8 @@ async function hostFixture({
   ugsci = true,
   receipts = false,
   attentionResponse,
+  answer = "已从专家记录核实 [1]",
+  answerItems = [fixture],
 } = {}) {
   const {
     menuRegistry: menu,
@@ -190,8 +192,8 @@ async function hostFixture({
         if (path === "/uno/ask")
           return Response.json({
             ...common,
-            answer: "已从专家记录核实 [1]",
-            items: [fixture],
+            answer,
+            items: answerItems,
             mode: "local",
           });
         throw new Error("Unexpected API " + path);
@@ -338,6 +340,76 @@ test("loads the bundled Uno entry, shows a real reminder badge and opens the exa
   } finally {
     window.setTimeout = schedule;
   }
+});
+
+async function multiSourceAnswer() {
+  const answerItems = Array.from({ length: 12 }, (_, i) => ({
+    ...fixture,
+    title: `记录 ${i + 1}`,
+    message_id: `source/${i + 1}`,
+  }));
+  const { mount, owner } = await hostFixture({
+    answer: "引用第八条 [8]",
+    answerItems,
+  });
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  fireEvent.change(input, { target: { value: "核对原文" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  const citation = await screen.findByRole("button", { name: "查看来源 8" });
+  const list = citation.closest("article").querySelector("details");
+  return { citation, list, owner };
+}
+
+test("defers folded evidence rows and focuses the requested citation on first and repeated activation", async (t) => {
+  const { citation, list } = await multiSourceAnswer();
+  t.diagnostic(
+    `Folded references for 12 sources: ${list.querySelectorAll("*").length} descendant elements, ${list.querySelectorAll("details").length} evidence rows`,
+  );
+  assert.equal(list.open, false);
+  assert.equal(list.querySelectorAll("details").length, 0);
+  assert.equal(list.querySelectorAll("a").length, 0);
+
+  fireEvent.click(citation);
+  const rows = list.querySelectorAll("details");
+  assert.equal(rows.length, 12);
+  const eighth = rows[7];
+  assert.equal(list.open, true);
+  assert.equal(eighth.open, true);
+  assert.equal(list.querySelectorAll("details[open]").length, 1);
+  assert.equal(document.activeElement, eighth.querySelector("summary"));
+
+  fireEvent.click(list.querySelector("summary"));
+  assert.equal(list.open, false);
+  citation.focus();
+  fireEvent.click(citation);
+  assert.equal(list.open, true);
+  assert.equal(document.activeElement, eighth.querySelector("summary"));
+  fireEvent.click(screen.getByRole("link", { name: "打开原会话 · 记录 8" }));
+  assert.equal(
+    (await screen.findByTestId("destination")).textContent,
+    "/chat/c%201?agent=lab&searchMessage=source%2F8",
+  );
+});
+
+test("mounts evidence on native disclosure and keeps expanded rows until the owner changes", async () => {
+  const { list, owner } = await multiSourceAnswer();
+  const summary = list.querySelector("summary");
+  fireEvent.click(summary);
+  await waitFor(() => assert.equal(list.querySelectorAll("details").length, 12));
+  const first = list.querySelector("details");
+  assert.equal(first.open, false);
+  fireEvent.click(first.querySelector("summary"));
+  fireEvent.click(summary);
+  assert.equal(list.open, false);
+  fireEvent.click(summary);
+  assert.equal(list.querySelector("details"), first);
+  assert.equal(first.open, true);
+
+  owner.token = "different-synthetic-owner";
+  act(() => window.dispatchEvent(new window.Event("qwenpaw:auth-changed")));
+  assert.equal(list.isConnected, false);
+  assert.equal(screen.queryByRole("button", { name: "查看来源 8" }), null);
 });
 
 test("recovers the mounted navigation badge after missing routes with bounded metadata-only retries", async () => {
