@@ -1,7 +1,7 @@
 {
   "id": "uno",
   "name": "Uno",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "general",
   "description": "跨专家查看工作进展，检索会话和记忆，主动提醒待审批事项、失败和关注项目的新进展。",
   "description_i18n": {
