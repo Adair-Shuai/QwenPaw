@@ -723,8 +723,20 @@ def test_numeric_table_keeps_recent_lines_unit_and_source_scope(tmp_path):
     for item in result.items:
         assert "MPa" in item.excerpt and query.score(item.excerpt) == 1
         assert "unrelated" not in item.excerpt
+    rows = ["项目 | 压力", "--- | ---", "A2 | 10 MPa"]
+    assert list(query.table_hits(rows, stop=stop))
     stop.set()
-    assert not list(query.table_hits(["A | B"], stop=stop))
+    assert not list(query.table_hits(rows, stop=stop))
+
+
+def test_numeric_table_reports_overflow_only_for_distinct_readings():
+    q = plan_query("青山项目的压力", numeric=True)
+    table = "项目 | 压力 (MPa)\n--- | ---\n"
+    body = "".join(f"青山项目 | {p}\n" for p in (13, 15, 12, 15))
+    excerpt, limited = q.value_excerpt(table + body)
+    assert not limited
+    assert all(f"| {p} |" in excerpt for p in (13, 15, 12))
+    assert q.value_excerpt(table + body + "青山项目 | 8\n") == (excerpt, True)
 
 
 def test_long_whitespace_is_not_a_number_or_a_cross_paragraph_link():

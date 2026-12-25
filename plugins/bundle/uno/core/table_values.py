@@ -152,9 +152,13 @@ def table_readings(
 
 def display_reading(excerpt: str) -> str:
     """Render the selected cells inline when writing the local answer."""
-    if "\n| --- | --- |\n" in excerpt:
-        heading, _, row = excerpt.partition("\n| --- | --- |\n")
+    if "\n| --- | --- |\n" not in excerpt:
+        return excerpt
+    readings = []
+    for fragment in excerpt.split("\n\n"):
+        heading, _, row = fragment.partition("\n| --- | --- |\n")
         headings, cells = _cells(heading), _cells(row)
-        if len(headings) == len(cells) == 2:
-            return f"{cells[0]} · {headings[1]} = {cells[1]}"
-    return excerpt
+        if len(headings) != 2 or len(cells) != 2:
+            return excerpt
+        readings.append(f"{cells[0]} · {headings[1]} = {cells[1]}")
+    return " / ".join(readings)

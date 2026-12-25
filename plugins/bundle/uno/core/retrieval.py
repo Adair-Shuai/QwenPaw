@@ -12,7 +12,7 @@ from threading import Event
 from unicodedata import normalize
 
 from qwenpaw.app.community_report import redact_report_text
-from .models import Evidence, topic_match, topic_offset
+from .models import Evidence, topic_key, topic_match, topic_offset
 from .table_values import table_readings
 from .values import ValueTarget
 
@@ -172,21 +172,37 @@ class Query:
             if redacted_source(excerpt) == excerpt:
                 yield index, excerpt
 
-    def excerpt(self, text: str, *, stop: Event | None = None) -> str:
+    def value_excerpt(
+        self,
+        text: str,
+        *,
+        stop: Event | None = None,
+    ) -> tuple[str, bool]:
+        """Report omitted distinct table readings within the source message."""
+        if not self.target:
+            return "", False
+        normalized = normalize("NFKC", redacted_source(text))
+        if interval := self.target.span(normalized.lower()):
+            start, end = interval
+            return safe_text(normalized[start:end]), False
+        if "|" not in text or "\n" not in text:
+            return "", False
+        readings = {}
+        length = 0
+        for _, excerpt in self.table_hits(text.splitlines(), stop=stop):
+            key = topic_key(excerpt)
+            if key in readings:
+                continue
+            length += len(excerpt) + (2 if readings else 0)
+            if length > 238 or len(readings) == 3:
+                return "\n\n".join(readings.values()), True
+            readings[key] = excerpt
+        return "\n\n".join(readings.values()), False
+
+    def excerpt(self, text: str) -> str:
         """Keep context around the match even on long Markdown lines."""
         if self.target:
-            normalized = normalize("NFKC", redacted_source(text))
-            interval = self.target.span(normalized.lower())
-            if interval is None:
-                if "|" in text and "\n" in text:
-                    for _, excerpt in self.table_hits(
-                        text.splitlines(),
-                        stop=stop,
-                    ):
-                        return excerpt
-                return ""
-            start, end = interval
-            return safe_text(normalized[start:end])
+            return self.value_excerpt(text)[0]
         if len(text) <= 240:
             return safe_text(text)
         text = redacted_source(text)

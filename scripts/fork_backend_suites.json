@@ -701,7 +701,8 @@
       "test_changed_note_stops_before_body_after_authorization",
       "test_header_loaders_enforce_identical_scope",
       "test_numeric_table_rejects_uncertain_or_hidden_readings",
-      "test_numeric_table_keeps_recent_lines_unit_and_source_scope"
+      "test_numeric_table_keeps_recent_lines_unit_and_source_scope",
+      "test_numeric_table_reports_overflow_only_for_distinct_readings"
     ],
     "tests/unit/app/uno/test_state.py": [
       "test_defaults_are_independent_and_polling_creates_no_files",

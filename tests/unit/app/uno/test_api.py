@@ -1042,7 +1042,8 @@ async def test_numeric_table_lookup_cites_the_matching_note_row_and_message(
             content=[
                 TextContent(
                     text="本轮实测\n项目 | 孔隙度 | 压力 (MPa)\n"
-                    "--- | --- | ---\n青山项目 | 20% | 11.8\n",
+                    "--- | --- | ---\n青山项目 | 20% | 11.8\n"
+                    "青山项目 | 19.5% | 12.1\n",
                 ),
             ],
         ),
@@ -1057,6 +1058,8 @@ async def test_numeric_table_lookup_cites_the_matching_note_row_and_message(
     assert items["message"]["message_id"] == "result-table"
     assert items["message"]["chat_id"] == "chat-lab"
     assert "孔隙度 = 22%" in result["answer"] and "孔隙度 = 20%" in result["answer"]
+    assert "孔隙度 = 19.5%" in result["answer"]
+    assert "19.5%" in items["message"]["excerpt"]
     assert "---" not in result["answer"]
     assert "北塔" not in str(items) and "MPa" not in str(items)
     pressure = await _ask(console, "青山压力是多少？", agent_ids=["qa"])

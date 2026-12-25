@@ -54,7 +54,8 @@ def _value_excerpt(text, query, counts, result, stop):
         and label not in normalize("NFKC", text).lower()
     ):
         return ""
-    excerpt = query.excerpt(text, stop=stop)
+    excerpt, limited = query.value_excerpt(text, stop=stop)
+    result.limited |= limited
     if not excerpt:
         return ""
     counts[label] += 1
