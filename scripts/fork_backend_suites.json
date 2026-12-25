@@ -573,7 +573,10 @@
       "test_recheck_new_owner_header_stops_before_body",
       "test_streaming_boundaries_across_utf8_sequences_and_padding",
       "test_value_queries_require_a_bound_numeric_reading",
-      "test_long_whitespace_is_not_a_number_or_a_cross_paragraph_link"
+      "test_long_whitespace_is_not_a_number_or_a_cross_paragraph_link",
+      "test_header_access_paths_copy_only_metadata",
+      "test_changed_note_stops_before_body_after_authorization",
+      "test_header_loaders_enforce_identical_scope"
     ],
     "tests/unit/app/uno/test_state.py": [
       "test_defaults_are_independent_and_polling_creates_no_files",

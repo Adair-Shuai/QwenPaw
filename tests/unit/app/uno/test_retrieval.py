@@ -10,7 +10,12 @@ import pytest
 
 import qwenpaw
 from plugins.bundle.uno.core import memory_file, retrieval_memory
-from plugins.bundle.uno.core.memory_file import _header, _remaining
+from plugins.bundle.uno.core.memory_file import (
+    _HEADER_BYTES,
+    _header,
+    _read_prefix,
+    _remaining,
+)
 from plugins.bundle.uno.core.models import Evidence
 from plugins.bundle.uno.core.retrieval import plan_query, ranked, safe_text
 from plugins.bundle.uno.core.retrieval_memory import search_memory
@@ -667,3 +672,108 @@ def test_long_whitespace_is_not_a_number_or_a_cross_paragraph_link():
     query = plan_query("青山孔隙度", numeric=True)
     assert not query.excerpt("青山项目孔隙度" + " " * 80000 + "未记录")
     assert not query.excerpt("青山项目\n\n孔隙度为 13%")
+
+
+@pytest.mark.parametrize("mode", ["stream", "view", "unsupported"])
+def test_header_access_paths_copy_only_metadata(tmp_path, monkeypatch, mode):
+    path = tmp_path / "MEMORY.md"
+    header = "\ufeff---\nname: 复核\nuser_id: other\n---\n".encode()
+    path.write_bytes(header + b"\xff" * 60000)
+    views = []
+    calls = []
+    original = memory_file.mmap
+
+    def create(fd, length, *, access):
+        assert length == _HEADER_BYTES
+        assert access == memory_file.ACCESS_READ
+        calls.append(length)
+        if mode == "unsupported":
+            raise OSError("This filesystem cannot map files")
+        view = original(fd, length, access=access)
+        views.append(view)
+        return view
+
+    def scan(source, size, stop):
+        data = _read_prefix(source, size, stop)
+        assert data == header
+        assert source.tell() == len(header)
+        return data
+
+    def refuse(prefix):
+        assert prefix == header
+        assert all(view.closed for view in views)
+
+    monkeypatch.setattr(memory_file, "_WINDOWS_VIEW", mode != "stream")
+    monkeypatch.setattr(memory_file, "mmap", create)
+    monkeypatch.setattr(memory_file, "_read_prefix", scan)
+    result = memory_file.read_permitted(
+        path,
+        tmp_path,
+        path.stat(),
+        65536,
+        refuse,
+    )
+    assert result is None
+    assert len(calls) == int(mode != "stream")
+    assert len(views) == int(mode == "view")
+    path.unlink()
+
+
+def test_changed_note_stops_before_body_after_authorization(
+    tmp_path,
+    monkeypatch,
+):
+    path = tmp_path / "MEMORY.md"
+    path.write_bytes(b"---\nuser_id: alice\n---\nneedle")
+
+    def change(prefix):
+        assert prefix == b"---\nuser_id: alice\n---\n"
+        path.write_bytes(b"---\nuser_id: other\n---\nprivate")
+        return 1
+
+    def forbid(*_):
+        pytest.fail("The file changed while loading session ownership")
+
+    monkeypatch.setattr(memory_file, "_remaining", forbid)
+    with pytest.raises(ValueError, match="during authorization"):
+        memory_file.read_permitted(path, tmp_path, path.stat(), 1024, change)
+
+
+@pytest.mark.parametrize("accelerated", [True, False])
+def test_header_loaders_enforce_identical_scope(
+    tmp_path,
+    monkeypatch,
+    accelerated,
+):
+    yaml = retrieval_memory.yaml
+    if not accelerated:
+        monkeypatch.delattr(yaml, "CBaseLoader", raising=False)
+    loaders = []
+    compose = yaml.compose
+
+    def record(text, *, Loader):
+        loaders.append(Loader)
+        return compose(text, Loader=Loader)
+
+    monkeypatch.setattr(yaml, "compose", record)
+    path = tmp_path / "MEMORY.md"
+    path.write_bytes(b"---\nname: local-1\nuser_id: 'alice'\n---\nneedle")
+    result = _search(tmp_path, "needle")
+    assert [item.line for item in result.items] == [5]
+    assert loaders == [getattr(yaml, "CBaseLoader", yaml.BaseLoader)]
+    for denied in [
+        "user_id: alice\nchannel: mail",
+        "user_id: alice\nuser_id: other",
+        'user_id: alice\n"channel": mail',
+        "name: active\nmetadata: {user_id: other}",
+        "name: active\n\ufeffuser_id: other",
+        'name: active\n"\\uFEFFuser_id": other',
+        "name: active\x00\nchannel: mail",
+        "name: active\nchannel:\tconsole",
+        "name: active\nrefs: &cycle [*cycle]",
+        "name: active\nmissing: [",
+    ]:
+        path.write_bytes(f"---\n{denied}\n---\n".encode() + b"\xff")
+        rejected = _search(tmp_path, "needle")
+        assert not (rejected.items or rejected.pending or rejected.failed)
+    assert loaders[-1] == yaml.BaseLoader

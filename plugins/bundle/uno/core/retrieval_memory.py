@@ -32,6 +32,9 @@ _PRIVATE = re.compile(r"-----BEGIN [^-]*PRIVATE KEY-----")
 _SESSION = re.compile(r"qpsid_sha256_[0-9a-f]{64}")
 _AUTO_INDEX = re.compile(r"<!--\s*(/?)notes:auto\s*-->", re.IGNORECASE)
 _YAML_BOUNDARY = re.compile(r"-{3,}")
+_FLAT_FIELD = re.compile(
+    r"""[a-zA-Z_]\w*: (?:[\w .,/@+-]+|'[^'\\\t]*'|"[^"\\\t]*")""",
+)
 _NON_MEMORY = frozenset(
     {"plugins", "skills", "state", "sessions", "transcripts", "secrets"},
 )
@@ -261,13 +264,19 @@ def _body(lines: list[str], scope: _Scope) -> int | None:
     )
     if end is None:
         return None
-    header = "\n".join(lines[first + 1 : end])
-    if len(header) > 8192:
+    fields = lines[first + 1 : end]
+    header = "\n".join(fields)
+    if len(header) > 8192 or "\ufeff" in header or "\x00" in header:
         return None
     try:
         # Inspect nodes without constructing arbitrary values or resolving
         # merges. Quoted scope keys and duplicate entries remain visible.
-        node = yaml.compose(header, Loader=yaml.BaseLoader)
+        # Restrict the optional C scanner to plain, flat ReMe fields. The
+        # two YAML parsers can disagree on tabs and more complex syntax.
+        loader = yaml.BaseLoader
+        if all(_FLAT_FIELD.fullmatch(field) for field in fields):
+            loader = getattr(yaml, "CBaseLoader", loader)
+        node = yaml.compose(header, Loader=loader)
     except (yaml.YAMLError, RecursionError):
         return None
     if node is not None and (
@@ -293,7 +302,11 @@ def _authorized(node, scope: _Scope) -> bool:
                 if not isinstance(key, yaml.ScalarNode):
                     return False
                 name = key.value.strip().lower()
-                if name in keys or not scope.accepts(name, value):
+                if (
+                    "\ufeff" in name
+                    or name in keys
+                    or not scope.accepts(name, value)
+                ):
                     return False
                 keys.add(name)
                 pending.append(value)
