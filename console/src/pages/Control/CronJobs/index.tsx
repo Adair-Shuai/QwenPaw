@@ -44,13 +44,14 @@ import {
   JobDrawer,
   TemplatePickerModal,
   useCronJobs,
-  DEFAULT_FORM_VALUES,
 } from "./components";
 import {
   parseCron,
   serializeCron,
   type CronParts,
 } from "./components/parseCron";
+import { newAutomation } from "./components/constants";
+import { taskText } from "./components/taskText";
 import { getCalendarDays } from "./calendar";
 import { PageHeader } from "@/components/PageHeader";
 import styles from "./index.module.less";
@@ -174,22 +175,12 @@ function CronJobsPage() {
     }
   }, []);
 
-  useEffect(() => {
-    loadDispatchTargets();
-  }, [loadDispatchTargets]);
-
   const handleCreate = () => {
     drawerSession.current += 1;
     setSaving(false);
     setEditingJob(null);
     form.resetFields();
-    form.setFieldsValue({
-      ...DEFAULT_FORM_VALUES,
-      schedule: {
-        ...DEFAULT_FORM_VALUES.schedule,
-        timezone: userTimezoneRef.current,
-      },
-    });
+    form.setFieldsValue(newAutomation(userTimezoneRef.current));
     setDrawerOpen(true);
   };
 
@@ -204,11 +195,7 @@ function CronJobsPage() {
     setEditingJob(null);
     form.resetFields();
     form.setFieldsValue({
-      ...DEFAULT_FORM_VALUES,
-      schedule: {
-        ...DEFAULT_FORM_VALUES.schedule,
-        timezone: userTimezoneRef.current,
-      },
+      ...newAutomation(userTimezoneRef.current),
       ...templateValues,
     });
     setDrawerOpen(true);
@@ -498,6 +485,35 @@ function CronJobsPage() {
       }
     }
 
+    if (processedValues.dispatch?.type === "local") {
+      // Ant Form preserves unmounted fields. Never carry a channel recipient
+      // or shared conversation over when changing a task to local delivery.
+      processedValues.dispatch =
+        editingJob?.dispatch?.type === "local"
+          ? editingJob.dispatch
+          : { type: "local" };
+      processedValues.runtime = {
+        ...processedValues.runtime,
+        share_session: false,
+      };
+      if (processedValues.request) {
+        delete processedValues.request.user_id;
+        delete processedValues.request.session_id;
+        delete processedValues.request.channel;
+        delete processedValues.text;
+      }
+      const instructions =
+        processedValues.task_type === "text"
+          ? processedValues.text
+          : taskText(processedValues.request?.input);
+      processedValues.name =
+        processedValues.name?.trim() ||
+        Array.from(instructions?.trim().replace(/\s+/g, " ") || "")
+          .slice(0, 40)
+          .join("") ||
+        t("cronJobs.localTask");
+    }
+
     let success = false;
     setSaving(true);
     try {
@@ -518,6 +534,7 @@ function CronJobsPage() {
   };
 
   const columns = createColumns({
+    localOnly: jobs.every((job) => job.dispatch?.type === "local"),
     onToggleEnabled: handleToggleEnabled,
     onExecuteNow: handleExecuteNow,
     onPromoteImported: handlePromoteImported,
@@ -786,6 +803,9 @@ function CronJobsPage() {
                     </span>
                   </div>
                   <div className={styles.mobileJobSchedule}>
+                    {job.dispatch?.type === "local" && (
+                      <>{t("cronJobs.localTask")} · </>
+                    )}
                     {formatSchedule(job)}
                   </div>
                   <div className={styles.mobileJobActions}>
@@ -1080,6 +1100,12 @@ function CronJobsPage() {
                     ? t("cronJobs.historyTriggerManual")
                     : t("cronJobs.historyTriggerScheduled")}
                 </div>
+                {record.result_preview && (
+                  <details className={styles.runResult}>
+                    <summary>{t("cronJobs.viewResult")}</summary>
+                    <div>{record.result_preview}</div>
+                  </details>
+                )}
                 {record.error &&
                   (() => {
                     const recordKey = `${record.run_at}-${index}`;

@@ -21,6 +21,7 @@ import pytest
 
 from helpers import (
     MOCK_LLM_PROVIDER_ID,
+    MOCK_LLM_RESPONSE,
     MockLLMHandler,
     clean_inbox,
     default_http_timeout,
@@ -644,3 +645,46 @@ def test_cron_create_text_without_text_rejected(
     assert (
         resp.status_code == 422
     ), f"expected 422, got {resp.status_code}: {resp.text}"
+
+
+@pytest.mark.integration
+@pytest.mark.p1
+def test_standalone_automation_inbox_and_history(
+    app_server,
+    mock_llm,  # pylint: disable=redefined-outer-name
+) -> None:
+    """Exercise the in-app editor's exact prompt format and no recipient."""
+    srv, mock_url = mock_llm
+    srv.force_error = False
+    srv.force_tool_call = False
+    clean_inbox(app_server.working_dir)
+    unregister_mock_provider(app_server, MOCK_LLM_PROVIDER_ID)
+    provider_id = register_mock_provider(app_server, mock_url)
+    spec = _agent_spec("local_brief", input_text="Summarize the day")
+    spec["request"]["input"][0].pop("type")
+    spec["dispatch"] = {"type": "local"}
+    job_id = _create_job(app_server, spec)
+    try:
+        run = app_server.api_request(
+            "POST",
+            f"/api/cron/jobs/{job_id}/run",
+            timeout=_CRON_HTTP_TIMEOUT,
+        )
+        assert run.status_code == 200, run.text
+        records = wait_cron_executed(app_server, job_id, time.time() + 30)
+        assert records, app_server.logs_tail()
+        assert records[0]["status"] == "success", records
+        assert MOCK_LLM_RESPONSE in records[0]["result_preview"]
+        events = _poll_inbox_cron(
+            app_server,
+            time.time() + 10,
+            event_type="cron_result",
+        )
+        assert any(
+            event["source_id"] == job_id and MOCK_LLM_RESPONSE in event["body"]
+            for event in events
+        ), events
+    finally:
+        _delete_job(app_server, job_id)
+        clean_inbox(app_server.working_dir)
+        unregister_mock_provider(app_server, provider_id)

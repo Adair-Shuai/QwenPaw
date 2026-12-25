@@ -2,7 +2,7 @@
 name: cron
 description: Use this skill only for scheduled or recurring tasks. Manage jobs with qwenpaw cron list/create/get/state/update/pause/resume/delete/run, and always pass --agent-id explicitly.
 metadata:
-  builtin_skill_version: "1.8"
+  builtin_skill_version: "1.9"
   qwenpaw:
     emoji: "⏰"
 ---
@@ -22,16 +22,16 @@ Use this skill only when you need to **automatically execute something at a futu
 - The task only needs to be **executed once right now**
 - It is just a normal reply within the current session
 - The user has not specified an execution time or schedule
-- The target channel / user / session is still unclear
+- The user explicitly requested channel delivery but the recipient is unclear
 
 ## Decision Rules
 
 1. **Only use cron for future scheduled or periodic execution**
 2. **If it only needs to be done once immediately, do not create a cron job**
-3. **Before creating, confirm execution time/schedule, target channel, target-user, and target-session**
+3. **Use `--local` for everyday automations and reminders. Derive a short title from the instructions. When the schedule and task are clear, proceed without asking for a channel or recipient.**
 4. **All cron commands must explicitly include `--agent-id`**
 5. **Do not rely on the default agent, or the task may end up in the default workspace**
-6. **For an agent task that should run without channel output, add `--silent`; execution, session history, trace, and optional Inbox recording still continue**
+6. **Confirm channel, user and session only for requested channel delivery. Reserve `--silent` for agent jobs retaining a channel context and never combine it with `--local`.**
 7. **Never run or resume an imported job while `requires_review` is set; review and approve it in Console first**
 
 ---
@@ -85,8 +85,8 @@ qwenpaw cron update <job_id> --agent-id <agent_id> ...
 ## Creating Tasks
 
 Two types are supported:
-- **text**: Send a fixed message on a schedule
-- **agent**: Ask an agent a question on a schedule and send the reply to the target channel
+- **text** delivers a fixed reminder without using a model
+- **agent** runs the instructions with the current agent for checks, summaries or research
 
 Two schedule modes are supported:
 - **cron** (`--schedule-type cron`): classic cron recurrence (for example, daily 09:00 or every 2 hours)
@@ -124,16 +124,25 @@ Default timeout is 120 seconds (2 minutes). For longer agent tasks, you **must**
 - `--schedule-type`
 - `--cron` (when `--schedule-type cron`)
 - `--run-at` (when `--schedule-type scheduled`)
-- `--channel`
-- `--target-user`
-- `--target-session`
+- Default to `--local`. The QwenPaw service must be running when the task is due.
+- Only channel delivery needs `--channel`, `--target-user` and `--target-session`.
+- Local tasks default to tool safety checks and save results to history and the inbox.
 - `--text`
 - `--agent-id`
 - `--timeout` (for agent-type tasks, set an appropriate timeout based on expected execution time)
 
-If any of this information is missing, confirm with the user before creating the task.
+Ask about unclear instructions or time. After creation, confirm the schedule, time zone and where to find results.
 
-### Creation Examples
+### In-app automation examples
+
+```bash
+qwenpaw cron create --local --type agent --name "Daily brief" --cron "0 9 * * *" --text "Summarize yesterday's work and list today's priorities" --agent-id <agent_id>
+
+# Substitute the intended date in the user's time zone.
+qwenpaw cron create --local --type text --name "Meeting" --schedule-type scheduled --run-at "YYYY-MM-DDT14:00:00" --text "Prepare for the meeting" --agent-id <agent_id>
+```
+
+### Channel delivery examples
 
 ```bash
 # Recurring task (--schedule-type cron)
@@ -213,7 +222,7 @@ qwenpaw cron create --agent-id <agent_id> -f job_spec.json
 ```
 1. Determine whether this truly requires "future scheduling" or "periodic execution"
 2. Confirm execution time/schedule
-3. Confirm channel, target-user, target-session
+3. Use `--local` by default and resolve recipients only for channel delivery
 4. Explicitly include --agent-id
 5. Create the task with qwenpaw cron create
 6. Manage tasks afterwards with list / state / pause / resume / delete
@@ -251,7 +260,7 @@ This causes the task to be assigned to the wrong agent / workspace. All cron com
 
 ### Mistake 3: Creating a task without complete information
 
-If the user has not specified the time, schedule, target channel, or target session, ask for clarification first.
+Clarify missing time or instructions. Use `--local` when no channel was requested.
 
 ### Mistake 4: Modifying existing tasks without checking first
 
@@ -272,8 +281,8 @@ to find the correct `job_id`.
 - To troubleshoot issues, use `qwenpaw cron state <job_id> --agent-id <agent_id>`
 - When showing commands to the user, provide complete, copy-pasteable versions
 - If the user mentions "save to inbox" (or not), explicitly include `--save-result-to-inbox` or `--no-save-result-to-inbox`
-- If the user asks for background or silent execution with no channel reply, use `--silent` on an `agent` task
-- Before creating, you can run `qwenpaw chats list --agent-id <agent_id>` to get valid `target-user` and `target-session`
+- Do not look up channels or invent session IDs for standalone automations.
+- For channel delivery only, you can run `qwenpaw chats list --agent-id <agent_id>` to get valid `target-user` and `target-session`
 
 ---
 

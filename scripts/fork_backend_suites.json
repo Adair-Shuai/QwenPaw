@@ -1,5 +1,9 @@
 {
   "groups": {
+    "local_automations": [
+      "tests/unit/app/crons/test_local_automation.py",
+      "tests/unit/cli/test_cron_cmd.py"
+    ],
     "workspaceFileSafety": [
       "tests/unit/utils/test_http.py",
       "tests/unit/services/test_unified_workspace_files.py",
@@ -406,6 +410,18 @@
     ]
   },
   "required_cases": {
+    "tests/unit/app/crons/test_local_automation.py": [
+      "test_local_agent_api_executes_without_channel",
+      "test_local_reminder_uses_inbox_without_model",
+      "test_local_dispatch_never_accepts_partial_channel",
+      "test_once_reminder_fires_after_edit_and_resume",
+      "test_switching_channel_to_local_drops_old_recipient",
+      "test_local_failure_is_reported_without_revealing_details",
+      "test_local_reply_survives_missing_transcript"
+    ],
+    "tests/unit/cli/test_cron_cmd.py": [
+      "test_create_and_edit_local_job_without_recipient"
+    ],
     "tests/unit/agents/hooks/test_bootstrap_hook.py": [
       "test_first_contact_answers_the_request_without_identity_interview"
     ],

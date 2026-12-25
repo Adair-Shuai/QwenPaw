@@ -278,3 +278,41 @@ def test_update_agent_text_with_malformed_input_rebuilds():
 
     content2 = result2["request"]["input"][0]["content"][0]
     assert content2["text"] == "fresh prompt"
+
+
+def test_create_and_edit_local_job_without_recipient(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from qwenpaw.cli import cron_cmd
+
+    client = MagicMock()
+    send = client.return_value.__enter__.return_value.post
+    send.return_value.json.return_value = {"id": "job"}
+    monkeypatch.setattr(cron_cmd, "client", client)
+    args = [
+        "create",
+        "--local",
+        "--name",
+        "Briefing",
+        "--type",
+        "agent",
+        "--cron",
+        "0 9 * * *",
+        "--text",
+        "Summarize",
+        "--agent-id",
+        "writer",
+        "--timezone",
+        "UTC",
+    ]
+    result = CliRunner().invoke(cron_group, args)
+    assert result.exit_code == 0, result.output
+    payload = send.call_args.kwargs["json"]
+    assert payload["dispatch"] == {"type": "local"}
+    assert payload["runtime"]["tool_safety"] is True
+    assert send.call_args.kwargs["headers"]["X-Agent-Id"] == "writer"
+    edited = _update(payload, name="Renamed")
+    assert edited["dispatch"] == {"type": "local"}
+    result = CliRunner().invoke(cron_group, args + ["--channel", "console"])
+    assert result.exit_code != 0
+    send.assert_called_once()

@@ -11,6 +11,7 @@ from contextlib import aclosing
 from typing import Any, AsyncGenerator, Dict
 
 from ...utils.io_utils import run_sync_io
+from ..channels.schema import DEFAULT_CHANNEL
 from ..inbox_trace_store import (
     append_trace_from_session_delta,
     create_trace,
@@ -19,7 +20,7 @@ from ..inbox_trace_store import (
 )
 from .models import CronJobSpec
 from ...security.tool_guard.execution_level import ToolExecutionLevel
-from ...schemas import RunStatus
+from ...schemas import Message, MessageType, RunStatus, TextContent
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,32 @@ def _cron_session_id(
     target = _safe_session_component(target_session_id, fallback="session")
     job = _safe_session_component(job_id, fallback="job")
     return f"cron:{target}:job:{job}"
+
+
+def _result_preview(messages: list[dict[str, Any]]) -> str | None:
+    """Use only this run's last assistant text, never reasoning or tools."""
+    for message in reversed(messages):
+        if message.get("role") != "assistant" or message.get("type") not in (
+            None,
+            "message",
+        ):
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            text = content.strip()
+        elif isinstance(content, list):
+            text = "\n".join(
+                block["text"].strip()
+                for block in content
+                if isinstance(block, dict)
+                and block.get("type") == "text"
+                and isinstance(block.get("text"), str)
+            ).strip()
+        else:
+            continue
+        if text:
+            return text
+    return None
 
 
 def _bounded_trace_meta(value: str | None) -> str:
@@ -132,13 +159,26 @@ class CronExecutor:
         - silent agent task: consume the full agent stream without channel
             delivery, while preserving session and trace state
         """
-        target_user_id = job.dispatch.target.user_id
-        target_session_id = job.dispatch.target.session_id
-        target_channel = job.dispatch.channel
+        dispatch = job.dispatch
+        if dispatch.type == "local":
+            # Console is the transcript namespace, not a delivery endpoint.
+            target_user_id = "default"
+            target_session_id = "local"
+            target_channel = DEFAULT_CHANNEL
+        else:
+            target_user_id = dispatch.target.user_id
+            target_session_id = dispatch.target.session_id
+            target_channel = dispatch.channel
+        silent = dispatch.type == "local" or dispatch.silent
+        final_only = dispatch.type == "channel" and dispatch.mode == "final"
         # Pin the routing strategy for this run. Only this route may wait for
         # a replacement owner without keeping the outgoing channel alive.
         manager = getattr(self._workspace, "_manager", None)
-        delivery = getattr(manager, "channel_delivery", None)
+        delivery = (
+            getattr(manager, "channel_delivery", None)
+            if dispatch.type == "channel"
+            else None
+        )
         run_id = str(uuid.uuid4())
         dispatch_meta: Dict[str, Any] = dict(job.dispatch.meta or {})
         if job.task_type == "agent":
@@ -156,6 +196,14 @@ class CronExecutor:
         )
 
         if job.task_type == "text" and job.text:
+            if dispatch.type == "local":
+                return {
+                    "task_type": "text",
+                    "run_id": None,
+                    "final_text": job.text.strip(),
+                    "delivery_status": "local",
+                    "delivery_error": None,
+                }
             logger.info(
                 "cron send_text: job_id=%s channel=%s len=%s",
                 job.id,
@@ -178,7 +226,7 @@ class CronExecutor:
                 logger.warning(
                     "cron text delivery failed: job_id=%s channel=%s error=%s",
                     job.id,
-                    job.dispatch.channel,
+                    target_channel,
                     text_delivery_error,
                 )
             return {
@@ -194,7 +242,7 @@ class CronExecutor:
         logger.info(
             "cron agent: job_id=%s channel=%s stream_query then send_event",
             job.id,
-            job.dispatch.channel,
+            target_channel,
         )
         assert job.request is not None
         req: Dict[str, Any] = job.request.model_dump(mode="json")
@@ -216,7 +264,9 @@ class CronExecutor:
         req["request_context"] = request_context
 
         # Determine session_id based on share_session
-        share_session = job.runtime.share_session
+        share_session = (
+            dispatch.type == "channel" and job.runtime.share_session
+        )
         if share_session:
             req["session_id"] = target_session_id or f"cron:{job.id}"
         else:
@@ -263,21 +313,23 @@ class CronExecutor:
                 "job_id": job.id,
                 "job_name": job.name,
                 "task_type": "agent",
-                "dispatch_channel": job.dispatch.channel,
+                "dispatch_type": dispatch.type,
+                "dispatch_channel": target_channel,
                 "target_user_id": _bounded_trace_meta(target_user_id),
                 "target_session_id": _bounded_trace_meta(
                     target_session_id,
                 ),
                 "run_session_id": req["session_id"],
                 "share_session": share_session,
-                "silent": job.dispatch.silent,
+                "silent": silent,
             },
         )
 
         final_no_content = False
+        local_reply = None
 
         async def _run() -> AsyncGenerator[Any, None]:
-            nonlocal delivery_error, final_no_content
+            nonlocal delivery_error, final_no_content, local_reply
 
             async def _deliver(event: Any) -> None:
                 nonlocal delivery_error
@@ -298,7 +350,7 @@ class CronExecutor:
                             "cron agent delivery failed: job_id=%s "
                             "channel=%s error=%s",
                             job.id,
-                            job.dispatch.channel,
+                            target_channel,
                             delivery_error,
                         )
 
@@ -318,9 +370,25 @@ class CronExecutor:
             async with aclosing(self._workspace.stream_query(req)) as stream:
                 async for event in stream:
                     yield event
-                    if job.dispatch.silent:
+                    if (
+                        dispatch.type == "local"
+                        and isinstance(event, Message)
+                        and event.type == MessageType.MESSAGE
+                        and event.role == "assistant"
+                        and event.status == RunStatus.Completed
+                    ):
+                        # Some backends don't save a transcript. Only retain
+                        # completed assistant text, never tools or reasoning.
+                        reply = "".join(
+                            block.text
+                            for block in event.content
+                            if isinstance(block, TextContent)
+                        ).strip()
+                        if reply:
+                            local_reply = reply
+                    if silent:
                         continue
-                    if job.dispatch.mode == "final":
+                    if final_only:
                         if (
                             getattr(event, "object", None) == "message"
                             and getattr(event, "status", None)
@@ -332,7 +400,7 @@ class CronExecutor:
 
             if final_event is not None:
                 await _deliver(final_event)
-            elif job.dispatch.mode == "final" and not job.dispatch.silent:
+            elif final_only and not silent:
                 final_no_content = True
                 logger.warning(
                     "cron final delivery: no completed message in "
@@ -379,7 +447,9 @@ class CronExecutor:
                 _tracked_stream,
                 owner=self._workspace,
                 on_succeeded=chat_manager.mark_chat_finished,
-                channel_id=target_channel,
+                channel_id=(
+                    target_channel if dispatch.type == "channel" else None
+                ),
                 channel_handoff_safe=delivery is not None,
             )
             if not is_new_run:
@@ -405,7 +475,7 @@ class CronExecutor:
                     _run_tracked(),
                     timeout=job.runtime.timeout_seconds,
                 )
-            await append_trace_from_session_delta(
+            delta = await append_trace_from_session_delta(
                 run_id=run_id,
                 runner=self._workspace,
                 session_id=req["session_id"],
@@ -414,7 +484,9 @@ class CronExecutor:
                 baseline_count=baseline_count,
             )
             await finalize_trace(run_id, status="success")
-            if job.dispatch.silent:
+            if dispatch.type == "local":
+                delivery_status = "local"
+            elif silent:
                 delivery_status = "suppressed"
             elif delivery_error:
                 delivery_status = "failed"
@@ -425,6 +497,11 @@ class CronExecutor:
             return {
                 "task_type": "agent",
                 "run_id": run_id,
+                **(
+                    {"final_text": local_reply or _result_preview(delta)}
+                    if dispatch.type == "local"
+                    else {}
+                ),
                 "session_id": req["session_id"],
                 "delivery_status": delivery_status,
                 "delivery_error": delivery_error,

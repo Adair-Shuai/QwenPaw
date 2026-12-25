@@ -3,6 +3,7 @@ import { Popover } from "antd";
 import { Clock3, FolderOpen, Grid2X2, MoreHorizontal, Pin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { FlatMenuEntry } from "./registry/adapter";
+import { RailButton } from "./RailButton";
 import styles from "./appearanceNavigation.module.less";
 
 export default function AppearanceNavigation({
@@ -28,6 +29,7 @@ export default function AppearanceNavigation({
   excludedKeys?: readonly string[];
   onPin?: (entry: FlatMenuEntry) => void;
   railLayout?: {
+    iconsOnly?: boolean;
     simplified: boolean;
     toggle: () => void;
     tools: FlatMenuEntry[];
@@ -240,9 +242,10 @@ export default function AppearanceNavigation({
           </div>
         }
       >
-        <button
+        <RailButton
           ref={trigger}
-          type="button"
+          iconsOnly={railLayout?.iconsOnly}
+          label={t("sidebar.moreFeatures", "More")}
           aria-current={
             railLayout?.simplified &&
             railLayout.tools.some((entry) => entry.key === selectedKey)
@@ -253,8 +256,7 @@ export default function AppearanceNavigation({
           aria-expanded={moreOpen}
         >
           <MoreHorizontal size={17} />
-          <span>{t("sidebar.moreFeatures", "More")}</span>
-        </button>
+        </RailButton>
       </Popover>
     </nav>
   );

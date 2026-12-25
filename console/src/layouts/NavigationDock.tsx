@@ -32,11 +32,21 @@ function bound(value: number, size: number, extent: number) {
 /** The feature rail has one owner, including while its orientation changes. */
 export default function NavigationDock({
   children,
+  mobile = false,
 }: {
-  children: (handle: ReactNode) => ReactNode;
+  children: (handle: ReactNode, iconsOnly: boolean) => ReactNode;
+  mobile?: boolean;
 }) {
   const { t } = useTranslation();
   const [placement, setPlacement] = useState(readPlacement);
+  const [noHover] = useState(() => globalThis.matchMedia?.("(hover: none)"));
+  const [touchOnly, setTouchOnly] = useState(noHover?.matches ?? false);
+  useEffect(() => {
+    if (!noHover) return;
+    const sync = () => setTouchOnly(noHover.matches);
+    noHover.addEventListener("change", sync);
+    return () => noHover.removeEventListener("change", sync);
+  }, [noHover]);
   const [drag, setDrag] = useState<{
     x: number;
     y: number;
@@ -268,6 +278,7 @@ export default function NavigationDock({
               )}
             </button>
           </Dropdown>,
+          placement.edge === "left" && !mobile && !touchOnly,
         )}
       </div>
       {drag && (
