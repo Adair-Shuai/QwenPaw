@@ -198,9 +198,8 @@ async def _research_journey(page, api, address, capture):
     history = page.locator(
         ".qwenpaw-bubble-list,[data-history-message-window]",
     )
-    await expect(
-        history.get_by_text(re.compile("孔隙度为 18%")).first,
-    ).to_be_visible()
+    reply = history.get_by_text(re.compile("孔隙度为 18%"))
+    await expect(reply.filter(visible=True).first).to_be_visible(timeout=30000)
     return {"sources": len(brief["items"]), "rendered_ms": rendered_ms}
 
 
@@ -295,7 +294,8 @@ async def _chat_control(page, address, engine, errors):
     )
     try:
         await control.goto(address + path, wait_until="commit")
-        await control.get_by_text("孔隙度为 18%", exact=False).first.wait_for()
+        reply = control.get_by_text("孔隙度为 18%", exact=False)
+        await reply.filter(visible=True).first.wait_for()
         assert actual == errors, actual
     finally:
         await control.close()
@@ -431,6 +431,19 @@ async def _fresh_page(address, headers, args):
 
 async def browse(api, address, headers, args):
     """Open the production client against an isolated Uno host."""
+    if args.research and not (args.preview or args.check_preview):
+        async with _fresh_page(address, headers, args) as journey:
+            page, errors, capture = journey
+            result = await _research_journey(page, api, address, capture)
+            result.update(
+                await _chat_control(page, address, args.engine, errors),
+            )
+            print(
+                "UNO_RESEARCH_PASS",
+                args.engine,
+                json.dumps(result),
+                flush=True,
+            )
     async with _fresh_page(address, headers, args) as (page, errors, capture):
         try:
             if args.preview or args.check_preview:
@@ -454,19 +467,6 @@ async def browse(api, address, headers, args):
                     )
                     await page.wait_for_event("close", timeout=0)
             else:
-                if args.research:
-                    result = await _research_journey(
-                        page,
-                        api,
-                        address,
-                        capture,
-                    )
-                    print(
-                        "UNO_RESEARCH_PASS",
-                        args.engine,
-                        json.dumps(result),
-                        flush=True,
-                    )
                 report = await _journey(page, api, address, capture)
                 report.update(
                     await _chat_control(page, address, args.engine, errors),
