@@ -12,6 +12,7 @@ from typing import Any
 from ..bridge.tasks import task_store
 from . import sources, synthesis
 from .briefing import evidence_for, local_answer
+from .check_in import check_in_answer, is_check_in
 from .models import (
     Answer,
     Ask,
@@ -104,6 +105,7 @@ class UnoService:
         manager: Any,
         state: UnoState,
         *,
+        watch_monitor=None,
         verify_owner: Callable[[], Awaitable[None]] | None = None,
     ):
         self.owner = owner
@@ -111,6 +113,7 @@ class UnoService:
         self.state = state
         self.engine = ProactiveEngine(state)
         self.verify_owner = verify_owner
+        self.watch_monitor = watch_monitor
 
     async def _authorized(self) -> None:
         if self.verify_owner:
@@ -210,21 +213,24 @@ class UnoService:
             raise ScopeChanged()
         await self._check(prefs)
 
-    async def _work(
+    async def work_snapshot(
         self,
         prefs: Preferences,
         *,
-        agent_id: str | None = None,
+        agent_ids: list[str] | None = None,
         metadata_only: bool = False,
+        watched_only: bool = False,
     ) -> tuple[Directory, Snapshot, list[Attention]]:
         # The full catalog already loaded the initial profiles. Retain only
         # those labels and roots for the duration of this request, and still
         # compare against a fresh directory after all source/approval reads.
         initial: dict[str, sources.Profile] = {}
-        directory = await self._directory(prefs) if agent_id else None
+        directory = (
+            await self._directory(prefs) if agent_ids is not None else None
+        )
         snapshot = await self._collect(
             prefs,
-            ids=[agent_id] if agent_id else None,
+            ids=agent_ids,
             include_approvals=prefs.proactive and not metadata_only,
             metadata_only=metadata_only,
             initial_profiles=initial,
@@ -239,18 +245,30 @@ class UnoService:
             self.owner.scope,
             snapshot,
             prefs,
+            watched_only=watched_only,
         )
         await self._check_snapshot(prefs, directory, snapshot)
         return directory, snapshot, attention
 
     async def overview(self, agent_id: str | None) -> Overview:
         prefs = await self.state.settings(self.owner.scope)
-        directory, snapshot, attention = await self._work(
+        directory, snapshot, attention = await self.work_snapshot(
             prefs,
-            agent_id=agent_id,
+            agent_ids=[agent_id] if agent_id else None,
         )
+        watch_check = None
+        if agent_id is None and self.watch_monitor is not None:
+            watch_check = await self.watch_monitor.report(
+                self,
+                directory,
+                prefs,
+                attention,
+            )
+            if watch_check is not None:
+                await self._check(prefs)
         directory.label_overview(snapshot, attention)
         return Overview(
+            watch_check=watch_check,
             task_receipts=task_store is not None,
             scope_revision=directory.revision,
             attention_revision=(
@@ -276,7 +294,10 @@ class UnoService:
                 quiet=True,
                 scope_revision=directory.revision,
             )
-        directory, _, notices = await self._work(prefs, metadata_only=True)
+        directory, _, notices = await self.work_snapshot(
+            prefs,
+            metadata_only=True,
+        )
         return Badge(
             count=len(notices),
             quiet=False,
@@ -288,7 +309,7 @@ class UnoService:
         prefs = await self.state.settings(self.owner.scope)
         if not prefs.proactive:
             raise ScopeChanged()
-        _, _, notices = await self._work(prefs, metadata_only=True)
+        _, _, notices = await self.work_snapshot(prefs, metadata_only=True)
         found = next((item for item in notices if item.id == notice_id), None)
         if found is None:
             raise StaleNotice()
@@ -351,6 +372,16 @@ class UnoService:
             and request.follow_up.scope_revision != directory.revision
         ):
             raise ScopeChanged()
+        if is_check_in(request.question):
+            fresh, snapshot, notices = await self.work_snapshot(
+                prefs,
+                agent_ids=request.agent_ids,
+                metadata_only=True,
+            )
+            if directory.revision != fresh.revision:
+                raise ScopeChanged()
+            fresh.label_items([n.evidence for n in notices])
+            return check_in_answer(fresh, snapshot, notices, prefs, request)
         if is_help(request.question):
             return Answer(
                 scope_revision=directory.revision,
@@ -362,7 +393,7 @@ class UnoService:
                     if request.language == "en"
                     else "我是 Uno。可以帮你梳理各位专家的进展、从会话和记忆里找回依据，"
                     "也会留意待审批、失败和超时的任务。可以试试“对照「青山项目」”，"
-                    "一起核对不同专家的记录。"
+                    "一起核对不同专家的记录。你也可以把持续关注的项目交给我，回来时问“我该先看什么？”。"
                 ),
                 items=[],
                 issues=[],

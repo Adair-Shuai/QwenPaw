@@ -119,6 +119,11 @@ async def _service(
             manager,
             UnoState(WORKING_DIR / "uno"),
             verify_owner=verify_owner,
+            watch_monitor=getattr(
+                request.app.state,
+                "uno_watch_monitor",
+                None,
+            ),
         )
     except UnoSettingsConflict as exc:
         raise _error(409, exc.code) from exc

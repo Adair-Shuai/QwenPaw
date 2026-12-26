@@ -18,5 +18,46 @@ class UnoPlugin:
 
         api.register_http_router(router, prefix="/uno", tags=["uno"])
 
+        from qwenpaw.plugins.registry import PluginRegistry
+        from .core.watch_loop import WatchMonitor
+        from .core.state import UnoState
+
+        task = None
+
+        async def start_watch():
+            nonlocal task
+            if task is not None and not task.done():
+                return
+            app = PluginRegistry().get_plugin_http_app()
+            manager = getattr(
+                getattr(app, "state", None),
+                "multi_agent_manager",
+                None,
+            )
+            if manager is None:
+                return
+
+            from .api import WORKING_DIR
+
+            monitor = WatchMonitor()
+
+            async def watch():
+                app.state.uno_watch_monitor = monitor
+                try:
+                    await monitor.run(manager, UnoState(WORKING_DIR / "uno"))
+                finally:
+                    if (
+                        getattr(app.state, "uno_watch_monitor", None)
+                        is monitor
+                    ):
+                        del app.state.uno_watch_monitor
+
+            task = api.spawn_task(watch(), desc="watch followed projects")
+
+        api.register_startup_hook(
+            hook_name="uno_project_watch",
+            callback=start_watch,
+        )
+
 
 plugin = UnoPlugin()

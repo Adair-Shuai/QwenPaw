@@ -217,7 +217,15 @@ class SettingsUpdate(_Model):
     preferences: Preferences
 
 
+class WatchCheck(_Model):
+    checked_at: float
+    topics: list[Topic]
+    matched: int
+    limited: bool
+
+
 class Overview(_ScopedResult):
+    watch_check: WatchCheck | None = None
     task_receipts: bool = False
     agents: list[AgentSummary]
     items: list[Evidence]

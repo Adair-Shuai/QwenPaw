@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """Test the real plugin registry and the developer branch's transcript API."""
 
+import asyncio
 import json
 from pathlib import Path
+
+import pytest
 
 from plugins.bundle.uno.bridge.tasks import task_store
 from plugins.bundle.uno.plugin import plugin
@@ -141,3 +144,164 @@ async def test_watches_real_new_completed_turns_only_and_keeps_links(console):
     assert [item["chat_id"] for item in focused.json()["items"]] == [
         "chat-lab",
     ]
+
+
+async def test_watch_checks_without_a_page_and_rechecks_current_sources(
+    console,
+    tmp_path,
+    monkeypatch,
+):
+    from plugins.bundle.uno.core import sources
+    from plugins.bundle.uno.core.state import UnoState
+    from plugins.bundle.uno.core.watch_loop import WatchMonitor
+
+    monitor = WatchMonitor()
+    console.app.state.uno_watch_monitor = monitor
+    manager = console.app.state.multi_agent_manager
+    state = UnoState(tmp_path / "uno")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            sources,
+            "collect",
+            lambda *a, **k: pytest.fail("idle scan"),
+        )
+        await monitor.check(manager, state)
+    assert monitor.last is None and not state.path.exists()
+    api = console.api
+    prefs = (await api.get("settings")).json()["preferences"]
+    watching = {**prefs, "watch_topics": ["岩心", "独立"]}
+    saved = await api.put(
+        "settings",
+        json={"expected": prefs, "preferences": watching},
+    )
+    assert saved.status_code == 200
+    _turn(console, "lab", "completed")
+    _turn(console, "qa", "completed", foreign=True)
+    real_collect = sources.collect
+
+    async def only_metadata(*args, owner, **kwargs):
+        assert kwargs["metadata_only"] and not kwargs["include_approvals"]
+        return await real_collect(*args, owner=owner, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sources, "collect", only_metadata)
+        await monitor.check(manager, state)
+    result = (await api.get("overview")).json()
+    receipt = result["watch_check"]
+    assert receipt["checked_at"] > 0 and receipt["matched"] == 1
+    assert receipt["topics"] == watching["watch_topics"]
+    assert receipt["limited"] is False
+    assert (await api.get("overview?agent_id=qa")).json()[
+        "watch_check"
+    ] is None
+    assert "岩心" not in repr(monitor.last.matches)
+    notice = next(n for n in result["attention"] if n["kind"] == "update")
+    assert (
+        await api.post(
+            f"attention/{notice['id']}/feedback",
+            json={"action": "dismiss"},
+        )
+    ).status_code == 204
+    assert (await api.get("overview")).json()["watch_check"]["matched"] == 0
+    assert (
+        await api.put(
+            "settings",
+            json={"expected": watching, "preferences": prefs},
+        )
+    ).status_code == 200
+    assert (await api.get("overview")).json()["watch_check"] is None
+    assert (
+        await api.put(
+            "settings",
+            json={"expected": prefs, "preferences": watching},
+        )
+    ).status_code == 200
+    assert (await api.get("overview")).json()["watch_check"] is None
+
+
+async def test_watch_retries_an_interrupted_cycle_and_stops_on_unload(
+    console,
+    monkeypatch,
+    tmp_path,
+):
+    from plugins.bundle.uno.core.watch_loop import WatchMonitor
+    from plugins.bundle.uno.core.state import UnoState
+
+    monitor = WatchMonitor()
+    calls = []
+    recovered = asyncio.Event()
+    original = monitor.check
+
+    async def interrupted(manager, state):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("temporary failure")
+        await original(manager, state)
+        recovered.set()
+
+    monkeypatch.setattr(monitor, "check", interrupted)
+    task = asyncio.create_task(
+        monitor.run(
+            console.app.state.multi_agent_manager,
+            UnoState(tmp_path / "uno"),
+            initial_delay=0,
+            interval=0.01,
+        ),
+    )
+    try:
+        await asyncio.wait_for(recovered.wait(), timeout=5)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert len(calls) >= 2 and monitor.last is None
+
+
+async def test_returning_owner_gets_a_scoped_next_step_with_actual_source(
+    console,
+):
+    api = console.api
+    _turn(console, "lab", "failed")
+    _turn(console, "qa", "failed", foreign=True)
+    result = (await api.post("ask", json={"question": "我回来了，先看什么？"})).json()
+    assert "打开原记录查看原因 [1]" in result["answer"]
+    assert [item["chat_id"] for item in result["items"]] == ["chat-lab"]
+    other = (
+        await api.post(
+            "ask",
+            json={
+                "question": "What should I handle first?",
+                "language": "en",
+                "agent_ids": ["qa"],
+            },
+        )
+    ).json()
+    assert "no current alerts" in other["answer"] and other["items"] == []
+
+
+async def test_watch_discards_the_check_if_its_owner_changes_during_read(
+    console,
+    tmp_path,
+    monkeypatch,
+):
+    from plugins.bundle.uno.core import watch_loop
+    from plugins.bundle.uno.core.models import Preferences, ScopeChanged
+    from plugins.bundle.uno.core.service import Owner, UnoService
+    from plugins.bundle.uno.core.state import UnoState
+
+    state = UnoState(tmp_path / "uno")
+    local = Owner("default", authenticated=False)
+    other = Owner("someone_else", authenticated=True)
+    await state.save_settings(local.scope, Preferences(watch_topics=["岩心"]))
+    original = UnoService.work_snapshot
+
+    async def revoked(service, prefs, **kwargs):
+        checked = await original(service, prefs, **kwargs)
+        monkeypatch.setattr(watch_loop, "_principal", lambda: other)
+        return checked
+
+    monkeypatch.setattr(UnoService, "work_snapshot", revoked)
+    monitor = watch_loop.WatchMonitor()
+    with pytest.raises(ScopeChanged):
+        await monitor.check(console.app.state.multi_agent_manager, state)
+    assert monitor.last is None

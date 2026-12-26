@@ -322,6 +322,7 @@ class ProactiveEngine:
         *,
         now: float | None = None,
         explicit_review: bool = False,
+        watched_only: bool = False,
     ) -> list[Attention]:
         if not preferences.proactive:
             return []
@@ -350,12 +351,14 @@ class ProactiveEngine:
             unique = await asyncio.to_thread(collect)
         else:
             unique = collect()
+        if watched_only:
+            unique = {k: n for k, n in unique.items() if n.kind == "update"}
         requests: list[PendingApproval] = []
         # A selected owner may have asked a second expert to do the work.
         # Extra requester permissions never grant access to that expert's
         # own conversations, activity, display name or other approvals.
         requesters = (set(names) | snapshot.approval_requester_ids) - excluded
-        if snapshot.chat_scope:
+        if snapshot.chat_scope and not watched_only:
             from qwenpaw.app.approvals import get_approval_service
 
             service = get_approval_service()
