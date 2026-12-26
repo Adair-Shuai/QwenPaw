@@ -21,6 +21,7 @@ from typing import Literal
 from qwenpaw.portability.skill_transfer import reject_source_aliases
 from qwenpaw.utils.io_utils import get_sync_path_lock, run_sync_io
 from qwenpaw.utils.sqlite_uri import sqlite_uri
+from . import action_store
 from .models import Preferences, topic_key
 
 _APPLICATION_ID = 0x554E4F31
@@ -229,6 +230,22 @@ def _read_settings(
     return settings, starts
 
 
+def _write_settings(db, owner, settings, starts, timestamp):
+    active = {
+        key: starts.get(key, timestamp) for key in _active_topics(settings)
+    }
+    db.execute(
+        "INSERT INTO preferences (owner, settings, watch_since) "
+        "VALUES (?, ?, ?) ON CONFLICT(owner) DO UPDATE SET "
+        "settings=excluded.settings, watch_since=excluded.watch_since",
+        (
+            owner,
+            settings.model_dump_json(),
+            json.dumps(active, sort_keys=True),
+        ),
+    )
+
+
 class UnoState:
     """Short, off-loop transactions shared across concurrent Uno requests."""
 
@@ -261,6 +278,100 @@ class UnoState:
         )
         return saved
 
+    async def propose_action(
+        self,
+        scope,
+        kind,
+        topic,
+        revision,
+        expected,
+        proposed,
+    ):
+        return await run_sync_io(
+            self._propose_action,
+            _owner(scope),
+            kind,
+            topic,
+            revision,
+            expected,
+            proposed,
+        )
+
+    def _propose_action(
+        self,
+        owner,
+        kind,
+        topic,
+        revision,
+        expected,
+        proposed,
+    ):
+        with _database(self.path, write=True) as db:
+            current, starts = _read_settings(db, owner)
+            if current != expected:
+                raise action_store.ActionStale()
+            position = (
+                current.watch_topics.index(topic)
+                if kind == "unwatch"
+                else None
+            )
+            return action_store.create(
+                db,
+                owner,
+                kind,
+                topic,
+                revision,
+                proposed,
+                position,
+                starts.get(topic_key(topic)),
+            )
+
+    async def read_action(self, scope, action_id):
+        return await run_sync_io(self._read_action, _owner(scope), action_id)
+
+    def _read_action(self, owner, action_id):
+        with _database(self.path, write=False) as db:
+            record = action_store.read(db, owner, action_id)
+            return record, _read_settings(db, owner)[0]
+
+    async def change_action(
+        self,
+        scope,
+        stored,
+        step,
+        expected,
+        desired,
+        revision,
+    ):
+        return await run_sync_io(
+            self._change_action,
+            _owner(scope),
+            stored,
+            step,
+            expected,
+            desired,
+            revision,
+        )
+
+    def _change_action(self, owner, stored, step, expected, desired, revision):
+        with _database(self.path, write=True) as db:
+            actual = action_store.read(db, owner, stored.action.id)
+            status = action_store.next_status(actual.action, step)
+            current, starts = _read_settings(db, owner)
+            if actual.action.status == status:
+                # Two submissions raced. Only reuse the exact committed result.
+                if current != desired or actual.revision != revision:
+                    raise action_store.ActionStale()
+                return actual
+            if actual != stored or current != expected:
+                raise action_store.ActionStale()
+            if desired != current:
+                if step == "undo" and stored.started is not None:
+                    starts[topic_key(stored.action.topic)] = stored.started
+                _write_settings(db, owner, desired, starts, time.time())
+                action_store.invalidate(db, owner, keep=stored.action.id)
+            return action_store.record(db, owner, actual, status, revision)
+
     def _settings(
         self,
         owner: str,
@@ -281,16 +392,8 @@ class UnoState:
                 raise UnoSettingsConflict()
             revision = _preferences(update, legacy=False)
             timestamp = time.time() if now is None else now
-            active = {
-                key: starts.get(key, timestamp)
-                for key in _active_topics(revision)
-            }
-            db.execute(
-                "INSERT INTO preferences (owner, settings, watch_since) "
-                "VALUES (?, ?, ?) ON CONFLICT(owner) DO UPDATE SET "
-                "settings=excluded.settings, watch_since=excluded.watch_since",
-                (owner, update, json.dumps(active, sort_keys=True)),
-            )
+            _write_settings(db, owner, revision, starts, timestamp)
+            action_store.invalidate(db, owner)
             return _read_settings(db, owner)
 
     async def feedback(

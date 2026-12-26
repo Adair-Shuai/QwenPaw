@@ -24,7 +24,10 @@ from qwenpaw.plugins.browser_access import PAWAPP_SCOPE_HEADER
 from qwenpaw.utils.io_utils import run_sync_io
 from qwenpaw.app import auth
 from qwenpaw.app.routers.community_connection import is_local_request
+from .core.action_store import ActionNotFound, ActionStale, ActionStep
 from .core.models import (
+    ActionCommand,
+    ActionReceipt,
     Answer,
     Ask,
     Badge,
@@ -37,6 +40,7 @@ from .core.models import (
 )
 from .core.service import Owner, StaleNotice, UnoService
 from .core.state import UnoSettingsConflict, UnoState, UnoStateError
+from .core.watch_requests import watch_request
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -133,6 +137,10 @@ async def _service(
         raise _error(409, "UNO_SCOPE_CHANGED") from exc
     except StaleNotice as exc:
         raise _error(409, "UNO_NOTICE_STALE") from exc
+    except ActionNotFound as exc:
+        raise _error(404, "UNO_ACTION_NOT_FOUND") from exc
+    except ActionStale as exc:
+        raise _error(409, "UNO_ACTION_STALE") from exc
     except HTTPException:
         raise
     except (OSError, ValueError, RuntimeError) as exc:
@@ -142,6 +150,23 @@ async def _service(
 
 
 Service = Annotated[UnoService, Depends(_service)]
+ActionId = Annotated[str, Path(pattern=r"^[a-f0-9]{32}$")]
+
+
+@router.get("/actions/{action_id}")
+async def get_action(action_id: ActionId, service: Service) -> ActionReceipt:
+    return await service.watches.receipt(action_id)
+
+
+@router.post("/actions/{action_id}/{step}")
+async def change_action(
+    action_id: ActionId,
+    step: ActionStep,
+    command: ActionCommand,
+    service: Service,
+) -> ActionReceipt:
+    del command  # The command body is intentionally empty and validated.
+    return await service.watches.receipt(action_id, step)
 
 
 @router.get("/settings")
@@ -215,7 +240,7 @@ async def while_connected(
 
 @router.post("/ask")
 async def ask(body: Ask, request: Request, service: Service) -> Answer:
-    if not body.use_model:
+    if not body.use_model or watch_request(body):
         return await while_connected(request, service.ask(body))
     # A double click, retried HTTP request or another tab must not trigger
     # concurrent submissions of a user's material to the model.

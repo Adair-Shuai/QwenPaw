@@ -34,6 +34,8 @@ from .proactive import ProactiveEngine, is_quiet
 from .retrieval import plan_query, safe_text
 from .scope import Directory, attention_revision, display_names
 from .state import SNOOZE_SECONDS, UnoState
+from .watch_requests import watch_request
+from .watch_service import WatchService
 
 
 def _topic(plan: Plan, items: list[Evidence]) -> str | None:
@@ -114,6 +116,12 @@ class UnoService:
         self.engine = ProactiveEngine(state)
         self.verify_owner = verify_owner
         self.watch_monitor = watch_monitor
+        self.watches = WatchService(
+            owner.scope,
+            manager,
+            state,
+            self._authorized,
+        )
 
     async def _authorized(self) -> None:
         if self.verify_owner:
@@ -383,6 +391,14 @@ class UnoService:
                 raise ScopeChanged()
             fresh.label_items([n.evidence for n in notices])
             return check_in_answer(fresh, snapshot, notices, prefs, request)
+        requested = watch_request(request)
+        if requested:
+            return await self.watches.answer(
+                requested,
+                request,
+                prefs,
+                directory,
+            )
         if is_help(request.question):
             return Answer(
                 scope_revision=directory.revision,

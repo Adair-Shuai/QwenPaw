@@ -12,6 +12,7 @@
       "tests/unit/app/uno/test_proactive.py",
       "tests/unit/app/uno/test_retrieval.py",
       "tests/unit/app/uno/test_state.py",
+      "tests/unit/app/uno/test_watch_actions.py",
       "tests/unit/app/uno/test_synthesis.py"
     ],
     "local_automations": [
@@ -707,6 +708,16 @@
       "test_numeric_table_rejects_uncertain_or_hidden_readings",
       "test_numeric_table_keeps_recent_lines_unit_and_source_scope",
       "test_numeric_table_reports_overflow_only_for_distinct_readings"
+    ],
+    "tests/unit/app/uno/test_watch_actions.py": [
+      "test_assignment_is_confirmed_read_back_and_undone_once",
+      "test_unwatch_proposal_does_not_change_paused_preferences",
+      "test_reassigned_topic_survives_an_old_undo_and_owner_change",
+      "test_expired_proposal_cannot_start_a_watch",
+      "test_racing_confirm_and_cancel_commit_only_one_outcome",
+      "test_undo_unwatch_restores_activation_time_and_topic_order",
+      "test_assignment_uses_only_an_explicit_user_subject",
+      "test_assignment_respects_selected_expert_and_current_capacity"
     ],
     "tests/unit/app/uno/test_state.py": [
       "test_defaults_are_independent_and_polling_creates_no_files",

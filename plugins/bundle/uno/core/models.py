@@ -300,8 +300,27 @@ class Ask(_Model):
     language: Literal["zh", "en"] = "zh"
 
 
+class WatchAction(_Model):
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    proposed_scope_revision: str = Field(pattern=r"^[a-f0-9]{32}$")
+    kind: Literal["watch", "unwatch"]
+    topic: Topic
+    status: Literal["pending", "applied", "undone", "cancelled"]
+
+
+class ActionReceipt(_ScopedResult):
+    action: WatchAction
+    previous_scope_revision: str
+    proactive: bool
+
+
+class ActionCommand(_Model):
+    """All action parameters belong to the server-side proposal."""
+
+
 class Answer(_ScopedResult):
     answer: str
+    action: WatchAction | None = None
     follow_up: FollowUp | None = None
     items: list[Evidence]
     issues: list[Issue]
