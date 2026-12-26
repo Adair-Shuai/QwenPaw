@@ -88,6 +88,11 @@ async def _click(page, address, endpoint, label):
     return await response.json()
 
 
+async def _answer_request(page, text):
+    await page.get_by_role("textbox", name="向 Uno 提问").fill(text)
+    await page.get_by_role("button", name="发送", exact=True).click()
+
+
 async def _repeat(api, endpoint, kind, status):
     response = await api.post(endpoint, json={})
     response.raise_for_status()
@@ -112,7 +117,7 @@ async def _recover_confirmation(page, api, address, headers, path, expected):
     confirm = path + "/confirm"
     await page.route(address + confirm, lose_reply, times=1)
     turn = _last_turn(page)
-    await turn.get_by_role("button", name="确认关注", exact=True).click()
+    await _answer_request(page, "就这样办")
     await asyncio.wait_for(sent.wait(), timeout=30)
     assert await _preferences(api) == expected
     async with page.expect_response(address + path) as query:
@@ -143,7 +148,11 @@ async def _delegate(page, api, address, headers, original, capture):
         exact=True,
     ).wait_for()
     await capture("pending")
-    cancelled = await _click(page, address, pending + "/cancel", "取消委托")
+    async with page.expect_response(address + pending + "/cancel") as sent:
+        await _answer_request(page, "取消")
+    declined = await sent.value
+    assert declined.ok
+    cancelled = await declined.json()
     assert _action(cancelled, "watch", "cancelled") == pending
     assert await _preferences(api) == original
 
@@ -155,7 +164,7 @@ async def _delegate(page, api, address, headers, original, capture):
     expected = {**original, "watch_topics": [EXISTING, TOPIC]}
     await _recover_confirmation(page, api, address, headers, path, expected)
     await capture("verified")
-    return expected
+    return expected, path
 
 
 async def _while_away(api):
@@ -254,7 +263,7 @@ async def run(stage, args):
             errors,
             capture,
         ):
-            watched = await _delegate(
+            watched, action = await _delegate(
                 page,
                 api,
                 address,
@@ -263,6 +272,16 @@ async def run(stage, args):
                 capture,
             )
             assert not errors, errors
+        # The persisted delegation must resume even if the plugin restarts
+        # while all browsers are closed.
+        assert len(_watchers()) == 1
+        await _unload(api)
+        assert not _watchers()
+        await _upload(api, args.archive)
+        assert len(_watchers()) == 1 and await _preferences(api) == watched
+        receipt = await api.get(action)
+        receipt.raise_for_status()
+        assert _action(receipt.json(), "watch", "applied") == action
         background = await _while_away(api)
         async with _fresh_page(address, headers, args) as (
             page,
@@ -295,6 +314,7 @@ async def run(stage, args):
         "background_check": background,
         "welcome_with_sources": True,
         "cross_session_list": True,
+        "restart_resumed_delegation": True,
         "undo_and_repeated_command": True,
         "unload_released_watcher": True,
         "rollback_preserved_current_preferences": True,
