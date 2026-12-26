@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import sources
-from .action_store import ActionStale, ActionStep, next_status
+from .action_store import ActionChange, ActionStale, ActionStep, next_status
 from .models import (
     ActionReceipt,
     Answer,
@@ -18,7 +18,7 @@ from .models import (
     ScopeChanged,
     topic_key,
 )
-from .scope import Directory
+from .scope import Directory, watch_guard
 from .state import UnoState
 from .watch_requests import WatchRequest, revised_topics, watch_reply
 
@@ -95,56 +95,115 @@ class WatchService:
             generated_at=time.time(),
         )
 
-    async def receipt(
-        self,
-        action_id: str,
-        step: ActionStep | None = None,
-    ) -> ActionReceipt:
-        stored, prefs = await self.state.read_action(self.owner, action_id)
-        profiles = await sources.profile_directory(
-            self.manager,
-            frozenset(prefs.excluded_agent_ids),
-        )
+    def _view(self, stored, prefs, profiles, guard):
         revision = Directory.from_profiles(
             self.owner,
             prefs,
             profiles,
         ).revision
+        previous = stored.previous
+        action = stored.action
         if revision != stored.revision:
-            raise ActionStale()
+            # Old UI tags rotate with the process. An unexpired applied
+            # watch may cross that boundary only with the same activation,
+            # owner, exact directory and full settings. Guard material stays
+            # on the server. No pending command gains authority on restart.
+            if (
+                not guard
+                or watch_guard(self.owner, prefs, profiles, action) != guard
+            ):
+                raise ActionStale()
+            prior = revised_topics(
+                prefs,
+                action.topic,
+                add=False,
+                position=None,
+            )
+            previous = Directory.from_profiles(
+                self.owner,
+                prior,
+                profiles,
+            ).revision
+            action = action.model_copy(
+                update={"proposed_scope_revision": revision},
+            )
+        return ActionReceipt(
+            action=action,
+            previous_scope_revision=previous,
+            scope_revision=revision,
+            proactive=prefs.proactive,
+        )
+
+    async def receipt(
+        self,
+        action_id: str,
+        step: ActionStep | None = None,
+    ) -> ActionReceipt:
+        stored, prefs, guard = await self.state.read_action(
+            self.owner,
+            action_id,
+        )
+        profiles = await sources.profile_directory(
+            self.manager,
+            frozenset(prefs.excluded_agent_ids),
+        )
+        view = self._view(stored, prefs, profiles, guard)
         await self.authorize()
+        expected = prefs
+        target = view.scope_revision
         if (
             step is not None
             and next_status(stored.action, step) != stored.action.status
         ):
-            desired = prefs
             if step != "cancel":
                 add = (stored.action.kind == "watch") == (step == "confirm")
-                desired = revised_topics(
+                expected = revised_topics(
                     prefs,
                     stored.action.topic,
                     add=add,
                     position=stored.position,
                 )
-            after = Directory.from_profiles(self.owner, desired, profiles)
-            stored = await self.state.change_action(
+            target = Directory.from_profiles(
                 self.owner,
-                stored,
+                expected,
+                profiles,
+            ).revision
+            if (
+                step == "confirm"
+                and stored.action.kind == "watch"
+                and expected.proactive
+            ):
+                guard = watch_guard(
+                    self.owner,
+                    expected,
+                    profiles,
+                    stored.action,
+                )
+            change = ActionChange(
                 step,
                 prefs,
-                desired,
-                after.revision,
+                expected,
+                view.scope_revision,
+                target,
+                guard,
             )
-        # Return only the actual committed state under the current permission
-        # scope. This also verifies the SQLite write rather than echoing input.
-        current, prefs = await self.state.read_action(self.owner, action_id)
-        directory = await Directory.read(self.manager, self.owner, prefs)
-        await self.authorize()
-        if current != stored or directory.revision != current.revision:
-            raise ActionStale()
-        return ActionReceipt(
-            action=current.action,
-            previous_scope_revision=current.previous,
-            scope_revision=current.revision,
-            proactive=prefs.proactive,
+            stored = await self.state.change_action(self.owner, stored, change)
+        # Read back the actual committed state and revalidate access, including
+        # a cross-process recovery's activation and scoped directory proof.
+        current, actual, guard = await self.state.read_action(
+            self.owner,
+            action_id,
         )
+        fresh = await sources.profile_directory(
+            self.manager,
+            frozenset(actual.excluded_agent_ids),
+        )
+        await self.authorize()
+        result = self._view(current, actual, fresh, guard)
+        if (
+            current != stored
+            or actual != expected
+            or result.scope_revision != target
+        ):
+            raise ActionStale()
+        return result

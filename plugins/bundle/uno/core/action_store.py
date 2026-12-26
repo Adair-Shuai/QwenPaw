@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Literal
 
-from .models import WatchAction
+from .models import Preferences, WatchAction
 
 ActionStep = Literal["confirm", "undo", "cancel"]
 WatchKind = Literal["watch", "unwatch"]
@@ -30,6 +30,16 @@ class StoredAction:
     revision: str
     position: int | None
     started: float | None
+
+
+@dataclass(frozen=True)
+class ActionChange:
+    step: ActionStep
+    before: Preferences
+    after: Preferences
+    source: str
+    target: str
+    authority: str | None
 
 
 def _exists(db: sqlite3.Connection) -> bool:
@@ -156,13 +166,14 @@ def record(
     previous: StoredAction,
     status: str,
     revision: str,
+    source_revision: str,
 ) -> StoredAction:
     db.execute(
         "UPDATE actions SET status=?, previous=?, revision=?, expires=? "
         "WHERE owner=? AND id=?",
         (
             status,
-            previous.revision,
+            source_revision,
             revision,
             time.time() + RECEIPT_SECONDS,
             owner,
@@ -170,6 +181,41 @@ def record(
         ),
     )
     return read(db, owner, previous.action.id)
+
+
+def save_guard(db, owner, action_id, authority, activation):
+    # A settings edit stales every preceding action. At most one active
+    # watch receipt per owner can therefore be eligible for recovery.
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS applied_watch ("
+        "owner TEXT PRIMARY KEY, action_id TEXT NOT NULL, "
+        "authority TEXT NOT NULL, activation REAL NOT NULL)",
+    )
+    db.execute(
+        "INSERT OR REPLACE INTO applied_watch VALUES (?,?,?,?)",
+        (owner, action_id, authority, activation),
+    )
+
+
+def read_guard(db, owner, action, activation):
+    if action.kind != "watch" or action.status != "applied":
+        return None
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master "
+        "WHERE type='table' AND name='applied_watch'",
+    ).fetchone():
+        return None
+    row = db.execute(
+        "SELECT authority, activation FROM applied_watch "
+        "WHERE owner=? AND action_id=?",
+        (owner, action.id),
+    ).fetchone()
+    if row is None:
+        return None
+    if row[1] != activation:
+        # Includes edits made with an older version of the plugin.
+        raise ActionStale()
+    return row[0]
 
 
 def invalidate(

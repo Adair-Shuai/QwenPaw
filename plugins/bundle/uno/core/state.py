@@ -244,6 +244,7 @@ def _write_settings(db, owner, settings, starts, timestamp):
             json.dumps(active, sort_keys=True),
         ),
     )
+    return active
 
 
 class UnoState:
@@ -332,45 +333,82 @@ class UnoState:
     def _read_action(self, owner, action_id):
         with _database(self.path, write=False) as db:
             record = action_store.read(db, owner, action_id)
-            return record, _read_settings(db, owner)[0]
+            prefs, starts = _read_settings(db, owner)
+            guard = action_store.read_guard(
+                db,
+                owner,
+                record.action,
+                starts.get(topic_key(record.action.topic)),
+            )
+            return record, prefs, guard
 
     async def change_action(
         self,
         scope,
         stored,
-        step,
-        expected,
-        desired,
-        revision,
+        change: action_store.ActionChange,
     ):
         return await run_sync_io(
             self._change_action,
             _owner(scope),
             stored,
-            step,
-            expected,
-            desired,
-            revision,
+            change,
         )
 
-    def _change_action(self, owner, stored, step, expected, desired, revision):
+    def _change_action(self, owner, stored, change):
         with _database(self.path, write=True) as db:
             actual = action_store.read(db, owner, stored.action.id)
-            status = action_store.next_status(actual.action, step)
+            status = action_store.next_status(actual.action, change.step)
             current, starts = _read_settings(db, owner)
+            key = topic_key(stored.action.topic)
+            guard = action_store.read_guard(
+                db,
+                owner,
+                actual.action,
+                starts.get(key),
+            )
             if actual.action.status == status:
                 # Two submissions raced. Only reuse the exact committed result.
-                if current != desired or actual.revision != revision:
+                if current != change.after or actual.revision != change.target:
                     raise action_store.ActionStale()
                 return actual
-            if actual != stored or current != expected:
+            if actual != stored or current != change.before:
                 raise action_store.ActionStale()
-            if desired != current:
-                if step == "undo" and stored.started is not None:
-                    starts[topic_key(stored.action.topic)] = stored.started
-                _write_settings(db, owner, desired, starts, time.time())
+            if actual.revision != change.source and (
+                guard is None or guard != change.authority
+            ):
+                raise action_store.ActionStale()
+            if change.after != current:
+                if change.step == "undo" and stored.started is not None:
+                    starts[key] = stored.started
+                starts = _write_settings(
+                    db,
+                    owner,
+                    change.after,
+                    starts,
+                    time.time(),
+                )
                 action_store.invalidate(db, owner, keep=stored.action.id)
-            return action_store.record(db, owner, actual, status, revision)
+                if (
+                    change.step == "confirm"
+                    and change.authority
+                    and key in starts
+                ):
+                    action_store.save_guard(
+                        db,
+                        owner,
+                        stored.action.id,
+                        change.authority,
+                        starts[key],
+                    )
+            return action_store.record(
+                db,
+                owner,
+                actual,
+                status,
+                change.target,
+                change.source,
+            )
 
     def _settings(
         self,

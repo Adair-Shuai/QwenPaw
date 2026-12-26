@@ -39,6 +39,30 @@ def display_names(names: dict[str, str]) -> dict[str, str]:
     }
 
 
+def _scope_facts(owner, preferences, profiles):
+    access = [
+        (
+            key,
+            profile.name,
+            str(profile.path),
+            profile.roots,
+            profile.session_dir,
+            list(map(str, profile.nested)),
+        )
+        for key, profile in sorted(profiles.items())
+    ]
+    return ["scope", owner, preferences.model_dump_json(), access]
+
+
+def watch_guard(owner, preferences, profiles, action) -> str:
+    """Private record of the exact authorized directory at confirmation."""
+    facts = _scope_facts(owner, preferences, profiles)
+    value = ["uno-applied-watch-1", action.id, action.topic, facts]
+    return hashlib.sha256(
+        json.dumps(value, separators=(",", ":")).encode(),
+    ).hexdigest()
+
+
 @dataclass(frozen=True)
 class Directory:
     names: dict[str, str]
@@ -73,18 +97,7 @@ class Directory:
         names = {key: profile.name for key, profile in profiles.items()}
         # Expert and workspace revocations must invalidate a mounted page
         # even when proactive reminders are paused or in quiet hours.
-        access = [
-            (
-                key,
-                p.name,
-                str(p.path),
-                p.roots,
-                p.session_dir,
-                list(map(str, p.nested)),
-            )
-            for key, p in sorted(profiles.items())
-        ]
-        tag = _tag(["scope", owner, preferences.model_dump_json(), access])
+        tag = _tag(_scope_facts(owner, preferences, profiles))
         return cls(names, display_names(names), tag)
 
     def label_items(self, items: list[Evidence]) -> None:

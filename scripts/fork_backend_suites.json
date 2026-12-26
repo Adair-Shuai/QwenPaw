@@ -13,6 +13,7 @@
       "tests/unit/app/uno/test_retrieval.py",
       "tests/unit/app/uno/test_state.py",
       "tests/unit/app/uno/test_watch_actions.py",
+      "tests/unit/app/uno/test_watch_restart.py",
       "tests/unit/app/uno/test_synthesis.py"
     ],
     "local_automations": [
@@ -709,6 +710,10 @@
       "test_numeric_table_rejects_uncertain_or_hidden_readings",
       "test_numeric_table_keeps_recent_lines_unit_and_source_scope",
       "test_numeric_table_reports_overflow_only_for_distinct_readings"
+    ],
+    "tests/unit/app/uno/test_watch_restart.py": [
+      "test_new_process_recovers_only_the_verified_watch",
+      "test_rotated_scope_rejects_watches_without_the_original_proof"
     ],
     "tests/unit/app/uno/test_watch_actions.py": [
       "test_assignment_is_confirmed_read_back_and_undone_once",
