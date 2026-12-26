@@ -210,9 +210,13 @@ async def test_undo_unwatch_restores_activation_time_and_topic_order(
     [
         ("帮我盯着这个项目", ["检索「青山项目」"], "青山项目"),
         ("那就帮我盯着这个项目", ["帮我总结一下青山项目最近的进展"], "青山项目"),
+        ("那就帮我盯着这个项目", ["帮我总结一下青山项目和红山项目最近的进展"], None),
         ("帮我盯着这个项目", ["对照「甲组」和「乙组」"], None),
         ("帮我盯着这个项目", [], None),
         ("Keep an eye on this project", ["Search «Atlas»"], "Atlas"),
+        ("Track Atlas, notify me when pressure falls", [], None),
+        ("Track Atlas, tell me if anything changes", [], "Atlas"),
+        ("帮我盯着青山项目，压力低于阈值就通知我", [], None),
         ("帮我盯着青山项目，有进展告诉我", [], "青山项目"),
         ("以后帮我留意「青山项目」", [], "青山项目"),
         ("Atlas", ["Keep an eye on it"], "Atlas"),

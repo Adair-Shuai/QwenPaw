@@ -44,17 +44,28 @@ _REFERENCE = {
     "这个主题",
     "这件事",
     "刚才那个项目",
+    "这个",
+    "那个",
     "它",
     "this project",
     "this topic",
     "that project",
+    "this",
+    "that",
     "it",
 }
 _REPORT_TAIL = re.compile(
     r"(?:[，,、]\s*|\s*)(?:有(?:新)?(?:进展|动态|消息|变化|更新)"
     r"(?:时|的话)?(?:就)?(?:告诉我|通知我|提醒我|跟我说)(?:一下|一声)?"
     r"|有(?:新)?(?:进展|动态|更新)(?:时)?(?:请)?提醒(?:我)?)$"
-    r"|,\s*(?:let me know|tell me|notify me)(?: (?:if|when) .*)?$",
+    r"|,\s*(?:let me know|tell me|notify me)"
+    r"(?: (?:if|when) (?:anything changes|there (?:are|is) "
+    r"(?:any )?(?:updates|news|an update)))?$",
+    re.I,
+)
+_CONDITION = re.compile(
+    r"每天|每周|每隔|每小时|定时|阈值|超过|高于|低于|大于|小于"
+    r"|\b(?:when|if|every|below|above|exceeds)\b",
     re.I,
 )
 
@@ -86,7 +97,11 @@ def _previous_subject(request: Ask) -> str:
         r"([\w -]{1,38}项目)(?:的)?(?:最近|近期|最新)?(?:的)?(?:进展|动态|工作)[。？?]?",
         previous,
     )
-    if project and project[1] not in _REFERENCE:
+    if (
+        project
+        and project[1].count("项目") == 1
+        and project[1] not in _REFERENCE
+    ):
         return _subject(project[1])
     if not re.match(
         r"^(?:检索|搜索|查|对照|比较|查询|帮我(?:查|盯|关注)|关注|"
@@ -152,6 +167,8 @@ def watch_request(request: Ask) -> WatchRequest | None:
     raw = re.sub(r"(?:的进展|的动态| for me)$", "", raw, flags=re.I)
     if raw.casefold() in _REFERENCE:
         return WatchRequest(kind, _previous_subject(request))
+    if raw[:1] not in _QUOTES and _CONDITION.search(raw):
+        return WatchRequest("conditions")
     return WatchRequest(kind, _subject(raw))
 
 
@@ -216,6 +233,24 @@ def _proposal_problem(
     return None
 
 
+def _watch_list(prefs: Preferences, english: bool) -> str:
+    if prefs.watch_topics:
+        if english:
+            labels = ", ".join(prefs.watch_topics)
+            state = "enabled" if prefs.proactive else "paused"
+            return f"You are watching {labels}. Alerts are {state}."
+        labels = "、".join(prefs.watch_topics)
+        state = "已开启" if prefs.proactive else "已暂停"
+        return f"你交给我关注的主题有{labels}。主动提醒{state}。"
+    if english:
+        return (
+            "Your watch list is empty."
+            if prefs.proactive
+            else "Your watch list is empty and alerts are paused."
+        )
+    return "你目前没有交给我关注的主题。" if prefs.proactive else "当前关注清单为空，主动提醒已暂停。"
+
+
 def watch_reply(
     request: WatchRequest,
     prefs: Preferences,
@@ -223,30 +258,22 @@ def watch_reply(
     english: bool,
     scoped: bool,
 ) -> tuple[str, bool]:
-    labels = {topic_key(t): t for t in prefs.watch_topics}
     if request.kind == "dismiss":
         return (
             "Your watch list is unchanged." if english else "好的，你的关注清单保持原样。",
             False,
         )
-    if request.kind == "list":
-        if not labels:
-            return (
-                "Your watch list is empty." if english else "你目前没有交给我关注的主题。",
-                False,
-            )
-        intro = "Your watch list: " if english else "你交给我关注的主题有"
-        state = (
-            (
-                " Project alerts are enabled."
-                if prefs.proactive
-                else " Project alerts are paused."
-            )
+    if request.kind == "conditions":
+        return (
+            "I can check new work by project title. For a topic watch, "
+            "give me the title on its own. I cannot apply this condition."
             if english
-            else ("。主动提醒已开启。" if prefs.proactive else "。主动提醒已暂停。")
+            else "我能按主题查看新进展。这条时间或数值条件我暂时无法执行。"
+            "如果按主题关注就够了，请告诉我具体名称，例如“关注「青山项目」”。",
+            False,
         )
-        separator = ", " if english else "、"
-        return intro + separator.join(labels.values()) + state, False
+    if request.kind == "list":
+        return _watch_list(prefs, english), False
     problem = _proposal_problem(request, prefs, english, scoped)
     if problem:
         return problem, False
