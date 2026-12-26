@@ -78,7 +78,7 @@ class WatchMonitor:
             bool(snapshot.issues or snapshot.limited),
         )
 
-    async def report(self, service, directory, prefs, notices):
+    async def report(self, service, directory, prefs, notices, *, partial):
         last = self.last
         if (
             last is None
@@ -93,7 +93,7 @@ class WatchMonitor:
             checked_at=last.checked_at,
             topics=prefs.watch_topics,
             matched=len(last.matches & visible),
-            limited=last.limited,
+            limited=last.limited or partial,
         )
 
     async def run(self, manager, state, *, initial_delay=5, interval=90):

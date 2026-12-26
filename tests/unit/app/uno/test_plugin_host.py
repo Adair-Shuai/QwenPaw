@@ -191,6 +191,17 @@ async def test_watch_checks_without_a_page_and_rechecks_current_sources(
     assert receipt["checked_at"] > 0 and receipt["matched"] == 1
     assert receipt["topics"] == watching["watch_topics"]
     assert receipt["limited"] is False
+
+    async def partial_collect(*args, owner, **kwargs):
+        snapshot = await real_collect(*args, owner=owner, **kwargs)
+        snapshot.limited = True
+        snapshot.activities.clear()
+        return snapshot
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sources, "collect", partial_collect)
+        partial = (await api.get("overview")).json()["watch_check"]
+        assert partial["matched"] == 0 and partial["limited"] is True
     assert (await api.get("overview?agent_id=qa")).json()[
         "watch_check"
     ] is None

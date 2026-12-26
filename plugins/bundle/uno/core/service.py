@@ -263,6 +263,7 @@ class UnoService:
                 directory,
                 prefs,
                 attention,
+                partial=bool(snapshot.limited or snapshot.issues),
             )
             if watch_check is not None:
                 await self._check(prefs)
