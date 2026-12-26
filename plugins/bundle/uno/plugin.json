@@ -1,12 +1,12 @@
 {
   "id": "uno",
   "name": "Uno",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "type": "general",
-  "description": "跨专家查看工作进展，检索会话和记忆，主动提醒待审批事项、失败和关注项目的新进展。",
+  "description": "把项目交给 Uno 持续跟进，回来查看待办、专家进展和原始依据。",
   "description_i18n": {
-    "zh-CN": "按当前用户的可见范围汇总专家工作、对照原始记录，在 UGSci 设置中管理关注和提醒。",
-    "en-US": "Review your experts' work, compare cited records and follow approvals, failed conversations and project updates."
+    "zh-CN": "把项目交给 Uno 持续跟进，回来查看待办、专家进展和原始依据。",
+    "en-US": "Give Uno a project to follow. Return to sourced updates, decisions and next steps across your experts."
   },
   "author": "UGSci",
   "entry": {
@@ -39,7 +39,8 @@
       "memory-recall",
       "project-alerts",
       "cited-comparisons",
-      "simple-mode-visible"
+      "simple-mode-visible",
+      "ongoing-project-tracking"
     ]
   }
 }
