@@ -185,6 +185,8 @@ export function Conversation({
                     <ActionCard
                       key={result.action.id}
                       proposal={result.action}
+                      turnId={id}
+                      registerOffer={conversation.registerOffer}
                       run={runAction}
                       waiting={actionBusy || pending !== undefined}
                       askAgain={() =>
@@ -278,12 +280,34 @@ export function Composer({
   const busy = actionBusy || pending !== undefined || (model && modelBusy);
   const [text, setText] = useState(initialText);
   const [composing, setComposing] = useState(false);
+  const [selectOffer, setSelectOffer] = useState(false);
   const idle = !turns.length && !text && !model && !composing;
   // Only report transitions. A long transcript never re-renders per keystroke.
   useLayoutEffect(() => onIdleChange(idle), [idle, onIdleChange]);
   const send = (value: string) => {
     const question = value.trim();
     if (busy || composing || !question || question.length > 2000) return;
+    const response = question
+      .toLowerCase()
+      .replace(/[。.!！]$/, "")
+      .trim();
+    const decision = /^(确认|就这样办|confirm|go ahead)$/.test(response)
+      ? "confirm"
+      : /^(取消|取消委托|cancel|cancel it)$/.test(response)
+      ? "cancel"
+      : null;
+    if (decision) {
+      setModel(false);
+      const accepted = conversation.answerOffer(decision, question, agent);
+      setSelectOffer(!accepted);
+      if (accepted) {
+        onSubmit();
+        setText("");
+        input.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    setSelectOffer(false);
     const previous = turns
       .filter(
         (t) =>
@@ -433,6 +457,14 @@ export function Composer({
             )}
           </div>
         )}
+        {selectOffer && (
+          <p role="status" className={styles.notice}>
+            {say(
+              "这句话没有对应到唯一可执行的当前委托。请在具体委托卡上确认、取消或核对状态。",
+              "This reply has no single current request to act on. Choose a request card to confirm, cancel or check its status.",
+            )}
+          </p>
+        )}
         <form
           className={styles.composer}
           onSubmit={(e) => {
@@ -462,7 +494,10 @@ export function Composer({
                   )
             }
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setSelectOffer(false);
+              setText(e.target.value);
+            }}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}
             onKeyDown={(e) => {

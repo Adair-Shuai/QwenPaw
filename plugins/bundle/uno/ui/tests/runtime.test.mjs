@@ -517,6 +517,12 @@ test("confirms the requested follow-up, reconciles a lost receipt without replay
   fireEvent.click(button("确认关注"));
   const check = await screen.findByRole("button", { name: "核对执行状态" });
   assert.equal(screen.queryByRole("button", { name: "确认关注" }), null);
+  assert.equal(input.value, "留给下一问");
+  fireEvent.change(input, { target: { value: "确认" } });
+  fireEvent.click(button("发送"));
+  await screen.findByText(/请在具体委托卡上/);
+  assert.deepEqual(effects, [["POST", target + "/confirm"]]);
+  fireEvent.change(input, { target: { value: "留给下一问" } });
   act(() =>
     window.dispatchEvent(
       new CustomEvent("qwenpaw:uno-badge-updated", {
@@ -671,6 +677,123 @@ test("rejects an unrelated scope while a watch action is pending and discards it
   await act(async () => release());
   assert.equal(screen.queryByText(proposal.topic), null);
   assert.equal(screen.queryByRole("button", { name: "撤销这次操作" }), null);
+});
+
+async function dialogueOffers() {
+  const { mount, owner } = await hostFixture();
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  const questions = [],
+    writes = [],
+    actions = new Map();
+  let revision = owner.token;
+  host.fetch = async (path, options) => {
+    if (path === "/uno/ask") {
+      const { question, use_model } = JSON.parse(options.body);
+      questions.push([question, use_model]);
+      const action = question.startsWith("留意")
+        ? {
+            id: (actions.size + 1).toString(16).padStart(32, "0"),
+            kind: "watch",
+            topic: question.slice(2),
+            status: "pending",
+          }
+        : null;
+      if (action) actions.set(action.id, action);
+      return Response.json({
+        mode: "local",
+        answer: action ? "请核对委托。" : "普通答复。",
+        action,
+        items: [],
+        issues: [],
+        scope_revision: revision,
+      });
+    }
+    if (path.startsWith("/uno/actions/")) {
+      const [id, operation] = path.split("/").slice(-2);
+      const action = actions.get(id);
+      writes.push([operation, action.topic]);
+      const before = revision;
+      action.status = operation === "confirm" ? "applied" : "cancelled";
+      if (operation === "confirm") revision = "after-" + id;
+      return Response.json({
+        action,
+        previous_scope_revision: before,
+        scope_revision: revision,
+        proactive: true,
+      });
+    }
+    const res = await original(path, options);
+    return Response.json({ ...(await res.json()), scope_revision: revision });
+  };
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  async function send(words) {
+    fireEvent.change(input, { target: { value: words } });
+    const submit = screen.getByRole("button", { name: "发送" });
+    await waitFor(() => assert.equal(submit.disabled, false));
+    fireEvent.click(submit);
+  }
+  return { send, questions, writes };
+}
+
+test("executes an explicit chat decision on the unique current offer without model access", async () => {
+  const { send, questions, writes } = await dialogueOffers();
+  await send("留意甲项目");
+  await screen.findByRole("button", { name: "确认关注" });
+  fireEvent.click(screen.getByRole("button", { name: "使用全局模型" }));
+  await send("就这样办。");
+  await screen.findByText("已关注");
+  assert.ok(screen.getByText("你的回复 · 就这样办。"));
+  assert.equal(
+    screen
+      .getByRole("button", { name: "使用全局模型" })
+      .getAttribute("aria-pressed"),
+    "false",
+  );
+  await send("确认");
+  await screen.findByText(/请在具体委托卡上/);
+  await send("留意乙项目");
+  await screen.findByRole("button", { name: "确认关注" });
+  await send("Cancel it!");
+  await screen.findByText("已取消委托");
+  assert.deepEqual(questions, [
+    ["留意甲项目", false],
+    ["留意乙项目", false],
+  ]);
+  assert.deepEqual(writes, [
+    ["confirm", "甲项目"],
+    ["cancel", "乙项目"],
+  ]);
+});
+
+test("keeps short consent local when the subject changed or two offers still need a decision", async () => {
+  const { send, questions, writes } = await dialogueOffers();
+  await send("留意甲项目");
+  await screen.findByRole("button", { name: "确认关注" });
+  await send("别的问题");
+  await screen.findByText("普通答复。");
+  await send("确认");
+  await screen.findByText(/请在具体委托卡上/);
+  await send("留意乙项目");
+  await waitFor(() =>
+    assert.equal(screen.getAllByRole("button", { name: "确认关注" }).length, 2),
+  );
+  await send("go ahead");
+  await screen.findByText(/请在具体委托卡上/);
+  await send("取消");
+  await screen.findByText(/请在具体委托卡上/);
+  assert.deepEqual(
+    questions.map(([question]) => question),
+    ["留意甲项目", "别的问题", "留意乙项目"],
+  );
+  assert.deepEqual(writes, []);
+  const second = screen.getAllByRole("button", { name: "取消委托" })[1];
+  fireEvent.click(second);
+  await screen.findByText("已取消委托");
+  await send("确认");
+  await screen.findByText(/请在具体委托卡上/);
+  assert.deepEqual(writes, [["cancel", "乙项目"]]);
 });
 
 test("keeps a follow-up starter editable and shows only a completed background check", async () => {

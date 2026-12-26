@@ -213,6 +213,13 @@ interface Turn {
   stopped?: boolean;
 }
 
+export type ActionDecision = "confirm" | "cancel";
+type AnswerOffer = (decision: ActionDecision, words: string) => boolean;
+export type RegisterOffer = (
+  turnId: number,
+  respond?: AnswerOffer,
+) => () => void;
+
 export function useConversation(
   current: () => boolean,
   invalidate: (error: unknown) => boolean,
@@ -228,6 +235,23 @@ export function useConversation(
       turns.some((turn) => turn.id === pending && turn.request.use_model));
   const active = useRef<{ id: number; controller: AbortController }>();
   const sequence = useRef(0);
+  const offers = useRef(new Map<number, AnswerOffer | undefined>());
+  const registerOffer = useCallback<RegisterOffer>((id, respond) => {
+    offers.current.set(id, respond);
+    return () => {
+      offers.current.delete(id);
+    };
+  }, []);
+  const answerOffer = (
+    decision: ActionDecision,
+    words: string,
+    agent: string,
+  ) => {
+    if (!current() || active.current || offers.current.size !== 1) return false;
+    const last = turns[turns.length - 1];
+    if (!last || (last.request.agent_ids?.[0] ?? "") !== agent) return false;
+    return offers.current.get(last.id)?.(decision, words) ?? false;
+  };
   useEffect(() => () => active.current?.controller.abort(), []);
   const reset = useCallback(() => {
     active.current?.controller.abort();
@@ -235,6 +259,7 @@ export function useConversation(
     setPending(undefined);
     setChecking(undefined);
     setModel(false);
+    offers.current.clear();
     setTurns([]);
   }, []);
   const stop = (id: number) => {
@@ -292,6 +317,8 @@ export function useConversation(
     turns,
     pending,
     ask,
+    answerOffer,
+    registerOffer,
     stop,
     reset,
     model,

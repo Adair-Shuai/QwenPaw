@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
 import { ApiError } from "../../api/request";
 import type {
@@ -7,6 +7,7 @@ import type {
   UnoActionReceipt,
 } from "../../api/modules/uno";
 import { useUnoLanguage } from "./text";
+import type { RegisterOffer } from "./useUno";
 import styles from "./index.module.less";
 
 export type RunAction = (
@@ -18,11 +19,15 @@ export type RunAction = (
 
 export function ActionCard({
   proposal,
+  turnId,
+  registerOffer,
   run,
   askAgain,
   waiting,
 }: {
   proposal: UnoAction;
+  turnId: number;
+  registerOffer: RegisterOffer;
   run: RunAction;
   askAgain: () => void;
   waiting: boolean;
@@ -32,6 +37,8 @@ export function ActionCard({
   const [operation, setOperation] = useState<UnoActionOperation>();
   const [issue, setIssue] = useState<"uncertain" | "stale">();
   const active = useRef<AbortController>();
+  const card = useRef<HTMLDivElement>(null);
+  const [spoken, setSpoken] = useState("");
   useEffect(() => () => active.current?.abort(), []);
 
   const action = receipt?.action ?? proposal;
@@ -81,9 +88,23 @@ export function ActionCard({
     cancelled: say("已取消委托", "Request cancelled"),
   };
   const disabled = Boolean(operation) || waiting;
+  // An uncertain offer still counts when deciding whether a short reply
+  // has a unique target. Only the card itself can execute its decision.
+  useLayoutEffect(() => {
+    if (action.status !== "pending" || issue === "stale") return;
+    if (disabled || issue) return registerOffer(turnId);
+    return registerOffer(turnId, (decision, words) => {
+      if (active.current) return false;
+      setSpoken(words);
+      card.current?.scrollIntoView?.({ block: "nearest" });
+      void perform(decision);
+      return true;
+    });
+  });
   return (
     <div
       className={styles.actionCard}
+      ref={card}
       role="group"
       aria-label={say("关注委托", "Follow-up request")}
     >
@@ -100,6 +121,11 @@ export function ActionCard({
             : status[action.status]}
         </span>
       </div>
+      {spoken && (
+        <p>
+          {say("你的回复", "Your reply")} · {spoken}
+        </p>
+      )}
       {issue === "uncertain" ? (
         <p role="alert">
           {say(
@@ -127,6 +153,10 @@ export function ActionCard({
                     "确认后，Uno 会把这个主题移出你的关注列表。",
                     "Confirm to remove this topic from your watch list.",
                   )}
+              {say(
+                "当前只有这条待确认时，也可直接回复“确认”或“取消”。",
+                " If this is your only current request, you can also reply “confirm” or “cancel”.",
+              )}
             </p>
           )}
           {action.status === "applied" &&
