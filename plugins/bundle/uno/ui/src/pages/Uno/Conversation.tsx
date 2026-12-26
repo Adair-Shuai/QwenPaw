@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { UnoAgent, UnoQuestion } from "../../api/modules/uno";
 import type { ConversationState } from "./useUno";
+import { ActionCard, type RunAction } from "./ActionCard";
 import { Issues } from "./Brief";
 import { AnswerText } from "./Evidence";
 import { Link } from "../../core/navigation";
@@ -71,7 +72,11 @@ export function Conversation({
   conversation,
   agents,
   stream,
+  runAction,
+  actionBusy,
 }: {
+  runAction: RunAction;
+  actionBusy: boolean;
   conversation: ConversationState;
   agents: UnoAgent[];
   stream: React.RefObject<HTMLDivElement>;
@@ -148,7 +153,9 @@ export function Conversation({
                 ) : (
                   result && (
                     <span>
-                      {result.mode === "model"
+                      {result.action
+                        ? say("关注委托", "Follow-up request")
+                        : result.mode === "model"
                         ? say("全局模型分析", "Global model")
                         : say("本地检索", "Local search")}
                     </span>
@@ -174,6 +181,17 @@ export function Conversation({
                     items={result.items}
                     clock={clock}
                   />
+                  {result.action && (
+                    <ActionCard
+                      key={result.action.id}
+                      proposal={result.action}
+                      run={runAction}
+                      waiting={actionBusy || pending !== undefined}
+                      askAgain={() =>
+                        void ask({ ...request, use_model: false })
+                      }
+                    />
+                  )}
                   <Issues
                     issues={result.issues}
                     limited={result.limited}
@@ -230,6 +248,7 @@ export function Conversation({
 
 interface ComposerProps {
   initialText: string;
+  actionBusy: boolean;
   onIdleChange: (idle: boolean) => void;
   searchAll: (question: string) => void;
   agents: UnoAgent[];
@@ -243,6 +262,7 @@ interface ComposerProps {
 
 export function Composer({
   initialText,
+  actionBusy,
   onIdleChange,
   searchAll,
   agents,
@@ -255,7 +275,7 @@ export function Composer({
 }: ComposerProps) {
   const { say, language } = useUnoLanguage();
   const { turns, pending, ask, model, setModel, modelBusy } = conversation;
-  const busy = pending !== undefined || (model && modelBusy);
+  const busy = actionBusy || pending !== undefined || (model && modelBusy);
   const [text, setText] = useState(initialText);
   const [composing, setComposing] = useState(false);
   const idle = !turns.length && !text && !model && !composing;
@@ -297,6 +317,19 @@ export function Composer({
     setText("");
     input.current?.focus({ preventScroll: true });
   };
+  const watchSample = say(
+    "帮我持续关注「青山项目」",
+    "Keep an eye on «Qingshan project»",
+  );
+  const sampleTopic = say("青山项目", "Qingshan project");
+  const selectSample = useRef(false);
+  useLayoutEffect(() => {
+    if (!selectSample.current || text !== watchSample) return;
+    selectSample.current = false;
+    const start = text.indexOf(sampleTopic);
+    input.current?.focus();
+    input.current?.setSelectionRange(start, start + sampleTopic.length);
+  }, [input, sampleTopic, text, watchSample]);
   const starters = [
     agent
       ? say("这位专家最近做了什么？", "What has this expert been working on?")
@@ -339,6 +372,18 @@ export function Composer({
       <div className={styles.measure}>
         {!turns.length && !text && (
           <div className={styles.starters}>
+            {!agent && (
+              <button
+                type="button"
+                onClick={() => {
+                  selectSample.current = true;
+                  setText(watchSample);
+                  setModel(false);
+                }}
+              >
+                {say("帮我持续关注一个项目", "Follow a project for me")}
+              </button>
+            )}
             {starters.map((question) => (
               <button
                 type="button"
@@ -408,8 +453,8 @@ export function Composer({
                   )
                 : memory
                 ? say(
-                    "询问专家进展，或查找一段记忆…",
-                    "Ask about progress or find a memory…",
+                    "把要跟进的事交给我，或问问专家最近的进展…",
+                    "Give me something to follow up on, or ask about your experts…",
                   )
                 : say(
                     "询问专家进展，或查找历史会话…",

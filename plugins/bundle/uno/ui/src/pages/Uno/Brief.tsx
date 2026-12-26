@@ -155,6 +155,23 @@ export function Brief({
         <h2>{say("工作简报", "Briefing")}</h2>
         <span>{timestamp(data.generated_at, say)}</span>
       </div>
+      {data.watch_check && (
+        <p className={styles.receiptInfo}>
+          {say("最近一次关注检查", "Last follow-up")} ·{" "}
+          {timestamp(data.watch_check.checked_at, say)}
+          {" · "}
+          {data.watch_check.topics.join(say("、", ", "))}
+          {" · "}
+          {say(
+            "发现 " + data.watch_check.matched + " 条相关更新",
+            data.watch_check.matched === 1
+              ? "1 matching update"
+              : data.watch_check.matched + " matching updates",
+          )}
+          {data.watch_check.limited &&
+            say("（部分记录未能检查）", " (some records could not be checked)")}
+        </p>
+      )}
       <details className={styles.directory}>
         <summary
           title={say("展开专家列表，选择一位提问", "Choose an expert to ask")}

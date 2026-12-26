@@ -9,13 +9,15 @@ import {
   Settings2,
 } from "lucide-react";
 import { ApiError } from "../../api/request";
-import type { UnoBadge } from "../../api/modules/uno";
+import { unoApi, type UnoBadge } from "../../api/modules/uno";
+import type { RunAction } from "./ActionCard";
 import { Brief, BriefStatus } from "./Brief";
 import { Composer, Conversation } from "./Conversation";
 import { useBrief, useConversation } from "./useUno";
 import { useUnoBadge } from "./useUnoBadge";
 import {
   UNO_ACCESS_DENIED,
+  UNO_ATTENTION_CHANGED,
   UNO_BADGE_UPDATED,
   unoAccessStatus,
   unoOwnerGuard,
@@ -106,12 +108,23 @@ function Workspace({
   // Never merge across scopes. Remount only the workspace, not the badge:
   // its independent timer must not turn a changed revision into a poll loop.
   const revision = useRef<string | null>();
+  // A badge can arrive after the server commits but before its HTTP receipt.
+  // Admit only that exact scope. The card still needs a verified action receipt.
+  const predicted = useRef<{ before: string; after: string }>();
   const acceptRevision = useCallback(
     (value?: string) => {
       if (revision.current === null) return false;
       if (typeof value !== "string" || !value) return true;
       if (revision.current === undefined) revision.current = value;
       if (revision.current === value) return true;
+      if (
+        predicted.current?.before === revision.current &&
+        predicted.current?.after === value
+      ) {
+        revision.current = value;
+        predicted.current = undefined;
+        return true;
+      }
       revision.current = null;
       reload();
       return false;
@@ -123,6 +136,7 @@ function Workspace({
   const resetConversation = conversation.reset;
   const reset = useCallback(
     (initialText = "") => {
+      predicted.current = undefined;
       resetConversation();
       setShowBrief(true);
       setComposer((previous) => ({ key: previous.key + 1, initialText }));
@@ -132,6 +146,63 @@ function Workspace({
   );
   const brief = useBrief(current, invalidate, reset, acceptRevision);
   const { data, busy, run } = brief;
+  const acting = useRef(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const runAction: RunAction = async (
+    target,
+    operation,
+    signal,
+    anticipatedRevision,
+  ) => {
+    if (
+      acting.current ||
+      busy ||
+      conversation.pending !== undefined ||
+      !current()
+    )
+      return;
+    acting.current = true;
+    setActionBusy(true);
+    if (operation !== "check") {
+      predicted.current =
+        typeof revision.current === "string" && anticipatedRevision
+          ? { before: revision.current, after: anticipatedRevision }
+          : undefined;
+    }
+    try {
+      const receipt = await unoApi.action(target, operation, signal);
+      if (signal.aborted || !current()) return;
+      // Only the server can attest to the single preference change this action made.
+      if (
+        revision.current !== receipt.previous_scope_revision &&
+        revision.current !== receipt.scope_revision
+      ) {
+        reload();
+        return;
+      }
+      predicted.current = undefined;
+      revision.current = receipt.scope_revision;
+      if (receipt.previous_scope_revision !== receipt.scope_revision) {
+        window.dispatchEvent(new Event(UNO_ATTENTION_CHANGED));
+        void run();
+      }
+      return receipt;
+    } catch (error) {
+      if (signal.aborted || !current() || invalidate(error)) return;
+      if (
+        error instanceof ApiError &&
+        (error.reason === "UNO_ACTION_STALE" ||
+          error.reason === "UNO_ACTION_NOT_FOUND")
+      ) {
+        predicted.current = undefined;
+        void run();
+      }
+      throw error;
+    } finally {
+      acting.current = false;
+      setActionBusy(false);
+    }
+  };
   const canCompare =
     idle &&
     !chat &&
@@ -261,6 +332,8 @@ function Workspace({
               conversation={conversation}
               agents={data.agents}
               stream={stream}
+              runAction={runAction}
+              actionBusy={busy || actionBusy}
             />
           )}
         </div>
@@ -268,6 +341,7 @@ function Workspace({
       {data && (
         <Composer
           key={composer.key}
+          actionBusy={actionBusy}
           initialText={composer.initialText}
           onIdleChange={setIdle}
           searchAll={(question) => {

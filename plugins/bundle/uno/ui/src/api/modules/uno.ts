@@ -57,7 +57,15 @@ export interface UnoBadge {
   quiet: boolean;
 }
 
+export interface UnoWatchCheck {
+  checked_at: number;
+  topics: string[];
+  matched: number;
+  limited: boolean;
+}
+
 export interface UnoOverview extends UnoSnapshot {
+  watch_check?: UnoWatchCheck | null;
   attention_revision?: string | null;
   task_receipts?: boolean;
   agents: UnoAgent[];
@@ -75,7 +83,41 @@ export interface UnoQuestion {
   language: "zh" | "en";
 }
 
+export interface UnoAction {
+  id: string;
+  kind: "watch" | "unwatch";
+  proposed_scope_revision?: string | null;
+  topic: string;
+  status: "pending" | "applied" | "undone" | "cancelled";
+}
+
+export interface UnoActionReceipt {
+  action: UnoAction;
+  proactive: boolean;
+  previous_scope_revision: string;
+  scope_revision: string;
+}
+
+function isAction(value: unknown): value is UnoAction {
+  if (!value || typeof value !== "object") return false;
+  const action = value as Partial<UnoAction>;
+  return (
+    typeof action.id === "string" &&
+    /^[a-f0-9]{32}$/.test(action.id) &&
+    (action.kind === "watch" || action.kind === "unwatch") &&
+    (action.proposed_scope_revision == null ||
+      (typeof action.proposed_scope_revision === "string" &&
+        /^[a-f0-9]{32}$/.test(action.proposed_scope_revision))) &&
+    typeof action.topic === "string" &&
+    Boolean(action.topic.trim()) &&
+    ["pending", "applied", "undone", "cancelled"].includes(action.status ?? "")
+  );
+}
+
+export type UnoActionOperation = "check" | "confirm" | "cancel" | "undo";
+
 export interface UnoAnswer extends UnoSnapshot {
+  action?: UnoAction | null;
   answer: string;
   follow_up?: Record<string, unknown> | null;
   mode: "local" | "model";
@@ -121,6 +163,32 @@ export const unoApi = {
     if (result !== undefined)
       throw new ApiError(502, "Invalid Uno feedback response");
   },
+  async action(
+    target: UnoAction,
+    operation: UnoActionOperation,
+    signal: AbortSignal,
+  ) {
+    const path = "/uno/actions/" + encodeURIComponent(target.id);
+    const result = await request<UnoActionReceipt>(
+      operation === "check" ? path : path + "/" + operation,
+      operation === "check"
+        ? { signal }
+        : { method: "POST", body: "{}", signal, retries: 0 },
+    );
+    if (
+      !isAction(result?.action) ||
+      result.action.id !== target.id ||
+      result.action.kind !== target.kind ||
+      result.action.topic !== target.topic ||
+      typeof result.proactive !== "boolean" ||
+      !result.previous_scope_revision ||
+      typeof result.previous_scope_revision !== "string" ||
+      !result.scope_revision ||
+      typeof result.scope_revision !== "string"
+    )
+      throw new ApiError(502, "Invalid Uno action receipt");
+    return result;
+  },
   async ask(input: UnoQuestion, signal: AbortSignal) {
     const data = await request<UnoAnswer>("/uno/ask", {
       signal,
@@ -131,6 +199,8 @@ export const unoApi = {
     });
     if (
       typeof data?.answer !== "string" ||
+      (data.action != null &&
+        (data.mode !== "local" || !isAction(data.action))) ||
       !Array.isArray(data.items) ||
       !Array.isArray(data.issues)
     )

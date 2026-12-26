@@ -447,6 +447,273 @@ test("recovers the mounted navigation badge after missing routes with bounded me
   }
 });
 
+test("confirms the requested follow-up, reconciles a lost receipt without replay and undoes the exact change", async () => {
+  const { mount, owner } = await hostFixture();
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  const proposal = {
+    id: "a".repeat(32),
+    proposed_scope_revision: "b".repeat(32),
+    kind: "watch",
+    topic: "青山项目",
+    status: "pending",
+  };
+  const target = "/uno/actions/" + proposal.id;
+  let revision = owner.token;
+  let receipt;
+  const effects = [];
+  host.fetch = async (path, options) => {
+    if (path === target || path.startsWith(target + "/")) {
+      effects.push([options.method || "GET", path]);
+      if (path === target + "/confirm") {
+        const before = revision;
+        revision = proposal.proposed_scope_revision;
+        receipt = {
+          action: { ...proposal, status: "applied" },
+          previous_scope_revision: before,
+          scope_revision: revision,
+          proactive: false,
+        };
+        throw new Error("connection lost after acceptance");
+      }
+      if (path === target + "/undo") {
+        const before = revision;
+        revision = owner.token;
+        receipt = {
+          action: { ...proposal, status: "undone" },
+          previous_scope_revision: before,
+          scope_revision: revision,
+          proactive: false,
+        };
+      }
+      return Response.json(receipt);
+    }
+    const response = await original(path, options);
+    const body = await response.json();
+    if (
+      path === "/uno/ask" &&
+      JSON.parse(options.body).question.includes("持续关注")
+    ) {
+      return Response.json({
+        ...body,
+        action: proposal,
+        answer: "请确认这个关注主题。",
+        items: [],
+      });
+    }
+    return Response.json({ ...body, scope_revision: revision });
+  };
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  const button = (name) => screen.getByRole("button", { name, exact: true });
+  fireEvent.change(input, { target: { value: "各位专家最近做了什么？" } });
+  fireEvent.click(button("发送"));
+  await screen.findByRole("button", { name: "查看来源 1" });
+  fireEvent.change(input, { target: { value: "帮我持续关注「青山项目」" } });
+  fireEvent.click(button("发送"));
+  await screen.findByRole("group", { name: "关注委托" });
+  assert.deepEqual(effects, []);
+  fireEvent.change(input, { target: { value: "留给下一问" } });
+  fireEvent.click(button("确认关注"));
+  const check = await screen.findByRole("button", { name: "核对执行状态" });
+  assert.equal(screen.queryByRole("button", { name: "确认关注" }), null);
+  act(() =>
+    window.dispatchEvent(
+      new CustomEvent("qwenpaw:uno-badge-updated", {
+        detail: { scope_revision: revision, count: 1, quiet: false },
+      }),
+    ),
+  );
+  assert.equal(
+    screen.getByRole("textbox", { name: "向 Uno 提问" }).value,
+    "留给下一问",
+  );
+  fireEvent.click(check);
+  await screen.findByText("已关注");
+  await screen.findByText("主题已保存。当前主动提醒已暂停。");
+  assert.equal(input.value, "留给下一问");
+  assert.ok(button("查看来源 1"));
+  await waitFor(() => assert.equal(button("撤销这次操作").disabled, false));
+  fireEvent.click(button("撤销这次操作"));
+  await screen.findByText("已撤销这次操作");
+  assert.equal(input.value, "留给下一问");
+  assert.deepEqual(effects, [
+    ["POST", target + "/confirm"],
+    ["GET", target],
+    ["POST", target + "/undo"],
+  ]);
+});
+
+test("replans only a stale request, and cancellation never writes the watch preference", async () => {
+  const { mount, owner } = await hostFixture();
+  const host = window.QwenPaw.host;
+  const fallback = host.fetch.bind(host);
+  const commands = [];
+  const proposals = [];
+  host.fetch = async (path, options) => {
+    if (path === "/uno/ask") {
+      const question = JSON.parse(options.body);
+      const action = {
+        id: (proposals.length ? "c" : "b").repeat(32),
+        kind: "unwatch",
+        topic: "青山项目",
+        status: "pending",
+      };
+      proposals.push(question);
+      return Response.json({
+        mode: "local",
+        answer: "请确认取消关注。",
+        items: [],
+        issues: [],
+        scope_revision: owner.token,
+        action,
+      });
+    }
+    if (path.startsWith("/uno/actions/")) {
+      commands.push(path);
+      if (path.endsWith("/confirm"))
+        return Response.json(
+          { detail: { reason: "UNO_ACTION_STALE" } },
+          { status: 409 },
+        );
+      return Response.json({
+        action: {
+          id: "c".repeat(32),
+          kind: "unwatch",
+          topic: "青山项目",
+          status: "cancelled",
+        },
+        previous_scope_revision: owner.token,
+        scope_revision: owner.token,
+        proactive: true,
+      });
+    }
+    return fallback(path, options);
+  };
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  fireEvent.change(input, { target: { value: "请停止关注青山项目" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  fireEvent.click(await screen.findByRole("button", { name: "确认取消关注" }));
+  const replan = await screen.findByRole("button", {
+    name: "重新发起这条委托",
+  });
+  await waitFor(() => assert.equal(replan.disabled, false));
+  fireEvent.click(replan);
+  assert.deepEqual(
+    proposals.map((p) => [p.question, p.use_model]),
+    [
+      ["请停止关注青山项目", false],
+      ["请停止关注青山项目", false],
+    ],
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "取消委托" }));
+  await screen.findByText("已取消委托");
+  assert.deepEqual(commands, [
+    "/uno/actions/" + "b".repeat(32) + "/confirm",
+    "/uno/actions/" + "c".repeat(32) + "/cancel",
+  ]);
+  assert.equal(screen.queryByRole("button", { name: "撤销这次操作" }), null);
+});
+
+test("rejects an unrelated scope while a watch action is pending and discards its late receipt", async () => {
+  const { mount, owner } = await hostFixture();
+  const host = window.QwenPaw.host;
+  const fallback = host.fetch.bind(host);
+  const proposal = {
+    id: "4".repeat(32),
+    kind: "watch",
+    topic: "旧账号私有委托",
+    status: "pending",
+    proposed_scope_revision: "5".repeat(32),
+  };
+  let release;
+  host.fetch = async (path, options) => {
+    if (path === "/uno/ask")
+      return Response.json({
+        mode: "local",
+        answer: "待执行。",
+        items: [],
+        issues: [],
+        scope_revision: owner.token,
+        action: proposal,
+      });
+    if (path.endsWith("/confirm"))
+      return new Promise((resolve) => {
+        release = () =>
+          resolve(
+            Response.json({
+              action: { ...proposal, status: "applied" },
+              previous_scope_revision: owner.token,
+              scope_revision: proposal.proposed_scope_revision,
+              proactive: true,
+            }),
+          );
+      });
+    return fallback(path, options);
+  };
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  fireEvent.change(input, { target: { value: "请持续关注这个项目" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  fireEvent.click(await screen.findByRole("button", { name: "确认关注" }));
+  fireEvent.change(input, { target: { value: "旧范围草稿" } });
+  await waitFor(() => assert.equal(typeof release, "function"));
+  act(() =>
+    window.dispatchEvent(
+      new CustomEvent("qwenpaw:uno-badge-updated", {
+        detail: { scope_revision: "6".repeat(32), count: 1, quiet: false },
+      }),
+    ),
+  );
+  const fresh = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  assert.equal(fresh.value, "");
+  await act(async () => release());
+  assert.equal(screen.queryByText(proposal.topic), null);
+  assert.equal(screen.queryByRole("button", { name: "撤销这次操作" }), null);
+});
+
+test("keeps a follow-up starter editable and shows only a completed background check", async () => {
+  const { mount, calls, owner } = await hostFixture();
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  let check = null;
+  host.fetch = async (path, options) => {
+    const response = await original(path, options);
+    if (path !== "/uno/overview") return response;
+    return Response.json({ ...(await response.json()), watch_check: check });
+  };
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  assert.equal(screen.queryByText(/最近一次关注检查/), null);
+  fireEvent.click(screen.getByRole("button", { name: "帮我持续关注一个项目" }));
+  assert.equal(input.value, "帮我持续关注「青山项目」");
+  assert.equal(
+    input.value.slice(input.selectionStart, input.selectionEnd),
+    "青山项目",
+  );
+  assert.equal(
+    calls.some((x) => x.path === "/uno/ask"),
+    false,
+  );
+  check = {
+    checked_at: 1742000001,
+    topics: ["青山项目"],
+    matched: 2,
+    limited: true,
+  };
+  fireEvent.click(screen.getByRole("button", { name: "刷新简报" }));
+  await screen.findByText(
+    /最近一次关注检查.*青山项目.*2 条相关更新.*部分记录未能检查/,
+  );
+  check = null;
+  owner.token = "next-owner";
+  act(() => window.dispatchEvent(new window.Event("qwenpaw:auth-changed")));
+  await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  assert.equal(screen.queryByText(/最近一次关注检查/), null);
+  assert.equal(screen.getByRole("textbox", { name: "向 Uno 提问" }).value, "");
+});
+
 test("stops one pending answer, preserves the draft and ignores its late response during an explicit retry", async () => {
   const { mount } = await hostFixture();
   const host = window.QwenPaw.host;
