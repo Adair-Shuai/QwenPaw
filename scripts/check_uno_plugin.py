@@ -123,7 +123,20 @@ async def _verify_sources(page, ask, capture):
         if item["agent_id"] == "default" and item["role"] == "assistant"
     )
     target = area.get_by_role("link", name="打开原会话 · " + reply["title"])
-    await target.first.click()
+    # This fixture has no project dirs bound. On WebKit the host loads the
+    # fallback directory after the chat text paints. A document reload during
+    # that read can surface a misleading access-control error at the old URL.
+    if page.context.browser.browser_type.name == "webkit":
+        directory_path = "/api/chats/demo-default/project-dir"
+        async with page.expect_response(
+            lambda response: urlsplit(response.url).path == directory_path,
+        ) as directory:
+            await target.first.click()
+        response = await directory.value
+        assert response.ok
+        assert isinstance((await response.json())["project_dir"], str)
+    else:
+        await target.first.click()
     await page.wait_for_url(re.compile(".*/chat/demo-default.*"))
     await page.wait_for_function(
         """() => Array.from(document.querySelectorAll(
