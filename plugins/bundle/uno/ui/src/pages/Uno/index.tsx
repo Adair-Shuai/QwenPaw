@@ -259,7 +259,7 @@ function Workspace({
         <div className={styles.identity}>
           <Orbit size={22} aria-hidden />
           <strong>Uno</strong>
-          <span>{say("跨专家助理", "Cross-expert assistant")}</span>
+          <span>{say("个人工作智能体", "Personal work agent")}</span>
         </div>
         <div className={styles.actions}>
           {chat && (

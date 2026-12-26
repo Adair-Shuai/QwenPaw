@@ -316,3 +316,18 @@ async def test_watch_discards_the_check_if_its_owner_changes_during_read(
     with pytest.raises(ScopeChanged):
         await monitor.check(console.app.state.multi_agent_manager, state)
     assert monitor.last is None
+
+
+async def test_local_check_in_is_available_while_a_model_request_is_busy(
+    console,
+):
+    lock = console.app.state.uno_model_lock = asyncio.Lock()
+    async with lock:
+        for question in ("我回来了，先看什么？", "你好"):
+            response = await console.api.post(
+                "ask",
+                json={"question": question, "use_model": True},
+            )
+            assert response.status_code == 200
+            assert response.json()["mode"] == "local"
+        assert lock.locked()

@@ -40,7 +40,7 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 ## 为什么这样设计
 
-- 持续委托需要三个可核对的环节：记住用户要跟什么、离开对话后继续检查、回来时从实际进展接续。Uno 用自己的插件生命周期、当前账号权限与本机项目记录实现这条路径。[ChatGPT Dot 的产品说明](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+- 用户可以交代关注对象，离开对话后由 Uno 检查进展，回来时再从原始记录接续。Uno 用自己的插件生命周期、当前账号权限与本机项目记录实现这条路径。[ChatGPT Dot 的产品说明](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
 
 - [ChatGPT Pulse](https://openai.com/index/introducing-chatgpt-pulse/) 展示了利用历史和反馈主动准备简报的方向。Uno 先做可验证、可忽略的工作提醒，保留用户对打扰频率的控制。
 - [Microsoft Copilot Search](https://learn.microsoft.com/microsoft-365/copilot/microsoft-365-copilot-search-faq) 强调沿用来源权限。Uno 在读取、生成前和返回阶段核验所有者，跨专家视角只覆盖允许读取的资料。

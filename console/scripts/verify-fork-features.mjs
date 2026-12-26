@@ -2614,7 +2614,29 @@ requireCases(
   ["shows the host probe reason and retries only the sandbox check"],
 );
 
+const unoRuntime = "../plugins/bundle/uno/ui/tests/runtime.test.mjs";
+requireCases(unoRuntime, [
+  "confirms the requested follow-up, reconciles a lost receipt without replay and undoes the exact change",
+  "replans only a stale request, and cancellation never writes the watch preference",
+  "rejects an unrelated scope while a watch action is pending and discards its late receipt",
+  "executes an explicit chat decision on the unique current offer without model access",
+  "keeps short consent local when the subject changed or two offers still need a decision",
+  "keeps a follow-up starter editable and shows only a completed background check",
+]);
+
 if (!process.argv.includes("--check")) {
+  const uno = spawnSync(
+    process.execPath,
+    ["--test", path.join(root, unoRuntime)],
+    {
+      cwd: root,
+      env: { ...process.env, UNO_HOST_CONSOLE: root },
+      stdio: "inherit",
+    },
+  );
+  if (uno.error) throw uno.error;
+  if (uno.status !== 0) process.exit(uno.status ?? 1);
+
   const result = spawnSync(
     process.execPath,
     [

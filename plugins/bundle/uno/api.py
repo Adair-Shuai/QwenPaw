@@ -40,6 +40,8 @@ from .core.models import (
 )
 from .core.service import Owner, StaleNotice, UnoService
 from .core.state import UnoSettingsConflict, UnoState, UnoStateError
+from .core.check_in import is_check_in
+from .core.planning import is_help
 from .core.watch_requests import watch_request
 
 router = APIRouter()
@@ -240,7 +242,12 @@ async def while_connected(
 
 @router.post("/ask")
 async def ask(body: Ask, request: Request, service: Service) -> Answer:
-    if not body.use_model or watch_request(body):
+    if (
+        not body.use_model
+        or is_check_in(body.question)
+        or is_help(body.question)
+        or watch_request(body)
+    ):
         return await while_connected(request, service.ask(body))
     # A double click, retried HTTP request or another tab must not trigger
     # concurrent submissions of a user's material to the model.

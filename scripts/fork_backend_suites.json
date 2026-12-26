@@ -609,7 +609,8 @@
       "test_watch_checks_without_a_page_and_rechecks_current_sources",
       "test_watch_retries_an_interrupted_cycle_and_stops_on_unload",
       "test_returning_owner_gets_a_scoped_next_step_with_actual_source",
-      "test_watch_discards_the_check_if_its_owner_changes_during_read"
+      "test_watch_discards_the_check_if_its_owner_changes_during_read",
+      "test_local_check_in_is_available_while_a_model_request_is_busy"
     ],
     "tests/unit/app/uno/test_plugin_sources.py": [
       "test_real_root_profiles_without_repairs_or_profile_writes",
