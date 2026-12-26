@@ -1,11 +1,20 @@
 import React from "react";
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowUp,
+  BookOpenText,
   ChevronDown,
   Orbit,
   Sparkles,
   UsersRound,
+  X,
 } from "lucide-react";
 import type { UnoAgent, UnoQuestion } from "../../api/modules/uno";
 import type { ConversationState } from "./useUno";
@@ -13,7 +22,7 @@ import { ActionCard, type RunAction } from "./ActionCard";
 import { Issues } from "./Brief";
 import { AnswerText } from "./Evidence";
 import { Link } from "../../core/navigation";
-import { failure, reason, useUnoLanguage } from "./text";
+import { failure, reason, researchQuestion, useUnoLanguage } from "./text";
 import styles from "./index.module.less";
 
 const ModelRepair = lazy(() => import("./ModelRepair"));
@@ -179,6 +188,9 @@ export function Conversation({
                   <AnswerText
                     answer={result.answer}
                     items={result.items}
+                    research={
+                      result.research_brief === true && result.mode === "local"
+                    }
                     clock={clock}
                   />
                   {result.action && (
@@ -255,7 +267,7 @@ interface ComposerProps {
   searchAll: (question: string) => void;
   agents: UnoAgent[];
   agent: string;
-  setAgent: (id: string) => void;
+  setAgent: (id: string, keepProjectDraft?: boolean) => void;
   conversation: ConversationState;
   memory: boolean;
   input: React.RefObject<HTMLTextAreaElement>;
@@ -279,14 +291,24 @@ export function Composer({
   const { turns, pending, ask, model, setModel, modelBusy } = conversation;
   const busy = actionBusy || pending !== undefined || (model && modelBusy);
   const [text, setText] = useState(initialText);
+  const [research, setResearch] = useState(false);
+  const researchErrorId = useId();
+  const projectName = research ? text.trim() : "";
+  const invalidProject =
+    !!projectName &&
+    (Array.from(projectName).length > 256 ||
+      /[\r\n]/.test(projectName) ||
+      !/[\p{L}\p{N}]/u.test(projectName));
   const [composing, setComposing] = useState(false);
   const [selectOffer, setSelectOffer] = useState(false);
-  const idle = !turns.length && !text && !model && !composing;
+  const idle = !turns.length && !text && !model && !composing && !research;
   // Only report transitions. A long transcript never re-renders per keystroke.
   useLayoutEffect(() => onIdleChange(idle), [idle, onIdleChange]);
   const send = (value: string) => {
-    const question = value.trim();
-    if (busy || composing || !question || question.length > 2000) return;
+    const subject = value.trim();
+    if (busy || composing || !subject || invalidProject) return;
+    const question = research ? researchQuestion(subject, say) : subject;
+    if (question.length > 2000) return;
     const response = question
       .toLowerCase()
       .replace(/[。.!！]$/, "")
@@ -323,7 +345,7 @@ export function Composer({
     const request: UnoQuestion = {
       question,
       language,
-      use_model: model,
+      use_model: model && !research,
       ...(agent ? { agent_ids: [agent] } : {}),
       ...(previous.length
         ? { previous_questions: previous.map((t) => t.request.question) }
@@ -338,6 +360,7 @@ export function Composer({
       request.follow_up = followUp;
     onSubmit();
     void ask(request);
+    setResearch(false);
     setText("");
     input.current?.focus({ preventScroll: true });
   };
@@ -391,11 +414,28 @@ export function Composer({
     memory &&
     (last.request.agent_ids?.[0] || "") === agent &&
     result?.items.some((item) => item.kind !== "memory");
+  const canWatch =
+    topic &&
+    result?.research_brief === true &&
+    !result.scoped &&
+    !agent &&
+    Array.from(topic).length >= 2 &&
+    Array.from(topic).length <= 40;
   return (
     <footer className={styles.composerShell}>
       <div className={styles.measure}>
-        {!turns.length && !text && (
+        {!turns.length && !text && !research && (
           <div className={styles.starters}>
+            <button
+              type="button"
+              onClick={() => {
+                setModel(false);
+                setResearch(true);
+                input.current?.focus();
+              }}
+            >
+              {say("调研一个项目", "Research a project")}
+            </button>
             {!agent && (
               <button
                 type="button"
@@ -424,7 +464,7 @@ export function Composer({
             ))}
           </div>
         )}
-        {(canSearchAll || canSearchMemory) && (
+        {(canSearchAll || canSearchMemory || canWatch) && (
           <div
             className={styles.starters}
             role="group"
@@ -455,6 +495,23 @@ export function Composer({
                 {say("查相关记忆", "Find related memories")}
               </button>
             )}
+            {canWatch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setModel(false);
+                  setText(
+                    say(
+                      "帮我持续关注「" + topic + "」",
+                      "Watch «" + topic + "»",
+                    ),
+                  );
+                  input.current?.focus();
+                }}
+              >
+                {say("持续关注此项目", "Follow this project")}
+              </button>
+            )}
           </div>
         )}
         {selectOffer && (
@@ -473,12 +530,18 @@ export function Composer({
           }}
         >
           <textarea
-            aria-label={hint}
+            aria-label={
+              research ? say("调研项目名称", "Project to research") : hint
+            }
+            aria-invalid={invalidProject || undefined}
+            aria-describedby={invalidProject ? researchErrorId : undefined}
             ref={input}
             maxLength={2000}
             rows={2}
             placeholder={
-              turns.length
+              research
+                ? say("输入想调研的项目名称…", "Enter the project name…")
+                : turns.length
                 ? say(
                     "继续追问，或换个话题…",
                     "Ask a follow-up or start a new topic…",
@@ -513,6 +576,14 @@ export function Composer({
               }
             }}
           />
+          {invalidProject && (
+            <p className={styles.disclosure} id={researchErrorId} role="status">
+              {say(
+                "请输入单行项目名称，至少含一个文字或数字，最多 256 个字符。",
+                "Enter a single-line project name with at least one letter or number and up to 256 characters.",
+              )}
+            </p>
+          )}
           {model && (
             <p className={styles.disclosure} role="status">
               {say(
@@ -527,7 +598,7 @@ export function Composer({
               <select
                 aria-label={say("提问范围", "Question scope")}
                 value={agent}
-                onChange={(e) => setAgent(e.target.value)}
+                onChange={(e) => setAgent(e.target.value, research)}
               >
                 <option value="">{say("全部专家", "All experts")}</option>
                 {agents.map((a) => (
@@ -538,24 +609,41 @@ export function Composer({
               </select>
               <ChevronDown size={13} aria-hidden />
             </label>
-            <button
-              type="button"
-              aria-pressed={model}
-              disabled={modelBusy}
-              className={styles.model}
-              onClick={() => setModel(!model)}
-              title={label}
-            >
-              <Sparkles size={15} aria-hidden />
-              {label}
-            </button>
-            {text.length >= 1800 && (
+            {research ? (
+              <button
+                type="button"
+                aria-label={say("退出项目调研", "Exit project research")}
+                title={say("退出项目调研", "Exit project research")}
+                className={styles.model}
+                onClick={() => {
+                  setResearch(false);
+                  input.current?.focus();
+                }}
+              >
+                <BookOpenText size={15} aria-hidden />
+                {say("项目调研", "Project research")}
+                <X size={13} aria-hidden />
+              </button>
+            ) : (
+              <button
+                type="button"
+                aria-pressed={model}
+                disabled={modelBusy}
+                className={styles.model}
+                onClick={() => setModel(!model)}
+                title={label}
+              >
+                <Sparkles size={15} aria-hidden />
+                {label}
+              </button>
+            )}
+            {!research && text.length >= 1800 && (
               <span className={styles.length}>{text.length}/2000</span>
             )}
             <button
               type="submit"
               className={styles.send}
-              disabled={busy || !text.trim() || composing}
+              disabled={busy || !text.trim() || composing || invalidProject}
               aria-label={sendLabel}
               title={sendLabel}
             >

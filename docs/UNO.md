@@ -4,7 +4,9 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 ## 安装与使用
 
-在 `lobehub-style` 的 2.3.1b5 或 2.3.1b7 宿主上，打开「扩展工具 → 插件 → 安装插件」，选择本地 `uno-0.2.0.zip`，确认安装。插件管理页地址为 `/market?tab=plugins`。双栏布局从「更多 → 扩展工具 → Uno」进入，也可以直接访问 `/uno`。在菜单中悬停 Uno 后可以固定到侧栏，保留个人已有的导航顺序。
+在 `lobehub-style` 的 2.3.1b5 或 2.3.1b7 宿主上，打开「扩展工具 → 插件 → 安装插件」，选择本地 `uno-0.3.0.zip`，确认安装。插件管理页地址为 `/market?tab=plugins`。双栏布局从「更多 → 扩展工具 → Uno」进入，也可以直接访问 `/uno`。在菜单中悬停 Uno 后可以固定到侧栏，保留个人已有的导航顺序。
+
+点击「调研一个项目」并填写项目名，也可以直接说“调研「青山项目」”。Uno 在本机整理当前可见的工作记录和已启用的专家记忆，给出带编号的依据。遇到两位专家记录的数值不同，可以沿各自的引用回到原文核对。在全部专家范围得到有依据的简报后，点「持续关注此项目」会填好委托草稿，发送并确认后生效。
 
 提问时可以点「停止等待」。前面的回答和输入框中的草稿会保留。点「重试原问题」会重新执行这一个问题；使用了全局模型的提问会单独标明「用全局模型重试原问题」。
 
@@ -14,6 +16,7 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 | 想做的事 | 可以直接问 | 如何核对 |
 | --- | --- | --- |
+| 调研一个项目 | 调研「青山项目」 | 从工作记录和专家记忆分别查证；用编号打开依据，有多份数值时查看核对提示 |
 | 交代后续工作 | 帮我盯着「青山项目」，有进展告诉我 | 确认卡中的主题；宿主在线期间会继续检查，回执可撤销 |
 | 回来继续 | 我回来了，先看什么？ | 优先列出等你决定的审批、失败事项和已关注主题的更新，点编号回原对象 |
 | 查看已交代的事 | 你现在在帮我盯什么？ | 当前账号的关注列表跨对话保留，暂停时会说明 |
@@ -32,13 +35,17 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 ## 插件与宿主
 
-- 源码集中在 [plugins/bundle/uno](../plugins/bundle/uno)。插件 ID 为 `uno`，类型为 `general`，版本为 `0.2.0`。不更改主程序内置白名单，独立安装、停用、升级。
+- 源码集中在 [plugins/bundle/uno](../plugins/bundle/uno)。插件 ID 为 `uno`，类型为 `general`，版本为 `0.3.0`。不更改主程序内置白名单，独立安装、停用、升级。
 - [plugin.py](../plugins/bundle/uno/plugin.py) 通过插件 API 注册 HTTP 路由。若宿主已有原生 Uno 路由，后端跳过重复注册。前端也会识别 `core.uno`。
 - [UgsciSettingsPage.ts](../plugins/bundle/uno/ui/src/settings/UgsciSettingsPage.ts) 通过 `route.wrap` 在既有 UGSci 设置页内加入 Uno，保留原页及 GenUI。UGSci 未加载时复用设置中心的同一地址，后续加载或卸载会重新组合。两份 UGSci 发行物无需被绑定到 Uno 的版本。
 - [bridge/transcript.py](../plugins/bundle/uno/bridge/transcript.py) 优先使用宿主的只读投影。2.3.1b5 使用会话目录的读租约和只读事务，对照真实会话身份与终结事件。内部注入和工具结果不作为用户陈述。关闭游标后才归还租约。宿主升级时须核对该适配层。
 - [bridge/tasks.py](../plugins/bundle/uno/bridge/tasks.py) 探测宿主是否提供任务回执接口。安装插件不会启动其他专家、修改其提示词或创建定时任务。
 
 ## 为什么这样设计
+
+- Grok Bot 把角色记忆与当前工作来源一起用于一个任务，也允许用户追问它依据了什么。Uno 的项目简报把专家记录和长期记忆放在同一份回答中，保留各自出处。用户可以从一次调研继续发起长期关注。[Grok Bot 的工作方式](https://docs.grok.com/grok-bot/how-grok-bot-works)
+- Gemini Deep Research 允许选择研究来源。Uno 复用当前专家范围和记忆设置，用户可以查询整个可见团队，也可以只研究一位专家的记录。[Gemini 的来源选择](https://support.google.com/gemini/answer/15719111)
+- ChatGPT Deep Research 用带引用的报告交付结果。Uno 采用可回到会话正文或记忆文件位置的本地引用，遇到材料缺口时说明查询覆盖情况。[ChatGPT 的研究报告](https://help.openai.com/en/articles/10500283-deep-research-in-chatgpt)
 
 - 用户可以交代关注对象，离开对话后由 Uno 检查进展，回来时再从原始记录接续。Uno 用自己的插件生命周期、当前账号权限与本机项目记录实现这条路径。[ChatGPT Dot 的产品说明](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
 
@@ -48,6 +55,10 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 - [Claude Cowork 的周期任务](https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork) 体现了持续跟进工作的需求。Uno 在运行中的宿主里检查已委托项目，审批在原工作流处理。
 
 ## 结构与数据流
+
+项目调研沿用现有 `POST /api/uno/ask`。识别明确的调研请求后，执行端在一次检索中按账号、专家和日期读取材料；从命中的会话、任务和记忆中分配最多 12 个引用位置，再按工作记录、专家记忆的阅读顺序编号。每条引用保留自己的会话、消息或文件行号。普通检索和需要另行授权的全局模型问答仍走各自原有路径。
+
+简报返回 `research_brief`、已识别的主题与当前范围。界面用这些字段衔接后续操作。从跨专家更新点「调研该项目」或从简报点「持续关注此项目」都先填入草稿，持续跟进由已有的确认回执和宿主后台检查承担。
 
 ```mermaid
 flowchart TB
@@ -184,11 +195,11 @@ python -m pytest -q tests/unit/app/uno
 python scripts/verify_fork_regressions.py
 $out = Join-Path $env:TEMP ("uno-" + [guid]::NewGuid())
 python scripts/pack/generate_plugin_metadata.py --plugins-root plugins --dist $out --cdn-prefix /files/plugins --exclude-apps --only uno
-$zip = Join-Path $out "bundle/uno/uno-0.2.0.zip"
-python scripts/check_uno_plugin.py --archive $zip --channel chrome --install-ui
+$zip = Join-Path $out "bundle/uno/uno-0.3.0.zip"
+python scripts/check_uno_plugin.py --archive $zip --channel chrome --install-ui --research
 python scripts/check_uno_plugin.py --archive $zip --engine webkit --preinstalled
 python scripts/check_uno_plugin.py --archive $zip --channel chrome --preview
-python scripts/check_uno_agent.py --previous deliverables/Uno/uno-0.1.2.zip --archive $zip --channel chrome --report "$out/agent.json"
+python scripts/check_uno_agent.py --previous deliverables/Uno/uno-0.2.0.zip --archive $zip --channel chrome --report "$out/agent.json"
 ```
 
 上述浏览器检查使用真实生产控制台、临时目录、合成专家和本机随机端口。确认安装、问答、专家范围、记忆开关、设置回读、定位目标正文、窄屏草稿、数值对照、停用和再启用。安装时要使用本地构建的可信插件，测试进程会加载它的 Python 代码。运行 [专家会话性能门禁](../console/scripts/check_expert_chat_performance.py) 时对同机的修改前后生产构建交替采样。

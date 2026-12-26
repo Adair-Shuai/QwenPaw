@@ -525,6 +525,10 @@
       "test_cancel_is_owned_terminal_first_and_idempotent"
     ],
     "tests/unit/app/uno/test_api.py": [
+      "test_research_brief_cites_chat_tasks_and_memory_in_one_local_read",
+      "test_research_brief_reports_coverage_and_preserves_scope",
+      "test_research_without_topic_never_reads_or_proposes_watch",
+      "test_research_budget_keeps_quieter_experts_and_memory",
       "test_mounted_uno_answers_from_owned_chats_and_memory",
       "test_disconnected_local_question_releases_pending_read",
       "test_daily_digest_and_recall_use_real_scoped_evidence",
@@ -562,6 +566,7 @@
       "test_http_approval_revocation_and_snooze_preserve_host_decision"
     ],
     "tests/unit/app/uno/test_briefing.py": [
+      "test_research_names_keep_internal_dates_experts_and_quoted_words",
       "test_natural_requests_are_not_literal_filters",
       "test_spoken_briefings_do_not_filter_on_request_words",
       "test_briefing_words_inside_names_remain_searchable",

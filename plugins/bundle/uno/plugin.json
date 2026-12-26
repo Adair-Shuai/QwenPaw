@@ -1,12 +1,12 @@
 {
   "id": "uno",
   "name": "Uno",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "general",
-  "description": "把项目交给 Uno 持续跟进，回来查看待办、专家进展和原始依据。",
+  "description": "让 Uno 汇集项目的专家记录和记忆，核对原文，并持续跟进你关注的变化。",
   "description_i18n": {
-    "zh-CN": "把项目交给 Uno 持续跟进，回来查看待办、专家进展和原始依据。",
-    "en-US": "Give Uno a project to follow. Return to sourced updates, decisions and next steps across your experts."
+    "zh-CN": "让 Uno 汇集项目的专家记录和记忆，核对原文，并持续跟进你关注的变化。",
+    "en-US": "Research a project across your experts’ records and memories, check the sources, and ask Uno to follow its progress."
   },
   "author": "UGSci",
   "entry": {
@@ -40,7 +40,8 @@
       "project-alerts",
       "cited-comparisons",
       "simple-mode-visible",
-      "ongoing-project-tracking"
+      "ongoing-project-tracking",
+      "project-research-briefs"
     ]
   }
 }

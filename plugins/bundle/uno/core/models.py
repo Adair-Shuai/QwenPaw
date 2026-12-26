@@ -246,6 +246,7 @@ RetrievalIntent = Literal[
     "failed",
     "completed",
     "memory",
+    "research",
     "compare",
     "value",
     "search",
@@ -320,6 +321,7 @@ class ActionCommand(_Model):
 
 class Answer(_ScopedResult):
     answer: str
+    research_brief: bool = False
     action: WatchAction | None = None
     follow_up: FollowUp | None = None
     items: list[Evidence]

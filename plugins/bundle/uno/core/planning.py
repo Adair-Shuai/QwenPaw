@@ -119,6 +119,27 @@ _EXPLICIT_SEARCH = re.compile(
     re.I,
 )
 _GREETING = re.compile(r"^@?uno(?:\b|(?=[\u3400-\u9fff]))[，,！! ]*", re.I)
+_RESEARCH = re.compile(
+    r"^(?:(?:请(?:帮我)?|帮我)调研(?=[\w ·-]{1,64}项目[。.!！?？]*$)|"
+    r"(?:(?:请|帮我|给我|生成(?:一份)?|做(?:一份)?|please\b)\s*)*"
+    r"(?:调研一下|(?:调研|(?:项目)?研究简报)(?=$|[\s「«“\"：:。.!！?？])"
+    r"|(?:a )?research brief\b(?:\s+(?:on|for)\b)?))"
+    r"\s*[:：]?\s*",
+    re.I,
+)
+_RESEARCH_QUOTED = re.compile(
+    r"(?:「(?P<cn>.*)」|«(?P<en>.*)»|“(?P<curly>.*)”|\"(?P<ascii>.*)\")"
+    r"(?P<context>[^「」«»“”\"]*)",
+)
+
+
+def research_subject(question: str) -> str | None:
+    """A request about research remains a search unless explicitly invoked."""
+    text = _GREETING.sub("", question.strip())
+    match = _RESEARCH.match(text)
+    return text[match.end() :].strip() if match else None
+
+
 _QUOTED = re.compile(
     r"(?P<prefix>[^「«]{0,128}?)(?P<verb>对照|对比|比较|compare|检索|搜索|"
     r"search(?: for)?|关注的?|watched)\s*(?:「(?P<cn>.+)」|«(?P<en>.+)»)"
@@ -347,6 +368,36 @@ def _parse(
     now: float,
 ) -> Plan:
     text = _GREETING.sub("", text)
+    subject = research_subject(text)
+    if subject is None:
+        return _parse_work(text, directory, selected, now)
+    quoted = _RESEARCH_QUOTED.fullmatch(subject)
+    context = quoted["context"] if quoted else subject
+    context, selected = _select_agents(context, directory, selected)
+    context, window = calendar_window(context, now)
+    context = context.strip(" \t,，。.!！?？")
+    if quoted:
+        subject = next((s for s in quoted.groups()[:-1] if s), "")
+        if context and selected != []:
+            subject = ""
+    else:
+        subject = context.strip()
+    if (
+        len(subject) > 256
+        or not subject.isprintable()
+        or not any(char.isalnum() for char in subject)
+        or (not quoted and subject.startswith(("「", "«", "“", '"')))
+    ):
+        subject = ""
+    return Plan("research", subject, selected, window, literal=True)
+
+
+def _parse_work(
+    text: str,
+    directory: dict[str, str],
+    selected: list[str] | None,
+    now: float,
+) -> Plan:
     # A watched topic may itself contain an expert name, @, dates,
     # punctuation or a status word. Only the actual UI selection scopes it.
     quoted = _QUOTED.fullmatch(text)
@@ -414,7 +465,7 @@ def _turn(
     previous: Plan | None,
 ) -> Plan:
     text = _GREETING.sub("", question).strip(" ,，.。!！?？")
-    if previous is None:
+    if previous is None or research_subject(text) is not None:
         return _parse(text, directory, selected, now)
     shortened, prefixed = _FOLLOW.subn("", text, count=1)
     window = previous_day(text, previous.window, now) or compare_previous(

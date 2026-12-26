@@ -193,6 +193,71 @@ def _detail_lines(items, summaries, plan: Plan, en: bool) -> list[str]:
     return lines
 
 
+def _research_brief(plan, items, snapshot, prefs, limited, en) -> str:
+    if not plan.query:
+        return (
+            "Which project should I research? Try “Research brief on «Atlas»”."
+            if en
+            else "要调研哪个项目？请给我一个项目名，例如“调研「青山项目」”。"
+        )
+    topic = _plain(plan.query, 80)
+    lines = [f"Research brief · {topic}" if en else f"项目研究简报 · {topic}"]
+    work, notes = [], []
+    for index, item in enumerate(items, 1):
+        group = notes if item.kind == "memory" else work
+        group.append(_describe(item, index, en, dated=True))
+    lines.append("Work records" if en else "工作记录")
+    lines.extend(
+        work
+        or [
+            (
+                "No matching work records in the sources checked."
+                if en
+                else "在已检查的来源中未找到匹配的工作记录。"
+            ),
+        ],
+    )
+    lines.append("Expert memory" if en else "专家记忆")
+    if not prefs.include_memory:
+        lines.append("Memory search is off." if en else "记忆检索已关闭。")
+    else:
+        lines.extend(
+            notes
+            or [
+                (
+                    "No matching memory in the sources checked."
+                    if en
+                    else "在已检查的来源中未找到匹配的记忆。"
+                ),
+            ],
+        )
+    if note := measurement_note(items, en):
+        lines.append(note)
+    if task_store is None:
+        lines.append(
+            "This host has no verifiable background task receipts."
+            if en
+            else "当前宿主未提供可核验归属的后台任务回执。",
+        )
+    if not snapshot.agents:
+        lines.append(
+            "No readable experts in this scope." if en else "当前范围内没有可读取的专家。",
+        )
+    if limited or snapshot.issues:
+        lines.append(
+            "Coverage is partial. Only the records checked are shown."
+            if en
+            else "本次覆盖有限，仅列出已核对的记录。",
+        )
+    if plan.window:
+        lines.append(
+            "Messages use their own timestamps. Memory uses file updates."
+            if en
+            else "消息按发送时间、记忆按文件更新时间筛选。",
+        )
+    return "\n".join(lines)
+
+
 def _specific(plan: Plan, total: int, en: bool) -> str | None:
     if len(plan.states) != 1:
         return None
@@ -303,6 +368,8 @@ def local_answer(
 ) -> str:
     """An actionable, cited fallback is also the default private mode."""
     en = language == "en"
+    if plan.intent == "research":
+        return _research_brief(plan, items, snapshot, prefs, limited, en)
     if plan.intent == "completed" and not items and task_store is None:
         return (
             "This host does not expose verifiable background task receipts. "

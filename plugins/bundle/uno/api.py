@@ -41,7 +41,7 @@ from .core.models import (
 from .core.service import Owner, StaleNotice, UnoService
 from .core.state import UnoSettingsConflict, UnoState, UnoStateError
 from .core.check_in import is_check_in
-from .core.planning import is_help
+from .core.planning import is_help, research_subject
 from .core.watch_requests import watch_request
 
 router = APIRouter()
@@ -246,6 +246,7 @@ async def ask(body: Ask, request: Request, service: Service) -> Answer:
         not body.use_model
         or is_check_in(body.question)
         or is_help(body.question)
+        or research_subject(body.question) is not None
         or watch_request(body)
     ):
         return await while_connected(request, service.ask(body))

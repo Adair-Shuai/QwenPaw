@@ -2,7 +2,7 @@ import React from "react";
 import { useEffect, useId, useState } from "react";
 import type { UnoAttention } from "../../api/modules/uno";
 import { serverTime, type BriefClock } from "./useUno";
-import { useUnoLanguage } from "./text";
+import { researchQuestion, useUnoLanguage } from "./text";
 import styles from "./index.module.less";
 
 const WINDOW_SECONDS = 72 * 3600;
@@ -114,6 +114,13 @@ export function CompareHint({
         onClick={() => prefill(question)}
       >
         {say("对照记录", "Compare")}
+      </button>
+      <button
+        type="button"
+        aria-describedby={description}
+        onClick={() => prefill(researchQuestion(topic, say))}
+      >
+        {say("调研该项目", "Research this project")}
       </button>
     </div>
   );

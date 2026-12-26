@@ -12,6 +12,7 @@ from threading import Event
 from typing import NamedTuple
 
 from qwenpaw.app.agent_startup import AgentStartupStatus
+from .comparison import research_sources
 from .models import Issue, NoteRevision, Snapshot
 from .retrieval import Query, Window, in_window, plan_query, ranked
 from .retrieval_memory import MemoryAccess, PendingNotes, search_memory
@@ -532,6 +533,7 @@ def _rank_snapshot(
     plan: Query,
     limit: int,
     memory_only: bool,
+    research: bool = False,
 ):
     if plan.target:
         # Titles, tasks and user requests cannot establish a measurement.
@@ -542,6 +544,9 @@ def _rank_snapshot(
         ]
     cap = max(1, min(limit, 200))
     snapshot.limited |= len(snapshot.items) > cap
+    if research:
+        snapshot.items = research_sources(snapshot.items, cap)
+        return
     snapshot.items = ranked(
         snapshot.items,
         cap,
@@ -564,6 +569,7 @@ async def collect(
     window: Window = None,
     literal: bool = False,
     numeric: bool = False,
+    research: bool = False,
     initial_profiles: dict[str, Profile] | None = None,
 ) -> Snapshot:
     """Collect Console evidence for a server-verified local account."""
@@ -681,5 +687,5 @@ async def collect(
         overview=not plan.phrase and not memory_only and window is None,
     )
     _historical_items(snapshot, window)
-    _rank_snapshot(snapshot, plan, limit, memory_only)
+    _rank_snapshot(snapshot, plan, limit, memory_only, research)
     return snapshot

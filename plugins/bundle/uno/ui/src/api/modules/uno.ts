@@ -117,6 +117,7 @@ function isAction(value: unknown): value is UnoAction {
 export type UnoActionOperation = "check" | "confirm" | "cancel" | "undo";
 
 export interface UnoAnswer extends UnoSnapshot {
+  research_brief?: boolean;
   action?: UnoAction | null;
   answer: string;
   follow_up?: Record<string, unknown> | null;

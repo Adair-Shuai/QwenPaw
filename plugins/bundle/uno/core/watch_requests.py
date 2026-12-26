@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 
 from .models import Ask, Preferences, topic_key
+from .planning import research_subject
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,9 @@ def _previous_subject(request: Ask) -> str:
     # Only a topic explicitly named by the user in their previous question.
     # Never pick a subject by reading a model response or source content.
     previous = (request.previous_questions[-1:] or [""])[0].strip()
+    research = research_subject(previous)
+    if research is not None:
+        return _subject(research.rstrip("。!?！？"))
     project = re.fullmatch(
         r"(?:请)?(?:帮我)?(?:总结|查|看看|梳理)(?:一下)?\s*"
         r"([\w -]{1,38}项目)(?:的)?(?:最近|近期|最新)?(?:的)?(?:进展|动态|工作)[。？?]?",

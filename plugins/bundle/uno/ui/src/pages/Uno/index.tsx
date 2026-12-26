@@ -236,10 +236,10 @@ function Workspace({
   useLayoutEffect(() => {
     if (composer.key > 0) input.current?.focus();
   }, [composer]);
-  const focus = (id: string) => {
+  const focus = (id: string, keepProjectDraft = false) => {
     if (id !== agent) {
       setAgent(id);
-      reset();
+      if (!keepProjectDraft || chat) reset();
     } else {
       input.current?.focus();
     }

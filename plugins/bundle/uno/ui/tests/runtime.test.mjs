@@ -119,6 +119,7 @@ async function hostFixture({
   native = false,
   ugsci = true,
   receipts = false,
+  locale = "zh",
   attentionResponse,
   answer = "已从专家记录核实 [1]",
   answerItems = [fixture],
@@ -143,7 +144,7 @@ async function hostFixture({
       antd,
       useNavigate,
       useLocation,
-      useLocale: () => "zh",
+      useLocale: () => locale,
       getApiToken: () => owner.token,
       getApiUrl: (path) => owner.base + path,
       async fetch(path, options = {}) {
@@ -340,6 +341,133 @@ test("loads the bundled Uno entry, shows a real reminder badge and opens the exa
   } finally {
     window.setTimeout = schedule;
   }
+});
+
+test("researches a named project locally, opens its evidence and drafts a watch without submitting it", async () => {
+  const { mount, calls } = await hostFixture({
+    answer: "项目研究简报 · 海棠项目\n工作记录\n第一批已校验 [1]\n专家记忆\n尚未找到相关记忆。",
+  });
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  host.fetch = async (path, options) => {
+    const response = await original(path, options);
+    if (path !== "/uno/ask") return response;
+    return Response.json({
+      ...(await response.json()),
+      research_brief: true,
+      topic: "海棠项目",
+      scoped: false,
+    });
+  };
+  mount("/uno");
+  const click = (name) => fireEvent.click(screen.getByRole("button", { name }));
+  await screen.findByRole("button", { name: "调研一个项目" });
+  click("使用全局模型");
+  click("调研一个项目");
+  const project = screen.getByRole("textbox", { name: "调研项目名称" });
+  assert.equal(project.value, "");
+  assert.equal(screen.getByRole("button", { name: "发送" }).disabled, true);
+  assert.equal(screen.queryByRole("button", { name: "使用全局模型" }), null);
+  fireEvent.change(project, { target: { value: "甲\n乙" } });
+  fireEvent.keyDown(project, { key: "Enter" });
+  assert.equal(project.getAttribute("aria-invalid"), "true");
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0);
+  fireEvent.change(project, { target: { value: "海棠项目" } });
+  click("发送");
+  await screen.findByRole("heading", { level: 2, name: "项目研究简报 · 海棠项目" });
+  assert.ok(screen.getByRole("heading", { level: 3, name: "工作记录" }));
+  assert.ok(screen.getByRole("heading", { level: 3, name: "专家记忆" }));
+  assert.ok(screen.getByText(/尚未找到相关记忆/));
+  assert.deepEqual(
+    calls.filter((c) => c.method === "POST").map((c) => c.body),
+    [{ question: "调研「海棠项目」", language: "zh", use_model: false }],
+  );
+  click("查看来源 1");
+  assert.ok(screen.getByText("第一批已校验。"));
+  click("持续关注此项目");
+  assert.equal(
+    screen.getByRole("textbox", { name: "向 Uno 提问" }).value,
+    "帮我持续关注「海棠项目」",
+  );
+  assert.equal(calls.filter((c) => c.method !== "GET").length, 1);
+  fireEvent.click(screen.getByRole("link", { name: "打开原会话 · 青山记录" }));
+  assert.equal(
+    (await screen.findByTestId("destination")).textContent,
+    "/chat/c%201?agent=lab&searchMessage=m%2F2",
+  );
+});
+
+test("preserves the expert scope of an English research brief and leaves scoped watches out of the result", async () => {
+  const { mount, calls } = await hostFixture({
+    locale: "en",
+    answer: "Research brief · Atlas\nWork records\n[1] Evidence\nExpert memory\nNo matching memory.",
+  });
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  host.fetch = async (path, options) => {
+    const response = await original(path, options);
+    if (path !== "/uno/ask") return response;
+    return Response.json({
+      ...(await response.json()),
+      research_brief: true,
+      topic: "Atlas",
+      scoped: true,
+    });
+  };
+  mount("/uno");
+  const scope = await screen.findByRole("combobox", { name: "Question scope" });
+  fireEvent.click(screen.getByRole("button", { name: "Research a project" }));
+  const project = screen.getByRole("textbox", { name: "Project to research" });
+  fireEvent.change(project, { target: { value: "Atlas" } });
+  fireEvent.change(scope, { target: { value: "lab" } });
+  assert.equal(
+    screen.getByRole("textbox", { name: "Project to research" }).value,
+    "Atlas",
+  );
+  fireEvent.keyDown(project, { key: "Enter" });
+  await screen.findByRole("heading", { level: 2, name: "Research brief · Atlas" });
+  assert.ok(screen.getByRole("heading", { level: 3, name: "Work records" }));
+  assert.ok(screen.getByRole("heading", { level: 3, name: "Expert memory" }));
+  assert.deepEqual(calls.find((c) => c.path === "/uno/ask").body, {
+    question: "Research brief on «Atlas»",
+    language: "en",
+    use_model: false,
+    agent_ids: ["lab"],
+  });
+  assert.equal(
+    screen.queryByRole("button", { name: "Follow this project" }),
+    null,
+  );
+});
+
+test("keeps ordinary cited text and a missing research topic out of the report layout", async () => {
+  const { mount } = await hostFixture({
+    answer: "项目研究简报 · 原文标题\n工作记录\n<b>专家记忆</b> [1]",
+  });
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  host.fetch = async (path, options) => {
+    const response = await original(path, options);
+    if (path !== "/uno/ask" || JSON.parse(options.body).question !== "调研")
+      return response;
+    return Response.json({
+      ...(await response.json()),
+      answer: "要调研哪个项目？",
+      research_brief: true,
+      items: [],
+    });
+  };
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  for (const value of ["检索原文标题", "调研"]) {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    if (value === "调研") await screen.findByText("要调研哪个项目？");
+    else await screen.findByRole("button", { name: "查看来源 1" });
+  }
+  const transcript = screen.getByRole("log");
+  assert.equal(transcript.querySelector("h2,h3,b"), null);
+  assert.ok(transcript.textContent.includes("<b>专家记忆</b>"));
 });
 
 async function multiSourceAnswer() {

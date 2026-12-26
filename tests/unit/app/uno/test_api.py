@@ -1096,3 +1096,166 @@ async def test_value_lookup_keeps_subject_and_metric_through_followups(
     assert "孔隙度" not in str(pressure)
     unrelated = await _ask(console, "检索「青山」")
     assert len(unrelated["items"]) >= 4
+
+
+async def test_research_brief_cites_chat_tasks_and_memory_in_one_local_read(
+    console,
+    receipts,
+    monkeypatch,
+):
+    (console.workspaces["qa"].workspace_dir / "MEMORY.md").write_text(
+        "岩心孔隙度为 21%。需核对温度 [66]。",
+        encoding="utf-8",
+    )
+    record = receipts.new_task_record(
+        task_id="core-result",
+        caller_agent_id="lab",
+        caller_session_id="private-lab",
+        caller_user_id="default",
+        caller_channel="console",
+        target_session_id="private-lab",
+        target_chat_id="chat-lab",
+        target_agent_id="lab",
+        state="completed",
+        title="岩心复测",
+    )
+    console.tasks.write_text(json.dumps([record]), encoding="utf-8")
+    prefs = (await console.api.get("settings")).json()["preferences"]
+    lock = console.app.state.uno_model_lock = asyncio.Lock()
+    monkeypatch.setattr(
+        synthesis,
+        "synthesize",
+        lambda *a, **k: pytest.fail("model called"),
+    )
+    async with lock:
+        result = await _ask(console, "调研「岩心」", use_model=True)
+    assert result["research_brief"] and result["mode"] == "local"
+    assert result["topic"] == "岩心" and result["action"] is None
+    assert (await console.api.get("settings")).json()["preferences"] == prefs
+    items, answer = result["items"], result["answer"]
+    assert {"message", "task", "memory"} <= {item["kind"] for item in items}
+    assert items == sorted(items, key=lambda item: item["kind"] == "memory")
+    assert "请核对" in answer and "18%" in answer and "21%" in answer
+    assert "secret-of-stranger" not in str(result)
+    assert "[66]" not in answer and "［66］" in answer
+    for i, item in enumerate(items, 1):
+        assert f"[{i}]" in answer
+        if item["kind"] == "memory":
+            assert item["line"] and item["path"]
+        elif item["kind"] == "message":
+            assert item["chat_id"] and item["message_id"]
+    watch = await _ask(
+        console,
+        "那就帮我盯着这个项目",
+        previous_questions=["调研「岩心」"],
+    )
+    assert watch["action"]["topic"] == "岩心"
+    assert watch["action"]["status"] == "pending"
+    assert (await console.api.get("settings")).json()["preferences"] == prefs
+
+
+async def test_research_brief_reports_coverage_and_preserves_scope(console):
+    question = "Research brief on «青山项目»"
+    result = await _ask(console, question, language="en", agent_ids=["qa"])
+    assert result["research_brief"] and result["scoped"]
+    assert {i["agent_id"] for i in result["items"]} == {"qa"}
+    assert "No matching work" in result["answer"]
+    assert "No matching memory" not in result["answer"]
+    missing = await _ask(console, "调研「无人命中的项目」")
+    assert not missing["items"] and missing["topic"] is None
+    assert "未找到匹配的记忆" in missing["answer"]
+    before = (await console.api.get("settings")).json()["preferences"]
+    changed = {**before, "include_memory": False}
+    response = await console.api.put(
+        "settings",
+        json={"expected": before, "preferences": changed},
+    )
+    assert response.is_success
+    frozen = await _ask(console, question, language="en")
+    assert "Memory search is off" in frozen["answer"] and not frozen["items"]
+    outside = await _ask(console, "调研「岩心」 2000-01-01")
+    assert not outside["items"] and "时间" in outside["answer"]
+    unknown = await _ask(console, "调研「岩心」 @missing")
+    assert not unknown["items"] and unknown["scoped"]
+    assert "专家" in unknown["answer"]
+
+
+async def test_research_without_topic_never_reads_or_proposes_watch(
+    console,
+    monkeypatch,
+):
+    from plugins.bundle.uno.core import sources
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("A missing research subject must not read source bodies")
+
+    monkeypatch.setattr(sources, "collect", unexpected)
+    for question in (
+        "调研",
+        "研究简报「」",
+        "Research brief on",
+        "调研「未闭合",
+    ):
+        response = await _ask(
+            console,
+            question,
+            previous_questions=["帮我盯着"],
+            use_model=True,
+        )
+        assert response["research_brief"] and not response["items"]
+        assert response["action"] is None and "项目名" in response["answer"]
+
+
+async def test_research_budget_keeps_quieter_experts_and_memory(
+    console,
+    receipts,
+):
+    store = console.workspaces["lab"].transcript_store
+    for index in range(18):
+        turn = {
+            "session_id": "private-lab",
+            "user_id": "default",
+            "channel": "console",
+            "turn_id": f"brief-turn-{index}",
+        }
+        store.start_turn(**turn)
+        store.upsert_message(
+            **turn,
+            ordinal=0,
+            message=Message(
+                id=f"brief-message-{index}",
+                role=Role.ASSISTANT,
+                content=[TextContent(text=f"岩心，复测样本 {index}。")],
+            ),
+        )
+        store.finish_turn(**turn, status="completed")
+    (console.workspaces["qa"].workspace_dir / "MEMORY.md").write_text(
+        "岩心复测采用甲线方案。",
+        encoding="utf-8",
+    )
+    tasks = [
+        receipts.new_task_record(
+            task_id=f"sample-{index}",
+            caller_agent_id="lab",
+            caller_session_id="private-lab",
+            caller_user_id="default",
+            caller_channel="console",
+            target_session_id="private-lab",
+            target_chat_id="chat-lab",
+            target_agent_id="lab",
+            state="completed",
+            title=f"岩心复测 {index}",
+        )
+        for index in range(14)
+    ]
+    console.tasks.write_text(json.dumps(tasks), encoding="utf-8")
+    result = await _ask(console, "研究简报「岩心」")
+    items = result["items"]
+    assert result["limited"] and len(items) == 12
+    assert any(item["kind"] == "task" for item in items)
+    assert {i["agent_id"] for i in items if i["kind"] == "message"} == {
+        "lab",
+        "qa",
+    }
+    assert any(i["kind"] == "memory" and i["line"] == 1 for i in items)
+    assert "覆盖有限" in result["answer"]

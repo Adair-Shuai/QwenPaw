@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
-from itertools import combinations
+from itertools import combinations, islice, zip_longest
 
 from .models import Evidence
 
@@ -45,6 +45,22 @@ def by_expert(items: list[Evidence]) -> list[Evidence]:
         else:
             first[item.agent_id] = item
     return [*first.values(), *other]
+
+
+def research_sources(items: list[Evidence], limit: int) -> list[Evidence]:
+    """Reserve evidence from each available source family before truncating."""
+    work, tasks, notes = [], [], []
+    for item in items:
+        if item.kind == "memory":
+            notes.append(item)
+        elif item.kind == "task":
+            tasks.append(item)
+        else:
+            work.append(item)
+    rows = zip_longest(by_expert(work), by_expert(tasks), by_expert(notes))
+    selected = islice((item for row in rows for item in row if item), limit)
+    # Allocate across all sources first, then number them in reading order.
+    return sorted(selected, key=lambda item: item.kind == "memory")
 
 
 def repeated_replies(

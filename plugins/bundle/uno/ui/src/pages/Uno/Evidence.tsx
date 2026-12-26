@@ -139,10 +139,12 @@ export function AnswerText({
   answer,
   items,
   clock,
+  research = false,
 }: {
   answer: string;
   items: UnoEvidence[];
   clock?: BriefClock;
+  research?: boolean;
 }) {
   const { say } = useUnoLanguage();
   const group = useId();
@@ -161,24 +163,38 @@ export function AnswerText({
     row.querySelector("summary")?.focus({ preventScroll: true });
     row.scrollIntoView?.({ block: "nearest" });
   }, [disclosure, group]);
+  const citations = (line: string) =>
+    line.split(/(\[\d{1,4}\])/g).map((part, index) => {
+      const number = Number(part.slice(1, -1));
+      if (index % 2 === 0 || !items[number - 1]) return part;
+      return (
+        <button
+          key={index}
+          className={styles.citation}
+          type="button"
+          aria-label={say("查看来源 ", "View source ") + number}
+          onClick={() => open(number)}
+        >
+          {part}
+        </button>
+      );
+    });
+  // Missing-topic guidance and ordinary replies use the plain text renderer.
+  // Only these fixed labels from the local brief have heading semantics.
+  const brief = research && /^(?:项目研究简报|Research brief) · /.test(answer);
   return (
     <>
       <div className={styles.answerText}>
-        {answer.split(/(\[\d{1,4}\])/g).map((part, index) => {
-          const number = Number(part.slice(1, -1));
-          if (index % 2 === 0 || !items[number - 1]) return part;
-          return (
-            <button
-              key={index}
-              className={styles.citation}
-              type="button"
-              aria-label={say("查看来源 ", "View source ") + number}
-              onClick={() => open(number)}
-            >
-              {part}
-            </button>
-          );
-        })}
+        {brief
+          ? answer.split("\n").map((line, index) => {
+              if (index === 0) return <h2 key={index}>{line}</h2>;
+              if (
+                /^(?:工作记录|专家记忆|Work records|Expert memory)$/.test(line)
+              )
+                return <h3 key={index}>{line}</h3>;
+              return <p key={index}>{citations(line)}</p>;
+            })
+          : citations(answer)}
       </div>
       {items.length > 0 && (
         <details

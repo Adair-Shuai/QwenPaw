@@ -498,3 +498,24 @@ def test_switch_other_experts_keeps_explicit_user_scope():
         assert follow.query == "青山项目" and follow.window == plan("今天").window
     unknown = plan("那其他专家呢？", previous_questions=["@unknown 进展"])
     assert unknown.agent_ids == []
+
+
+def test_research_names_keep_internal_dates_experts_and_quoted_words():
+    subject = "今天 @qa 实验专家「复核」 A.2"
+    result = plan(f"调研「{subject}」 昨天", agent_ids=["lab"])
+    assert result.intent == "research" and result.literal
+    assert result.query == subject and result.agent_ids == ["lab"]
+    assert result.window == plan("昨天").window
+    assert plan("Research brief on Atlas").query == "Atlas"
+    spoken = plan("帮我调研青山项目")
+    assert spoken.intent == "research" and spoken.query == "青山项目"
+    assert plan("搜索「研究简报」").intent == "search"
+    for agent, name in (("lab", "调研专家"), ("qa", "调研部")):
+        ordinary = plan_question(
+            Ask(question=f"{name}昨天做了什么？"),
+            {agent: name},
+            NOW,
+        )
+        assert ordinary.intent == "overview" and ordinary.agent_ids == [agent]
+    title = plan("研究简报撰写有哪些进展？")
+    assert title.intent == "search" and title.query.startswith("研究简报撰写")

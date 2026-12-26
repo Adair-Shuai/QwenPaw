@@ -2616,6 +2616,9 @@ requireCases(
 
 const unoRuntime = "../plugins/bundle/uno/ui/tests/runtime.test.mjs";
 requireCases(unoRuntime, [
+  "researches a named project locally, opens its evidence and drafts a watch without submitting it",
+  "preserves the expert scope of an English research brief and leaves scoped watches out of the result",
+  "keeps ordinary cited text and a missing research topic out of the report layout",
   "confirms the requested follow-up, reconciles a lost receipt without replay and undoes the exact change",
   "replans only a stale request, and cancellation never writes the watch preference",
   "rejects an unrelated scope while a watch action is pending and discards its late receipt",

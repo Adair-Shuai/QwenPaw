@@ -11,7 +11,7 @@ from typing import Any
 
 from ..bridge.tasks import task_store
 from . import sources, synthesis
-from .briefing import evidence_for, local_answer
+from .briefing import ANSWER_LIMIT, evidence_for, local_answer
 from .check_in import check_in_answer, is_check_in
 from .models import (
     Answer,
@@ -29,7 +29,7 @@ from .models import (
     Snapshot,
 )
 from .periods import InvalidPeriod, adjacent_days
-from .planning import Plan, is_help, plan_question
+from .planning import Plan, is_help, plan_question, research_subject
 from .proactive import ProactiveEngine, is_quiet
 from .retrieval import plan_query, safe_text
 from .scope import Directory, attention_revision, display_names
@@ -171,6 +171,7 @@ class UnoService:
         window: tuple[float, float] | None = None,
         literal: bool = False,
         numeric: bool = False,
+        research: bool = False,
         limit: int = 40,
         initial_profiles: dict[str, sources.Profile] | None = None,
     ) -> Snapshot:
@@ -190,6 +191,7 @@ class UnoService:
             window=window,
             literal=literal,
             numeric=numeric,
+            research=research,
             initial_profiles=initial_profiles,
         )
 
@@ -341,6 +343,10 @@ class UnoService:
             "failed",
             "completed",
         }
+        if plan.intent == "research" and not plan.query:
+            await self._check(prefs)
+            return Snapshot(), [], False
+        limit = 200 if plan.window or plan.intent == "compare" else 40
         snapshot = await self._collect(
             prefs,
             ids=plan.agent_ids,
@@ -351,7 +357,8 @@ class UnoService:
             window=plan.window,
             literal=plan.literal,
             numeric=plan.intent == "value",
-            limit=200 if plan.window or plan.intent == "compare" else 40,
+            research=plan.intent == "research",
+            limit=ANSWER_LIMIT if plan.intent == "research" else limit,
         )
         attention: list[Attention] = []
         if plan.intent in {"attention", "updates"}:
@@ -391,7 +398,11 @@ class UnoService:
                 raise ScopeChanged()
             fresh.label_items([n.evidence for n in notices])
             return check_in_answer(fresh, snapshot, notices, prefs, request)
-        requested = watch_request(request)
+        requested = (
+            watch_request(request)
+            if research_subject(request.question) is None
+            else None
+        )
         if requested:
             return await self.watches.answer(
                 requested,
@@ -446,6 +457,7 @@ class UnoService:
         )
         result = Answer(
             scope_revision=directory.revision,
+            research_brief=plan.intent == "research",
             follow_up=_follow_up(plan, directory),
             answer=briefing(),
             items=items,
@@ -455,7 +467,7 @@ class UnoService:
             limited=limited,
             generated_at=time.time(),
         )
-        if request.use_model and items:
+        if request.use_model and items and not result.research_brief:
 
             async def revalidate():
                 # Provider setup and inference can each outlive an account,

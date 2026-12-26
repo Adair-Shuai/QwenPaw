@@ -134,6 +134,76 @@ async def _verify_sources(page, ask, capture):
     await capture("chat")
 
 
+async def _research_journey(page, api, address, capture):
+    """Research from the mounted composer, open evidence and propose a watch."""
+    prefs_url = "/api/uno/settings"
+    before = (await api.get(prefs_url)).json()["preferences"]
+    await page.goto(address + "/uno", wait_until="commit")
+    await page.get_by_role("button", name="调研一个项目", exact=True).click()
+    topic = page.get_by_role("textbox", name="调研项目名称")
+    send = page.get_by_role("button", name="发送", exact=True)
+    await expect(topic).to_have_value("")
+    await expect(send).to_be_disabled()
+    await topic.fill("青山项目")
+    started = time.perf_counter()
+    async with page.expect_response(address + "/api/uno/ask") as pending:
+        await send.click()
+    response = await pending.value
+    assert response.ok
+    assert response.request.post_data_json["use_model"] is False
+    brief = await response.json()
+    assert brief["research_brief"] and brief["mode"] == "local"
+    assert not brief.get("action") and "unrelated-owner" not in str(brief)
+    assert {"message", "memory"} <= {i["kind"] for i in brief["items"]}
+    assert {i["agent_id"] for i in brief["items"]} == {"default", "reviewer"}
+    turn = page.get_by_role("log").locator("article").last
+    await expect(
+        turn.get_by_role("heading", name="项目研究简报 · 青山项目"),
+    ).to_be_visible()
+    for section in ("工作记录", "专家记忆"):
+        await expect(turn.get_by_role("heading", name=section)).to_be_visible()
+    for excerpt in ("18%", "21%"):
+        await expect(turn).to_contain_text(excerpt)
+    rendered_ms = round(1000 * (time.perf_counter() - started))
+    await capture("project-research")
+    index, record = next(
+        (n, item)
+        for n, item in enumerate(brief["items"], 1)
+        if item["kind"] == "message" and "18%" in item["excerpt"]
+    )
+    citation = turn.get_by_role("button", name=f"查看来源 {index}", exact=True)
+    await citation.first.click()
+    source = turn.get_by_role("link", name="打开原会话 · " + record["title"])
+    await expect(source.first).to_have_attribute(
+        "href",
+        re.compile(r"/chat/demo-default"),
+    )
+    await page.get_by_role("button", name="持续关注此项目", exact=True).click()
+    draft = page.get_by_role("textbox", name="向 Uno 提问")
+    await expect(draft).to_have_value("帮我持续关注「青山项目」")
+    assert (await api.get(prefs_url)).json()["preferences"] == before
+    async with page.expect_response(address + "/api/uno/ask") as proposal:
+        await send.click()
+    proposed = await (await proposal.value).json()
+    assert proposed["action"]["status"] == "pending"
+    assert proposed["action"]["topic"] == "青山项目"
+    confirm = turn.get_by_role("button", name="确认关注", exact=True)
+    await expect(confirm).to_be_visible()
+    assert (await api.get(prefs_url)).json()["preferences"] == before
+    await page.get_by_role(
+        "link",
+        name="打开原会话 · " + record["title"],
+    ).first.click()
+    await page.wait_for_url(re.compile(r".*/chat/demo-default.*"))
+    history = page.locator(
+        ".qwenpaw-bubble-list,[data-history-message-window]",
+    )
+    await expect(
+        history.get_by_text(re.compile("孔隙度为 18%")).first,
+    ).to_be_visible()
+    return {"sources": len(brief["items"]), "rendered_ms": rendered_ms}
+
+
 async def _verify_settings(page, api, capture):
     badge = "/api/uno/attention"
     await page.get_by_role("link", name="Uno 设置").click()
@@ -384,6 +454,19 @@ async def browse(api, address, headers, args):
                     )
                     await page.wait_for_event("close", timeout=0)
             else:
+                if args.research:
+                    result = await _research_journey(
+                        page,
+                        api,
+                        address,
+                        capture,
+                    )
+                    print(
+                        "UNO_RESEARCH_PASS",
+                        args.engine,
+                        json.dumps(result),
+                        flush=True,
+                    )
                 report = await _journey(page, api, address, capture)
                 report.update(
                     await _chat_control(page, address, args.engine, errors),
@@ -418,6 +501,11 @@ def main():
         default="chromium",
     )
     parser.add_argument("--channel", help="Installed Chromium channel")
+    parser.add_argument(
+        "--research",
+        action="store_true",
+        help="Also verify the project research and follow-up flow (Uno 0.3+).",
+    )
     preview = parser.add_mutually_exclusive_group()
     preview.add_argument(
         "--preview",

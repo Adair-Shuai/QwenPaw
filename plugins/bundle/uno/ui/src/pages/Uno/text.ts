@@ -4,6 +4,9 @@ import type { UnoEvidence } from "../../api/modules/uno";
 
 type Phrase = [string, string];
 export type Say = (...phrase: Phrase) => string;
+export function researchQuestion(topic: string, say: Say) {
+  return say("调研「" + topic + "」", "Research brief on «" + topic + "»");
+}
 const zh: Say = (chinese) => chinese;
 const en: Say = (_, english) => english;
 export function useUnoLanguage() {
