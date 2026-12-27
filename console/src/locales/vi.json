@@ -2748,6 +2748,7 @@
     "openDirHiddenFolders": "Thư mục ẩn"
   },
   "files": {
+    "memoryTagsRebuildConflict": "Chỉ mục bộ nhớ đang được bảo trì. Hãy đợi quá trình này hoàn tất rồi thử lại.",
     "saveArtifactDescription": "Chọn thư mục có sẵn hoặc nhập đường dẫn tương đối. Tên trùng sẽ được tự động thay đổi.",
     "savePath": "Đường dẫn lưu",
     "title": "Tệp",
@@ -2884,6 +2885,7 @@
     "workspaceUnknown": "Chưa lấy được thư mục workspace mặc định. Vui lòng thử lại sau giây lát."
   },
   "agentConfig": {
+    "memoryIndexMaintenanceConflict": "Chỉ mục bộ nhớ đang được bảo trì. Hãy đợi quá trình này hoàn tất rồi thử lại.",
     "title": "Cấu hình",
     "projectDirectoryTitle": "Workspace Agent mặc định",
     "projectDirectoryDescription": "Workspace Agent mặc định dùng cho tệp và lệnh.",
@@ -3978,6 +3980,17 @@
     }
   },
   "cronJobs": {
+    "taskDestination": "Cách thực hiện tác vụ",
+    "localTask": "Tự động hóa trong ứng dụng",
+    "channelTask": "Gửi đến kênh",
+    "localHint": "Tác nhân hiện tại sẽ thực hiện tác vụ này. Theo mặc định, kết quả sẽ được gửi đến hộp thư của bạn. Hãy đảm bảo dịch vụ QwenPaw đang chạy vào thời điểm đã lên lịch.",
+    "automaticTitle": "Không bắt buộc. Nếu để trống, nội dung hướng dẫn sẽ được dùng làm tiêu đề",
+    "runAgent": "Giao cho tác nhân thực hiện",
+    "remindOnly": "Chỉ nhắc tôi",
+    "instructions": "Hướng dẫn thực hiện",
+    "reminderPlaceholder": "Ví dụ: tham gia cuộc họp dự án",
+    "reminderText": "Nội dung nhắc nhở",
+    "viewResult": "Xem kết quả",
     "agentTask": "Tác vụ tác nhân",
     "title": "Tác vụ định kỳ",
     "description": "Tạo và quản lý các tác vụ tự động thực thi theo lịch định sẵn.",

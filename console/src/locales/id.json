@@ -2719,6 +2719,17 @@
     "saveFailed": "Gagal menyimpan"
   },
   "cronJobs": {
+    "taskDestination": "Cara menjalankan tugas",
+    "localTask": "Otomatisasi dalam aplikasi",
+    "channelTask": "Kirim ke kanal",
+    "localHint": "Agen saat ini menjalankan tugas ini. Secara default, hasilnya masuk ke kotak masuk Anda. Pastikan layanan QwenPaw berjalan pada waktu yang dijadwalkan.",
+    "automaticTitle": "Opsional. Jika kosong, instruksi tugas akan digunakan sebagai judul",
+    "runAgent": "Jalankan dengan agen",
+    "remindOnly": "Ingatkan saya saja",
+    "instructions": "Instruksi tugas",
+    "reminderPlaceholder": "Misalnya, mengikuti rapat proyek",
+    "reminderText": "Isi pengingat",
+    "viewResult": "Lihat hasil",
     "agentTask": "Tugas agen",
     "title": "Tugas Cron",
     "description": "Buat dan kelola tugas terjadwal yang berjalan otomatis pada waktu tertentu.",
@@ -4579,6 +4590,7 @@
     }
   },
   "files": {
+    "memoryTagsRebuildConflict": "Pemeliharaan indeks memori sedang berlangsung. Tunggu hingga selesai, lalu coba lagi.",
     "saveArtifactDescription": "Pilih folder yang ada atau masukkan jalur relatif. Nama yang sama akan diubah otomatis.",
     "savePath": "Jalur penyimpanan",
     "title": "File",
@@ -4715,6 +4727,7 @@
     "workspaceUnknown": "Direktori workspace bawaan belum tersedia. Coba lagi sebentar lagi."
   },
   "agentConfig": {
+    "memoryIndexMaintenanceConflict": "Pemeliharaan indeks memori sedang berlangsung. Tunggu hingga selesai, lalu coba lagi.",
     "title": "Konfigurasi",
     "projectDirectoryTitle": "Workspace Agent bawaan",
     "projectDirectoryDescription": "Workspace Agent bawaan untuk file dan perintah.",

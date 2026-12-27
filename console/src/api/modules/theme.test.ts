@@ -1,45 +1,53 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("../request", () => ({
-  request: vi.fn(),
-}));
-
-import { request } from "../request";
+import { getApiUrl } from "../config";
 import { themeApi } from "./theme";
 
 describe("themeApi", () => {
+  const fetchTheme = vi.fn<typeof fetch>();
+
   beforeEach(() => {
-    vi.mocked(request).mockReset();
+    fetchTheme.mockReset();
+    vi.stubGlobal("fetch", fetchTheme);
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("reads sparse theme values", async () => {
-    vi.mocked(request).mockResolvedValue({ accent: "#0b57d0" });
+    const theme = { accent: "#0b57d0" };
+    fetchTheme.mockResolvedValue(Response.json(theme));
 
-    await expect(themeApi.get()).resolves.toEqual({ accent: "#0b57d0" });
-    expect(request).toHaveBeenCalledWith("/config/theme");
+    await expect(themeApi.get()).resolves.toEqual(theme);
+    expect(fetchTheme).toHaveBeenCalledTimes(1);
+    const [[url, options]] = fetchTheme.mock.calls;
+    expect(url).toBe(getApiUrl("/config/theme"));
+    expect(options?.method ?? "GET").toBe("GET");
   });
 
   it("updates the persisted theme", async () => {
     const theme = { accent: "#0b57d0", radius: "12px" };
-    vi.mocked(request).mockResolvedValue(theme);
+    fetchTheme.mockResolvedValue(Response.json(theme));
 
     await expect(themeApi.update(theme)).resolves.toEqual(theme);
-    expect(request).toHaveBeenCalledWith("/config/theme", {
-      method: "PUT",
-      body: JSON.stringify(theme),
-    });
+    expect(fetchTheme).toHaveBeenCalledTimes(1);
+    const [[url, options]] = fetchTheme.mock.calls;
+    expect(url).toBe(getApiUrl("/config/theme"));
+    expect(options?.method).toBe("PUT");
+    expect(options?.body).toBe(JSON.stringify(theme));
+    expect(new Headers(options?.headers).get("Content-Type")).toBe(
+      "application/json",
+    );
   });
 
   it("resets the persisted theme", async () => {
-    vi.mocked(request).mockResolvedValue(undefined);
+    fetchTheme.mockResolvedValue(new Response(null, { status: 204 }));
 
     await expect(themeApi.reset()).resolves.toBeUndefined();
-    expect(request).toHaveBeenCalledWith("/config/theme", {
-      method: "DELETE",
-    });
+    expect(fetchTheme).toHaveBeenCalledTimes(1);
+    expect(fetchTheme).toHaveBeenCalledWith(
+      getApiUrl("/config/theme"),
+      expect.objectContaining({ method: "DELETE" }),
+    );
   });
 });

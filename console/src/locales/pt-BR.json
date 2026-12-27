@@ -1589,6 +1589,17 @@
     "intervalRange": "Escolha entre 1 minuto e 23 horas e 59 minutos"
   },
   "cronJobs": {
+    "taskDestination": "Modo de execução",
+    "localTask": "Automação no aplicativo",
+    "channelTask": "Enviar para um canal",
+    "localHint": "O agente atual executa esta tarefa. Por padrão, o resultado vai para a sua caixa de entrada. Mantenha o serviço QwenPaw em execução no horário agendado.",
+    "automaticTitle": "Opcional. Se ficar em branco, as instruções da tarefa serão usadas como título",
+    "runAgent": "Executar com o agente",
+    "remindOnly": "Apenas me lembrar",
+    "instructions": "Instruções da tarefa",
+    "reminderPlaceholder": "Por exemplo, participar da reunião do projeto",
+    "reminderText": "Texto do lembrete",
+    "viewResult": "Ver resultado",
     "agentTask": "Tarefa do agente",
     "executionModel": "Modelo de execução",
     "executionModelDefault": "Padrão",
@@ -2818,6 +2829,7 @@
     }
   },
   "files": {
+    "memoryTagsRebuildConflict": "A manutenção do índice de memória já está em andamento. Aguarde a conclusão e tente novamente.",
     "saveArtifactDescription": "Escolha uma pasta existente ou digite um caminho relativo. Nomes repetidos serão alterados automaticamente.",
     "savePath": "Caminho para salvar",
     "title": "Arquivos",
@@ -2954,6 +2966,7 @@
     "workspaceUnknown": "O diretório de workspace padrão ainda não está disponível. Tente novamente em instantes."
   },
   "agentConfig": {
+    "memoryIndexMaintenanceConflict": "A manutenção do índice de memória já está em andamento. Aguarde a conclusão e tente novamente.",
     "title": "Configuracao",
     "projectDirectoryTitle": "Workspace padrão do Agent",
     "projectDirectoryDescription": "Workspace padrão do Agent usado para arquivos e comandos.",

@@ -1319,6 +1319,17 @@
     "intervalRange": "1分から23時間59分の範囲で選択してください"
   },
   "cronJobs": {
+    "taskDestination": "タスクの実行方法",
+    "localTask": "アプリ内で自動実行",
+    "channelTask": "チャンネルに送信",
+    "localHint": "現在のエージェントがこのタスクを実行します。既定では結果は受信トレイに届きます。予定時刻には QwenPaw サービスを起動しておいてください。",
+    "automaticTitle": "任意。空欄の場合はタスクの指示がタイトルになります",
+    "runAgent": "エージェントに実行を依頼",
+    "remindOnly": "リマインダーのみ",
+    "instructions": "タスクの指示",
+    "reminderPlaceholder": "例：プロジェクトの定例会議に参加する",
+    "reminderText": "リマインダーの内容",
+    "viewResult": "結果を表示",
     "agentTask": "エージェントタスク",
     "executionModel": "実行モデル",
     "executionModelDefault": "デフォルト",
@@ -2541,6 +2552,7 @@
     }
   },
   "files": {
+    "memoryTagsRebuildConflict": "メモリインデックスのメンテナンスが進行中です。完了してからもう一度お試しください。",
     "saveArtifactDescription": "既存フォルダーを選択するか相対パスを入力します。同名のファイルは自動的に名前が変更されます。",
     "savePath": "保存先パス",
     "title": "ファイル",
@@ -2677,6 +2689,7 @@
     "workspaceUnknown": "既定のワークスペースディレクトリを取得できません。しばらくしてからもう一度お試しください。"
   },
   "agentConfig": {
+    "memoryIndexMaintenanceConflict": "メモリインデックスのメンテナンスが進行中です。完了してからもう一度お試しください。",
     "title": "設定",
     "projectDirectoryTitle": "既定の Agent ワークスペース",
     "projectDirectoryDescription": "ファイルとコマンドで使用する既定の Agent ワークスペースです。",
