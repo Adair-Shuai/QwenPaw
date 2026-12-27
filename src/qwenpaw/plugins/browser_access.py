@@ -23,16 +23,13 @@ def browser_prefixes(registry, app_id: str) -> list[str]:
 
 def _match_route(route: Any, scope: Scope) -> tuple[str, Scope] | None:
     """Resolve included routers while preserving effective paths and order."""
-    candidates = getattr(route, "effective_candidates", None)
-    if candidates is not None:
-        for candidate in candidates():
-            matched = _match_route(candidate, scope)
-            if matched is not None:
-                return matched
-        return None
-    match, child_scope = route.matches(scope)
-    if match is Match.FULL:
-        return getattr(route, "path", ""), child_scope
+    # FastAPI may keep lightweight descriptors for included routes. Its
+    # effective contexts expose the routable objects with accumulated prefixes.
+    contexts = getattr(route, "effective_route_contexts", None)
+    for effective in contexts() if contexts is not None else (route,):
+        match, child_scope = effective.matches(scope)
+        if match is Match.FULL:
+            return getattr(effective, "path", ""), child_scope
     return None
 
 
