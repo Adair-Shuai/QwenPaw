@@ -42,6 +42,7 @@ function Assert-UpdateLayout {
         }
     } else {
         $visible += "logButton", "closeButton", "continueInstall"
+        if ($ui.locateSetup.Visible) { $visible += "locateSetup" }
         if (-not $ui.continueInstall.CanSelect -or -not $ui.logButton.CanSelect -or
             -not $ui.closeButton.CanSelect -or $ui.progress.Visible -or $ui.percentLabel.Visible) {
             throw "$case does not present the approval action in place of progress"
@@ -134,6 +135,7 @@ foreach ($language in "zh-CN", "en-US") {
                 $offer.Invoke($form, [object[]]@("C:\Program Files\UGSci"))
                 [Windows.Forms.Application]::DoEvents()
                 $ui.continueInstall = $form.Controls.Find("continueInstall", $true)[0]
+                $ui.locateSetup = $form.Controls.Find("locateSetup", $true)[0]
             }
 
             if ($mode -eq "installing") { Set-UpdateProgress 0 "Preparing files" "正在准备文件" }
@@ -182,6 +184,22 @@ foreach ($language in "zh-CN", "en-US") {
                         }
                     }
                     if ($scale -eq 100 -and $theme -ne "contrast") { Save-UpdatePreview }
+                }
+            }
+            if ($mode -eq "approval") {
+                # A hosted Windows desktop can cap the dialog below its requested
+                # width. Exercise the same narrow work area on larger monitors.
+                $previousArea = $area
+                try {
+                    $area = [Drawing.Rectangle]::new(-10000, -10000, 1000, 700)
+                    $case = "$scenario-200-narrow"
+                    Fit-UpdateWindow
+                    Assert-UpdateLayout
+                    # The recovery state exposes the optional file locator.
+                    $ui.locateSetup.Visible = $true
+                    Assert-UpdateLayout
+                } finally {
+                    $area = $previousArea
                 }
             }
             if ($mode -eq "installing") { Set-UpdateProgress 100 "Files ready" "文件已就绪" }

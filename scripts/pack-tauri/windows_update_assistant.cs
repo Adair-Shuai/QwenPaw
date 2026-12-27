@@ -201,12 +201,13 @@ internal static class UGSciUpdateAssistant
             Controls.AddRange(new Control[] { sidebar, title, versionLabel, stageLabel, detailLabel, progress,
                 percentLabel, rule, footerNote, logButton, closeButton });
             ApplyPalette(InstallerStyle.WindowsDark(), SystemInformation.HighContrast);
-            logButton.EnabledChanged += delegate { logButton.Visible = logButton.Enabled; };
+            logButton.EnabledChanged += delegate { logButton.Visible = logButton.Enabled; ArrangeContent(); };
             closeButton.EnabledChanged += delegate {
                 closeButton.Visible = closeButton.Enabled;
                 footerNote.Visible = !closeButton.Enabled;
                 ArrangeContent();
             };
+            stageLabel.TextChanged += delegate { ArrangeContent(); };
             progress.VisibleChanged += delegate { ArrangeContent(); };
             Resize += delegate { ArrangeContent(); };
             Shown += delegate { FitToWorkingArea(Screen.FromControl(this).WorkingArea); };
@@ -244,38 +245,51 @@ internal static class UGSciUpdateAssistant
             Func<int, int> px = delegate(int n) { return (int)Math.Round(n * scale); };
             int left = sidebar.Width + px(30), right = ClientSize.Width - px(30);
             int width = Math.Max(1, right - left);
-            int footer = ClientSize.Height - px(72);
+            var primary = Controls["continueInstall"] ?? Controls["retryUpdate"];
+            int gap = px(10), logWidth = px(103), closeWidth = px(96);
+            int actionWidth = px(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? 113 : 148);
+            int actionGroup = (primary != null && primary.Visible && primary.Enabled) ? actionWidth + gap : 0;
+            if (closeButton.Visible) actionGroup += closeWidth;
+            int utilityGroup = logButton.Visible ? logWidth : 0;
+            if (locateInstaller != null && locateInstaller.Visible) utilityGroup += gap + px(136);
+            // When DPI or the available work area leaves less room, give the
+            // utility buttons their own row above the close and install actions.
+            bool stackFooter = utilityGroup > 0 && actionGroup > 0 && width < utilityGroup + gap + actionGroup;
+            int rowOffset = stackFooter ? px(46) : 0;
+            int footer = ClientSize.Height - px(72) - rowOffset;
             bool compact = footer < px(278);
             int stageTop = px(compact ? 88 : 111);
-            int barY = stageTop + px(43);
-            int detailTop = progress.Visible ? barY + px(26) : stageTop + px(43);
+            int stageWidth = Math.Max(1, width - (progress.Visible ? px(78) : 0));
+            int stageHeight = Math.Max(px(32), TextRenderer.MeasureText(stageLabel.Text, stageLabel.Font,
+                new Size(stageWidth, 4096), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.WordBreak).Height);
+            int barY = stageTop + stageHeight + px(11);
+            int detailTop = progress.Visible ? barY + px(26) : barY;
             title.SetBounds(left, px(compact ? 10 : 22), width, px(46));
             versionLabel.SetBounds(left, px(compact ? 56 : 70), width, px(24));
             percentLabel.Visible = progress.Visible;
             percentLabel.SetBounds(right - px(73), stageTop, px(73), px(32));
-            stageLabel.SetBounds(left, stageTop, width - (progress.Visible ? px(78) : 0), px(32));
+            stageLabel.SetBounds(left, stageTop, stageWidth, stageHeight);
             progress.SetBounds(left, barY, width, px(8));
-            detailLabel.SetBounds(left, detailTop, width, Math.Max(px(42), footer - detailTop - px(10)));
+            detailLabel.SetBounds(left, detailTop, width, Math.Max(1, footer - detailTop - px(10)));
             rule.SetBounds(sidebar.Width, footer, ClientSize.Width - sidebar.Width, Math.Max(1, px(1)));
             int y = footer + px(17), h = px(38);
-            logButton.SetBounds(left, y, px(103), h);
+            logButton.SetBounds(left, y, logWidth, h);
             footerNote.SetBounds(left + px(115), y, width - px(115), h);
-            var primary = Controls["continueInstall"] ?? Controls["retryUpdate"];
-            int actionWidth = px(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? 113 : 148);
             int closeRight = right;
             if (primary != null)
             {
-                primary.SetBounds(right - actionWidth, y, actionWidth, h);
-                if (primary.Visible && primary.Enabled) closeRight -= actionWidth + px(10);
+                primary.SetBounds(right - actionWidth, y + rowOffset, actionWidth, h);
+                if (primary.Visible && primary.Enabled) closeRight -= actionWidth + gap;
             }
-            closeButton.SetBounds(closeRight - px(96), y, px(96), h);
+            closeButton.SetBounds(closeRight - closeWidth, y + rowOffset, closeWidth, h);
             if (locateInstaller != null)
             {
-                int available = closeButton.Left - logButton.Right - px(20);
+                int utilityRight = stackFooter ? right : closeButton.Left - gap;
+                int available = utilityRight - logButton.Right - gap;
                 int locateWidth = Math.Min(px(136), available);
-                locateInstaller.SetBounds(logButton.Right + px(10), y, Math.Max(1, locateWidth), h);
-                if (locateWidth < px(112) && locateInstaller.Visible)
-                    locateInstaller.Text = Localized("定位", "File");
+                locateInstaller.SetBounds(logButton.Right + gap, y, Math.Max(1, locateWidth), h);
+                if (locateInstaller.Visible)
+                    locateInstaller.Text = locateWidth < px(112) ? Localized("定位", "File") : Localized("定位安装文件", "Show Setup file");
             }
         }
 
