@@ -1,4 +1,5 @@
-import { request } from "../request";
+// The embedded startup window also reads this API before any workspace exists.
+import { httpRequest } from "../httpRequest";
 
 export interface ThemeDarkConfig {
   accent?: string;
@@ -15,13 +16,13 @@ export interface ThemeConfig {
 }
 
 export const themeApi = {
-  get: () => request<ThemeConfig>("/config/theme"),
+  get: () => httpRequest<ThemeConfig>("/config/theme"),
 
   update: (theme: ThemeConfig) =>
-    request<ThemeConfig>("/config/theme", {
+    httpRequest<ThemeConfig>("/config/theme", {
       method: "PUT",
       body: JSON.stringify(theme),
     }),
 
-  reset: () => request<void>("/config/theme", { method: "DELETE" }),
+  reset: () => httpRequest<void>("/config/theme", { method: "DELETE" }),
 };

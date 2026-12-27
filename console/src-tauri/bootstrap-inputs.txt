@@ -1,7 +1,7 @@
 console/src/api/authHeaders.ts
 console/src/api/config.ts
+console/src/api/httpRequest.ts
 console/src/api/modules/theme.ts
-console/src/api/request.ts
 console/src/assets/ugsci-motion
 console/src/components/UgsciMotion
 console/src/contexts/ThemeContext.tsx

@@ -496,10 +496,19 @@ def test_chat_patch_preserves_host_but_bootstrap_dependency_changes_it(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / name).read_bytes())
     before = published_host_fingerprint(tmp_path)
-    chat = tmp_path / "console/src/pages/Chat/index.tsx"
-    chat.parent.mkdir(parents=True)
-    chat.write_text("export const chat = 1;")
-    assert host_fingerprint(tmp_path) == before
+    for name in (
+        "console/src/pages/Chat/index.tsx",
+        "console/src/api/request.ts",
+        "console/src/stores/agentStore.ts",
+    ):
+        console_only = tmp_path / name
+        console_only.parent.mkdir(parents=True, exist_ok=True)
+        console_only.write_text("export const changed = true;")
+        assert host_fingerprint(tmp_path) == before
+    transport = tmp_path / "console/src/api/httpRequest.ts"
+    transport.write_text("export const httpRequest = 1;")
+    assert host_fingerprint(tmp_path) != before
+    transport.unlink()
     shared = tmp_path / "console/src/contexts/ThemeContext.tsx"
     shared.parent.mkdir(parents=True)
     shared.write_text("export const theme = 1;")
