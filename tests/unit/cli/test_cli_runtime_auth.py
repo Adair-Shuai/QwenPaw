@@ -22,6 +22,7 @@ from qwenpaw.cli import http as cli_http
 from qwenpaw.cli import doctor_cmd, plugin_commands, update_cmd
 from qwenpaw.utils.runtime_api import async_api_client
 from qwenpaw.cli.main import cli
+from qwenpaw.config import utils as config_utils
 
 _RUNTIME_URL = "http://127.0.0.1:9001"
 _TOKEN_HEADER = "X-QwenPaw-Runtime-Token"
@@ -33,14 +34,11 @@ def managed_runtime(monkeypatch):
     monkeypatch.setenv("QWENPAW_RUNTIME_ID", "runtime-a")
     monkeypatch.setenv("QWENPAW_RUNTIME_INTERNAL_TOKEN", "secret-a")
     monkeypatch.setenv("QWENPAW_RUNTIME_API_URL", _RUNTIME_URL)
+    # Both Click and agent tools resolve their fallback from this host record.
     monkeypatch.setattr(
-        "qwenpaw.cli.main.read_last_api",
-        lambda: ("127.0.0.1", 9002),
-    )
-    monkeypatch.setattr(
-        agent_management,
-        "read_last_api",
-        lambda: ("127.0.0.1", 9002),
+        config_utils,
+        "_runtime_last_api",
+        config_utils.LastApiEndpoint("127.0.0.1", 9002, ""),
     )
 
 
