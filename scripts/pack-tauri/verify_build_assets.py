@@ -37,6 +37,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -59,7 +60,7 @@ def _plugin_packaging_helper(repo: Path):
 
 
 # Force UTF-8 output on Windows to avoid cp1252 UnicodeEncodeError with emoji.
-if sys.platform == "win32":
+if __name__ == "__main__" and sys.platform == "win32":
     sys.stdout = io.TextIOWrapper(
         sys.stdout.buffer,
         encoding="utf-8",
@@ -274,36 +275,62 @@ def _check_plugin_loader_strategy(repo: Path) -> list[str]:
     3. import() the Blob URL
     4. Fall back to direct import() only if the Blob approach fails
     """
-    errors: list[str] = []
     loader_file = repo / "console" / "src" / "plugins" / "usePluginLoader.ts"
-
+    location = loader_file.relative_to(repo)
     if not loader_file.is_file():
-        return errors  # Not found — other checks will report
+        return [f"{location}: plugin loader source is missing"]
 
-    content = loader_file.read_text(encoding="utf-8")
+    # Match code only. Comments (including @vite-ignore) cannot stand in for
+    # the Blob import, and text inside a constant cannot satisfy this gate.
+    source = loader_file.read_text(encoding="utf-8")
 
-    # Check that fetch + Blob URL appears BEFORE direct import() in the file.
-    # The strategy comment should indicate Blob URL is primary.
-    blob_url_idx = content.find("URL.createObjectURL")
-    direct_import_idx = content.find("await import(")
+    def mask_noncode(match: re.Match[str]) -> str:
+        token = match[0]
+        if token.startswith("/"):
+            return " "
+        if token in {'"./pluginEntryPrelude"', "'./pluginEntryPrelude'"}:
+            return '"./pluginEntryPrelude"'
+        # An interpolated template can itself run import(). Treat it as an
+        # unknown import, never as proof that the actual Blob was executed.
+        if (
+            token.startswith("`")
+            and "${" in token
+            and re.search(
+                r"\bimport\s*\(",
+                token,
+            )
+        ):
+            return " import(?) "
+        return '""'
 
-    if blob_url_idx < 0:
-        errors.append(
-            f"{loader_file.relative_to(repo)}: Blob URL strategy not found.\n"
-            "  The plugin loader must use fetch() + Blob URL import() as the\n"
-            "  primary strategy to work in Tauri's WKWebView. Direct import()\n"
-            "  of HTTP URLs is silently blocked by CSP.",
-        )
-    elif 0 <= direct_import_idx < blob_url_idx:
-        errors.append(
-            f"{loader_file.relative_to(repo)}: Direct import() appears before\n"
-            "  Blob URL strategy. In Tauri's WKWebView, import() of HTTP URLs\n"
-            "  is silently blocked by CSP without throwing, so the Blob URL\n"
-            "  fallback never executes. Reorder: fetch + Blob URL first,\n"
-            "  direct import() as fallback.",
-        )
+    code = re.sub(
+        r'''//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"'''
+        r"""|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`""",
+        mask_noncode,
+        source,
+    )
+    fetch = re.search(r"\bfetch\s*\(\s*versionedUrl\b", code)
+    blob = re.search(
+        r"\bURL\s*\.\s*createObjectURL\s*\(\s*new\s+Blob\s*\(",
+        code,
+    )
+    if not fetch or not blob or fetch.start() >= blob.start():
+        return [
+            f"{location}: fetch the plugin entry before creating its Blob URL",
+        ]
 
-    return errors
+    for item in re.finditer(r"\bimport\s*\(\s*", code):
+        argument = code[item.end() :]
+        # Only this fixed, bundled helper may load before the plugin. An
+        # expression starting with its name can still resolve to a remote URL.
+        if re.match(r'"\./pluginEntryPrelude"\s*\)', argument):
+            continue
+        if item.start() > blob.start() and re.match(r"blobUrl\s*\)", argument):
+            return []
+        return [
+            f"{location}: plugin import precedes the verified Blob URL import",
+        ]
+    return [f"{location}: missing import of the created plugin Blob URL"]
 
 
 def _check_ui_verification_permission(repo: Path) -> list[str]:

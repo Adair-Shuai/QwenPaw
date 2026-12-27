@@ -7,6 +7,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from io import BytesIO
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -17,6 +18,54 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_desktop_loader_accepts_bundled_prelude_and_real_blob_import():
+    guard = runpy.run_path(
+        str(REPO_ROOT / "scripts/pack-tauri/verify_build_assets.py"),
+    )["_check_plugin_loader_strategy"]
+    assert not guard(REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "first,last",
+    [
+        ("await import(versionedUrl);", "await import(blobUrl);"),
+        (
+            "import('https://example.invalid/plugin.js');",
+            "await import(blobUrl);",
+        ),
+        (
+            'await import("./pluginEntryPrelude" + suffix);',
+            "await import(blobUrl);",
+        ),
+        ("", "await import(versionedUrl); await import(blobUrl);"),
+        ("", ""),
+        ("", "// await import(blobUrl);"),
+        ("", "const note = `await import(blobUrl);`;"),
+        ("const expr = `${import(versionedUrl)}`;", "await import(blobUrl);"),
+        ("", """const note = 'await import(blobUrl);';"""),
+    ],
+)
+def test_desktop_loader_rejects_early_network_or_missing_blob_import(
+    tmp_path,
+    first,
+    last,
+):
+    guard = runpy.run_path(
+        str(REPO_ROOT / "scripts/pack-tauri/verify_build_assets.py"),
+    )["_check_plugin_loader_strategy"]
+    loader = tmp_path / "console/src/plugins/usePluginLoader.ts"
+    loader.parent.mkdir(parents=True)
+    loader.write_text(
+        "const source = await fetch(versionedUrl);\n"
+        "await import('./pluginEntryPrelude');\n"
+        + first
+        + "\nconst blobUrl = URL.createObjectURL(new Blob([source]));\n"
+        + last,
+        encoding="utf-8",
+    )
+    assert guard(tmp_path)
 
 
 def _workflow(name: str) -> str:

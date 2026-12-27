@@ -483,6 +483,8 @@ REQUIRED_CASES = {
         "test_core_release_resumes_from_the_origin_repository",
     },
     "tests/unit/verify/test_release_workflow_safety.py": {
+        "test_desktop_loader_accepts_bundled_prelude_and_real_blob_import",
+        "test_desktop_loader_rejects_early_network_or_missing_blob_import",
         "test_desktop_snapshot_checks_both_version_sources",
         "test_core_promotion_rolls_back_after_write_on_exit",
         "test_sdk_upload_reuses_identical_bytes_and_rejects_conflicts",
