@@ -22,7 +22,13 @@ import { ActionCard, type RunAction } from "./ActionCard";
 import { Issues } from "./Brief";
 import { AnswerText } from "./Evidence";
 import { Link } from "../../core/navigation";
-import { failure, reason, researchQuestion, useUnoLanguage } from "./text";
+import {
+  failure,
+  reason,
+  researchQuestion,
+  reviewDraft,
+  useUnoLanguage,
+} from "./text";
 import styles from "./index.module.less";
 
 const ModelRepair = lazy(() => import("./ModelRepair"));
@@ -261,6 +267,7 @@ export function Conversation({
 }
 
 interface ComposerProps {
+  openReview: (topic?: string, goal?: string) => void;
   initialText: string;
   actionBusy: boolean;
   onIdleChange: (idle: boolean) => void;
@@ -275,6 +282,7 @@ interface ComposerProps {
 }
 
 export function Composer({
+  openReview,
   initialText,
   actionBusy,
   onIdleChange,
@@ -307,6 +315,14 @@ export function Composer({
   const send = (value: string) => {
     const subject = value.trim();
     if (busy || composing || !subject || invalidProject) return;
+    if (!research && !agent) {
+      const draft = reviewDraft(subject);
+      if (draft && draft.goal.length <= 500) {
+        setModel(false);
+        openReview(draft.topic, draft.goal);
+        return;
+      }
+    }
     const question = research ? researchQuestion(subject, say) : subject;
     if (question.length > 2000) return;
     const response = question
@@ -421,6 +437,12 @@ export function Composer({
     !agent &&
     Array.from(topic).length >= 2 &&
     Array.from(topic).length <= 40;
+  const canReview =
+    topic &&
+    result?.research_brief &&
+    !result.scoped &&
+    !agent &&
+    Array.from(topic).length <= 128;
   return (
     <footer className={styles.composerShell}>
       <div className={styles.measure}>
@@ -464,7 +486,7 @@ export function Composer({
             ))}
           </div>
         )}
-        {(canSearchAll || canSearchMemory || canWatch) && (
+        {(canSearchAll || canSearchMemory || canWatch || canReview) && (
           <div
             className={styles.starters}
             role="group"
@@ -510,6 +532,11 @@ export function Composer({
                 }}
               >
                 {say("持续关注此项目", "Follow this project")}
+              </button>
+            )}
+            {canReview && (
+              <button type="button" onClick={() => openReview(topic)}>
+                {say("交给专家复核", "Review with experts")}
               </button>
             )}
           </div>

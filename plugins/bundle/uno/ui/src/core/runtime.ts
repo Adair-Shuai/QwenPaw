@@ -21,7 +21,7 @@ export interface PluginApi {
     fetch?(path: string, init?: RequestInit): Promise<Response>;
     useLocale?(): string;
     useNavigate?(): (path: string) => void;
-    useLocation?(): { pathname: string };
+    useLocation?(): { pathname: string; search?: string };
   };
   route: {
     add(

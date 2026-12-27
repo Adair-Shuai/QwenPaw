@@ -11,6 +11,7 @@ from typing import Annotated, Any, TypeVar
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     HTTPException,
     Path,
@@ -38,6 +39,14 @@ from .core.models import (
     SettingsUpdate,
     SettingsView,
 )
+from .core.review_models import (
+    Review,
+    ReviewError,
+    ReviewList,
+    ReviewPlan,
+    ReviewRetry,
+)
+from .core.reviews import Reviews
 from .core.service import Owner, StaleNotice, UnoService
 from .core.state import UnoSettingsConflict, UnoState, UnoStateError
 from .core.check_in import is_check_in
@@ -131,6 +140,8 @@ async def _service(
                 None,
             ),
         )
+    except ReviewError as exc:
+        raise _error(exc.status, exc.code) from exc
     except UnoSettingsConflict as exc:
         raise _error(409, exc.code) from exc
     except UnoStateError as exc:
@@ -153,6 +164,69 @@ async def _service(
 
 Service = Annotated[UnoService, Depends(_service)]
 ActionId = Annotated[str, Path(pattern=r"^[a-f0-9]{32}$")]
+
+
+def _reviews(request: Request, service: Service) -> Reviews:
+    monitor = service.watch_monitor
+
+    def active():
+        return (
+            monitor is not None
+            and getattr(
+                request.app.state,
+                "uno_watch_monitor",
+                None,
+            )
+            is monitor
+        )
+
+    return Reviews(service, active=active)
+
+
+ReviewService = Annotated[Reviews, Depends(_reviews)]
+ReviewSlot = Annotated[int, Path(ge=1, le=2)]
+
+
+@router.get("/reviews")
+async def list_reviews(reviews: ReviewService) -> ReviewList:
+    return await reviews.listing()
+
+
+@router.post("/reviews")
+async def plan_review(body: ReviewPlan, reviews: ReviewService) -> Review:
+    return await reviews.propose(body)
+
+
+@router.get("/reviews/{review_id}")
+async def review_detail(review_id: ActionId, reviews: ReviewService) -> Review:
+    return await reviews.get(review_id)
+
+
+@router.post("/reviews/{review_id}/confirm")
+async def start_review(
+    review_id: ActionId,
+    body: ActionCommand,
+    background: BackgroundTasks,
+    reviews: ReviewService,
+) -> Review:
+    del body
+    return await reviews.dispatch(review_id, background)
+
+
+@router.post("/reviews/{review_id}/members/{slot}/retry")
+async def retry_review_member(
+    review_id: ActionId,
+    slot: ReviewSlot,
+    body: ReviewRetry,
+    background: BackgroundTasks,
+    reviews: ReviewService,
+) -> Review:
+    return await reviews.dispatch(
+        review_id,
+        background,
+        slot=slot,
+        attempt=body.attempt,
+    )
 
 
 @router.get("/actions/{action_id}")

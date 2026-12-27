@@ -4,9 +4,15 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 ## 安装与使用
 
-在 `lobehub-style` 的 2.3.1b5 或 2.3.1b7 宿主上，打开「扩展工具 → 插件 → 安装插件」，选择本地 `uno-0.3.0.zip`，确认安装。插件管理页地址为 `/market?tab=plugins`。双栏布局从「更多 → 扩展工具 → Uno」进入，也可以直接访问 `/uno`。在菜单中悬停 Uno 后可以固定到侧栏，保留个人已有的导航顺序。
+在 `lobehub-style` 的 2.3.1b5 或 2.3.1b7 宿主上，打开「扩展工具 → 插件 → 安装插件」，选择本地 `uno-0.4.0.zip`，确认安装。插件管理页地址为 `/market?tab=plugins`。双栏布局从「更多 → 扩展工具 → Uno」进入，也可以直接访问 `/uno`。在菜单中悬停 Uno 后可以固定到侧栏，保留个人已有的导航顺序。
 
 点击「调研一个项目」并填写项目名，也可以直接说“调研「青山项目」”。Uno 在本机整理当前可见的工作记录和已启用的专家记忆，给出带编号的依据。遇到两位专家记录的数值不同，可以沿各自的引用回到原文核对。在全部专家范围得到有依据的简报后，点「持续关注此项目」会填好委托草稿，发送并确认后生效。
+
+### 交给两位专家复核
+
+在 Uno 打开「专家复核」，填写项目和想核对的问题。Uno 从这个项目当前可见的会话回复和已启用的记忆中选择两位有独立来源的专家，先列出分工。确认前可以核对人选、问题与各项任务。明确确认后，Uno 才把每位专家自己的必要摘录和任务发给其配置的模型；专家使用云端模型时，这一步会将这些材料发送给对应供应商。
+
+可以关掉页面，之后从复核记录打开同一委托。每位专家的回执对应自己的原文。遇到数值分歧时，从双方材料核对样品、单位和测量条件；资料不足时，简报会保留未决之处。如果某项执行失败，可以查看原因，再单独重试该项。此类专家任务只读复核已有资料。日常查项目仍可以使用本地的「调研一个项目」。
 
 提问时可以点「停止等待」。前面的回答和输入框中的草稿会保留。点「重试原问题」会重新执行这一个问题；使用了全局模型的提问会单独标明「用全局模型重试原问题」。
 
@@ -16,6 +22,7 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 | 想做的事 | 可以直接问 | 如何核对 |
 | --- | --- | --- |
+| 组织专家复核 | 复核「青山项目」 | 查看两位专家的分工，确认后分别核对执行状态和原文 |
 | 调研一个项目 | 调研「青山项目」 | 从工作记录和专家记忆分别查证；用编号打开依据，有多份数值时查看核对提示 |
 | 交代后续工作 | 帮我盯着「青山项目」，有进展告诉我 | 确认卡中的主题；宿主在线期间会继续检查，回执可撤销 |
 | 回来继续 | 我回来了，先看什么？ | 优先列出等你决定的审批、失败事项和已关注主题的更新，点编号回原对象 |
@@ -35,7 +42,7 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 ## 插件与宿主
 
-- 源码集中在 [plugins/bundle/uno](../plugins/bundle/uno)。插件 ID 为 `uno`，类型为 `general`，版本为 `0.3.0`。不更改主程序内置白名单，独立安装、停用、升级。
+- 源码集中在 [plugins/bundle/uno](../plugins/bundle/uno)。插件 ID 为 `uno`，类型为 `general`，版本为 `0.4.0`。不更改主程序内置白名单，独立安装、停用、升级。
 - [plugin.py](../plugins/bundle/uno/plugin.py) 通过插件 API 注册 HTTP 路由。若宿主已有原生 Uno 路由，后端跳过重复注册。前端也会识别 `core.uno`。
 - [UgsciSettingsPage.ts](../plugins/bundle/uno/ui/src/settings/UgsciSettingsPage.ts) 通过 `route.wrap` 在既有 UGSci 设置页内加入 Uno，保留原页及 GenUI。UGSci 未加载时复用设置中心的同一地址，后续加载或卸载会重新组合。两份 UGSci 发行物无需被绑定到 Uno 的版本。
 - [bridge/transcript.py](../plugins/bundle/uno/bridge/transcript.py) 优先使用宿主的只读投影。2.3.1b5 使用会话目录的读租约和只读事务，对照真实会话身份与终结事件。内部注入和工具结果不作为用户陈述。关闭游标后才归还租约。宿主升级时须核对该适配层。
@@ -155,6 +162,10 @@ UGSci 后端在线且已启用 Uno 时，已关注的主题会在后台继续检
 
 | 方法与路径 | 关键输入及返回 |
 | --- | --- |
+| `POST /api/uno/reviews` | 以项目、问题和请求 ID 生成待确认的分工；计划阶段在本机进行 |
+| `GET /api/uno/reviews`、`GET /api/uno/reviews/{id}` | 查看当前账号可见的复核记录及每位专家的回执 |
+| `POST /api/uno/reviews/{id}/confirm` | 确认并执行已列出的分工 |
+| `POST /api/uno/reviews/{id}/members/{slot}/retry` | 重试指定专家的失败尝试，提交最近一次的 `attempt` |
 | `GET /api/uno/overview` | 返回专家、最近进展、提醒与读取问题。限定复查时传 `agent_id` |
 | `GET /api/uno/attention` | 返回数量、免打扰标记和范围、提醒版本。只读元数据 |
 | `GET /api/uno/actions/{id}` | 只读核对自己这次项目委托的实际状态 |
@@ -195,12 +206,15 @@ python -m pytest -q tests/unit/app/uno
 python scripts/verify_fork_regressions.py
 $out = Join-Path $env:TEMP ("uno-" + [guid]::NewGuid())
 python scripts/pack/generate_plugin_metadata.py --plugins-root plugins --dist $out --cdn-prefix /files/plugins --exclude-apps --only uno
-$zip = Join-Path $out "bundle/uno/uno-0.3.0.zip"
+$zip = Join-Path $out "bundle/uno/uno-0.4.0.zip"
 python scripts/check_uno_plugin.py --archive $zip --channel chrome --install-ui --research
 python scripts/check_uno_plugin.py --archive $zip --engine webkit --preinstalled
 python scripts/check_uno_plugin.py --archive $zip --channel chrome --preview
-python scripts/check_uno_agent.py --previous deliverables/Uno/uno-0.2.0.zip --archive $zip --channel chrome --report "$out/agent.json"
+python scripts/check_uno_review.py --archive $zip --model-url $env:UNO_TEST_MODEL_URL --model-id $env:UNO_TEST_MODEL_ID --report "$out/review.json"
+python scripts/check_uno_agent.py --previous deliverables/Uno/uno-0.3.0.zip --archive $zip --channel chrome --report "$out/agent.json"
 ```
+
+专家复核的浏览器验收使用独立的合成工作区。将 `UNO_TEST_MODEL_URL` 指向本机回环 IP 上兼容 OpenAI 的模型端点、`UNO_TEST_MODEL_ID` 设为对应模型标识。端点需要密钥时，可通过 `UNO_REVIEW_TEST_KEY` 提供。
 
 上述浏览器检查使用真实生产控制台、临时目录、合成专家和本机随机端口。确认安装、问答、专家范围、记忆开关、设置回读、定位目标正文、窄屏草稿、数值对照、停用和再启用。安装时要使用本地构建的可信插件，测试进程会加载它的 Python 代码。运行 [专家会话性能门禁](../console/scripts/check_expert_chat_performance.py) 时对同机的修改前后生产构建交替采样。
 

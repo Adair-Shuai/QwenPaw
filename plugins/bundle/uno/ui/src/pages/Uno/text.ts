@@ -7,6 +7,30 @@ export type Say = (...phrase: Phrase) => string;
 export function researchQuestion(topic: string, say: Say) {
   return say("调研「" + topic + "」", "Research brief on «" + topic + "»");
 }
+/** Open an editable local draft only when a single project can be identified. */
+export function reviewDraft(text: string) {
+  const explicit =
+    /^(?:请|帮我)?(?:两位专家|跨专家)?复核「([^「」\r\n]{1,128})」([^「」\r\n]*)$/u.exec(
+      text,
+    ) || /^review\s+«([^«»\r\n]{1,128})»([^«»\r\n]*)$/iu.exec(text);
+  if (explicit?.[1].trim() && (!explicit[2] || !explicit[2].includes("项目"))) {
+    return {
+      topic: explicit[1].trim(),
+      goal: explicit[2].replace(/[。.!！\s]/g, "") ? text : "",
+    };
+  }
+  const check =
+    /^(?:请|帮我)?查清(?:楚)?([\p{L}\p{N}·_-]{1,40}?项目)([^「」\r\n]+)$/u.exec(
+      text,
+    );
+  if (
+    check &&
+    !check[2].includes("项目") &&
+    /为何|为什么|差异|分歧|矛盾|不同/.test(check[2])
+  )
+    return { topic: check[1], goal: text };
+  return undefined;
+}
 const zh: Say = (chinese) => chinese;
 const en: Say = (_, english) => english;
 export function useUnoLanguage() {

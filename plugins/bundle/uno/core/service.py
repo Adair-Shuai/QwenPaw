@@ -223,6 +223,33 @@ class UnoService:
             raise ScopeChanged()
         await self._check(prefs)
 
+    async def review_materials(self, topic: str | None, ids=None):
+        """Read exactly the current owner's sources for a project review."""
+        from .review_evidence import Materials
+
+        prefs = await self.state.settings(self.owner.scope)
+        profiles = await sources.profile_directory(
+            self.manager,
+            frozenset(prefs.excluded_agent_ids),
+        )
+        directory = Directory.from_profiles(self.owner.scope, prefs, profiles)
+        items = []
+        if topic is not None:
+            snapshot = await self._collect(
+                prefs,
+                query=topic,
+                ids=ids,
+                literal=True,
+                research=True,
+                limit=72,
+            )
+            await self._check_snapshot(prefs, directory, snapshot)
+            items = snapshot.items
+            directory.label_items(items)
+        else:
+            await self._check(prefs)
+        return Materials(directory, profiles, prefs.include_memory, items)
+
     async def work_snapshot(
         self,
         prefs: Preferences,

@@ -7,7 +7,11 @@ import {
   Orbit,
   RefreshCw,
   Settings2,
+  UsersRound,
 } from "lucide-react";
+import { getHost } from "../../core/runtime";
+import { isReviewId } from "../../api/modules/reviews";
+import { ReviewDesk } from "./ReviewDesk";
 import { ApiError } from "../../api/request";
 import { unoApi, type UnoBadge } from "../../api/modules/uno";
 import type { RunAction } from "./ActionCard";
@@ -103,6 +107,28 @@ function Workspace({
   const [changed, setChanged] = useState(false);
   const [idle, setIdle] = useState(true);
   const [composer, setComposer] = useState({ key: 0, initialText: "" });
+  const host = getHost();
+  const navigate = host.useNavigate?.();
+  const location = host.useLocation?.();
+  const [localSearch, setLocalSearch] = useState(window.location.search);
+  const [reviewDraft, setReviewDraft] = useState({ topic: "", goal: "" });
+  const search = navigate && location ? location.search || "" : localSearch;
+  const review = new URLSearchParams(search).get("review");
+  const showReviews = review !== null;
+  const selectReview = (id?: string) => {
+    const query = "?review=" + (id || "");
+    if (navigate) navigate("/uno" + query);
+    setLocalSearch(query);
+  };
+  const openReview = (topic = "", goal = "") => {
+    setReviewDraft({ topic, goal });
+    selectReview();
+  };
+  const closeReview = () => {
+    setReviewDraft({ topic: "", goal: "" });
+    if (navigate) navigate("/uno");
+    setLocalSearch("");
+  };
   const input = useRef<HTMLTextAreaElement>(null);
   const stream = useRef<HTMLDivElement>(null);
   // Never merge across scopes. Remount only the workspace, not the badge:
@@ -254,7 +280,11 @@ function Workspace({
   const settings = say("Uno 设置", "Uno settings");
   const start = say("新对话", "New chat");
   return (
-    <div className={styles.page} data-uno>
+    <div
+      className={styles.page}
+      data-uno
+      data-show-reviews={showReviews || undefined}
+    >
       <header className={styles.header}>
         <div className={styles.identity}>
           <Orbit size={22} aria-hidden />
@@ -262,7 +292,30 @@ function Workspace({
           <span>{say("个人工作智能体", "Personal work agent")}</span>
         </div>
         <div className={styles.actions}>
-          {chat && (
+          <button
+            type="button"
+            disabled={!data}
+            aria-pressed={showReviews}
+            aria-label={
+              showReviews
+                ? say("返回 Uno 对话", "Return to Uno chat")
+                : say("专家复核", "Expert reviews")
+            }
+            title={
+              showReviews
+                ? say("返回 Uno 对话", "Return to Uno chat")
+                : say("专家复核", "Expert reviews")
+            }
+            onClick={() => (showReviews ? closeReview() : openReview())}
+          >
+            <UsersRound size={17} />
+            <span>
+              {showReviews
+                ? say("返回对话", "Back to chat")
+                : say("专家复核", "Expert reviews")}
+            </span>
+          </button>
+          {chat && !showReviews && (
             <button
               type="button"
               title={start}
@@ -273,21 +326,23 @@ function Workspace({
               <span>{start}</span>
             </button>
           )}
-          <button
-            type="button"
-            title={refresh}
-            aria-label={refresh}
-            className={changed ? styles.changed : undefined}
-            disabled={busy}
-            onClick={() => {
-              setShowBrief(true);
-              if (stream.current) stream.current.scrollTop = 0;
-              void run();
-            }}
-          >
-            <RefreshCw size={16} className={busy ? styles.spin : undefined} />
-            {changed && <span>{say("提醒有变化", "Alerts changed")}</span>}
-          </button>
+          {!showReviews && (
+            <button
+              type="button"
+              title={refresh}
+              aria-label={refresh}
+              className={changed ? styles.changed : undefined}
+              disabled={busy}
+              onClick={() => {
+                setShowBrief(true);
+                if (stream.current) stream.current.scrollTop = 0;
+                void run();
+              }}
+            >
+              <RefreshCw size={16} className={busy ? styles.spin : undefined} />
+              {changed && <span>{say("提醒有变化", "Alerts changed")}</span>}
+            </button>
+          )}
           <Link
             to="/settings/ugsci"
             aria-label={settings}
@@ -301,7 +356,23 @@ function Workspace({
           </Link>
         </div>
       </header>
-      <div ref={stream} className={styles.stream}>
+      {showReviews && data && (
+        <ReviewDesk
+          key={review}
+          id={review && isReviewId(review) ? review : undefined}
+          topic={reviewDraft.topic}
+          goal={reviewDraft.goal}
+          select={selectReview}
+          current={current}
+          acceptRevision={acceptRevision}
+          invalidate={invalidate}
+        />
+      )}
+      <div
+        ref={stream}
+        className={styles.stream}
+        hidden={showReviews && !!data}
+      >
         <div className={styles.measure}>
           {chat && (
             <button
@@ -341,6 +412,7 @@ function Workspace({
       {data && (
         <Composer
           key={composer.key}
+          openReview={openReview}
           actionBusy={actionBusy}
           initialText={composer.initialText}
           onIdleChange={setIdle}

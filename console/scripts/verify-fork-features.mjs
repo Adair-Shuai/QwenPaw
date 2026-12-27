@@ -2616,6 +2616,8 @@ requireCases(
 
 const unoRuntime = "../plugins/bundle/uno/ui/tests/runtime.test.mjs";
 requireCases(unoRuntime, [
+  "plans a conversational cross-expert review, reconciles a lost confirmation and retries only the failed expert",
+  "opens review history from Uno, leaves an explicit expert review editable, and clears revoked evidence",
   "researches a named project locally, opens its evidence and drafts a watch without submitting it",
   "preserves the expert scope of an English research brief and leaves scoped watches out of the result",
   "keeps ordinary cited text and a missing research topic out of the report layout",

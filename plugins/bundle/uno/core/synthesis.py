@@ -86,7 +86,7 @@ class _Findings(BaseModel):
     points: list[_Point] = Field(min_length=1, max_length=_MAX_POINTS)
 
 
-def _outbound(text: str, limit: int) -> str:
+def outbound_text(text: str, limit: int) -> str:
     return _LOCATION.sub("[REDACTED]", safe_text(text, limit))[:limit]
 
 
@@ -104,13 +104,13 @@ def fragments(items: list[Evidence]) -> list[dict]:
     return [
         {
             "source": index,
-            "expert": _outbound(item.agent_name, 80),
+            "expert": outbound_text(item.agent_name, 80),
             "kind": item.kind,
             "role": item.role,
             "state": item.state,
             "time": _time_label(item.updated_at),
-            "title": _outbound(item.title, 180),
-            "excerpt": _outbound(item.excerpt, 480),
+            "title": outbound_text(item.title, 180),
+            "excerpt": outbound_text(item.excerpt, 480),
         }
         for index, item in enumerate(items[:_MAX_FRAGMENTS], 1)
     ]
@@ -124,9 +124,9 @@ def _prompt(
     system = _SYSTEM_ZH if request.language == "zh" else _SYSTEM
     content = json.dumps(
         {
-            "question": _outbound(request.question, 2_000),
+            "question": outbound_text(request.question, 2_000),
             "prior_questions": [
-                _outbound(text, 400) for text in request.previous_questions
+                outbound_text(text, 400) for text in request.previous_questions
             ],
             "partial": partial,
             "evidence": evidence,
@@ -137,9 +137,12 @@ def _prompt(
 
 
 def _messages(request: Ask, evidence: list[dict], partial: bool):
+    return text_messages(*_prompt(request, evidence, partial))
+
+
+def text_messages(system: str, content: str):
     from agentscope.message import Msg
 
-    system, content = _prompt(request, evidence, partial)
     return [
         Msg(
             name="system",
@@ -215,7 +218,7 @@ def verify_findings(
         ):
             raise ModelIssue(code)
         reference = citations[point.source - 1] if citations else point.source
-        finding = (reference, _outbound(text, 600))
+        finding = (reference, outbound_text(text, 600))
         if finding not in verified:
             verified.append(finding)
     if render is not None:
@@ -274,26 +277,30 @@ class _TextOnlyFormatter:
         return output
 
 
-async def _call(
+async def _call(messages, *, before_send=None):
+    return await call_text_model(messages, before_send=before_send)
+
+
+async def call_text_model(
     messages,
     *,
     before_send: Callable[[], Awaitable[None]] | None = None,
+    expert_config=None,
 ) -> str:
     from agentscope.formatter import OpenAIChatFormatter
 
     from qwenpaw.agents.model_factory import create_model_and_formatter_async
     from qwenpaw.config.config import AgentProfileConfig, AgentsRunningConfig
 
-    # None inherits X-Agent-Id via the request context. An explicit empty id
-    # and ephemeral defaults select the global model, without an expert's
-    # fallbacks or automatic host retries. No agent or workspace is created.
-    config = AgentProfileConfig(
+    # An empty id selects Uno's global model; a review pins its own expert.
+    # Never inherit X-Agent-Id or activate a workspace from this route.
+    config = expert_config or AgentProfileConfig(
         id="uno",
         name="Uno",
         running=AgentsRunningConfig(llm_retry_enabled=False),
     )
     model, formatter = await create_model_and_formatter_async(
-        agent_id="",
+        agent_id=config.id if expert_config is not None else "",
         agent_config=config,
     )
     if isinstance(formatter, OpenAIChatFormatter):

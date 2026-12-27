@@ -345,7 +345,8 @@ test("loads the bundled Uno entry, shows a real reminder badge and opens the exa
 
 test("researches a named project locally, opens its evidence and drafts a watch without submitting it", async () => {
   const { mount, calls } = await hostFixture({
-    answer: "项目研究简报 · 海棠项目\n工作记录\n第一批已校验 [1]\n专家记忆\n尚未找到相关记忆。",
+    answer:
+      "项目研究简报 · 海棠项目\n工作记录\n第一批已校验 [1]\n专家记忆\n尚未找到相关记忆。",
   });
   const host = window.QwenPaw.host;
   const original = host.fetch.bind(host);
@@ -374,7 +375,10 @@ test("researches a named project locally, opens its evidence and drafts a watch 
   assert.equal(calls.filter((c) => c.method === "POST").length, 0);
   fireEvent.change(project, { target: { value: "海棠项目" } });
   click("发送");
-  await screen.findByRole("heading", { level: 2, name: "项目研究简报 · 海棠项目" });
+  await screen.findByRole("heading", {
+    level: 2,
+    name: "项目研究简报 · 海棠项目",
+  });
   assert.ok(screen.getByRole("heading", { level: 3, name: "工作记录" }));
   assert.ok(screen.getByRole("heading", { level: 3, name: "专家记忆" }));
   assert.ok(screen.getByText(/尚未找到相关记忆/));
@@ -400,7 +404,8 @@ test("researches a named project locally, opens its evidence and drafts a watch 
 test("preserves the expert scope of an English research brief and leaves scoped watches out of the result", async () => {
   const { mount, calls } = await hostFixture({
     locale: "en",
-    answer: "Research brief · Atlas\nWork records\n[1] Evidence\nExpert memory\nNo matching memory.",
+    answer:
+      "Research brief · Atlas\nWork records\n[1] Evidence\nExpert memory\nNo matching memory.",
   });
   const host = window.QwenPaw.host;
   const original = host.fetch.bind(host);
@@ -425,7 +430,10 @@ test("preserves the expert scope of an English research brief and leaves scoped 
     "Atlas",
   );
   fireEvent.keyDown(project, { key: "Enter" });
-  await screen.findByRole("heading", { level: 2, name: "Research brief · Atlas" });
+  await screen.findByRole("heading", {
+    level: 2,
+    name: "Research brief · Atlas",
+  });
   assert.ok(screen.getByRole("heading", { level: 3, name: "Work records" }));
   assert.ok(screen.getByRole("heading", { level: 3, name: "Expert memory" }));
   assert.deepEqual(calls.find((c) => c.path === "/uno/ask").body, {
@@ -492,7 +500,11 @@ async function multiSourceAnswer() {
 test("defers folded evidence rows and focuses the requested citation on first and repeated activation", async (t) => {
   const { citation, list } = await multiSourceAnswer();
   t.diagnostic(
-    `Folded references for 12 sources: ${list.querySelectorAll("*").length} descendant elements, ${list.querySelectorAll("details").length} evidence rows`,
+    `Folded references for 12 sources: ${
+      list.querySelectorAll("*").length
+    } descendant elements, ${
+      list.querySelectorAll("details").length
+    } evidence rows`,
   );
   assert.equal(list.open, false);
   assert.equal(list.querySelectorAll("details").length, 0);
@@ -524,7 +536,9 @@ test("mounts evidence on native disclosure and keeps expanded rows until the own
   const { list, owner } = await multiSourceAnswer();
   const summary = list.querySelector("summary");
   fireEvent.click(summary);
-  await waitFor(() => assert.equal(list.querySelectorAll("details").length, 12));
+  await waitFor(() =>
+    assert.equal(list.querySelectorAll("details").length, 12),
+  );
   const first = list.querySelector("details");
   assert.equal(first.open, false);
   fireEvent.click(first.querySelector("summary"));
@@ -978,10 +992,17 @@ test("stops one pending answer, preserves the draft and ignores its late respons
         signal: options.signal,
         body: JSON.parse(options.body),
         answer: (answer) =>
-          resolve(Response.json({
-            mode: "model", answer, items: [], issues: [], limited: false,
-            scope_revision: "synthetic", generated_at: 1742000001,
-          })),
+          resolve(
+            Response.json({
+              mode: "model",
+              answer,
+              items: [],
+              issues: [],
+              limited: false,
+              scope_revision: "synthetic",
+              generated_at: 1742000001,
+            }),
+          ),
       });
     });
   };
@@ -1101,4 +1122,222 @@ test("skips all registration on a host with built-in Uno", async () => {
   assert.equal(route.snapshot().filter((r) => r.path === "/uno").length, 1);
   assert.equal(document.querySelector("style[data-uno-plugin]"), null);
   assert.equal(calls.length, 0);
+});
+test("plans a conversational cross-expert review, reconciles a lost confirmation and retries only the failed expert", async () => {
+  const { mount, calls } = await hostFixture();
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  const id = "a".repeat(32);
+  const topic = "青山项目";
+  const goal = "查清青山项目孔隙度为什么一份写18%，另一份写21%。";
+  const path = "/uno/reviews/" + id;
+  const source = { ...fixture, excerpt: "孔隙度为 18%。" };
+  const second = {
+    ...source,
+    agent_id: "qa",
+    agent_name: "数据专家",
+    title: "温度校核",
+    chat_id: "qa-chat",
+    excerpt: "孔隙度为 21%。",
+  };
+  const member = (slot, evidence, assignment) => ({
+    slot,
+    agent_id: evidence.agent_id,
+    agent_name: evidence.agent_name,
+    assignment,
+    status: "planned",
+    attempt: 0,
+    code: null,
+    finding: null,
+    items: [evidence],
+  });
+  const job = {
+    id,
+    topic,
+    goal,
+    created_at: 1742000000,
+    scope_revision: "synthetic",
+    status: "planned",
+    summary: "",
+    members: [
+      member(1, source, "核对样品编号和孔隙度"),
+      member(2, second, "核对压力和测量温度"),
+    ],
+  };
+  const requests = [];
+  let created = false;
+  host.fetch = async (key, opts = {}) => {
+    if (!key.startsWith("/uno/reviews")) return original(key, opts);
+    const body = opts.body && JSON.parse(opts.body);
+    requests.push({ key, method: opts.method || "GET", body });
+    if (key === "/uno/reviews" && opts.method !== "POST")
+      return Response.json({
+        scope_revision: "synthetic",
+        reviews: created ? [job] : [],
+      });
+    if (key === "/uno/reviews") {
+      assert.deepEqual(
+        { topic: body.topic, goal: body.goal, language: body.language },
+        { topic, goal, language: "zh" },
+      );
+      assert.match(body.request_id, /^[a-f0-9]{32}$/);
+      created = true;
+    } else if (key.endsWith("/confirm")) {
+      assert.deepEqual(body, {});
+      job.status = "partial";
+      Object.assign(job.members[0], {
+        status: "completed",
+        attempt: 1,
+        finding: "样品测得 18% [1]",
+      });
+      Object.assign(job.members[1], {
+        status: "failed",
+        attempt: 1,
+        code: "REVIEW_MODEL_TIMEOUT",
+      });
+      throw Error("lost response");
+    } else if (key.endsWith("/members/2/retry")) {
+      assert.deepEqual(body, { attempt: 1 });
+      job.status = "completed";
+      job.summary = "两份结果已返回。";
+      Object.assign(job.members[1], {
+        status: "completed",
+        attempt: 2,
+        code: null,
+        finding: "需复核 21% 的温度 [1]",
+      });
+    } else assert.equal(key, path);
+    return Response.json(job);
+  };
+  const first = mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  const click = (name) => fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.change(input, { target: { value: goal } });
+  click("发送");
+  const subject = await screen.findByRole("textbox", { name: "复核项目" });
+  assert.equal(subject.value, topic);
+  assert.equal(
+    screen.getByRole("textbox", { name: "复核问题（选填）" }).value,
+    goal,
+  );
+  assert.equal(calls.filter((c) => c.path === "/uno/ask").length, 0);
+  await screen.findByText("暂无复核记录。");
+  assert.deepEqual(
+    requests.map((r) => r.method),
+    ["GET"],
+  );
+  click("生成分工");
+  const confirm = await screen.findByRole("button", { name: "确认并启动复核" });
+  assert.ok(screen.getByText("核对样品编号和孔隙度"));
+  assert.ok(screen.getByText("核对压力和测量温度"));
+  assert.ok(screen.getByText(/可能产生模型费用/));
+  assert.deepEqual(
+    requests.filter((r) => r.method === "POST").map((r) => r.key),
+    ["/uno/reviews"],
+  );
+  fireEvent.click(confirm);
+  await screen.findByText("请先查看最新状态，再决定是否重试。");
+  assert.equal(
+    screen.getByRole("button", { name: "确认并启动复核" }).disabled,
+    true,
+  );
+  click("查看最新状态");
+  await screen.findByText("这位专家的模型调用超时。");
+  assert.equal(screen.queryByRole("button", { name: "重试实验专家" }), null);
+  click("重试数据专家");
+  await screen.findByText("两份结果已返回。");
+  assert.deepEqual(
+    requests.filter((r) => r.method === "POST").map((r) => r.key),
+    ["/uno/reviews", path + "/confirm", path + "/members/2/retry"],
+  );
+  first.unmount();
+  mount("/uno?review=" + id);
+  await screen.findByText("两份结果已返回。");
+  assert.equal(requests.filter((r) => r.method === "POST").length, 3);
+  fireEvent.click(screen.getAllByRole("button", { name: "查看来源 1" })[1]);
+  assert.ok(screen.getByText("孔隙度为 21%。"));
+  assert.equal(
+    screen
+      .getByRole("link", { name: "打开原会话 · 温度校核" })
+      .getAttribute("href"),
+    "/chat/qa-chat?agent=qa&searchMessage=m%2F2",
+  );
+});
+
+test("opens review history from Uno, leaves an explicit expert review editable, and clears revoked evidence", async () => {
+  const { mount } = await hostFixture();
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  const id = "b".repeat(32);
+  const row = {
+    id,
+    topic: "旧项目",
+    status: "completed",
+    created_at: 1742000000,
+  };
+  let revoked = false;
+  host.fetch = async (path, options = {}) => {
+    if (!path.startsWith("/uno/reviews")) return original(path, options);
+    assert.notEqual(options.method, "POST");
+    if (path === "/uno/reviews")
+      return Response.json({
+        scope_revision: "synthetic",
+        reviews: revoked ? [] : [row],
+      });
+    if (revoked)
+      return Response.json(
+        { detail: { reason: "UNO_REVIEW_SCOPE_CHANGED" } },
+        { status: 409 },
+      );
+    return Response.json({
+      ...row,
+      goal: "",
+      scope_revision: "synthetic",
+      summary: "仅当前范围可见的结果",
+      members: [
+        {
+          slot: 1,
+          agent_id: "lab",
+          agent_name: "实验专家",
+          assignment: "核对记录",
+          status: "completed",
+          attempt: 1,
+          code: null,
+          finding: "已匹配 [1]",
+          items: [fixture],
+        },
+        {
+          slot: 2,
+          agent_id: "qa",
+          agent_name: "数据专家",
+          assignment: "独立复核",
+          status: "completed",
+          attempt: 1,
+          code: null,
+          finding: "已对照",
+          items: [],
+        },
+      ],
+    });
+  };
+  mount("/uno");
+  const input = await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  const click = (name) => fireEvent.click(screen.getByRole("button", { name }));
+  click("专家复核");
+  fireEvent.click(await screen.findByRole("button", { name: /旧项目/ }));
+  await screen.findByText("仅当前范围可见的结果");
+  revoked = true;
+  click("查看最新状态");
+  await screen.findByText(/专家或来源的可见范围已变更/);
+  assert.equal(screen.queryByText("仅当前范围可见的结果"), null);
+  click("返回 Uno 对话");
+  const goal = "请两位专家复核「青山项目」的孔隙度差异";
+  fireEvent.change(input, { target: { value: goal } });
+  click("发送");
+  const topic = await screen.findByRole("textbox", { name: "复核项目" });
+  assert.equal(topic.value, "青山项目");
+  assert.equal(
+    screen.getByRole("textbox", { name: "复核问题（选填）" }).value,
+    goal,
+  );
 });

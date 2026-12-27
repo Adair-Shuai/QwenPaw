@@ -1,12 +1,12 @@
 {
   "id": "uno",
   "name": "Uno",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "general",
-  "description": "让 Uno 汇集项目的专家记录和记忆，核对原文，并持续跟进你关注的变化。",
+  "description": "让 Uno 汇集项目资料、安排专家分别复核依据，并持续跟进项目变化。",
   "description_i18n": {
-    "zh-CN": "让 Uno 汇集项目的专家记录和记忆，核对原文，并持续跟进你关注的变化。",
-    "en-US": "Research a project across your experts’ records and memories, check the sources, and ask Uno to follow its progress."
+    "zh-CN": "让 Uno 汇集项目资料、安排专家分别复核依据，并持续跟进项目变化。",
+    "en-US": "Research a project, delegate evidence checks to your experts and follow the results with Uno."
   },
   "author": "UGSci",
   "entry": {
@@ -41,7 +41,8 @@
       "cited-comparisons",
       "simple-mode-visible",
       "ongoing-project-tracking",
-      "project-research-briefs"
+      "project-research-briefs",
+      "cross-expert-review"
     ]
   }
 }

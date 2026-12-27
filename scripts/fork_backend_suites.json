@@ -14,7 +14,9 @@
       "tests/unit/app/uno/test_state.py",
       "tests/unit/app/uno/test_watch_actions.py",
       "tests/unit/app/uno/test_watch_restart.py",
-      "tests/unit/app/uno/test_synthesis.py"
+      "tests/unit/app/uno/test_synthesis.py",
+      "tests/unit/app/uno/test_expert_review.py",
+      "tests/unit/app/uno/test_reviews.py"
     ],
     "local_automations": [
       "tests/unit/app/crons/test_local_automation.py",
@@ -2617,6 +2619,23 @@
       "test_health_endpoint_returns_complete_capability_snapshot",
       "test_workspace_health_uses_registered_target_and_preserves_catalog",
       "test_workspace_health_distinguishes_permission_and_invalid_index"
+    ],
+    "tests/unit/app/uno/test_expert_review.py": [
+      "test_review_runs_named_model_on_own_data_with_verifiable_citation",
+      "test_review_revalidates_before_egress_and_before_return",
+      "test_review_drops_answer_after_scope_revocation",
+      "test_review_rejects_invented_claims_and_tool_calls",
+      "test_review_pins_inherited_slot_and_distinguishes_missing_evidence",
+      "test_review_timeout_closes_expert_call"
+    ],
+    "tests/unit/app/uno/test_reviews.py": [
+      "test_review_confirms_once_and_retries_only_original_failed_expert",
+      "test_review_proposal_replay_scope_and_source_revocation",
+      "test_review_expired_attempt_recovers_without_dispatch",
+      "test_review_rejects_unattributed_or_empty_expert_result",
+      "test_review_unload_during_model_call_drops_result",
+      "test_review_compares_numbers_and_identifies_missing_conditions",
+      "test_review_claim_cap_and_owner_bound_attempts"
     ]
   }
 }
