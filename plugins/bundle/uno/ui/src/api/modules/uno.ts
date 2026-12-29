@@ -65,6 +65,11 @@ export interface UnoWatchCheck {
 }
 
 export interface UnoOverview extends UnoSnapshot {
+  threads_enabled?: boolean;
+  missions_enabled?: boolean;
+  projects_enabled?: boolean;
+  dispatch_enabled?: boolean;
+  watch_topics?: string[] | null;
   watch_check?: UnoWatchCheck | null;
   attention_revision?: string | null;
   task_receipts?: boolean;
@@ -98,7 +103,7 @@ export interface UnoActionReceipt {
   scope_revision: string;
 }
 
-function isAction(value: unknown): value is UnoAction {
+export function isAction(value: unknown): value is UnoAction {
   if (!value || typeof value !== "object") return false;
   const action = value as Partial<UnoAction>;
   return (
@@ -117,6 +122,7 @@ function isAction(value: unknown): value is UnoAction {
 export type UnoActionOperation = "check" | "confirm" | "cancel" | "undo";
 
 export interface UnoAnswer extends UnoSnapshot {
+  history_tag?: string | null;
   research_brief?: boolean;
   action?: UnoAction | null;
   answer: string;

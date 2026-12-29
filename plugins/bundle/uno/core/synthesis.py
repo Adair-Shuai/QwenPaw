@@ -74,6 +74,13 @@ class ModelIssue(RuntimeError):
         self.code = code
 
 
+class TruncatedResponse(ModelIssue):
+    """The provider explicitly reported an incomplete response."""
+
+    def __init__(self):
+        super().__init__("MODEL_INVALID_RESPONSE")
+
+
 class _Point(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     text: str = Field(min_length=1, max_length=600)
@@ -230,6 +237,14 @@ def _visible_text(response) -> str:
     """Read cumulative visible blocks from the AgentScope stream."""
     if isinstance(response, str):
         return response
+    metadata = getattr(response, "metadata", None)
+    if isinstance(metadata, dict):
+        completion = metadata.get("qwenpaw_model_completion")
+        if isinstance(completion, dict) and (
+            completion.get("truncated") is True
+            or completion.get("finish_reason") == "length"
+        ):
+            raise TruncatedResponse()
     content = getattr(response, "content", [])
     if isinstance(content, str):
         return content

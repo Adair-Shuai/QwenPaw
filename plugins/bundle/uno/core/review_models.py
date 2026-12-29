@@ -26,6 +26,7 @@ Goal = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 JobId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 MemberStatus = Literal["planned", "running", "completed", "failed"]
 ReviewStatus = Literal["planned", "running", "completed", "failed", "partial"]
+Attempt = Annotated[int, Field(ge=0, strict=True)]
 
 
 class ReviewData(BaseModel):
@@ -50,16 +51,47 @@ class ReviewRetry(ReviewData):
     attempt: int = Field(ge=1, strict=True)
 
 
+class ReviewArchive(ReviewData):
+    archived: bool = Field(strict=True)
+    expected_status: ReviewStatus
+    expected_attempts: tuple[Attempt, Attempt]
+
+
+class ReviewBatch(ReviewData):
+    ids: tuple[JobId, JobId]
+
+    @field_validator("ids")
+    @classmethod
+    def distinct_ids(cls, ids: tuple[str, str]) -> tuple[str, str]:
+        if ids[0] == ids[1]:
+            raise ValueError("Select two different reviews")
+        return ids
+
+
 class ReviewEntry(ReviewData):
     id: JobId
     topic: str
     status: ReviewStatus
     created_at: float
+    archived: bool
+
+
+class ReviewProgress(ReviewEntry):
+    goal: str
+    completed: int
+    failed: int
+    total: int
+    attempts: tuple[Attempt, Attempt]
+
+
+class ReviewArchiveReceipt(ReviewData):
+    scope_revision: str
+    review: ReviewProgress
 
 
 class ReviewList(ReviewData):
     scope_revision: str
-    reviews: list[ReviewEntry]
+    reviews: list[ReviewProgress]
 
 
 class MemberReceipt(ReviewData):
@@ -79,6 +111,11 @@ class Review(ReviewEntry):
     scope_revision: str
     members: list[MemberReceipt]
     summary: str
+
+
+class ReviewBatchReceipt(ReviewData):
+    scope_revision: str
+    reviews: list[Review]
 
 
 class StoredMember(ReviewData):
@@ -103,6 +140,8 @@ class Record(ReviewData):
     created_at: float
     authority: str
     members: list[StoredMember]
+    # Loaded from a separate table. Keep the strict 0.4/0.5 payload intact.
+    archived: bool = Field(default=False, exclude=True)
 
     def entry(self) -> ReviewEntry:
         states = {member.status for member in self.members}
@@ -122,7 +161,27 @@ class Record(ReviewData):
             topic=self.request.topic,
             status=status,
             created_at=self.created_at,
+            archived=self.archived,
         )
+
+    def progress(self) -> ReviewProgress:
+        return ReviewProgress(
+            **self.entry().model_dump(),
+            goal=self.request.goal,
+            completed=sum(m.status == "completed" for m in self.members),
+            failed=sum(m.status == "failed" for m in self.members),
+            total=len(self.members),
+            attempts=tuple(m.attempt for m in self.members),
+        )
+
+    def check_archive(self, command: ReviewArchive) -> None:
+        progress = self.progress()
+        if (
+            progress.status == "running"
+            or progress.status != command.expected_status
+            or progress.attempts != command.expected_attempts
+        ):
+            raise ReviewError(409, "UNO_REVIEW_ARCHIVE_STALE")
 
     def current(self) -> Record:
         for member in self.members:

@@ -748,7 +748,32 @@ details[open] > summary > .caret {
     }
   }
 }
-@container uno (max-width: 530px) {
+@container uno (max-width: 870px) {
+  .header .identity span,
+  .header .actions span {
+    display: none;
+  }
+  .header .actions :is(button, a):has(span) {
+    padding: 0;
+  }
+}
+@container uno (max-width: 430px) {
+  .header {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .header .identity strong {
+    display: none;
+  }
+  .header .actions {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 1px;
+  }
+}
+@container uno (max-width: 680px) {
   .header .identity span,
   .header .actions span,
   .actions .sourceLink span {
@@ -870,9 +895,6 @@ details[open] > summary > .caret {
   }
 }
 
-.page[data-show-reviews] > .composerShell {
-  display: none;
-}
 .reviewDesk {
   display: grid;
   gap: 14px;

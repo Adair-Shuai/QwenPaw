@@ -16,6 +16,17 @@
       "tests/unit/app/uno/test_watch_restart.py",
       "tests/unit/app/uno/test_synthesis.py",
       "tests/unit/app/uno/test_expert_review.py",
+      "tests/unit/app/uno/test_review_batch.py",
+      "tests/unit/app/uno/test_review_archive.py",
+      "tests/unit/app/uno/test_mission_exports.py",
+      "tests/unit/app/uno/test_mission_schedule.py",
+      "tests/unit/app/uno/test_mission_tools.py",
+      "tests/unit/app/uno/test_missions.py",
+      "tests/unit/app/uno/test_dispatches.py",
+      "tests/unit/app/uno/test_projects.py",
+      "tests/unit/app/uno/test_threads.py",
+      "tests/unit/app/uno/test_mission_dispatch.py",
+      "tests/unit/app/uno/test_mission_flow.py",
       "tests/unit/app/uno/test_reviews.py"
     ],
     "local_automations": [
@@ -527,6 +538,7 @@
       "test_cancel_is_owned_terminal_first_and_idempotent"
     ],
     "tests/unit/app/uno/test_api.py": [
+      "test_board_topics_follow_saved_preferences_only_on_full_overview",
       "test_research_brief_cites_chat_tasks_and_memory_in_one_local_read",
       "test_research_brief_reports_coverage_and_preserves_scope",
       "test_research_without_topic_never_reads_or_proposes_watch",
@@ -2636,6 +2648,101 @@
       "test_review_unload_during_model_call_drops_result",
       "test_review_compares_numbers_and_identifies_missing_conditions",
       "test_review_claim_cap_and_owner_bound_attempts"
+    ],
+    "tests/unit/app/uno/test_mission_exports.py": [
+      "test_downloads_checked_mission_files",
+      "test_office_export_keeps_text_inert_and_paginates"
+    ],
+    "tests/unit/app/uno/test_mission_schedule.py": [
+      "test_schedule_restarts_and_claims_each_due_time_once",
+      "test_schedule_archive_disables_rule_and_never_revives_on_restore",
+      "test_schedule_stops_on_model_or_permission_change_before_send",
+      "test_schedule_requires_model_consent_and_blocks_failed_predecessors"
+    ],
+    "tests/unit/app/uno/test_dispatches.py": [
+      "test_dispatch_requires_host_support_consent_and_current_scope",
+      "test_dispatch_reserves_once_and_cancels_only_verified_session",
+      "test_dispatch_dropped_reply_recovers_only_the_original_chat",
+      "test_dispatch_empty_output_and_model_timeout_are_not_deliveries",
+      "test_dispatch_hides_archived_source_chat"
+    ],
+    "tests/unit/app/uno/test_projects.py": [
+      "test_project_groups_legacy_and_scheduled_jobs_without_copying_output",
+      "test_project_updates_archive_and_notes_are_versioned_and_replay_safe",
+      "test_project_move_preserves_empty_source_and_rejects_stale_targets",
+      "test_project_revocation_hides_metadata_links_and_foreign_owners",
+      "test_project_rechecks_owner_and_writes_before_returning"
+    ],
+    "tests/unit/app/uno/test_threads.py": [
+      "test_explicit_history_and_source_withdrawal",
+      "test_history_rejects_substituted_answers_and_offers",
+      "test_history_pages_restart_and_filter_continuation",
+      "test_history_active_owner_change_and_delete"
+    ],
+    "tests/unit/app/uno/test_mission_dispatch.py": [
+      "test_dispatch_local_and_smart_plans_require_exact_consent",
+      "test_dispatch_mission_executes_once_and_joins_verified_tool_result",
+      "test_dispatch_mission_revocation_masks_receipt_and_all_descendants",
+      "test_dispatch_mission_refuses_replay_after_host_failure",
+      "test_dispatch_mission_cancellation_during_admission_stops_original",
+      "test_dispatch_mission_interruption_never_resubmits_or_relabels_host",
+      "test_dispatch_mission_revalidates_before_model_and_retries_text_only",
+      "test_adaptive_review_keeps_one_tool_receipt_across_replanning"
+    ],
+    "tests/unit/app/uno/test_mission_flow.py": [
+      "test_adaptive_plan_branches_atomically_and_never_replays_ancestors",
+      "test_adaptive_question_survives_refresh_and_only_one_guide_wins",
+      "test_adaptive_budget_and_no_progress_require_owner_decision",
+      "test_malformed_decisions_stop_and_retry_only_the_checkpoint",
+      "test_adaptive_rejects_ineligible_dags_and_unapproved_budgets",
+      "test_adaptive_pause_cancel_fence_late_decisions",
+      "test_adaptive_revoked_input_hides_decisions_and_stops_followups",
+      "test_adaptive_model_change_halts_before_send_and_requires_repair",
+      "test_adaptive_closed_loop_stops_at_twenty_and_has_no_more_sends",
+      "test_adaptive_corrected_text_failure_retries_in_place",
+      "test_required_phrases_check_full_draft_locally_before_model",
+      "test_adaptive_checks_are_per_submission_and_never_added_to_tools",
+      "test_adaptive_missing_phrases_cannot_be_passed_by_an_echo",
+      "test_adaptive_echoed_goal_cannot_claim_completion",
+      "test_empty_headings_need_content_before_adaptive_review",
+      "test_adaptive_amendment_preserves_original_and_only_retries_target",
+      "test_adaptive_amendment_refuses_completed_and_generated_steps"
+    ],
+    "tests/unit/app/uno/test_mission_tools.py": [
+      "test_incomplete_stream_cannot_become_a_delivery",
+      "test_repeated_review_paragraphs_are_not_a_completed_check",
+      "test_check_compares_direct_inputs_even_when_model_omits_values",
+      "test_mission_withholds_misattributed_measurements",
+      "test_mission_local_plan_and_direct_inputs",
+      "test_mission_bilingual_sequence",
+      "test_mission_does_not_widen_unknown_or_oversized_goals",
+      "test_mission_smart_plan_uses_goal_and_roster_once",
+      "test_mission_rejects_untrusted_plan",
+      "test_mission_missing_sources_never_send_other_notes",
+      "test_mission_rechecks_at_send_and_before_return"
+    ],
+    "tests/unit/app/uno/test_missions.py": [
+      "test_mission_rejects_invalid_dags_and_changed_scope",
+      "test_mission_runs_dependencies_and_retries_only_the_failed_step",
+      "test_mission_slots_are_shared_with_reviews_and_duplicate_starts",
+      "test_mission_pause_resume_cancel_and_archive_preserve_receipts",
+      "test_mission_revalidates_owner_and_research_before_delivery",
+      "test_mission_hides_revoked_derivatives_but_keeps_other_deliveries",
+      "test_mission_interruption_expires_without_automatic_resubmission"
+    ],
+    "tests/unit/app/uno/test_review_archive.py": [
+      "test_review_archive_hides_restores_and_preserves_readable_receipts",
+      "test_review_archive_blocks_dispatch_and_keeps_failed_retry_target",
+      "test_review_archive_rejects_running_and_stale_attempts",
+      "test_review_archive_is_scoped_and_rechecks_the_committed_state",
+      "test_review_archive_and_batch_claim_are_mutually_exclusive"
+    ],
+    "tests/unit/app/uno/test_review_batch.py": [
+      "test_batch_overlaps_four_assignments_and_replays_without_retry",
+      "test_batch_rejects_invalid_ids_and_stale_plans",
+      "test_batch_rechecks_sources_and_scope_before_either_claim",
+      "test_batch_respects_capacity_and_rolls_back_both_claims",
+      "test_review_board_lists_all_scoped_progress_without_source_bodies"
     ]
   }
 }

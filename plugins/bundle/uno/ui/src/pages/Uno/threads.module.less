@@ -1,0 +1,120 @@
+.shelf {
+  box-sizing: border-box;
+  width: 100%;
+  flex: none;
+  max-height: min(44cqb, 380px);
+  overflow-y: auto;
+  border-bottom: 1px solid var(--app-border-subtle);
+  padding: 5px clamp(12px, 2.4cqi, 24px);
+  font-size: var(--app-font-secondary);
+  color: var(--app-text-secondary);
+  button {
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    min-height: 30px;
+    &:hover:not(:disabled) {
+      background: var(--app-fill);
+      color: var(--app-text);
+    }
+  }
+  .link,
+  .primary {
+    color: var(--app-accent-text);
+  }
+  .primary {
+    background: var(--app-accent-soft);
+    font-weight: 600;
+  }
+  p {
+    padding: 6px 8px;
+  }
+  svg {
+    flex: none;
+  }
+}
+.line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
+}
+.current {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  max-width: 52%;
+  min-width: 64px;
+  color: var(--app-accent-text);
+  white-space: nowrap;
+  span {
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+}
+.panel {
+  max-width: 760px;
+  margin: 4px auto;
+  padding: 10px;
+  background: var(--app-surface-subtle);
+  border-radius: 12px;
+  strong {
+    color: var(--app-text);
+    padding-inline: 8px;
+  }
+  .line {
+    justify-content: flex-start;
+  }
+  input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid var(--app-border-subtle);
+    border-radius: 7px;
+    color: var(--app-text);
+    background: var(--app-fill);
+    font: inherit;
+  }
+}
+.entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  > button:first-child {
+    flex: 1;
+    min-width: min(100%, 140px);
+    align-items: flex-start;
+    flex-direction: column;
+    text-align: left;
+    gap: 2px;
+    span {
+      width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    &[aria-current="true"] {
+      color: var(--app-accent-text);
+      background: var(--app-accent-soft);
+    }
+    small {
+      color: var(--app-text-tertiary);
+    }
+  }
+}
+@container uno (max-width: 530px) {
+  .current {
+    order: 3;
+    flex-basis: 100%;
+    max-width: 100%;
+    padding-inline: 8px;
+  }
+  .shelf {
+    padding-block: 2px;
+    max-height: 39cqb;
+  }
+}

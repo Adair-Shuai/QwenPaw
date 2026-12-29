@@ -5,8 +5,15 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import {
+  Archive,
+  ArchiveRestore,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+} from "lucide-react";
+import {
+  requestId,
   reviewApi,
   type Review,
   type ReviewMember,
@@ -16,10 +23,12 @@ import {
 import { ApiError } from "../../api/request";
 import { Link } from "../../core/navigation";
 import { AnswerText } from "./Evidence";
+import { ReviewDelivery, downloadReport } from "./ReviewDelivery";
 import { failure, type Say, timestamp, useUnoLanguage } from "./text";
 import styles from "./index.module.less";
+import delivery from "./reviewDelivery.module.less";
 
-const statusLabel: Record<ReviewStatus, [string, string]> = {
+export const statusLabel: Record<ReviewStatus, [string, string]> = {
   planned: ["待确认", "Awaiting confirmation"],
   running: ["进行中", "Running"],
   completed: ["已完成", "Completed"],
@@ -28,6 +37,22 @@ const statusLabel: Record<ReviewStatus, [string, string]> = {
 };
 
 const issues: Record<string, [string, string]> = {
+  UNO_REVIEW_ARCHIVE_STALE: [
+    "复核状态或尝试次数已变化。请核对最新回执后再决定是否归档或恢复。",
+    "The review status or attempts changed. Check the latest receipt before archiving or restoring.",
+  ],
+  UNO_REVIEW_ARCHIVED: [
+    "这项复核已归档。请查看最新状态，恢复后才能确认或重试。",
+    "This review is archived. Check its status and restore it before confirming or retrying.",
+  ],
+  UNO_REVIEW_BATCH_STALE: [
+    "分工已在其他地方变更或启动，请核对这两项的最新状态。",
+    "One of these plans changed or started elsewhere. Check both statuses.",
+  ],
+  UNO_REVIEW_LIMIT: [
+    "复核记录已达上限。请先从工作台查看已有记录。",
+    "The review history is full. Check existing assignments on the board.",
+  ],
   UNO_REVIEW_NEEDS_TWO_EXPERTS: [
     "需要两位参与该项目且有可读依据的专家。请核对项目名称和专家范围。",
     "Two experts with accessible evidence for this project are needed. Check the project name and expert scope.",
@@ -86,7 +111,7 @@ const issues: Record<string, [string, string]> = {
   ],
 };
 
-function reviewError(error: unknown, say: Say) {
+export function reviewError(error: unknown, say: Say) {
   if (error instanceof ApiError && error.reason && issues[error.reason])
     return say(...issues[error.reason]);
   return failure(error, say);
@@ -97,6 +122,7 @@ type Props = {
   topic: string;
   goal: string;
   select: (id?: string) => void;
+  onContinue: (topic: string, goal: string) => void;
   current: () => boolean;
   acceptRevision: (revision: string) => boolean;
   invalidate: (error: unknown) => boolean;
@@ -160,6 +186,7 @@ export function ReviewDesk({
   topic: initial,
   goal: initialGoal,
   select,
+  onContinue,
   current,
   acceptRevision,
   invalidate,
@@ -171,6 +198,7 @@ export function ReviewDesk({
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const active = useRef<AbortController | null>(null);
   const planRequest = useRef<{ key: string; id: string }>();
@@ -193,6 +221,7 @@ export function ReviewDesk({
       active.current = controller;
       setBusy(true);
       setError(undefined);
+      setNotice("");
       try {
         await operation(controller.signal);
       } catch (cause) {
@@ -214,19 +243,26 @@ export function ReviewDesk({
     },
     [current, invalidate],
   );
+  const readReceipt = useCallback(
+    async (job: string, signal: AbortSignal) => {
+      const detail = await reviewApi.get(job, signal);
+      if (
+        signal.aborted ||
+        !current() ||
+        !acceptRevision(detail.scope_revision)
+      )
+        return;
+      setReview(detail);
+      setUncertain(false);
+      return detail;
+    },
+    [current, acceptRevision],
+  );
   const read = useCallback(
     () =>
       run(async (signal) => {
         if (id) {
-          const detail = await reviewApi.get(id, signal);
-          if (
-            !signal.aborted &&
-            current() &&
-            acceptRevision(detail.scope_revision)
-          ) {
-            setReview(detail);
-            setUncertain(false);
-          }
+          await readReceipt(id, signal);
         } else {
           const list = await reviewApi.list(signal);
           if (
@@ -237,7 +273,7 @@ export function ReviewDesk({
             setRows(list.reviews);
         }
       }),
-    [id, run, acceptRevision, current],
+    [id, run, readReceipt, acceptRevision, current],
   );
 
   useEffect(() => {
@@ -261,13 +297,7 @@ export function ReviewDesk({
       const input = { topic: topic.trim(), goal: goal.trim(), language };
       const key = JSON.stringify(input);
       if (planRequest.current?.key !== key) {
-        const bytes = crypto.getRandomValues(new Uint8Array(16));
-        planRequest.current = {
-          key,
-          id: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
-            "",
-          ),
-        };
+        planRequest.current = { key, id: requestId() };
       }
       const plan = await reviewApi.plan(
         { ...input, request_id: planRequest.current.id },
@@ -277,7 +307,7 @@ export function ReviewDesk({
         select(plan.id);
     });
   const execute = (member?: ReviewMember) => {
-    if (!id || !review || uncertain) return;
+    if (!id || !review || review.archived || uncertain) return;
     void run(async (signal) => {
       const receipt = member
         ? await reviewApi.retry(id, member, signal)
@@ -289,6 +319,95 @@ export function ReviewDesk({
       )
         setReview(receipt);
     }, true);
+  };
+  const canArchive =
+    review &&
+    typeof review.archived === "boolean" &&
+    review.status !== "running" &&
+    review.members.every((m) => m.status !== "running");
+  const toggleArchive = () => {
+    if (!id || !review || !canArchive || uncertain) return;
+    const archived = !review.archived;
+    void run(async (signal) => {
+      // A dropped response may follow a committed write. Reconcile this
+      // exact receipt before enabling another command, never repeat the POST.
+      let rejected: unknown;
+      try {
+        const receipt = await reviewApi.archive(review, archived, signal);
+        if (
+          signal.aborted ||
+          !current() ||
+          !acceptRevision(receipt.scope_revision)
+        )
+          return;
+      } catch (cause) {
+        if (signal.aborted || !current() || invalidate(cause)) return;
+        if (
+          cause instanceof ApiError &&
+          (cause.status === 404 || cause.reason === "UNO_REVIEW_SCOPE_CHANGED")
+        )
+          throw cause;
+        rejected = cause;
+      }
+      const detail = await readReceipt(id, signal);
+      if (!detail || signal.aborted || !current()) return;
+      if (rejected instanceof ApiError && rejected.reason) {
+        setNotice(reviewError(rejected, say));
+      } else if (detail.archived !== archived) {
+        setNotice(
+          say(
+            "归档状态与请求不一致，已显示最新回执。请核对后再操作。",
+            "The archive state differs from your request. Check the refreshed receipt before continuing.",
+          ),
+        );
+      } else {
+        setNotice(
+          archived
+            ? say(
+                "已核实归档状态，原回执仍可查看。",
+                "Archive verified. The receipt remains available.",
+              )
+            : say(
+                "已核实恢复状态，未自动启动复核。",
+                "Restoration verified. No review was started automatically.",
+              ),
+        );
+      }
+    }, true);
+  };
+  const deliver = (action: "download" | "continue") => {
+    if (!id || !review || uncertain) return;
+    void run(async (signal) => {
+      // The receipt is rebuilt from currently accessible sources. Never
+      // export a stale copy or silently substitute a newer attempt.
+      const latest = await readReceipt(id, signal);
+      if (!latest || signal.aborted || !current()) return;
+      if (JSON.stringify(review) !== JSON.stringify(latest)) {
+        setNotice(
+          say(
+            "复核记录已更新。请先核对最新结果，再继续操作。",
+            "This review changed. Check the latest results before continuing.",
+          ),
+        );
+        return;
+      }
+      if (action === "continue") {
+        onContinue(latest.topic, latest.goal);
+        return;
+      }
+      try {
+        downloadReport(latest, say, (code) =>
+          say(...(issues[code] || issues.REVIEW_EXECUTION_FAILED)),
+        );
+      } catch {
+        setNotice(
+          say(
+            "未能生成下载文件。请检查浏览器的下载权限后重试。",
+            "Could not prepare the file. Check your browser’s download permissions and try again.",
+          ),
+        );
+      }
+    });
   };
   return (
     <div className={styles.stream}>
@@ -355,6 +474,7 @@ export function ReviewDesk({
             {reviewError(error, say)}
           </p>
         )}
+        {notice && <p role="status">{notice}</p>}
         {uncertain && (
           <p role="status">
             {say(
@@ -378,6 +498,7 @@ export function ReviewDesk({
                     <strong>{row.topic}</strong>
                     <small>
                       {timestamp(row.created_at, say)} ·{" "}
+                      {row.archived && say("已归档 · ", "Archived · ")}
                       {say(...statusLabel[row.status])}
                     </small>
                     <ChevronRight size={15} />
@@ -392,32 +513,88 @@ export function ReviewDesk({
           <>
             <p className={styles.reviewMeta}>
               {timestamp(review.created_at, say)} ·{" "}
+              {review.archived && say("已归档 · ", "Archived · ")}
               {say(...statusLabel[review.status])}
             </p>
+            {canArchive && (
+              <div className={delivery.archive} data-archived={review.archived}>
+                <p>
+                  {review.archived
+                    ? say(
+                        "已归档，当前只读。恢复不会启动复核，也不会重试失败项。",
+                        "Archived and read-only. Restoring does not start a review or retry failed work.",
+                      )
+                    : say(
+                        "归档会保留回执，恢复后可继续处理。",
+                        "Archiving keeps the receipt. Restore it to resume work.",
+                      )}
+                </p>
+                <button
+                  type="button"
+                  disabled={busy || uncertain}
+                  onClick={toggleArchive}
+                >
+                  {review.archived ? (
+                    <ArchiveRestore size={15} aria-hidden />
+                  ) : (
+                    <Archive size={15} aria-hidden />
+                  )}
+                  {review.archived
+                    ? say("恢复这项复核", "Restore this review")
+                    : say("归档这项复核", "Archive this review")}
+                </button>
+                {review.archived &&
+                  (review.status === "planned" ||
+                    review.status === "failed") && (
+                    <button
+                      type="button"
+                      disabled={busy || uncertain}
+                      onClick={() => deliver("continue")}
+                    >
+                      {say("另建复核草稿", "Create a new review draft")}
+                    </button>
+                  )}
+              </div>
+            )}
             {review.goal && <p>{review.goal}</p>}
-            {review.summary && (
-              <p className={styles.reviewSummary}>{review.summary}</p>
+            {review.summary &&
+              !(review.archived && review.status === "planned") && (
+                <p className={styles.reviewSummary}>{review.summary}</p>
+              )}
+            {(review.status === "completed" || review.status === "partial") && (
+              <ReviewDelivery
+                review={review}
+                busy={busy || uncertain}
+                deliver={deliver}
+              />
             )}
             {review.members.map((member) => (
               <Member
                 key={member.slot}
                 member={member}
-                busy={busy || uncertain || review.status === "running"}
+                busy={
+                  busy ||
+                  uncertain ||
+                  !!review.archived ||
+                  review.status === "running"
+                }
                 retry={() => execute(member)}
               />
             ))}
             {review.status === "planned" && (
               <div className={styles.reviewConfirm}>
-                <p>
-                  {say(
-                    "确认后，两位专家将分别用各自配置的模型复核项目和问题。每位最多收到与自己相关的 3 条摘录，可能产生模型费用。",
-                    "On confirmation, each expert’s configured model receives the project, question and up to three excerpts from its own records. Model charges may apply.",
-                  )}
-                </p>
+                {!review.archived && (
+                  <p>
+                    {say(
+                      "确认后，两位专家将分别用各自配置的模型复核项目和问题。每位最多收到与自己相关的 3 条摘录，可能产生模型费用。",
+                      "On confirmation, each expert’s configured model receives the project, question and up to three excerpts from its own records. Model charges may apply.",
+                    )}
+                  </p>
+                )}
                 <button
                   type="button"
                   className={styles.reviewPrimary}
-                  disabled={busy || uncertain}
+                  disabled={busy || uncertain || review.archived}
                   onClick={() => execute()}
                 >
                   {say("确认并启动复核", "Confirm and start review")}

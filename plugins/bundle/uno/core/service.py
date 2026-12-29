@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
+from ..bridge import dispatch
 from ..bridge.tasks import task_store
 from . import sources, synthesis
 from .briefing import ANSWER_LIMIT, evidence_for, local_answer
@@ -59,10 +60,15 @@ def _topic(plan: Plan, items: list[Evidence]) -> str | None:
     return None
 
 
-def _follow_up(plan: Plan, directory: Directory) -> FollowUp | None:
-    # Only carry filters when the next question could lose the original
-    # scope to the three-question cap. No source text or model output.
-    if plan.history < 2 or plan.intent == "help":
+def _follow_up(
+    plan: Plan,
+    directory: Directory,
+    *,
+    retained=False,
+) -> FollowUp | None:
+    # A restored page may start in the middle of the user's topic.
+    # Only carry search filters. No source text or model output.
+    if (plan.history < 2 and not retained) or plan.intent == "help":
         return None
     if plan.agent_ids is not None and len(plan.agent_ids) > 64:
         return None
@@ -120,17 +126,17 @@ class UnoService:
             owner.scope,
             manager,
             state,
-            self._authorized,
+            self.verify_access,
         )
 
-    async def _authorized(self) -> None:
+    async def verify_access(self) -> None:
         if self.verify_owner:
             await self.verify_owner()
 
     async def settings(self) -> SettingsView:
         prefs = await self.state.settings(self.owner.scope)
         names = await sources.directory(self.manager)
-        await self._authorized()
+        await self.verify_access()
         return SettingsView(
             preferences=prefs,
             agents=display_names(names),
@@ -147,7 +153,7 @@ class UnoService:
                 await sources.directory(self.manager)
             ).keys():
                 raise ScopeChanged()
-        await self._authorized()
+        await self.verify_access()
         return await self.state.save_settings(
             self.owner.scope,
             update.preferences,
@@ -157,7 +163,7 @@ class UnoService:
     async def _check(self, expected: Preferences) -> None:
         if await self.state.settings(self.owner.scope) != expected:
             raise ScopeChanged()
-        await self._authorized()
+        await self.verify_access()
 
     async def _collect(
         self,
@@ -225,6 +231,11 @@ class UnoService:
 
     async def review_materials(self, topic: str | None, ids=None):
         """Read exactly the current owner's sources for a project review."""
+        (materials,) = await self.review_sources([(topic, ids)])
+        return materials
+
+    async def review_sources(self, requests):
+        """Check all requested packets against the same owner and directory."""
         from .review_evidence import Materials
 
         prefs = await self.state.settings(self.owner.scope)
@@ -233,22 +244,30 @@ class UnoService:
             frozenset(prefs.excluded_agent_ids),
         )
         directory = Directory.from_profiles(self.owner.scope, prefs, profiles)
-        items = []
-        if topic is not None:
-            snapshot = await self._collect(
-                prefs,
-                query=topic,
-                ids=ids,
-                literal=True,
-                research=True,
-                limit=72,
-            )
-            await self._check_snapshot(prefs, directory, snapshot)
-            items = snapshot.items
-            directory.label_items(items)
-        else:
+        if len(requests) == 1 and requests[0][0] is None:
             await self._check(prefs)
-        return Materials(directory, profiles, prefs.include_memory, items)
+            return [Materials(directory, profiles, prefs.include_memory, [])]
+        snapshots = []
+        for topic, ids in requests:
+            snapshots.append(
+                await self._collect(
+                    prefs,
+                    query=topic,
+                    ids=ids,
+                    literal=True,
+                    research=True,
+                    limit=72,
+                ),
+            )
+        # A later search may outlive an earlier note or chat permission.
+        # Recheck each snapshot after all reads before allowing either job.
+        for snapshot in snapshots:
+            await self._check_snapshot(prefs, directory, snapshot)
+            directory.label_items(snapshot.items)
+        return [
+            Materials(directory, profiles, prefs.include_memory, s.items)
+            for s in snapshots
+        ]
 
     async def work_snapshot(
         self,
@@ -306,8 +325,10 @@ class UnoService:
                 await self._check(prefs)
         directory.label_overview(snapshot, attention)
         return Overview(
+            watch_topics=prefs.watch_topics if agent_id is None else None,
             watch_check=watch_check,
             task_receipts=task_store is not None,
+            dispatch_enabled=dispatch.supported(),
             scope_revision=directory.revision,
             attention_revision=(
                 attention_revision(attention) if agent_id is None else None
@@ -357,7 +378,7 @@ class UnoService:
                 raise StaleNotice()
         await self.state.feedback(self.owner.scope, notice_id, body.action)
 
-    async def _find(
+    async def find_sources(
         self,
         plan: Plan,
         prefs: Preferences,
@@ -471,7 +492,11 @@ class UnoService:
                 limited=False,
                 generated_at=time.time(),
             )
-        snapshot, items, limited = await self._find(plan, prefs, directory)
+        snapshot, items, limited = await self.find_sources(
+            plan,
+            prefs,
+            directory,
+        )
         directory.label_items(items)
         briefing = partial(
             local_answer,
@@ -500,7 +525,7 @@ class UnoService:
                 # Provider setup and inference can each outlive an account,
                 # profile, preference, deletion or edit. Reuse no old bodies.
                 await self._check(prefs)
-                _, current, _ = await self._find(plan, prefs, directory)
+                _, current, _ = await self.find_sources(plan, prefs, directory)
                 directory.label_items(current)
                 if any(item not in current for item in items):
                     raise ScopeChanged()

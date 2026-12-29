@@ -8,8 +8,21 @@ import asyncio
 from ..bridge import review as expert
 from .models import ScopeChanged
 from .review_evidence import assignment, authority, checked_indices, receipt
-from .review_models import ReviewError, ReviewList
+from .review_models import (
+    ReviewArchiveReceipt,
+    ReviewBatchReceipt,
+    ReviewError,
+    ReviewList,
+)
 from .review_store import ReviewStore, same_request
+
+
+def _visible(record, materials):
+    return record.authority == authority(
+        [m.agent_id for m in record.members],
+        materials.profiles,
+        materials.memory,
+    )
 
 
 class Reviews:
@@ -18,22 +31,18 @@ class Reviews:
         self.store = ReviewStore(service.state, service.owner.scope)
         self.active = active
 
-    async def listing(self):
+    async def listing(self, *, all_reviews=False):
         rows = await self.store.entries()
         materials = await self.service.review_materials(None)
         entries = [
-            record.entry()
+            record.progress()
             for record in rows
-            if authority(
-                [m.agent_id for m in record.members],
-                materials.profiles,
-                materials.memory,
-            )
-            == record.authority
+            if (all_reviews or not record.archived)
+            and _visible(record, materials)
         ]
         return ReviewList(
             scope_revision=materials.directory.revision,
-            reviews=entries[:30],
+            reviews=entries if all_reviews else entries[:30],
         )
 
     async def propose(self, request):
@@ -59,6 +68,33 @@ class Reviews:
         record = await self.store.get(job)
         return receipt(record, await self._materials(record))
 
+    async def archive(self, job, command):
+        # This changes list visibility only. A missing source can be filed
+        # away, but reading its contents still requires packet validation.
+        prior = await self.store.get(job)
+        materials = await self.service.review_materials(None)
+        if not _visible(prior, materials):
+            raise ReviewError(409, "UNO_REVIEW_SCOPE_CHANGED")
+        prior.check_archive(command)
+        await self.store.archive(prior, command, materials)
+        record = await self.store.get(job)
+        current = await self.service.review_materials(None)
+        if (
+            current.directory.revision != materials.directory.revision
+            or not _visible(record, current)
+        ):
+            raise ReviewError(409, "UNO_REVIEW_SCOPE_CHANGED")
+        record.check_archive(command)
+        if (
+            record.created_at != prior.created_at
+            or record.archived != command.archived
+        ):
+            raise ReviewError(409, "UNO_REVIEW_ARCHIVE_STALE")
+        return ReviewArchiveReceipt(
+            scope_revision=current.directory.revision,
+            review=record.progress(),
+        )
+
     async def dispatch(self, job, background, *, slot=None, attempt=None):
         prior = await self.store.get(job)
         materials = await self._materials(prior)
@@ -67,11 +103,44 @@ class Reviews:
             raise ReviewError(503, "UNO_NOT_READY")
         record, slots = await self.store.claim(job, slot, attempt)
         if slots:
-            background.add_task(self._run, record, slots)
+            background.add_task(self._run, [(record, slots)])
         return receipt(record, materials)
 
-    async def _run(self, record, slots):
-        await asyncio.gather(*(self._member(record, i) for i in slots))
+    async def dispatch_batch(self, jobs, background):
+        # Check both source packets before claiming any member. No expert
+        # receives another project's evidence, even if the rosters overlap.
+        plans = [await self.store.get(job) for job in jobs]
+        materials = await self.service.review_sources(
+            [
+                (r.request.topic, [m.agent_id for m in r.members])
+                for r in plans
+            ],
+        )
+        for plan, source in zip(plans, materials):
+            source.packets(plan)
+        revision = materials[0].directory.revision
+        records, assignments = await self.store.claim_batch(
+            plans,
+            revision,
+            materials[0].profiles,
+            self.active,
+        )
+        if assignments:
+            # Starlette runs separate background tasks sequentially.
+            background.add_task(self._run, assignments)
+        return ReviewBatchReceipt(
+            scope_revision=revision,
+            reviews=[receipt(r, m) for r, m in zip(records, materials)],
+        )
+
+    async def _run(self, assignments):
+        await asyncio.gather(
+            *(
+                self._member(record, slot)
+                for record, slots in assignments
+                for slot in slots
+            ),
+        )
 
     async def _member(self, record, slot):
         member = record.members[slot - 1]

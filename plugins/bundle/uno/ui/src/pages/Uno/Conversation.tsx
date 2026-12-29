@@ -21,12 +21,16 @@ import type { ConversationState } from "./useUno";
 import { ActionCard, type RunAction } from "./ActionCard";
 import { Issues } from "./Brief";
 import { AnswerText } from "./Evidence";
+import { ParallelResearch } from "./ParallelResearch";
 import { Link } from "../../core/navigation";
 import {
   failure,
   reason,
+  researchPair,
   researchQuestion,
   reviewDraft,
+  reviewPair,
+  type ReviewPair,
   useUnoLanguage,
 } from "./text";
 import styles from "./index.module.less";
@@ -84,12 +88,20 @@ function ModelNotice({
 }
 
 export function Conversation({
+  openPair,
+  current,
+  invalidate,
+  acceptRevision,
   conversation,
   agents,
   stream,
   runAction,
   actionBusy,
 }: {
+  openPair: (pair: ReviewPair) => void;
+  current: () => boolean;
+  invalidate: (error: unknown) => boolean;
+  acceptRevision: (revision?: string) => boolean;
   runAction: RunAction;
   actionBusy: boolean;
   conversation: ConversationState;
@@ -134,139 +146,199 @@ export function Conversation({
     pane.scrollTop += anchor - pane.getBoundingClientRect().top - gap;
     if (pending !== undefined)
       following.current = { reply, top: pane.scrollTop };
-  }, [pending, turns, stream]);
+  }, [pending, activeId, stream]);
   return (
     <div
       role="log"
       aria-label={say("与 Uno 对话", "Chat with Uno")}
       className={styles.turns}
     >
-      {turns.map(({ id, request, result, error, stopped, clock }) => {
-        const agent = request.agent_ids?.[0];
-        const label = agent
-          ? agents.find((a) => a.agent_id === agent)?.name || agent
-          : say("全部专家", "All experts");
-        return (
-          <article key={id} className={styles.turn}>
-            <div className={styles.question}>
-              <span>{label}</span>
-              <p>{request.question}</p>
-            </div>
-            <div
-              className={styles.assistant}
-              ref={activeId === id ? active : undefined}
-            >
-              <div className={styles.identity}>
-                <Orbit size={17} aria-hidden />
-                <strong>Uno</strong>
-                {pending === id ? (
-                  <span role="status">
-                    {request.use_model
-                      ? say("正在检索并分析…", "Searching and analysing…")
-                      : say("正在本地查找…", "Searching locally…")}
-                  </span>
-                ) : (
-                  result && (
-                    <span>
-                      {result.action
-                        ? say("关注委托", "Follow-up request")
-                        : result.mode === "model"
-                        ? say("全局模型分析", "Global model")
-                        : say("本地检索", "Local search")}
-                    </span>
-                  )
-                )}
+      {turns.map(
+        ({
+          id,
+          request,
+          result,
+          error,
+          stopped,
+          clock,
+          projects,
+          past,
+          unavailable,
+        }) => {
+          const agent = request.agent_ids?.[0];
+          const label = agent
+            ? agents.find((a) => a.agent_id === agent)?.name || agent
+            : say("全部专家", "All experts");
+          return (
+            <article key={id} className={styles.turn}>
+              <div className={styles.question}>
+                <span>
+                  {label}
+                  {past ? " · " + new Date(past * 1000).toLocaleString() : ""}
+                </span>
+                <p>{request.question}</p>
               </div>
-              {pending === id && (
-                <button
-                  type="button"
-                  className={styles.more}
-                  onClick={() => conversation.stop(id)}
-                >
-                  {say("停止等待", "Stop waiting")}
-                </button>
-              )}
-              {stopped && (
-                <p role="status">{say("已停止等待", "Stopped waiting")}</p>
-              )}
-              {result && (
-                <>
-                  <AnswerText
-                    answer={result.answer}
-                    items={result.items}
-                    research={
-                      result.research_brief === true && result.mode === "local"
-                    }
-                    clock={clock}
-                  />
-                  {result.action && (
-                    <ActionCard
-                      key={result.action.id}
-                      proposal={result.action}
-                      turnId={id}
-                      registerOffer={conversation.registerOffer}
-                      run={runAction}
-                      waiting={actionBusy || pending !== undefined}
-                      askAgain={() =>
-                        void ask({ ...request, use_model: false })
-                      }
-                    />
+              <div
+                className={styles.assistant}
+                ref={activeId === id ? active : undefined}
+              >
+                <div className={styles.identity}>
+                  <Orbit size={17} aria-hidden />
+                  <strong>Uno</strong>
+                  {pending === id ? (
+                    <span role="status">
+                      {request.use_model
+                        ? say("正在检索并分析…", "Searching and analysing…")
+                        : say("正在本地查找…", "Searching locally…")}
+                    </span>
+                  ) : (
+                    result && (
+                      <span>
+                        {result.action
+                          ? say("关注委托", "Follow-up request")
+                          : result.mode === "model"
+                          ? say("全局模型分析", "Global model")
+                          : say("本地检索", "Local search")}
+                      </span>
+                    )
                   )}
-                  <Issues
-                    issues={result.issues}
-                    limited={result.limited}
-                    agents={agents}
-                    busy={pending !== undefined}
-                    retry={(agentId) =>
-                      void ask({
-                        ...request,
-                        agent_ids: agentId ? [agentId] : request.agent_ids,
-                        use_model: false,
-                      })
-                    }
+                </div>
+                {projects && (
+                  <ParallelResearch
+                    topics={projects}
+                    agent={agent || ""}
+                    current={current}
+                    invalidate={invalidate}
+                    acceptRevision={acceptRevision}
+                    openPair={openPair}
                   />
-                  {result.model_issue && (
-                    <ModelNotice
-                      code={result.model_issue}
-                      id={id}
-                      conversation={conversation}
-                    />
-                  )}
-                </>
-              )}
-              {error !== undefined && (
-                <p role="alert" className={styles.failure}>
-                  {failure(error, say)}
-                </p>
-              )}
-              {pending !== id &&
-                (stopped || error !== undefined || result?.model_issue) && (
+                )}
+                {pending === id && (
+                  <button
+                    type="button"
+                    className={styles.more}
+                    onClick={() => conversation.stop(id)}
+                  >
+                    {say("停止等待", "Stop waiting")}
+                  </button>
+                )}
+                {stopped && (
+                  <p role="status">{say("已停止等待", "Stopped waiting")}</p>
+                )}
+                {unavailable && (
+                  <p role="status">
+                    {say(
+                      "原文已变化或无法核验，已隐藏历史答复。可重新提交此问题。",
+                      "The source has changed or cannot be verified. The old reply is hidden.",
+                    )}
+                  </p>
+                )}
+                {unavailable && (
                   <button
                     className={styles.more}
                     type="button"
-                    disabled={
-                      pending !== undefined ||
-                      (request.use_model && conversation.modelBusy)
-                    }
-                    onClick={() => void ask(request, id)}
+                    disabled={pending !== undefined || actionBusy}
+                    onClick={() => void ask({ ...request, use_model: false })}
                   >
-                    {request.use_model
-                      ? say(
-                          "用全局模型重试原问题",
-                          "Retry with the global model",
-                        )
-                      : say("重试原问题", "Retry this question")}
+                    {say("重新查找原问题", "Search this question again")}
                   </button>
                 )}
-            </div>
-          </article>
-        );
-      })}
+                {result && (
+                  <>
+                    <AnswerText
+                      answer={result.answer}
+                      items={result.items}
+                      research={
+                        result.research_brief === true &&
+                        result.mode === "local"
+                      }
+                      clock={clock}
+                    />
+                    {past && !unavailable && (
+                      <button
+                        className={styles.more}
+                        type="button"
+                        disabled={pending !== undefined || actionBusy}
+                        aria-pressed={conversation.anchor === id}
+                        onClick={() => conversation.setAnchor(id)}
+                      >
+                        {say("接着这轮问", "Follow up here")}
+                      </button>
+                    )}
+                    {result.action && (
+                      <ActionCard
+                        key={result.action.id}
+                        proposal={result.action}
+                        turnId={id}
+                        registerOffer={conversation.registerOffer}
+                        run={runAction}
+                        waiting={actionBusy || pending !== undefined}
+                        askAgain={() =>
+                          void ask({ ...request, use_model: false })
+                        }
+                      />
+                    )}
+                    <Issues
+                      issues={result.issues}
+                      limited={result.limited}
+                      agents={agents}
+                      busy={pending !== undefined}
+                      retry={(agentId) =>
+                        void ask({
+                          ...request,
+                          agent_ids: agentId ? [agentId] : request.agent_ids,
+                          use_model: false,
+                        })
+                      }
+                    />
+                    {result.model_issue && (
+                      <ModelNotice
+                        code={result.model_issue}
+                        id={id}
+                        conversation={conversation}
+                      />
+                    )}
+                  </>
+                )}
+                {error !== undefined && (
+                  <p role="alert" className={styles.failure}>
+                    {failure(error, say)}
+                  </p>
+                )}
+                {pending !== id &&
+                  !past &&
+                  (stopped || error !== undefined || result?.model_issue) && (
+                    <button
+                      className={styles.more}
+                      type="button"
+                      disabled={
+                        pending !== undefined ||
+                        (request.use_model && conversation.modelBusy)
+                      }
+                      onClick={() => void ask(request, id)}
+                    >
+                      {request.use_model
+                        ? say(
+                            "用全局模型重试原问题",
+                            "Retry with the global model",
+                          )
+                        : say("重试原问题", "Retry this question")}
+                    </button>
+                  )}
+              </div>
+            </article>
+          );
+        },
+      )}
     </div>
   );
 }
 
 interface ComposerProps {
+  openDispatch?: (instruction: string, agentId: string) => void;
+  openMission?: (goal: string) => void;
+  showingReport: boolean;
+  openPair?: (pair?: ReviewPair) => void;
   openReview: (topic?: string, goal?: string) => void;
   initialText: string;
   actionBusy: boolean;
@@ -282,6 +354,10 @@ interface ComposerProps {
 }
 
 export function Composer({
+  openDispatch,
+  openMission,
+  showingReport,
+  openPair,
   openReview,
   initialText,
   actionBusy,
@@ -297,6 +373,10 @@ export function Composer({
 }: ComposerProps) {
   const { say, language } = useUnoLanguage();
   const { turns, pending, ask, model, setModel, modelBusy } = conversation;
+  const anchored = turns.find((t) => t.id === conversation.anchor);
+  useLayoutEffect(() => {
+    if (anchored) input.current?.focus({ preventScroll: true });
+  }, [anchored, input]);
   const busy = actionBusy || pending !== undefined || (model && modelBusy);
   const [text, setText] = useState(initialText);
   const [research, setResearch] = useState(false);
@@ -315,7 +395,54 @@ export function Composer({
   const send = (value: string) => {
     const subject = value.trim();
     if (busy || composing || !subject || invalidProject) return;
+    const direct = /^(?:\/run\b|交给专家执行|专家执行)\s*[：:]?\s*/iu;
+    if (openDispatch && !research && direct.test(subject)) {
+      setModel(false);
+      openDispatch(subject.replace(direct, ""), agent);
+      return;
+    }
+    if (openMission && !agent && !research && subject.length <= 2000) {
+      const explicit =
+        /^(?:\/plan\b|安排任务|制定计划|任务规划|多步任务|plan a mission)\s*[：:]?\s*/iu;
+      const multi =
+        !/[?？]$/u.test(subject) &&
+        (/(?:调研|分析|撰写|整理|让|先).+(?:然后|再让|最后|并验收|交给.+专家)/su.test(
+          subject,
+        ) ||
+          /^(?:research|analyze|first|draft)\b.+\b(?:then|finally)\b/isu.test(
+            subject,
+          ));
+      if (explicit.test(subject) || multi) {
+        setModel(false);
+        openMission(subject.replace(explicit, ""));
+        return;
+      }
+    }
+    const projects = !research && openPair && researchPair(subject);
+    if (projects) {
+      setModel(false);
+      onSubmit();
+      conversation.researchProjects(
+        {
+          question: subject,
+          language,
+          use_model: false,
+          ...(agent ? { agent_ids: [agent] } : {}),
+        },
+        projects,
+      );
+      setSelectOffer(false);
+      setText("");
+      input.current?.focus({ preventScroll: true });
+      return;
+    }
     if (!research && !agent) {
+      const pair = openPair && reviewPair(subject);
+      if (openPair && pair) {
+        setModel(false);
+        openPair(pair);
+        return;
+      }
       const draft = reviewDraft(subject);
       if (draft && draft.goal.length <= 500) {
         setModel(false);
@@ -346,7 +473,13 @@ export function Composer({
       return;
     }
     setSelectOffer(false);
-    const previous = turns
+    // Neither side of a paired search is an implied subject for a later ask.
+    const context = anchored ? [anchored] : turns;
+    const boundary = context
+      .map((turn) => !!turn.projects || !!turn.unavailable)
+      .lastIndexOf(true);
+    const previous = context
+      .slice(boundary + 1)
       .filter(
         (t) =>
           t.result &&
@@ -356,8 +489,7 @@ export function Composer({
       .slice(-3);
     // Only the latest successful answer can carry the current filters. An
     // omitted value starts a new subject, even if older replies had filters.
-    const followUp =
-      previous.length === 3 ? previous[2].result?.follow_up : null;
+    const followUp = previous[previous.length - 1]?.result?.follow_up;
     const request: UnoQuestion = {
       question,
       language,
@@ -376,6 +508,7 @@ export function Composer({
       request.follow_up = followUp;
     onSubmit();
     void ask(request);
+    conversation.setAnchor(undefined);
     setResearch(false);
     setText("");
     input.current?.focus({ preventScroll: true });
@@ -385,14 +518,22 @@ export function Composer({
     "Keep an eye on «Qingshan project»",
   );
   const sampleTopic = say("青山项目", "Qingshan project");
+  const researchSample = say(
+    "同时调研「青山项目」和「北岸项目」",
+    "Research «Qingshan project» and «North Shore project»",
+  );
   const selectSample = useRef(false);
   useLayoutEffect(() => {
-    if (!selectSample.current || text !== watchSample) return;
+    if (
+      !selectSample.current ||
+      (text !== watchSample && text !== researchSample)
+    )
+      return;
     selectSample.current = false;
     const start = text.indexOf(sampleTopic);
     input.current?.focus();
     input.current?.setSelectionRange(start, start + sampleTopic.length);
-  }, [input, sampleTopic, text, watchSample]);
+  }, [input, sampleTopic, text, watchSample, researchSample]);
   const starters = [
     agent
       ? say("这位专家最近做了什么？", "What has this expert been working on?")
@@ -446,8 +587,13 @@ export function Composer({
   return (
     <footer className={styles.composerShell}>
       <div className={styles.measure}>
-        {!turns.length && !text && !research && (
+        {!showingReport && !turns.length && !text && !research && (
           <div className={styles.starters}>
+            {!agent && openMission && (
+              <button type="button" onClick={() => openMission("")}>
+                {say("安排多步任务", "Plan a mission")}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -458,6 +604,23 @@ export function Composer({
             >
               {say("调研一个项目", "Research a project")}
             </button>
+            {openPair && (
+              <button
+                type="button"
+                onClick={() => {
+                  selectSample.current = true;
+                  setText(researchSample);
+                  setModel(false);
+                }}
+              >
+                {say("同时调研两个项目", "Research two projects")}
+              </button>
+            )}
+            {!agent && openPair && (
+              <button type="button" onClick={() => openPair()}>
+                {say("并行复核两个项目", "Review two projects")}
+              </button>
+            )}
             {!agent && (
               <button
                 type="button"
@@ -548,6 +711,18 @@ export function Composer({
               "This reply has no single current request to act on. Choose a request card to confirm, cancel or check its status.",
             )}
           </p>
+        )}
+        {anchored && (
+          <div className={styles.starters}>
+            <button
+              type="button"
+              aria-label={say("取消指定追问", "Clear follow-up")}
+              onClick={() => conversation.setAnchor(undefined)}
+            >
+              {say("正在追问", "Following up")} ·{" "}
+              {anchored.request.question.slice(0, 48)} <X size={14} />
+            </button>
+          </div>
         )}
         <form
           className={styles.composer}

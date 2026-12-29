@@ -1,12 +1,12 @@
 {
   "id": "uno",
   "name": "Uno",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "type": "general",
-  "description": "让 Uno 汇集项目资料、安排专家分别复核依据，并持续跟进项目变化。",
+  "description": "在长期对话中跟进项目，编排调研与专家工具任务，根据交付结果自主复查、调整计划和修订报告。",
   "description_i18n": {
-    "zh-CN": "让 Uno 汇集项目资料、安排专家分别复核依据，并持续跟进项目变化。",
-    "en-US": "Research a project, delegate evidence checks to your experts and follow the results with Uno."
+    "zh-CN": "在长期对话中跟进项目，编排调研与专家工具任务，根据交付结果自主复查、调整计划和修订报告。",
+    "en-US": "Resume conversations, coordinate research and expert tools, and adapt mission plans to review and revise deliverables."
   },
   "author": "UGSci",
   "entry": {
@@ -35,6 +35,11 @@
   "meta": {
     "category": "productivity",
     "features": [
+      "project-library",
+      "host-agent-dispatch",
+      "expert-task-planning",
+      "scheduled-missions",
+      "office-deliverables",
       "cross-expert-search",
       "memory-recall",
       "project-alerts",
@@ -42,7 +47,12 @@
       "simple-mode-visible",
       "ongoing-project-tracking",
       "project-research-briefs",
-      "cross-expert-review"
+      "cross-expert-review",
+      "parallel-project-reviews",
+      "project-work-board",
+      "review-resume-and-archive",
+      "in-chat-review-summaries",
+      "cited-review-reports"
     ]
   }
 }

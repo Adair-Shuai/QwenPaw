@@ -594,7 +594,7 @@ def plan_question(request: Ask, directory: dict[str, str], now: float) -> Plan:
     """Resolve follow-ups using only prior user questions."""
     if is_help(request.question):
         return Plan("help", "", request.agent_ids)
-    if request.follow_up and len(request.previous_questions) == 3:
+    if request.follow_up and request.previous_questions:
         previous = _previous(request.follow_up, request.agent_ids, directory)
         return _turn(
             request.question,

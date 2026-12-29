@@ -7,6 +7,55 @@ export type Say = (...phrase: Phrase) => string;
 export function researchQuestion(topic: string, say: Say) {
   return say("调研「" + topic + "」", "Research brief on «" + topic + "»");
 }
+
+export type ReviewDraft = { topic: string; goal: string; id?: string };
+export type ReviewPair = [ReviewDraft, ReviewDraft];
+
+function namedProjects(text: string, review: boolean) {
+  const prefix = review
+    ? /^(?:(?:请|帮我)?(?:同时|并行|分别)?复核\s*|review\s+)/iu
+    : /^(?:(?:请|帮我)?(?:同时|并行|分别)?调研\s*|research\s+)/iu;
+  if (!prefix.test(text)) return;
+  const names = text.replace(prefix, "");
+  // Keep literals intact. For unquoted names require two explicit project
+  // suffixes so a single project and its question cannot be split by "和".
+  return (
+    /^「([^「」\r\n]{1,128})」\s*(?:和|与|、|以及)\s*「([^「」\r\n]{1,128})」[。！!]?$/u.exec(
+      names,
+    ) ||
+    /^“([^“”\r\n]{1,128})”\s*(?:和|与|、|以及)\s*“([^“”\r\n]{1,128})”[。！!]?$/u.exec(
+      names,
+    ) ||
+    /^«([^«»\r\n]{1,128})»\s+and\s+«([^«»\r\n]{1,128})»(?:\s+in parallel)?[.!]?$/iu.exec(
+      names,
+    ) ||
+    /^([\p{L}\p{N}·_-]{1,40}?项目)\s*(?:和|与|、|以及)\s*([\p{L}\p{N}·_-]{1,40}?项目)[。！!]?$/u.exec(
+      names,
+    )
+  );
+}
+
+export function researchPair(text: string): [string, string] | undefined {
+  const pair = namedProjects(text, false);
+  if (!pair) return;
+  const a = pair[1].trim(),
+    b = pair[2].trim();
+  if (a !== b && [a, b].every((t) => /[\p{L}\p{N}]/u.test(t))) return [a, b];
+}
+
+/** Only split explicit requests. Never pass a second project's text to the first. */
+export function reviewPair(text: string): ReviewPair | undefined {
+  const pair = namedProjects(text, true);
+  if (pair)
+    return [
+      { topic: pair[1].trim(), goal: "" },
+      { topic: pair[2].trim(), goal: "" },
+    ];
+  const parts = text.split(/\s*(?:[；;]|\r?\n)\s*/u);
+  if (parts.length !== 2) return;
+  const [a, b] = parts.map(reviewDraft);
+  if (a && b && a.goal.length <= 500 && b.goal.length <= 500) return [a, b];
+}
 /** Open an editable local draft only when a single project can be identified. */
 export function reviewDraft(text: string) {
   const explicit =

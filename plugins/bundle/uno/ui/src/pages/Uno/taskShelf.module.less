@@ -1,0 +1,137 @@
+.tools,
+.schedule,
+.extras {
+  display: grid;
+  gap: 12px;
+}
+.tools {
+  padding: 0 16px 14px;
+}
+.row {
+  strong {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-weight: 550;
+  }
+  > span {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: var(--app-font-caption);
+    color: var(--app-text-secondary);
+  }
+  b {
+    font-weight: 500;
+  }
+  small {
+    font: inherit;
+  }
+  &[data-state="failed"] b {
+    color: var(--app-warning, #b96823);
+  }
+}
+button.row {
+  padding: 14px;
+  margin-bottom: 10px;
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  text-align: start;
+  justify-content: stretch;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-subtle);
+  border-radius: 12px;
+  &:hover {
+    border-color: var(--app-accent-border);
+  }
+}
+.row,
+.report {
+  progress {
+    width: 100%;
+    height: 5px;
+    accent-color: var(--app-accent-text);
+    border: 0;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  progress::-webkit-progress-bar {
+    background: var(--app-fill);
+  }
+  progress::-webkit-progress-value {
+    background: var(--app-accent-text);
+  }
+}
+.report {
+  margin-block: 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  display: grid;
+  gap: 12px;
+  > h3 {
+    font-size: var(--app-font-body);
+  }
+  p {
+    white-space: pre-wrap;
+    line-height: 1.75;
+  }
+  > button {
+    justify-self: start;
+    color: var(--app-accent-text);
+    font-size: var(--app-font-secondary);
+    font-weight: 550;
+  }
+}
+.verdict {
+  padding: 12px 15px;
+  background: var(--app-surface-subtle);
+  border-radius: 10px;
+  font-size: var(--app-font-secondary);
+  b {
+    display: block;
+    margin-bottom: 6px;
+  }
+}
+.extras {
+  font-size: var(--app-font-secondary);
+  button,
+  input,
+  select {
+    font: inherit;
+  }
+  button,
+  select,
+  input:not([type="checkbox"]) {
+    width: fit-content;
+    padding: 7px 12px;
+    color: var(--app-text);
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: 9px;
+    max-width: 100%;
+  }
+  button:hover:not(:disabled) {
+    border-color: var(--app-accent-border);
+  }
+}
+.commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.schedule {
+  background: var(--app-surface-subtle);
+  padding: 15px;
+  border-radius: 12px;
+  label {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+  }
+  p {
+    color: var(--app-text-secondary);
+  }
+}

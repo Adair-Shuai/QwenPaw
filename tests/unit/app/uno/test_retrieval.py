@@ -498,6 +498,8 @@ def test_restricted_header_stops_before_body(tmp_path, monkeypatch, separator):
         ("# " + "长" * 14000 + "\n", 2),
         ("\n" * 161, 162),
     ],
+    # Keep PYTEST_CURRENT_TEST within Windows' environment variable limit.
+    ids=["ascii", "cjk", "cjk-list-item", "cjk-heading", "blank-lines"],
 )
 def test_long_first_line_is_searchable(tmp_path, prefix, line):
     _write(tmp_path, "MEMORY.md", prefix + " needle")

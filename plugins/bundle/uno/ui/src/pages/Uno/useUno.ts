@@ -10,6 +10,7 @@ import {
 } from "../../api/modules/uno";
 import { UNO_ATTENTION_CHANGED, UNO_SETTINGS_CHANGED } from "./owner";
 import { useUnoLanguage } from "./text";
+import type { Page } from "../../api/modules/threads";
 
 export type Operation =
   | { agent?: string }
@@ -206,7 +207,10 @@ export function useBrief(
 
 interface Turn {
   id: number;
+  past?: number;
+  unavailable?: boolean;
   request: UnoQuestion;
+  projects?: [string, string];
   result?: UnoAnswer;
   clock?: BriefClock;
   error?: unknown;
@@ -226,6 +230,7 @@ export function useConversation(
   acceptRevision: (value?: string) => boolean,
 ) {
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [anchor, setAnchor] = useState<number>();
   const [pending, setPending] = useState<number>();
   const [model, setModel] = useState(false);
   const [checking, setChecking] = useState<number>();
@@ -235,6 +240,7 @@ export function useConversation(
       turns.some((turn) => turn.id === pending && turn.request.use_model));
   const active = useRef<{ id: number; controller: AbortController }>();
   const sequence = useRef(0);
+  const writer = useRef<typeof unoApi.ask>();
   const offers = useRef(new Map<number, AnswerOffer | undefined>());
   const registerOffer = useCallback<RegisterOffer>((id, respond) => {
     offers.current.set(id, respond);
@@ -260,8 +266,24 @@ export function useConversation(
     setChecking(undefined);
     setModel(false);
     offers.current.clear();
+    setAnchor(undefined);
     setTurns([]);
   }, []);
+  const restore = useCallback(
+    (page: Page, earlier = false) => {
+      if (!earlier) reset();
+      const recovered: Turn[] = page.turns.map((t) => ({
+        id: ++sequence.current,
+        request: t.request,
+        result: t.result || undefined,
+        past: t.generated_at,
+        unavailable: t.result === null,
+        clock: { server: page.server_time, received: Date.now() },
+      }));
+      setTurns((prev) => (earlier ? [...recovered, ...prev] : recovered));
+    },
+    [reset],
+  );
   const stop = (id: number) => {
     const running = active.current;
     if (!running || running.id !== id || !current()) return;
@@ -279,6 +301,14 @@ export function useConversation(
   };
   const finishCheck = (id: number) =>
     setChecking((turn) => (turn === id ? undefined : turn));
+  const researchProjects = (
+    request: UnoQuestion,
+    projects: [string, string],
+  ) => {
+    if (active.current || !current()) return;
+    const turn = { id: ++sequence.current, request, projects };
+    setTurns((prev) => [...prev, turn]);
+  };
   const ask = async (request: UnoQuestion, retry?: number) => {
     if (active.current || !current() || (request.use_model && modelBusy))
       return;
@@ -298,7 +328,7 @@ export function useConversation(
     else setTurns((prev) => [...prev, { id, request }]);
     setPending(id);
     try {
-      const result = await unoApi.ask(request, signal);
+      const result = await (writer.current ?? unoApi.ask)(request, signal);
       if (!signal.aborted && current() && acceptRevision(result.scope_revision))
         update({
           result,
@@ -315,7 +345,12 @@ export function useConversation(
   };
   return {
     turns,
+    anchor,
+    setAnchor,
+    restore,
+    writer,
     pending,
+    researchProjects,
     ask,
     answerOffer,
     registerOffer,

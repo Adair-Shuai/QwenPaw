@@ -41,17 +41,50 @@ from .core.models import (
 )
 from .core.review_models import (
     Review,
+    ReviewArchive,
+    ReviewArchiveReceipt,
+    ReviewBatch,
+    ReviewBatchReceipt,
     ReviewError,
     ReviewList,
     ReviewPlan,
     ReviewRetry,
 )
 from .core.reviews import Reviews
+from .core.mission_models import (
+    Mission,
+    MissionAction,
+    MissionDraft,
+    MissionList,
+    MissionPlan,
+    StepSpec,
+)
+from .core.missions import Missions
+from .core.projects import Projects, ProjectList, ProjectMove, ProjectUpdate
+from .core.dispatches import (
+    Dispatches,
+    DispatchCommand,
+    Delivery,
+    DispatchList,
+    StopDispatch,
+)
+from .core.mission_exports import Format, export_mission
+from .core.mission_planner import plan_steps
+from .core.mission_schedule import Schedule, ScheduleCommand, Schedules
 from .core.service import Owner, StaleNotice, UnoService
 from .core.state import UnoSettingsConflict, UnoState, UnoStateError
 from .core.check_in import is_check_in
 from .core.planning import is_help, research_subject
 from .core.watch_requests import watch_request
+from .core.threads import (
+    HistoryChange,
+    Library,
+    Page,
+    Prompt,
+    Reply,
+    Threads,
+    seal,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -166,7 +199,7 @@ Service = Annotated[UnoService, Depends(_service)]
 ActionId = Annotated[str, Path(pattern=r"^[a-f0-9]{32}$")]
 
 
-def _reviews(request: Request, service: Service) -> Reviews:
+def _active(request: Request, service: UnoService):
     monitor = service.watch_monitor
 
     def active():
@@ -180,7 +213,145 @@ def _reviews(request: Request, service: Service) -> Reviews:
             is monitor
         )
 
-    return Reviews(service, active=active)
+    return active
+
+
+def _reviews(request: Request, service: Service) -> Reviews:
+    return Reviews(service, active=_active(request, service))
+
+
+def _missions(request: Request, service: Service) -> Missions:
+    return Missions(service, active=_active(request, service), request=request)
+
+
+MissionService = Annotated[Missions, Depends(_missions)]
+
+
+@router.get("/projects")
+async def list_projects(service: Service) -> ProjectList:
+    return await Projects(service).listing()
+
+
+@router.post("/projects/{key}")
+async def update_project(
+    key: ActionId,
+    body: ProjectUpdate,
+    service: Service,
+) -> ProjectList:
+    return await Projects(service).update(key, body)
+
+
+@router.post("/projects/{key}/move")
+async def move_mission(
+    key: ActionId,
+    body: ProjectMove,
+    service: Service,
+) -> ProjectList:
+    return await Projects(service).move(key, body)
+
+
+@router.get("/dispatches")
+async def list_dispatches(service: Service) -> DispatchList:
+    return await Dispatches(service).listing()
+
+
+@router.post("/dispatches")
+async def start_dispatch(
+    request: Request,
+    body: DispatchCommand,
+    service: Service,
+) -> Delivery:
+    if not _active(request, service)():
+        raise _error(503, "UNO_NOT_READY")
+    return await Dispatches(service).start(request, body)
+
+
+@router.post("/dispatches/{key}/cancel")
+async def stop_dispatch(
+    key: ActionId,
+    body: StopDispatch,
+    service: Service,
+) -> Delivery:
+    return await Dispatches(service).stop(key, body)
+
+
+@router.get("/missions")
+async def list_missions(missions: MissionService) -> MissionList:
+    return await missions.listing()
+
+
+@router.post("/missions")
+async def start_mission(
+    body: MissionPlan,
+    background: BackgroundTasks,
+    missions: MissionService,
+) -> Mission:
+    return await missions.start(body, background)
+
+
+@router.get("/missions/{job}")
+async def get_mission(job: ActionId, missions: MissionService) -> Mission:
+    return await missions.get(job)
+
+
+@router.post("/missions/{job}/actions")
+async def change_mission(
+    job: ActionId,
+    body: MissionAction,
+    background: BackgroundTasks,
+    missions: MissionService,
+) -> Mission:
+    return await missions.action(job, body, background)
+
+
+@router.get("/missions/{job}/export/{extension}")
+async def download_mission(
+    job: ActionId,
+    extension: Format,
+    version: Annotated[int, Query(ge=0)],
+    missions: MissionService,
+) -> Response:
+    receipt = await missions.get(job, strict=True)
+    if receipt.version != version or receipt.status != "completed":
+        raise _error(409, "UNO_MISSION_STALE")
+    data, mime = await run_sync_io(export_mission, receipt, extension)
+    # A user can revoke access or change sources while a file is prepared.
+    if await missions.get(job, strict=True) != receipt:
+        raise _error(409, "UNO_MISSION_STALE")
+    return Response(
+        data,
+        media_type=mime,
+        headers={
+            "Cache-Control": "no-store",
+            "X-Uno-Scope": receipt.scope_revision,
+            "X-Uno-Job": job,
+            "X-Uno-Version": str(version),
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": (
+                f'attachment; filename="Uno-{job[:8]}.{extension}"'
+            ),
+        },
+    )
+
+
+@router.get("/missions/{job}/schedule")
+async def get_schedule(
+    job: ActionId,
+    service: Service,
+    missions: MissionService,
+) -> Schedule:
+    return await Schedules(service).read(await missions.get(job))
+
+
+@router.post("/missions/{job}/schedule")
+async def set_schedule(
+    job: ActionId,
+    body: ScheduleCommand,
+    service: Service,
+    missions: MissionService,
+) -> Schedule:
+    source = await missions.get(job, strict=body.frequency != "off")
+    return await Schedules(service).set(source, body)
 
 
 ReviewService = Annotated[Reviews, Depends(_reviews)]
@@ -188,8 +359,11 @@ ReviewSlot = Annotated[int, Path(ge=1, le=2)]
 
 
 @router.get("/reviews")
-async def list_reviews(reviews: ReviewService) -> ReviewList:
-    return await reviews.listing()
+async def list_reviews(
+    reviews: ReviewService,
+    all_reviews: Annotated[bool, Query(alias="all")] = False,
+) -> ReviewList:
+    return await reviews.listing(all_reviews=all_reviews)
 
 
 @router.post("/reviews")
@@ -197,9 +371,27 @@ async def plan_review(body: ReviewPlan, reviews: ReviewService) -> Review:
     return await reviews.propose(body)
 
 
+@router.post("/review-batches/confirm")
+async def start_review_batch(
+    body: ReviewBatch,
+    background: BackgroundTasks,
+    reviews: ReviewService,
+) -> ReviewBatchReceipt:
+    return await reviews.dispatch_batch(body.ids, background)
+
+
 @router.get("/reviews/{review_id}")
 async def review_detail(review_id: ActionId, reviews: ReviewService) -> Review:
     return await reviews.get(review_id)
+
+
+@router.post("/reviews/{review_id}/archive")
+async def archive_review(
+    review_id: ActionId,
+    body: ReviewArchive,
+    reviews: ReviewService,
+) -> ReviewArchiveReceipt:
+    return await reviews.archive(review_id, body)
 
 
 @router.post("/reviews/{review_id}/confirm")
@@ -314,16 +506,7 @@ async def while_connected(
         await asyncio.gather(running, cancelled, return_exceptions=True)
 
 
-@router.post("/ask")
-async def ask(body: Ask, request: Request, service: Service) -> Answer:
-    if (
-        not body.use_model
-        or is_check_in(body.question)
-        or is_help(body.question)
-        or research_subject(body.question) is not None
-        or watch_request(body)
-    ):
-        return await while_connected(request, service.ask(body))
+def _model_lock(request: Request) -> asyncio.Lock:
     # A double click, retried HTTP request or another tab must not trigger
     # concurrent submissions of a user's material to the model.
     state = request.app.state
@@ -332,5 +515,75 @@ async def ask(body: Ask, request: Request, service: Service) -> Answer:
     lock = state.uno_model_lock
     if lock.locked():
         raise _error(409, "UNO_MODEL_BUSY")
-    async with lock:
+    return lock
+
+
+@router.post("/missions/plan")
+async def preview_mission(
+    body: MissionDraft,
+    request: Request,
+    service: Service,
+) -> dict:
+    async def preview():
+        before = await service.review_materials(None)
+        steps: list[StepSpec] = await plan_steps(service, body)
+        after = await service.review_materials(None)
+        if before.directory.revision != after.directory.revision:
+            raise ScopeChanged()
+        return {"scope_revision": after.directory.revision, "steps": steps}
+
+    if not body.smart:
+        return await while_connected(request, preview())
+    async with _model_lock(request):
+        return await while_connected(request, preview())
+
+
+async def _answer(body: Ask, request: Request, service: Service) -> Answer:
+    if (
+        not body.use_model
+        or is_check_in(body.question)
+        or is_help(body.question)
+        or research_subject(body.question) is not None
+        or watch_request(body)
+    ):
         return await while_connected(request, service.ask(body))
+    async with _model_lock(request):
+        return await while_connected(request, service.ask(body))
+
+
+@router.post("/ask")
+async def ask(body: Ask, request: Request, service: Service) -> Answer:
+    return seal(body, await _answer(body, request, service))
+
+
+@router.get("/threads")
+async def list_threads(service: Service) -> Library:
+    return await Threads(service).listing()
+
+
+@router.post("/threads")
+async def change_threads(body: HistoryChange, service: Service) -> Library:
+    return await Threads(service).change(body)
+
+
+@router.get("/threads/{key}")
+async def read_thread(
+    key: ActionId,
+    service: Service,
+    version: int = Query(ge=0, le=2**53 - 1),
+    before: int | None = Query(None, ge=1, le=2**53 - 1),
+) -> Page:
+    return await Threads(service).page(key, version, before)
+
+
+@router.post("/threads/{key}/ask")
+async def continue_thread(
+    key: ActionId,
+    body: Prompt,
+    request: Request,
+    service: Service,
+) -> Reply:
+    history = Threads(service)
+    await history.prepare(key, body)
+    answer = await ask(body.request, request, service)
+    return await history.append(key, body, answer)

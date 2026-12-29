@@ -342,6 +342,29 @@ async def test_explicit_approval_timeout_and_failure_are_disjoint(
         assert {v["state"] for v in answer["items"]} == expected, question
 
 
+async def test_board_topics_follow_saved_preferences_only_on_full_overview(
+    console,
+):
+    api = console.api
+    before = (await api.get("settings")).json()["preferences"]
+    for topics in (["青山项目", "北岸项目"], []):
+        prefs = {**before, "watch_topics": topics, "proactive": False}
+        saved = await api.put(
+            "settings",
+            json={"expected": before, "preferences": prefs},
+        )
+        assert saved.status_code == 200
+        full = (await api.get("overview")).json()
+        partial = (
+            await api.get("overview", params={"agent_id": "lab"})
+        ).json()
+        assert full["watch_topics"] == topics
+        assert partial.get("watch_topics") is None
+        assert full["scope_revision"] == partial["scope_revision"]
+        assert "watch_topics" not in (await api.get("attention")).json()
+        before = prefs
+
+
 async def test_scope_revision_clears_partial_views_without_disclosing_prefs(
     console,
 ):

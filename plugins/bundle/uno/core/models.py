@@ -225,6 +225,12 @@ class WatchCheck(_Model):
 
 
 class Overview(_ScopedResult):
+    threads_enabled: bool = True
+    missions_enabled: bool = True
+    projects_enabled: bool = True
+    dispatch_enabled: bool = False
+    # The owner's project list is never included in single-agent refreshes.
+    watch_topics: list[Topic] | None = None
     watch_check: WatchCheck | None = None
     task_receipts: bool = False
     agents: list[AgentSummary]
@@ -320,6 +326,7 @@ class ActionCommand(_Model):
 
 
 class Answer(_ScopedResult):
+    history_tag: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     answer: str
     research_brief: bool = False
     action: WatchAction | None = None
@@ -331,8 +338,11 @@ class Answer(_ScopedResult):
     mode: Literal["local", "model"] = "local"
     topic: str | None = None
     scoped: bool = False
-    model_issue: Literal[
-        "MODEL_UNAVAILABLE",
-        "MODEL_TIMEOUT",
-        "MODEL_INVALID_RESPONSE",
-    ] | None = None
+    model_issue: (
+        Literal[
+            "MODEL_UNAVAILABLE",
+            "MODEL_TIMEOUT",
+            "MODEL_INVALID_RESPONSE",
+        ]
+        | None
+    ) = None

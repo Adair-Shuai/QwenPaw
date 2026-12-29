@@ -42,10 +42,24 @@ class UnoPlugin:
             monitor = WatchMonitor()
 
             async def watch():
+                import asyncio
+                from .core.mission_schedule import run_schedules
+
                 app.state.uno_watch_monitor = monitor
+                state = UnoState(WORKING_DIR / "uno")
+                scheduled = asyncio.create_task(
+                    run_schedules(
+                        manager,
+                        state,
+                        lambda: getattr(app.state, "uno_watch_monitor", None)
+                        is monitor,
+                    ),
+                )
                 try:
-                    await monitor.run(manager, UnoState(WORKING_DIR / "uno"))
+                    await monitor.run(manager, state)
                 finally:
+                    scheduled.cancel()
+                    await asyncio.gather(scheduled, return_exceptions=True)
                     if (
                         getattr(app.state, "uno_watch_monitor", None)
                         is monitor
