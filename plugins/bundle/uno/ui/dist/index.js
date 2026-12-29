@@ -378,7 +378,7 @@ const $s = [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
-const Vs = [
+const js = [
   [
     "path",
     {
@@ -387,7 +387,7 @@ const Vs = [
     }
   ],
   ["circle", { cx: "12", cy: "12", r: "3", key: "1v7zrd" }]
-], js = J("eye", Vs);
+], Vs = J("eye", js);
 /**
 * @license lucide-react v0.562.0 - ISC
 *
@@ -821,7 +821,7 @@ const Hr = [
   ["path", { d: "M18 6 6 18", key: "1bl5f8" }],
   ["path", { d: "m6 6 12 12", key: "d8bk6v" }]
 ], ut = J("x", Hr);
-class j extends Error {
+class V extends Error {
   constructor(n, a, s) {
     super(a), this.name = "ApiError", this.status = n, this.reason = s;
   }
@@ -841,13 +841,13 @@ async function fe(t, n = {}) {
     const o = await i.json().catch(() => null);
     if (!i.ok) {
       const m = o?.detail?.reason ?? o?.reason;
-      throw new j(
+      throw new V(
         i.status,
         "Uno request failed",
         typeof m == "string" ? m : void 0
       );
     }
-    if (o === null) throw new j(502, "Invalid Uno response");
+    if (o === null) throw new V(502, "Invalid Uno response");
     return o;
   } finally {
     clearTimeout(d), s?.removeEventListener("abort", u);
@@ -873,7 +873,7 @@ function St(t, n) {
   if (!Fn(t) || n !== void 0 && t.id !== n || typeof t.scope_revision != "string" || !t.scope_revision || typeof t.summary != "string" || !Array.isArray(t.members) || !t.members.length || !t.members.every(
     (a) => a && Number.isInteger(a.slot) && Number.isInteger(a.attempt) && a.agent_id && typeof a.assignment == "string" && Ia.includes(a.status) && Array.isArray(a.items)
   ))
-    throw new j(502, "Invalid review receipt");
+    throw new V(502, "Invalid review receipt");
   return t;
 }
 function At(t, n) {
@@ -884,17 +884,17 @@ function At(t, n) {
     retries: 0
   };
 }
-const Ve = {
+const je = {
   async board(t) {
     const n = await fe(dt + "?all=true", { signal: t });
     if (!n?.scope_revision || !Array.isArray(n.reviews) || !n.reviews.every(sa) || new Set(n.reviews.map((a) => a.id)).size !== n.reviews.length)
-      throw new j(502, "Invalid review progress");
+      throw new V(502, "Invalid review progress");
     return n;
   },
   async archive(t, n, a) {
     const s = "members" in t ? t.members.map((l, u) => l.slot === u + 1 ? l.attempt : -1) : t.attempts;
     if (!Hn(t.id) || t.archived === void 0 || t.status === "running" || !xa(s))
-      throw new j(409, "Invalid archive target");
+      throw new V(409, "Invalid archive target");
     const r = await fe(
       dt + "/" + t.id + "/archive",
       At(
@@ -907,7 +907,7 @@ const Ve = {
       )
     ), c = r?.review;
     if (!r?.scope_revision || !sa(c) || c.id !== t.id || c.topic !== t.topic || c.goal !== t.goal || c.status !== t.status || c.archived !== n || !c.attempts?.every((l, u) => l === s?.[u]))
-      throw new j(502, "Invalid archive receipt");
+      throw new V(502, "Invalid archive receipt");
     return r;
   },
   async confirmPair(t, n) {
@@ -918,13 +918,13 @@ const Ve = {
     if (!a?.scope_revision || !Array.isArray(a.reviews) || a.reviews.length !== t.length || !a.reviews.every(
       (s, r) => St(s, t[r]).scope_revision === a.scope_revision && s.status !== "planned"
     ))
-      throw new j(502, "Invalid batch receipt");
+      throw new V(502, "Invalid batch receipt");
     return a;
   },
   async list(t) {
     const n = await fe(dt, { signal: t });
     if (!n?.scope_revision || !Array.isArray(n.reviews) || !n.reviews.every(Fn))
-      throw new j(502, "Invalid review list");
+      throw new V(502, "Invalid review list");
     return n;
   },
   async plan(t, n) {
@@ -950,7 +950,7 @@ const Ve = {
   }
 }, Jt = "/uno/missions", ot = (t) => typeof t == "string" && /^[0-9a-f]{32}$/.test(t);
 function rt() {
-  throw new j(
+  throw new V(
     502,
     "Invalid mission receipt",
     "UNO_MISSION_INVALID_RECEIPT"
@@ -962,7 +962,7 @@ function ra(t) {
 function Ue(t) {
   return typeof t == "string" && !!t.trim();
 }
-function je(t) {
+function Ve(t) {
   return Number.isSafeInteger(t) && t >= 0;
 }
 function Ta(t) {
@@ -973,13 +973,13 @@ function Ta(t) {
     "completed",
     "failed",
     "cancelled"
-  ].includes(t.status) && je(t.total) && t.total >= 1 && t.total <= 20 && je(t.completed) && je(t.failed) && t.completed + t.failed <= t.total && Number.isFinite(t.created_at) && Number.isFinite(t.updated_at) && je(t.version) && (t.needs_input === void 0 || typeof t.needs_input == "boolean" && (!t.needs_input || t.status === "paused")) && typeof t.archived == "boolean";
+  ].includes(t.status) && Ve(t.total) && t.total >= 1 && t.total <= 20 && Ve(t.completed) && Ve(t.failed) && t.completed + t.failed <= t.total && Number.isFinite(t.created_at) && Number.isFinite(t.updated_at) && Ve(t.version) && (t.needs_input === void 0 || typeof t.needs_input == "boolean" && (!t.needs_input || t.status === "paused")) && typeof t.archived == "boolean";
 }
 function Ua(t) {
   return Array.isArray(t) && t.length > 0 && t.length <= 20 && t.every(
     (n, a) => n && Ue(n.instruction) && Array.from(n.instruction).length <= 800 && ["research", "write", "synthesize", "check", "dispatch"].includes(
       n.kind
-    ) && typeof n.agent_id == "string" && (n.kind !== "dispatch" || Ue(n.agent_id)) && Array.isArray(n.depends_on) && (n.kind !== "research" && n.kind !== "dispatch" || !n.depends_on.length) && new Set(n.depends_on).size === n.depends_on.length && n.depends_on.every((s) => je(s) && s >= 1 && s <= a)
+    ) && typeof n.agent_id == "string" && (n.kind !== "dispatch" || Ue(n.agent_id)) && Array.isArray(n.depends_on) && (n.kind !== "research" && n.kind !== "dispatch" || !n.depends_on.length) && new Set(n.depends_on).size === n.depends_on.length && n.depends_on.every((s) => Ve(s) && s >= 1 && s <= a)
   );
 }
 function Fr(t) {
@@ -994,11 +994,11 @@ function $r(t) {
   )))
     return !1;
   const { original_steps: a, round_limit: s, delivery: r, checkpoints: c } = n;
-  if (!je(a) || a < 1 || a >= t.total || !je(s) || s < 1 || s > 9 || !je(r) || !t.steps[r - 1] || typeof n.kept != "boolean" || !Array.isArray(c) || !c.length || c.length > s + 1)
+  if (!Ve(a) || a < 1 || a >= t.total || !Ve(s) || s < 1 || s > 9 || !Ve(r) || !t.steps[r - 1] || typeof n.kept != "boolean" || !Array.isArray(c) || !c.length || c.length > s + 1)
     return !1;
   const l = t.steps[a - 1], u = n.amendments ?? [];
   if (!Array.isArray(u) || u.length > a || u.some(
-    (o) => !o || !je(o.slot) || o.slot < 1 || o.slot > a || !Ue(o.original) || !Ue(o.instruction) || t.steps[o.slot - 1].instruction !== o.instruction || t.steps[o.slot - 1].kind === "dispatch"
+    (o) => !o || !Ve(o.slot) || o.slot < 1 || o.slot > a || !Ue(o.original) || !Ue(o.instruction) || t.steps[o.slot - 1].instruction !== o.instruction || t.steps[o.slot - 1].kind === "dispatch"
   ) || new Set(u.map((o) => o.slot)).size !== u.length || !["matched", "changed", "unavailable", null].includes(
     t.review_model ?? null
   ) || ["research", "dispatch"].includes(l.kind) || t.steps.slice(a).some(
@@ -1023,7 +1023,7 @@ function $r(t) {
 }
 function gn(t, n) {
   return (!Ta(t) || t.id !== n || !Ue(t.scope_revision) || !["zh", "en"].includes(t.language) || !Ua(t.steps) || t.steps.length !== t.total || t.steps.filter((a) => a.status === "completed").length !== t.completed || t.steps.filter((a) => a.status === "failed").length !== t.failed || !$r(t) || t.steps.some(
-    (a, s) => a.slot !== s + 1 || !Fr(a) || !je(a.attempt) || !["pending", "running", "completed", "failed", "cancelled"].includes(
+    (a, s) => a.slot !== s + 1 || !Fr(a) || !Ve(a.attempt) || !["pending", "running", "completed", "failed", "cancelled"].includes(
       a.status
     ) || a.kind !== "research" && !Ue(a.agent_id) || typeof a.output != "string" || !Array.isArray(a.items) || a.items.some(
       (r) => !r || !Ue(r.agent_id) || !["message", "chat", "memory", "task", "approval"].includes(
@@ -1064,7 +1064,7 @@ const qe = {
     );
   },
   async action(t, n, a, s, r) {
-    (n === "retry" || n === "amend") && (!s || !je(s) || s > t.total) && rt(), n === "amend" && (!r?.trim() || Array.from(r.trim()).length > 800) && rt(), (n === "guide" || n === "keep") && !t.needs_input && rt(), n === "guide" && (!r?.trim() || Array.from(r.trim()).length > 600) && rt();
+    (n === "retry" || n === "amend") && (!s || !Ve(s) || s > t.total) && rt(), n === "amend" && (!r?.trim() || Array.from(r.trim()).length > 800) && rt(), (n === "guide" || n === "keep") && !t.needs_input && rt(), n === "guide" && (!r?.trim() || Array.from(r.trim()).length > 600) && rt();
     const c = await fe(
       ra(t.id) + "/actions",
       En(
@@ -1101,13 +1101,13 @@ function Ra(t, n) {
     s
   );
 }
-function Vr(t) {
+function jr(t) {
   const n = Ra(t, !1);
   if (!n) return;
   const a = n[1].trim(), s = n[2].trim();
   if (a !== s && [a, s].every((r) => /[\p{L}\p{N}]/u.test(r))) return [a, s];
 }
-function jr(t) {
+function Vr(t) {
   const n = Ra(t, !0);
   if (n)
     return [
@@ -1209,7 +1209,7 @@ function Et(t, n) {
   return Array.isArray(a) ? n(...a) : n("部分信息未能获取", "Some information was unavailable");
 }
 function Ze(t, n) {
-  if (t instanceof j) {
+  if (t instanceof V) {
     if (t.reason) return Et(t.reason, n);
     if (t.status === 401 || t.status === 403)
       return Et("UNO_OWNER_REQUIRED", n);
@@ -1747,6 +1747,10 @@ const Sn = {
     "验收正文连续重复了至少四段，未交付。请核对模型设置，再重试此步骤。",
     "The review repeated the same passage at least four times. Check the model and retry this step."
   ],
+  UNO_MISSION_TIME_MISMATCH: [
+    "模型未按要求原样保留时间，或添加了其他时间表述。本步结果已拦截。请核对依赖步骤中的时间，再只重试此步骤。",
+    "The model changed or omitted a timestamp, or added another time expression. This output was withheld. Check the input steps, then retry just this step."
+  ],
   UNO_MISSION_INVALID_RESPONSE: [
     "模型没有返回可用的正文。",
     "The model did not return usable text."
@@ -1771,7 +1775,7 @@ function Ft(t, n) {
   );
 }
 function Zt(t, n) {
-  if (t instanceof j) {
+  if (t instanceof V) {
     if (t.reason && Array.isArray(gt[t.reason]))
       return n(...gt[t.reason]);
     if (t.status === 409) return n(...gt.UNO_MISSION_STALE);
@@ -1779,7 +1783,7 @@ function Zt(t, n) {
   }
   return Ze(t, n);
 }
-const Do = "uno_page_mekpNa", Lo = "uno_blocked_7l-FKZ", Po = "uno_header_t8JXKS", zo = "uno_headline_YxxOpO", qo = "uno_identity_yuCdia", Ho = "uno_actions_BiBkzk", Fo = "uno_controls_QSO-2s", $o = "uno_scope_dX3RLk", Vo = "uno_rowTitle_-jZStw", jo = "uno_rowMeta_w42pnY", Bo = "uno_brief_69QWj4", Go = "uno_references_VTgOZx", Wo = "uno_directory_VzukvY", Jo = "uno_evidence_Cdc-MX", Ko = "uno_alertRow_0fwGHr", Yo = "uno_stream_18qs2e", Xo = "uno_measure_R4tqRG", Qo = "uno_receiptInfo_cUNRr1", Zo = "uno_directoryArrow_JtYCTW", ei = "uno_attention_Vul2Xq", ti = "uno_alertHeader_3v0m62", ni = "uno_alertFilter_1H-E-l", ai = "uno_more_Hz4lqk", si = "uno_compare_2b67C2", ri = "uno_dot_uIB-xl", oi = "uno_progress_mWIXM9", ii = "uno_rowMain_LYjN4s", ci = "uno_preview_Hc-asD", li = "uno_time_gbwl-m", di = "uno_changed_wGz8-6", ui = "uno_sourceLink_4fX7aw", mi = "uno_caret_9WBuuz", pi = "uno_excerpt_xduPr4", hi = "uno_briefToggle_UJ4Tbg", fi = "uno_modelNotice_lxS8y-", gi = "uno_issue_Z52OaD", Ei = "uno_failure_wywMPp", vi = "uno_waiting_G06eUc", _i = "uno_notice_MIYlII", yi = "uno_issues_-Kopuk", bi = "uno_turn_vlBukg", ki = "uno_question_ZZUVbS", wi = "uno_assistant_U3d2g7", Ni = "uno_answerText_s4zxCj", Ci = "uno_citation_dVnQKo", Si = "uno_actionCard_8oKpOE", Ai = "uno_actionHeading_OnmtVo", Oi = "uno_actionButtons_voj35-", Ii = "uno_actionPrimary_-b9Ecg", xi = "uno_composerShell_AC3xRF", Ti = "uno_starters_JEJMfD", Ui = "uno_composer_ftHGJ4", Mi = "uno_disclosure_LTYrG3", Ri = "uno_model_uwWAef", Di = "uno_length_nWx1bL", Li = "uno_send_CXyh9U", Pi = "uno_spin_x6zAmV", zi = "uno_reviewDesk_r7zDms", qi = "uno_planForm_8hHrmE", Hi = "uno_reviewConfirm_0woOTq", Fi = "uno_reviewMember_8bi-pF", $i = "uno_reviewPrimary_W4eR5X", Vi = "uno_reviewLine_AZIiwL", ji = "uno_reviewControls_-9fZZW", Bi = "uno_reviewBack_1VbrDo", Gi = "uno_reviewMeta_Sf-kV1", Wi = "uno_reviewList_5aooQ8", Ji = "uno_reviewSummary_8GGdHh", Ki = "uno_reviewWarning_Tamd4s", N = {
+const Do = "uno_page_mekpNa", Lo = "uno_blocked_7l-FKZ", Po = "uno_header_t8JXKS", zo = "uno_headline_YxxOpO", qo = "uno_identity_yuCdia", Ho = "uno_actions_BiBkzk", Fo = "uno_controls_QSO-2s", $o = "uno_scope_dX3RLk", jo = "uno_rowTitle_-jZStw", Vo = "uno_rowMeta_w42pnY", Bo = "uno_brief_69QWj4", Go = "uno_references_VTgOZx", Wo = "uno_directory_VzukvY", Jo = "uno_evidence_Cdc-MX", Ko = "uno_alertRow_0fwGHr", Yo = "uno_stream_18qs2e", Xo = "uno_measure_R4tqRG", Qo = "uno_receiptInfo_cUNRr1", Zo = "uno_directoryArrow_JtYCTW", ei = "uno_attention_Vul2Xq", ti = "uno_alertHeader_3v0m62", ni = "uno_alertFilter_1H-E-l", ai = "uno_more_Hz4lqk", si = "uno_compare_2b67C2", ri = "uno_dot_uIB-xl", oi = "uno_progress_mWIXM9", ii = "uno_rowMain_LYjN4s", ci = "uno_preview_Hc-asD", li = "uno_time_gbwl-m", di = "uno_changed_wGz8-6", ui = "uno_sourceLink_4fX7aw", mi = "uno_caret_9WBuuz", pi = "uno_excerpt_xduPr4", hi = "uno_briefToggle_UJ4Tbg", fi = "uno_modelNotice_lxS8y-", gi = "uno_issue_Z52OaD", Ei = "uno_failure_wywMPp", vi = "uno_waiting_G06eUc", _i = "uno_notice_MIYlII", yi = "uno_issues_-Kopuk", bi = "uno_turn_vlBukg", ki = "uno_question_ZZUVbS", wi = "uno_assistant_U3d2g7", Ni = "uno_answerText_s4zxCj", Ci = "uno_citation_dVnQKo", Si = "uno_actionCard_8oKpOE", Ai = "uno_actionHeading_OnmtVo", Oi = "uno_actionButtons_voj35-", Ii = "uno_actionPrimary_-b9Ecg", xi = "uno_composerShell_AC3xRF", Ti = "uno_starters_JEJMfD", Ui = "uno_composer_ftHGJ4", Mi = "uno_disclosure_LTYrG3", Ri = "uno_model_uwWAef", Di = "uno_length_nWx1bL", Li = "uno_send_CXyh9U", Pi = "uno_spin_x6zAmV", zi = "uno_reviewDesk_r7zDms", qi = "uno_planForm_8hHrmE", Hi = "uno_reviewConfirm_0woOTq", Fi = "uno_reviewMember_8bi-pF", $i = "uno_reviewPrimary_W4eR5X", ji = "uno_reviewLine_AZIiwL", Vi = "uno_reviewControls_-9fZZW", Bi = "uno_reviewBack_1VbrDo", Gi = "uno_reviewMeta_Sf-kV1", Wi = "uno_reviewList_5aooQ8", Ji = "uno_reviewSummary_8GGdHh", Ki = "uno_reviewWarning_Tamd4s", N = {
   page: Do,
   blocked: Lo,
   header: Po,
@@ -1788,8 +1792,8 @@ const Do = "uno_page_mekpNa", Lo = "uno_blocked_7l-FKZ", Po = "uno_header_t8JXKS
   actions: Ho,
   controls: Fo,
   scope: $o,
-  rowTitle: Vo,
-  rowMeta: jo,
+  rowTitle: jo,
+  rowMeta: Vo,
   brief: Bo,
   references: Go,
   directory: Wo,
@@ -1842,8 +1846,8 @@ const Do = "uno_page_mekpNa", Lo = "uno_blocked_7l-FKZ", Po = "uno_header_t8JXKS
   reviewConfirm: Hi,
   reviewMember: Fi,
   reviewPrimary: $i,
-  reviewLine: Vi,
-  reviewControls: ji,
+  reviewLine: ji,
+  reviewControls: Vi,
   reviewBack: Bi,
   reviewMeta: Gi,
   reviewList: Wi,
@@ -1949,7 +1953,7 @@ function Pa({
         );
         if (!ne() || !d(oe.scope_revision)) return;
         if (!n && oe.steps.some((ie) => ie.kind === "dispatch"))
-          throw new j(
+          throw new V(
             409,
             "Unsupported tool step",
             "UNO_DISPATCH_UNSUPPORTED"
@@ -1971,7 +1975,7 @@ function Pa({
           if (le.scope_revision !== p || le.version !== a.job.version || le.status !== "failed" || le.archived || le.steps.some(
             (Oe) => Oe.code === "UNO_MISSION_SOURCE_CHANGED"
           ) || we?.kind !== "dispatch" || we.status !== "failed" || we.attempt !== ye.attempt || we.dispatch_id !== ye.dispatch_id || we.task_id !== ye.task_id || we.chat_id !== ye.chat_id || we.agent_id !== ye.agent_id || we.code !== ye.code || JSON.stringify(we.tools ?? []) !== JSON.stringify(ye.tools ?? []) || we.instruction !== ye.instruction)
-            throw new j(409, "Step changed", "UNO_MISSION_STALE");
+            throw new V(409, "Step changed", "UNO_MISSION_STALE");
         }
         const oe = Yi(f), ie = H.current;
         (!ie || ie.goal !== h.trim() || ie.language !== m || ie.project_id !== s || (ie.auto_rounds ?? 0) !== M || JSON.stringify(ie.required_phrases ?? []) !== JSON.stringify(F) || ie.scope_revision !== p || JSON.stringify(ie.steps) !== JSON.stringify(oe)) && (H.current = {
@@ -2001,20 +2005,20 @@ function Pa({
           return;
         } catch (oe) {
           if (!ne() || u(oe)) return;
-          if (oe instanceof j && oe.status < 500) throw oe;
+          if (oe instanceof V && oe.status < 500) throw oe;
           B(!0);
         }
       try {
         const oe = await qe.get(pe.request_id, te);
         ne() && d(oe.scope_revision) && i(oe.id);
       } catch (oe) {
-        throw ne() && oe instanceof j && oe.status === 404 && B(!1), oe;
+        throw ne() && oe instanceof V && oe.status === 404 && B(!1), oe;
       }
     } catch (pe) {
       if (!ne() || u(pe)) return;
-      if (pe instanceof j && pe.reason === "UNO_MISSION_SCOPE_CHANGED") {
+      if (pe instanceof V && pe.reason === "UNO_MISSION_SCOPE_CHANGED") {
         u(
-          new j(409, "Mission access changed", "UNO_SCOPE_CHANGED")
+          new V(409, "Mission access changed", "UNO_SCOPE_CHANGED")
         );
         return;
       }
@@ -2049,7 +2053,7 @@ function Pa({
       f.filter((Y) => Y !== U).map((Y) => ({ ...Y, inputs: Y.inputs.filter((te) => te !== U.key) }))
     );
   }
-  const Ye = !!W && /* @__PURE__ */ e.createElement("p", { className: N.failure, role: "alert" }, Zt(W, o), W instanceof j && W.reason?.startsWith("UNO_MISSION_MODEL_") && /* @__PURE__ */ e.createElement(He, { to: "/settings/models" }, o("全局模型设置", "Global model settings")));
+  const Ye = !!W && /* @__PURE__ */ e.createElement("p", { className: N.failure, role: "alert" }, Zt(W, o), W instanceof V && W.reason?.startsWith("UNO_MISSION_MODEL_") && /* @__PURE__ */ e.createElement(He, { to: "/settings/models" }, o("全局模型设置", "Global model settings")));
   if (a) {
     const U = Ge(c, a.step.agent_id);
     return /* @__PURE__ */ e.createElement("div", { className: _.confirm }, /* @__PURE__ */ e.createElement("h3", null, o("单独重试步骤 ", "Rerun only step ") + a.step.slot), /* @__PURE__ */ e.createElement("p", null, o(
@@ -2407,7 +2411,7 @@ const yt = {
       signal: t
     });
     if (!Array.isArray(s?.agents) || !Array.isArray(s.attention) || !Array.isArray(s.items) || !Array.isArray(s.issues))
-      throw new j(404, "Uno overview unavailable");
+      throw new V(404, "Uno overview unavailable");
     return s;
   },
   async attention(t) {
@@ -2416,7 +2420,7 @@ const yt = {
       timeout: 15e3
     });
     if (!Number.isInteger(n?.count) || typeof n.quiet != "boolean")
-      throw new j(404, "Uno attention unavailable");
+      throw new V(404, "Uno attention unavailable");
     return n;
   },
   async feedback(t, n, a) {
@@ -2428,7 +2432,7 @@ const yt = {
         body: JSON.stringify({ action: n })
       }
     ) !== void 0)
-      throw new j(502, "Invalid Uno feedback response");
+      throw new V(502, "Invalid Uno feedback response");
   },
   async action(t, n, a) {
     const s = "/uno/actions/" + encodeURIComponent(t.id), r = await fe(
@@ -2436,7 +2440,7 @@ const yt = {
       n === "check" ? { signal: a } : { method: "POST", body: "{}", signal: a, retries: 0 }
     );
     if (!en(r?.action) || r.action.id !== t.id || r.action.kind !== t.kind || r.action.topic !== t.topic || typeof r.proactive != "boolean" || !r.previous_scope_revision || typeof r.previous_scope_revision != "string" || !r.scope_revision || typeof r.scope_revision != "string")
-      throw new j(502, "Invalid Uno action receipt");
+      throw new V(502, "Invalid Uno action receipt");
     return r;
   },
   async ask(t, n) {
@@ -2448,7 +2452,7 @@ const yt = {
       retries: 0
     });
     if (typeof a?.answer != "string" || a.action != null && (a.mode !== "local" || !en(a.action)) || !Array.isArray(a.items) || !Array.isArray(a.issues))
-      throw new j(502, "Invalid Uno response");
+      throw new V(502, "Invalid Uno response");
     return a;
   }
 }, Xi = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({ __proto__: null, isAction: en, unoApi: yt }, Symbol.toStringTag, { value: "Module" })), ca = (t) => Le().getApiUrl(t), Mt = () => Le().getApiToken();
@@ -2531,7 +2535,7 @@ function ec(t, n, a, s) {
           try {
             await yt.feedback(M.id, v, C);
           } catch (D) {
-            if (!(D instanceof j) || D.status !== 409 || D.reason !== "UNO_NOTICE_STALE")
+            if (!(D instanceof V) || D.status !== 409 || D.reason !== "UNO_NOTICE_STALE")
               throw D;
             A = {};
           }
@@ -2695,7 +2699,7 @@ const ac = {
   chat: aa,
   message: aa
 };
-function Vn({
+function jn({
   item: t,
   action: n
 }) {
@@ -2721,7 +2725,7 @@ function Ha({
   index: s
 }) {
   const { say: r } = Q(), c = ac[t.kind], l = Jr(t, r), u = $n(t, n, r);
-  return /* @__PURE__ */ e.createElement("div", { className: N.evidence }, /* @__PURE__ */ e.createElement("details", { id: a }, /* @__PURE__ */ e.createElement("summary", null, s !== void 0 ? /* @__PURE__ */ e.createElement("span", { className: N.number }, "[", s, "]") : /* @__PURE__ */ e.createElement(c, { size: 16, "aria-hidden": !0 }), /* @__PURE__ */ e.createElement("span", { className: N.rowMain }, /* @__PURE__ */ e.createElement("span", { className: N.rowTitle }, t.title || l), /* @__PURE__ */ e.createElement("span", { className: N.rowMeta }, t.agent_name || t.agent_id, " · ", l, t.updated_at ? /* @__PURE__ */ e.createElement(e.Fragment, null, " ", "·", " ", /* @__PURE__ */ e.createElement("span", { className: N.time }, Pe(t.updated_at, r))) : null, u.label && " · " + u.label)), /* @__PURE__ */ e.createElement(kt, { size: 14, "aria-hidden": !0, className: N.caret })), /* @__PURE__ */ e.createElement("div", { className: N.excerpt }, t.role && /* @__PURE__ */ e.createElement("strong", null, t.role === "user" ? r("用户提问", "User request") : r("专家回复", "Expert reply")), t.excerpt || r("没有更多摘录。", "No further excerpt."), t.path && /* @__PURE__ */ e.createElement("code", null, t.path, t.line ? " · " + r("第 " + t.line + " 行", "line " + t.line) : ""), t.task_id && /* @__PURE__ */ e.createElement("code", null, r("任务 ", "Task "), t.task_id))), /* @__PURE__ */ e.createElement(Vn, { item: t }));
+  return /* @__PURE__ */ e.createElement("div", { className: N.evidence }, /* @__PURE__ */ e.createElement("details", { id: a }, /* @__PURE__ */ e.createElement("summary", null, s !== void 0 ? /* @__PURE__ */ e.createElement("span", { className: N.number }, "[", s, "]") : /* @__PURE__ */ e.createElement(c, { size: 16, "aria-hidden": !0 }), /* @__PURE__ */ e.createElement("span", { className: N.rowMain }, /* @__PURE__ */ e.createElement("span", { className: N.rowTitle }, t.title || l), /* @__PURE__ */ e.createElement("span", { className: N.rowMeta }, t.agent_name || t.agent_id, " · ", l, t.updated_at ? /* @__PURE__ */ e.createElement(e.Fragment, null, " ", "·", " ", /* @__PURE__ */ e.createElement("span", { className: N.time }, Pe(t.updated_at, r))) : null, u.label && " · " + u.label)), /* @__PURE__ */ e.createElement(kt, { size: 14, "aria-hidden": !0, className: N.caret })), /* @__PURE__ */ e.createElement("div", { className: N.excerpt }, t.role && /* @__PURE__ */ e.createElement("strong", null, t.role === "user" ? r("用户提问", "User request") : r("专家回复", "Expert reply")), t.excerpt || r("没有更多摘录。", "No further excerpt."), t.path && /* @__PURE__ */ e.createElement("code", null, t.path, t.line ? " · " + r("第 " + t.line + " 行", "line " + t.line) : ""), t.task_id && /* @__PURE__ */ e.createElement("code", null, r("任务 ", "Task "), t.task_id))), /* @__PURE__ */ e.createElement(jn, { item: t }));
 }
 function qt({
   answer: t,
@@ -2844,13 +2848,13 @@ function rc(t) {
           }
         } catch (se) {
           if (!me() || l(se)) return;
-          if (se instanceof j && (se.reason === "UNO_MISSION_SCOPE_CHANGED" || se.status === 404) || E === "download" && (!(se instanceof j) || se.status !== 409))
+          if (se instanceof V && (se.reason === "UNO_MISSION_SCOPE_CHANGED" || se.status === 404) || E === "download" && (!(se instanceof V) || se.status !== 409))
             throw se;
           A(!0);
           const be = await qe.get(n, ue);
           if (!me()) return;
           Me(be), R(
-            se instanceof j && se.reason ? Zt(se, i) : i(
+            se instanceof V && se.reason ? Zt(se, i) : i(
               "已重新读取任务。请核对当前进度，操作不会自动重发。",
               "Mission refreshed. Check its status. No command was repeated."
             )
@@ -2858,7 +2862,7 @@ function rc(t) {
         }
       } catch (se) {
         if (!me() || l(se)) return;
-        se instanceof j && (se.status === 404 || se.reason === "UNO_MISSION_INVALID_RECEIPT" || se.reason === "UNO_MISSION_SCOPE_CHANGED") && m(void 0), g(se), E !== "download" && A(!0);
+        se instanceof V && (se.status === 404 || se.reason === "UNO_MISSION_INVALID_RECEIPT" || se.reason === "UNO_MISSION_SCOPE_CHANGED") && m(void 0), g(se), E !== "download" && A(!0);
       } finally {
         x.current?.controller === Ie && (x.current = void 0, me() && y(void 0));
       }
@@ -3140,9 +3144,9 @@ function oc(t) {
   const u = n ? r("任务详情", "Mission details") : r("任务计划", "Mission plan");
   return /* @__PURE__ */ e.createElement("div", { ref: l, className: N.stream }, /* @__PURE__ */ e.createElement("section", { className: N.measure + " " + _.desk, "aria-label": u }, /* @__PURE__ */ e.createElement("button", { type: "button", className: _.back, onClick: s }, /* @__PURE__ */ e.createElement(Pt, { size: 15, "aria-hidden": !0 }), n ? r("返回对话跟进", "Follow in chat") : r("返回对话", "Return to chat")), /* @__PURE__ */ e.createElement("h2", { ref: c, tabIndex: -1 }, u), n ? /* @__PURE__ */ e.createElement(rc, { key: n, ...t, id: n }) : /* @__PURE__ */ e.createElement(Pa, { key: a?.id, ...t })));
 }
-const Fa = "/uno/projects", jn = (t) => typeof t == "string" && /^[0-9a-f]{32}$/.test(t);
+const Fa = "/uno/projects", Vn = (t) => typeof t == "string" && /^[0-9a-f]{32}$/.test(t);
 function Ut() {
-  throw new j(
+  throw new V(
     502,
     "Invalid project receipt",
     "UNO_PROJECT_INVALID_RECEIPT"
@@ -3155,14 +3159,14 @@ function $a(t) {
   (typeof t?.scope_revision != "string" || !t.scope_revision.trim() || !Array.isArray(t.projects)) && Ut();
   const n = /* @__PURE__ */ new Set(), a = /* @__PURE__ */ new Set();
   for (const s of t.projects) {
-    (!s || !jn(s.id) || n.has(s.id) || !$t(s.topic, 2e3, !0) || !$t(s.title, 128, !0) || !$t(s.goal, 2e3) || !$t(s.notes, 12e3) || typeof s.archived != "boolean" || !Number.isSafeInteger(s.version) || s.version < 0 || !Number.isFinite(s.updated_at) || !Array.isArray(s.mission_ids)) && Ut(), n.add(s.id);
+    (!s || !Vn(s.id) || n.has(s.id) || !$t(s.topic, 2e3, !0) || !$t(s.title, 128, !0) || !$t(s.goal, 2e3) || !$t(s.notes, 12e3) || typeof s.archived != "boolean" || !Number.isSafeInteger(s.version) || s.version < 0 || !Number.isFinite(s.updated_at) || !Array.isArray(s.mission_ids)) && Ut(), n.add(s.id);
     for (const r of s.mission_ids)
       (!ot(r) || a.has(r)) && Ut(), a.add(r);
   }
   return t;
 }
 async function ua(t, n, a, s, r) {
-  jn(t.id) || Ut();
+  Vn(t.id) || Ut();
   const c = await fe(Fa + "/" + t.id + a, {
     method: "POST",
     body: JSON.stringify({
@@ -3183,7 +3187,7 @@ const Ot = {
     return ua(t, n, "", a, s);
   },
   move(t, n, a, s, r) {
-    return (!jn(s.id) || s.id === t.id || !t.mission_ids.includes(a)) && Ut(), ua(
+    return (!Vn(s.id) || s.id === t.id || !t.mission_ids.includes(a)) && Ut(), ua(
       t,
       n,
       "/move",
@@ -3352,7 +3356,7 @@ function Hc({
     return qe.get(k, C.signal).then((A) => {
       if (!(!s() || C.signal.aborted || !c(A.scope_revision))) {
         if (A.version !== f || A.archived || A.status !== y || !!A.needs_input != !!t.needs_input)
-          throw new j(409, "Mission changed");
+          throw new V(409, "Mission changed");
         d(A);
       }
     }).catch((A) => {
@@ -3410,13 +3414,13 @@ function Hc({
     /* @__PURE__ */ e.createElement("button", { type: "button", onClick: () => n(t.id) }, t.needs_input ? l("补充并继续", "Guide next revision") : y === "completed" ? l("查看交付与原文", "View deliverables and sources") : l("查看任务详情", "View mission"), /* @__PURE__ */ e.createElement(Je, { size: 15 }))
   );
 }
-async function Va(t, n, a, s) {
+async function ja(t, n, a, s) {
   const r = await Xt(
     "/uno/missions/" + t.id + "/export/" + n + "?version=" + t.version,
     { cache: "no-store", signal: s }
   );
   if (!r.ok)
-    throw new j(
+    throw new V(
       r.status,
       "Export failed",
       (await r.json().catch(() => null))?.detail?.reason
@@ -3425,7 +3429,7 @@ async function Va(t, n, a, s) {
   if (s.aborted || !a.current() || !a.acceptRevision(r.headers.get("x-uno-scope") || ""))
     return;
   if (r.headers.get("x-uno-job") !== t.id || r.headers.get("x-uno-version") !== String(t.version) || r.headers.get("x-uno-scope") !== t.scope_revision || !c.size)
-    throw new j(409, "Export changed", "UNO_MISSION_STALE");
+    throw new V(409, "Export changed", "UNO_MISSION_STALE");
   const l = URL.createObjectURL(c), u = document.createElement("a");
   try {
     u.download = "Uno-" + t.id.slice(0, 8) + "." + n, u.href = l, document.body.appendChild(u), u.click();
@@ -3468,7 +3472,7 @@ function Fc({
           L = !T(B);
         } catch (B) {
           if (!w() || r(B)) return;
-          L = B instanceof j && B.status < 500;
+          L = B instanceof V && B.status < 500;
         }
       const q = await fe($, { signal: I.signal });
       if (!w() || !c(q.scope_revision)) return;
@@ -3566,10 +3570,10 @@ function Fc({
     l("确认定时运行", "Confirm schedule")
   ))), R && /* @__PURE__ */ e.createElement("p", { role: "status" }, R)));
 }
-const $c = "uno_desk_-Q1cvY", Vc = "uno_link_pBCsck", jc = "uno_primary_1-X31m", Bc = "uno_intro_A71XqX", Gc = "uno_line_kSYpqZ", Wc = "uno_buttons_pxhExB", Jc = "uno_switcher_jP6e6s", Kc = "uno_meta_AMswlM", Yc = "uno_state_aa4Ab9", Xc = "uno_search_UslfA5", Qc = "uno_grid_nwEbRp", Zc = "uno_card_9-Vbq8", el = "uno_preview_ypAvws", tl = "uno_icon_Regirr", nl = "uno_summary_2jX7DL", al = "uno_field_yz19oT", sl = "uno_history_Ck-Doy", rl = "uno_text_-Lz-Dj", ol = "uno_mission_fybsr1", il = "uno_attention_F8Dh7F", cl = "uno_error_LG0WLb", ll = "uno_success_TbVELP", dl = "uno_empty_BgLNID", V = {
+const $c = "uno_desk_-Q1cvY", jc = "uno_link_pBCsck", Vc = "uno_primary_1-X31m", Bc = "uno_intro_A71XqX", Gc = "uno_line_kSYpqZ", Wc = "uno_buttons_pxhExB", Jc = "uno_switcher_jP6e6s", Kc = "uno_meta_AMswlM", Yc = "uno_state_aa4Ab9", Xc = "uno_search_UslfA5", Qc = "uno_grid_nwEbRp", Zc = "uno_card_9-Vbq8", el = "uno_preview_ypAvws", tl = "uno_icon_Regirr", nl = "uno_summary_2jX7DL", al = "uno_field_yz19oT", sl = "uno_history_Ck-Doy", rl = "uno_text_-Lz-Dj", ol = "uno_mission_fybsr1", il = "uno_attention_F8Dh7F", cl = "uno_error_LG0WLb", ll = "uno_success_TbVELP", dl = "uno_empty_BgLNID", j = {
   desk: $c,
-  link: Vc,
-  primary: jc,
+  link: jc,
+  primary: Vc,
   intro: Bc,
   line: Gc,
   buttons: Wc,
@@ -3592,7 +3596,7 @@ const $c = "uno_desk_-Q1cvY", Vc = "uno_link_pBCsck", jc = "uno_primary_1-X31m",
   empty: dl
 };
 function ul(t, n) {
-  if (t instanceof j)
+  if (t instanceof V)
     switch (t.reason) {
       case "UNO_PROJECT_STALE":
         return n(
@@ -3622,7 +3626,7 @@ function ul(t, n) {
     }
   return Zt(t, n);
 }
-function ja(t, n) {
+function Va(t, n) {
   return t.mission_ids.flatMap((a) => n.rows.get(a) ?? []).sort((a, s) => s.updated_at - a.updated_at);
 }
 function Ba(t, n) {
@@ -3638,7 +3642,7 @@ function ml({ current: t, invalidate: n, acceptRevision: a }) {
       try {
         return await C(A.signal) !== !1 && M() && !A.signal.aborted;
       } catch (v) {
-        return !M() || n(v) ? !1 : v instanceof j && (v.reason === "UNO_PROJECT_SCOPE_CHANGED" || v.reason === "UNO_MISSION_SCOPE_CHANGED") ? (c(void 0), n(new j(409, "Scope changed", "UNO_SCOPE_CHANGED")), !1) : (i(v), !1);
+        return !M() || n(v) ? !1 : v instanceof V && (v.reason === "UNO_PROJECT_SCOPE_CHANGED" || v.reason === "UNO_MISSION_SCOPE_CHANGED") ? (c(void 0), n(new V(409, "Scope changed", "UNO_SCOPE_CHANGED")), !1) : (i(v), !1);
       } finally {
         M() && u(void 0), f.current === A && (f.current = void 0);
       }
@@ -3652,7 +3656,7 @@ function ml({ current: t, invalidate: n, acceptRevision: a }) {
       ]);
       if (!(R.aborted || !t() || !a(C.scope_revision) || !a(A.scope_revision))) {
         if (C.scope_revision !== A.scope_revision)
-          throw new j(409, "Scope changed", "UNO_SCOPE_CHANGED");
+          throw new V(409, "Scope changed", "UNO_SCOPE_CHANGED");
         c({
           ...C,
           rows: new Map(A.missions.map((M) => [M.id, M]))
@@ -3679,21 +3683,21 @@ function ml({ current: t, invalidate: n, acceptRevision: a }) {
         ) : Ot.update(R, M, C, A));
       } catch (x) {
         if (A.aborted || !t() || n(x)) return !1;
-        if (x instanceof j && (x.reason === "UNO_PROJECT_SCOPE_CHANGED" || x.status === 422))
+        if (x instanceof V && (x.reason === "UNO_PROJECT_SCOPE_CHANGED" || x.status === 422))
           throw x;
         D = x, k(!0), v = await Ot.list(A);
       }
       if (A.aborted || !t() || !a(v.scope_revision))
         return !1;
       if (v.scope_revision !== M)
-        throw new j(409, "Scope changed", "UNO_SCOPE_CHANGED");
+        throw new V(409, "Scope changed", "UNO_SCOPE_CHANGED");
       const $ = v.projects.find((x) => x.id === R.id), F = $ && $.version > R.version && ("mission" in C ? v.projects.some(
         (x) => x.id === C.target.id && x.version > C.target.version && x.mission_ids.includes(C.mission)
       ) : Object.entries(C).every(
         ([x, P]) => $[x] === P
       ));
       if (c({ ...v, rows: r.rows }), k(!1), !F)
-        throw D ?? new j(409, "Edit changed", "UNO_PROJECT_STALE");
+        throw D ?? new V(409, "Edit changed", "UNO_PROJECT_STALE");
       m(
         "mission" in C ? s("已移至", "Moved to ") + C.target.title : C.archived === void 0 ? s("修改已保存", "Changes saved") : C.archived ? s("事项已归档", "Project archived") : s("事项已恢复", "Project restored")
       );
@@ -3709,22 +3713,22 @@ function ml({ current: t, invalidate: n, acceptRevision: a }) {
       if (M.aborted || !t() || !a(v.scope_revision) || !a(D.scope_revision))
         return;
       if (v.scope_revision !== r.scope_revision || D.scope_revision !== r.scope_revision)
-        throw new j(409, "Scope changed", "UNO_SCOPE_CHANGED");
+        throw new V(409, "Scope changed", "UNO_SCOPE_CHANGED");
       if (!v.projects.some(
         (x) => x.id === R.id && x.mission_ids.includes(C.id)
       ))
-        throw c({ ...v, rows: r.rows }), new j(409, "Mission moved", "UNO_PROJECT_STALE");
+        throw c({ ...v, rows: r.rows }), new V(409, "Mission moved", "UNO_PROJECT_STALE");
       if (D.status !== "completed" || D.version !== C.version)
-        throw c({ ...v, rows: new Map(r.rows).set(D.id, D) }), new j(409, "Mission changed", "UNO_MISSION_STALE");
+        throw c({ ...v, rows: new Map(r.rows).set(D.id, D) }), new V(409, "Mission changed", "UNO_MISSION_STALE");
       if (D.steps.some((x) => x.code === "UNO_MISSION_SOURCE_CHANGED"))
-        throw new j(
+        throw new V(
           409,
           "Sources changed",
           "UNO_MISSION_SOURCE_CHANGED"
         );
       const $ = f.current, F = window.setTimeout(() => $.abort(), 6e4);
       try {
-        await Va(
+        await ja(
           D,
           A,
           { current: t, invalidate: n, acceptRevision: a },
@@ -3767,11 +3771,11 @@ function hl(t) {
     f.current?.focus({ preventScroll: !0 });
   }, []), ge(() => {
     i && k.current?.focus();
-  }, [i]), /* @__PURE__ */ e.createElement("div", { className: N.stream }, /* @__PURE__ */ e.createElement("section", { className: N.measure + " " + V.desk }, /* @__PURE__ */ e.createElement("div", { className: V.line }, /* @__PURE__ */ e.createElement(
+  }, [i]), /* @__PURE__ */ e.createElement("div", { className: N.stream }, /* @__PURE__ */ e.createElement("section", { className: N.measure + " " + j.desk }, /* @__PURE__ */ e.createElement("div", { className: j.line }, /* @__PURE__ */ e.createElement(
     "button",
     {
       type: "button",
-      className: V.link,
+      className: j.link,
       onClick: () => {
         if (r()) {
           if (!n) return s();
@@ -3785,19 +3789,19 @@ function hl(t) {
     "button",
     {
       type: "button",
-      className: V.link,
+      className: j.link,
       disabled: !!d,
       onClick: () => void m()
     },
     /* @__PURE__ */ e.createElement(We, { size: 14, "aria-hidden": !0 }),
     c("刷新事项", "Refresh projects")
-  )), /* @__PURE__ */ e.createElement("div", { className: V.line }, /* @__PURE__ */ e.createElement("h2", { ref: f, tabIndex: -1 }, h?.title || (n ? c("事项详情", "Project details") : c("事项库", "Projects"))), h?.archived && /* @__PURE__ */ e.createElement("span", { className: V.meta }, c("已归档", "Archived"))), d && /* @__PURE__ */ e.createElement("p", { role: "status", className: V.meta }, d === "load" ? c("正在读取事项…", "Loading projects…") : d === "download" ? c(
+  )), /* @__PURE__ */ e.createElement("div", { className: j.line }, /* @__PURE__ */ e.createElement("h2", { ref: f, tabIndex: -1 }, h?.title || (n ? c("事项详情", "Project details") : c("事项库", "Projects"))), h?.archived && /* @__PURE__ */ e.createElement("span", { className: j.meta }, c("已归档", "Archived"))), d && /* @__PURE__ */ e.createElement("p", { role: "status", className: j.meta }, d === "load" ? c("正在读取事项…", "Loading projects…") : d === "download" ? c(
     "正在核对并生成交付文件…",
     "Checking and preparing your file…"
-  ) : c("正在核对修改…", "Verifying changes…")), !!i && /* @__PURE__ */ e.createElement("p", { ref: k, tabIndex: -1, className: V.error, role: "alert" }, ul(i, c), l.uncertain && c(
+  ) : c("正在核对修改…", "Verifying changes…")), !!i && /* @__PURE__ */ e.createElement("p", { ref: k, tabIndex: -1, className: j.error, role: "alert" }, ul(i, c), l.uncertain && c(
     " 修改结果尚未确认，请先刷新事项。刷新不会重发修改。",
     " The edit is unconfirmed. Refresh projects to check it without resending."
-  )), o && /* @__PURE__ */ e.createElement("p", { role: "status", className: V.success }, o), u && (n ? h ? /* @__PURE__ */ e.createElement(gl, { ...t, model: l, data: u, project: h }) : /* @__PURE__ */ e.createElement("p", { className: V.meta }, c(
+  )), o && /* @__PURE__ */ e.createElement("p", { role: "status", className: j.success }, o), u && (n ? h ? /* @__PURE__ */ e.createElement(gl, { ...t, model: l, data: u, project: h }) : /* @__PURE__ */ e.createElement("p", { className: j.meta }, c(
     "当前账号下未找到这项记录。",
     "Project unavailable for this account."
   )) : /* @__PURE__ */ e.createElement(fl, { ...t, data: u }))));
@@ -3811,7 +3815,7 @@ function fl({
   current: c,
   select: l
 }) {
-  const { say: u } = Q(), d = n.trim().toLocaleLowerCase(), i = r.projects.filter((o) => o.archived === t).map((o) => ({ p: o, rows: ja(o, r) })).filter(
+  const { say: u } = Q(), d = n.trim().toLocaleLowerCase(), i = r.projects.filter((o) => o.archived === t).map((o) => ({ p: o, rows: Va(o, r) })).filter(
     ({ p: o, rows: m }) => !d || [
       o.title,
       o.topic,
@@ -3820,10 +3824,10 @@ function fl({
       ...m.map((h) => h.goal)
     ].some((h) => h.toLocaleLowerCase().includes(d))
   ).sort((o, m) => m.p.updated_at - o.p.updated_at);
-  return /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("p", { className: V.intro }, u(
+  return /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("p", { className: j.intro }, u(
     "过往任务按主题自动归类。打开事项，记录长期目标、整理笔记或下载交付文件。",
     "Missions are grouped by topic. Open a project to track goals, keep notes and download deliverables."
-  )), /* @__PURE__ */ e.createElement("div", { className: V.line }, /* @__PURE__ */ e.createElement("div", { className: V.switcher }, [!1, !0].map((o) => /* @__PURE__ */ e.createElement(
+  )), /* @__PURE__ */ e.createElement("div", { className: j.line }, /* @__PURE__ */ e.createElement("div", { className: j.switcher }, [!1, !0].map((o) => /* @__PURE__ */ e.createElement(
     "button",
     {
       type: "button",
@@ -3833,7 +3837,7 @@ function fl({
     },
     o ? u("已归档", "Archived") : u("未归档", "Active"),
     /* @__PURE__ */ e.createElement("span", { "aria-hidden": !0 }, r.projects.filter((m) => m.archived === o).length)
-  ))), /* @__PURE__ */ e.createElement("label", { className: V.search }, /* @__PURE__ */ e.createElement(Sa, { size: 15, "aria-hidden": !0 }), /* @__PURE__ */ e.createElement(
+  ))), /* @__PURE__ */ e.createElement("label", { className: j.search }, /* @__PURE__ */ e.createElement(Sa, { size: 15, "aria-hidden": !0 }), /* @__PURE__ */ e.createElement(
     "input",
     {
       type: "search",
@@ -3845,10 +3849,10 @@ function fl({
       value: n,
       onChange: (o) => s(o.target.value)
     }
-  ))), i.length === 0 ? /* @__PURE__ */ e.createElement("div", { className: V.empty }, /* @__PURE__ */ e.createElement(Js, { size: 26, "aria-hidden": !0 }), d ? u("没有匹配的事项。", "No matching projects.") : t ? u("暂无已归档事项。", "No archived projects.") : u(
+  ))), i.length === 0 ? /* @__PURE__ */ e.createElement("div", { className: j.empty }, /* @__PURE__ */ e.createElement(Js, { size: 26, "aria-hidden": !0 }), d ? u("没有匹配的事项。", "No matching projects.") : t ? u("暂无已归档事项。", "No archived projects.") : u(
     "还没有事项。返回对话安排任务后，相关记录将显示在这里。",
     "Arrange a mission in chat to see its project here."
-  )) : /* @__PURE__ */ e.createElement("div", { className: V.grid }, i.map(({ p: o, rows: m }) => {
+  )) : /* @__PURE__ */ e.createElement("div", { className: j.grid }, i.map(({ p: o, rows: m }) => {
     const h = Ba(o, r.projects), k = m.filter(
       (y) => y.status === "completed"
     ).length, f = m.filter(
@@ -3858,15 +3862,15 @@ function fl({
       "button",
       {
         type: "button",
-        className: V.card,
+        className: j.card,
         key: o.id,
         "aria-label": h,
         onClick: () => c() && l(o.id)
       },
-      /* @__PURE__ */ e.createElement("span", { className: V.line }, /* @__PURE__ */ e.createElement("span", { className: V.icon }, /* @__PURE__ */ e.createElement(Ys, { size: 18, "aria-hidden": !0 })), /* @__PURE__ */ e.createElement("span", { className: V.meta }, Pe(o.updated_at, u))),
+      /* @__PURE__ */ e.createElement("span", { className: j.line }, /* @__PURE__ */ e.createElement("span", { className: j.icon }, /* @__PURE__ */ e.createElement(Ys, { size: 18, "aria-hidden": !0 })), /* @__PURE__ */ e.createElement("span", { className: j.meta }, Pe(o.updated_at, u))),
       /* @__PURE__ */ e.createElement("strong", null, h),
-      /* @__PURE__ */ e.createElement("span", { className: V.preview }, o.goal || m[0]?.goal || o.topic),
-      /* @__PURE__ */ e.createElement("span", { className: V.line }, /* @__PURE__ */ e.createElement("span", { className: V.meta }, u("任务 ", "Missions "), o.mission_ids.length, " · ", u("已完成 ", "Completed "), k, f > 0 && /* @__PURE__ */ e.createElement("span", { className: V.attention }, " ", "· ", u("待处理 ", "Needs attention "), f)), /* @__PURE__ */ e.createElement(Je, { size: 16, "aria-hidden": !0 }))
+      /* @__PURE__ */ e.createElement("span", { className: j.preview }, o.goal || m[0]?.goal || o.topic),
+      /* @__PURE__ */ e.createElement("span", { className: j.line }, /* @__PURE__ */ e.createElement("span", { className: j.meta }, u("任务 ", "Missions "), o.mission_ids.length, " · ", u("已完成 ", "Completed "), k, f > 0 && /* @__PURE__ */ e.createElement("span", { className: j.attention }, " ", "· ", u("待处理 ", "Needs attention "), f)), /* @__PURE__ */ e.createElement(Je, { size: 16, "aria-hidden": !0 }))
     );
   })));
 }
@@ -3874,24 +3878,24 @@ function gl(t) {
   const { project: n, current: a, plan: s, model: r } = t, { say: c } = Q(), [l, u] = b(!1), { locked: d } = r, i = n.archived, o = Array.from(n.topic).slice(0, 800).join(""), m = () => {
     !a() || i || s(c("调研「" + o + "」", "Research «" + o + "»"), n.id);
   };
-  return /* @__PURE__ */ e.createElement(e.Fragment, null, n.title !== n.topic && /* @__PURE__ */ e.createElement("p", { className: V.intro }, c("原始主题 · ", "Original topic · "), n.topic, !i && o !== n.topic && c(
+  return /* @__PURE__ */ e.createElement(e.Fragment, null, n.title !== n.topic && /* @__PURE__ */ e.createElement("p", { className: j.intro }, c("原始主题 · ", "Original topic · "), n.topic, !i && o !== n.topic && c(
     " 新任务预填前 800 字，可在确认前修改。",
     " New missions start with the first 800 characters. Edit the topic before confirming."
-  )), /* @__PURE__ */ e.createElement("section", { className: V.summary }, l ? /* @__PURE__ */ e.createElement(El, { project: n, model: r, close: () => u(!1) }) : /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("div", { className: V.line }, /* @__PURE__ */ e.createElement("h3", null, /* @__PURE__ */ e.createElement(Pr, { size: 16, "aria-hidden": !0 }), c("长期目标", "Long-term goal")), !i && /* @__PURE__ */ e.createElement(
+  )), /* @__PURE__ */ e.createElement("section", { className: j.summary }, l ? /* @__PURE__ */ e.createElement(El, { project: n, model: r, close: () => u(!1) }) : /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("div", { className: j.line }, /* @__PURE__ */ e.createElement("h3", null, /* @__PURE__ */ e.createElement(Pr, { size: 16, "aria-hidden": !0 }), c("长期目标", "Long-term goal")), !i && /* @__PURE__ */ e.createElement(
     "button",
     {
       type: "button",
       disabled: d,
-      className: V.link,
+      className: j.link,
       onClick: () => u(!0)
     },
     /* @__PURE__ */ e.createElement(_r, { size: 14, "aria-hidden": !0 }),
     c("编辑事项", "Edit project")
-  )), /* @__PURE__ */ e.createElement("p", { className: n.goal ? V.text : V.meta }, n.goal || c("尚未设定长期目标", "No goal yet")), /* @__PURE__ */ e.createElement("h3", null, /* @__PURE__ */ e.createElement(mr, { size: 16, "aria-hidden": !0 }), c("事项笔记", "Project notes")), /* @__PURE__ */ e.createElement("p", { className: n.notes ? V.text : V.meta }, n.notes || c("暂无笔记", "No notes yet")))), !l && /* @__PURE__ */ e.createElement("div", { className: V.line }, !i && /* @__PURE__ */ e.createElement(
+  )), /* @__PURE__ */ e.createElement("p", { className: n.goal ? j.text : j.meta }, n.goal || c("尚未设定长期目标", "No goal yet")), /* @__PURE__ */ e.createElement("h3", null, /* @__PURE__ */ e.createElement(mr, { size: 16, "aria-hidden": !0 }), c("事项笔记", "Project notes")), /* @__PURE__ */ e.createElement("p", { className: n.notes ? j.text : j.meta }, n.notes || c("暂无笔记", "No notes yet")))), !l && /* @__PURE__ */ e.createElement("div", { className: j.line }, !i && /* @__PURE__ */ e.createElement(
     "button",
     {
       type: "button",
-      className: V.primary,
+      className: j.primary,
       disabled: d,
       onClick: m
     },
@@ -3900,7 +3904,7 @@ function gl(t) {
   ), !i && t.dispatch && /* @__PURE__ */ e.createElement(
     "button",
     {
-      className: V.link,
+      className: j.link,
       type: "button",
       disabled: d,
       onClick: () => a() && t.dispatch?.(
@@ -3915,13 +3919,13 @@ function gl(t) {
     "button",
     {
       type: "button",
-      className: V.link,
+      className: j.link,
       disabled: d,
       onClick: () => void r.submit(n, { archived: !i })
     },
     i ? /* @__PURE__ */ e.createElement(Dn, { size: 15, "aria-hidden": !0 }) : /* @__PURE__ */ e.createElement(Ln, { size: 15, "aria-hidden": !0 }),
     i ? c("恢复事项", "Restore project") : c("归档事项", "Archive project")
-  )), !l && /* @__PURE__ */ e.createElement("p", { className: V.intro }, i ? c(
+  )), !l && /* @__PURE__ */ e.createElement("p", { className: j.intro }, i ? c(
     "已归档事项只读，恢复后可继续编辑。",
     "Archived projects are read-only. Restore to make changes."
   ) : c(
@@ -3956,18 +3960,18 @@ function El({
       disabled: !!n.busy,
       onChange: (f) => l({ ...c, [m]: f.target.value })
     }, k = Array.from(c[m]).length;
-    return /* @__PURE__ */ e.createElement("label", { key: m, className: V.field }, /* @__PURE__ */ e.createElement("span", { className: V.line }, u[m], /* @__PURE__ */ e.createElement("span", { className: k > vn[m] ? V.attention : V.meta }, k, "/", vn[m])), m === "title" ? /* @__PURE__ */ e.createElement("input", { ...h, required: !0 }) : /* @__PURE__ */ e.createElement("textarea", { ...h, rows: m === "goal" ? 2 : 5 }));
-  }), t.archived && /* @__PURE__ */ e.createElement("p", { className: V.attention }, s(
+    return /* @__PURE__ */ e.createElement("label", { key: m, className: j.field }, /* @__PURE__ */ e.createElement("span", { className: j.line }, u[m], /* @__PURE__ */ e.createElement("span", { className: k > vn[m] ? j.attention : j.meta }, k, "/", vn[m])), m === "title" ? /* @__PURE__ */ e.createElement("input", { ...h, required: !0 }) : /* @__PURE__ */ e.createElement("textarea", { ...h, rows: m === "goal" ? 2 : 5 }));
+  }), t.archived && /* @__PURE__ */ e.createElement("p", { className: j.attention }, s(
     "事项已归档，请先复制草稿再退出编辑。",
     "This project was archived. Copy your draft before leaving."
-  )), i.length > 0 && /* @__PURE__ */ e.createElement("div", { className: V.error, role: "alert" }, s(
+  )), i.length > 0 && /* @__PURE__ */ e.createElement("div", { className: j.error, role: "alert" }, s(
     "以下字段已在别处修改，请先比较最新内容。",
     "These fields changed elsewhere. Compare the latest values first."
-  ), i.map((m) => /* @__PURE__ */ e.createElement("p", { key: m, className: V.text }, u[m], " · ", t[m] || s("空", "Empty")))), /* @__PURE__ */ e.createElement("div", { className: V.buttons }, /* @__PURE__ */ e.createElement(
+  ), i.map((m) => /* @__PURE__ */ e.createElement("p", { key: m, className: j.text }, u[m], " · ", t[m] || s("空", "Empty")))), /* @__PURE__ */ e.createElement("div", { className: j.buttons }, /* @__PURE__ */ e.createElement(
     "button",
     {
       type: "button",
-      className: V.primary,
+      className: j.primary,
       disabled: n.locked || t.archived || !o || !Object.keys(d).length,
       onClick: async () => {
         await n.submit(t, d) && a();
@@ -3978,7 +3982,7 @@ function El({
     "button",
     {
       type: "button",
-      className: V.link,
+      className: j.link,
       disabled: !!n.busy,
       onClick: a
     },
@@ -3999,10 +4003,10 @@ function _l({
   openMission: r,
   current: c
 }) {
-  const { say: l } = Q(), [u, d] = b(!1), [i, o] = b("docx"), [m, h] = b(""), [k, f] = b(""), y = ja(n, a), p = y.filter((A) => A.status === "completed"), g = u ? p : y, O = a.projects.filter(
+  const { say: l } = Q(), [u, d] = b(!1), [i, o] = b("docx"), [m, h] = b(""), [k, f] = b(""), y = Va(n, a), p = y.filter((A) => A.status === "completed"), g = u ? p : y, O = a.projects.filter(
     (A) => !A.archived && A.id !== n.id
   ), R = O.find((A) => A.id === k), C = !u && !n.archived && !s && O.length > 0;
-  return /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("div", { className: V.line }, /* @__PURE__ */ e.createElement("div", { className: V.switcher }, /* @__PURE__ */ e.createElement(
+  return /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("div", { className: j.line }, /* @__PURE__ */ e.createElement("div", { className: j.switcher }, /* @__PURE__ */ e.createElement(
     "button",
     {
       type: "button",
@@ -4029,20 +4033,20 @@ function _l({
       onChange: (A) => o(A.target.value)
     },
     Object.entries(vl).map(([A, M]) => /* @__PURE__ */ e.createElement("option", { key: A, value: A }, M))
-  )), y.length !== n.mission_ids.length && /* @__PURE__ */ e.createElement("p", { className: V.attention }, l(
+  )), y.length !== n.mission_ids.length && /* @__PURE__ */ e.createElement("p", { className: j.attention }, l(
     "部分任务尚未读到，请刷新事项。",
     "Some missions are missing. Refresh projects."
-  )), g.length === 0 ? /* @__PURE__ */ e.createElement("p", { className: V.empty }, u ? l(
+  )), g.length === 0 ? /* @__PURE__ */ e.createElement("p", { className: j.empty }, u ? l(
     "任务完成后，可在这里下载文件。",
     "Files are available when missions finish."
   ) : l(
     "暂无任务，可从其他事项移入。",
     "No missions yet. Move one here from another project."
-  )) : /* @__PURE__ */ e.createElement("ul", { className: V.history }, g.map((A) => /* @__PURE__ */ e.createElement("li", { key: A.id }, /* @__PURE__ */ e.createElement("div", { className: V.buttons }, /* @__PURE__ */ e.createElement("span", { className: V.state, "data-state": A.status }, l(...An[A.status])), A.archived && /* @__PURE__ */ e.createElement("span", { className: V.meta }, l("已归档", "Archived")), /* @__PURE__ */ e.createElement("span", { className: V.meta }, A.completed, "/", A.total, " · ", Pe(A.updated_at, l))), /* @__PURE__ */ e.createElement("div", { className: V.line }, /* @__PURE__ */ e.createElement(
+  )) : /* @__PURE__ */ e.createElement("ul", { className: j.history }, g.map((A) => /* @__PURE__ */ e.createElement("li", { key: A.id }, /* @__PURE__ */ e.createElement("div", { className: j.buttons }, /* @__PURE__ */ e.createElement("span", { className: j.state, "data-state": A.status }, l(...An[A.status])), A.archived && /* @__PURE__ */ e.createElement("span", { className: j.meta }, l("已归档", "Archived")), /* @__PURE__ */ e.createElement("span", { className: j.meta }, A.completed, "/", A.total, " · ", Pe(A.updated_at, l))), /* @__PURE__ */ e.createElement("div", { className: j.line }, /* @__PURE__ */ e.createElement(
     "button",
     {
       type: "button",
-      className: V.mission,
+      className: j.mission,
       disabled: s,
       onClick: () => c() && r(A.id)
     },
@@ -4052,7 +4056,7 @@ function _l({
     "button",
     {
       type: "button",
-      className: V.primary,
+      className: j.primary,
       disabled: t.locked,
       onClick: () => void t.download(n, A, i)
     },
@@ -4062,7 +4066,7 @@ function _l({
     "button",
     {
       type: "button",
-      className: V.link,
+      className: j.link,
       disabled: t.locked,
       onClick: () => {
         h(A.id), f("");
@@ -4070,7 +4074,7 @@ function _l({
     },
     /* @__PURE__ */ e.createElement(Gs, { size: 14, "aria-hidden": !0 }),
     l("移动任务", "Move mission")
-  )), C && m === A.id && /* @__PURE__ */ e.createElement("div", { className: V.buttons }, /* @__PURE__ */ e.createElement(
+  )), C && m === A.id && /* @__PURE__ */ e.createElement("div", { className: j.buttons }, /* @__PURE__ */ e.createElement(
     "select",
     {
       "aria-label": l("移至事项", "Move to project"),
@@ -4084,7 +4088,7 @@ function _l({
     "button",
     {
       type: "button",
-      className: V.primary,
+      className: j.primary,
       disabled: t.locked || !R,
       onClick: async () => {
         R && await t.submit(n, {
@@ -4098,14 +4102,14 @@ function _l({
     "button",
     {
       type: "button",
-      className: V.link,
+      className: j.link,
       disabled: !!t.busy,
       onClick: () => h("")
     },
     l("取消", "Cancel")
   ))))));
 }
-const _n = "/uno/dispatches", Vt = () => new j(502, "Expert receipt mismatch", "UNO_DISPATCH_UNVERIFIED");
+const _n = "/uno/dispatches", jt = () => new V(502, "Expert receipt mismatch", "UNO_DISPATCH_UNVERIFIED");
 function yn(t, n) {
   return t && ot(t.id) && typeof t.agent_id == "string" && !!t.agent_id && t.scope_revision === n && Number.isFinite(t.created_at) && typeof t.title == "string" && typeof t.task_id == "string" && typeof t.chat_id == "string" && ![".", ".."].includes(t.chat_id) && typeof t.output == "string" && typeof t.code == "string" && Array.isArray(t.tools) && t.tools.every((a) => typeof a == "string") && ["running", "failed", "cancelled", "completed", "unavailable"].includes(
     t.status
@@ -4115,7 +4119,7 @@ const Yt = {
   async list(t) {
     const n = await fe(_n, { signal: t });
     if (!n.scope_revision || !Array.isArray(n.dispatches) || !n.dispatches.every((a) => yn(a, n.scope_revision)) || new Set(n.dispatches.map((a) => a.id)).size !== n.dispatches.length)
-      throw Vt();
+      throw jt();
     return n;
   },
   async start(t, n, a, s, r) {
@@ -4132,11 +4136,11 @@ const Yt = {
       timeout: 9e4
     });
     if (!yn(c, s) || c.id !== t || c.agent_id !== n)
-      throw Vt();
+      throw jt();
     return c;
   },
   async stop(t, n) {
-    if (!ot(t.id) || !t.task_id) throw Vt();
+    if (!ot(t.id) || !t.task_id) throw jt();
     const a = await fe(_n + "/" + t.id + "/cancel", {
       method: "POST",
       body: JSON.stringify({
@@ -4147,7 +4151,7 @@ const Yt = {
       signal: n
     });
     if (!yn(a, t.scope_revision) || a.id !== t.id || a.agent_id !== t.agent_id || a.task_id !== t.task_id)
-      throw Vt();
+      throw jt();
     return a;
   }
 }, nn = {
@@ -4640,7 +4644,7 @@ const mt = {
   ]
 };
 function Lt(t, n) {
-  return t instanceof j && t.reason && bt[t.reason] ? n(...bt[t.reason]) : Ze(t, n);
+  return t instanceof V && t.reason && bt[t.reason] ? n(...bt[t.reason]) : Ze(t, n);
 }
 function Sl({
   member: t,
@@ -4687,7 +4691,7 @@ function Al({
       } catch (K) {
         if (G.signal.aborted || !c() || u(K))
           return;
-        K instanceof j && (K.status === 404 || K.reason === "UNO_REVIEW_SCOPE_CHANGED") && (g(void 0), y(void 0)), E && $(!0), A(K);
+        K instanceof V && (K.status === 404 || K.reason === "UNO_REVIEW_SCOPE_CHANGED") && (g(void 0), y(void 0)), E && $(!0), A(K);
       } finally {
         F.current === G && (F.current = null), !G.signal.aborted && c() && R(!1);
       }
@@ -4695,7 +4699,7 @@ function Al({
     [c, u]
   ), S = Ce(
     async (H, E) => {
-      const G = await Ve.get(H, E);
+      const G = await je.get(H, E);
       if (!(E.aborted || !c() || !l(G.scope_revision)))
         return g(G), $(!1), G;
     },
@@ -4705,7 +4709,7 @@ function Al({
       if (t)
         await S(t, H);
       else {
-        const E = await Ve.list(H);
+        const E = await je.list(H);
         !H.aborted && c() && l(E.scope_revision) && y(E.reviews);
       }
     }),
@@ -4725,14 +4729,14 @@ function Al({
   const w = () => W(async (H) => {
     const E = { topic: o.trim(), goal: h.trim(), language: i }, G = JSON.stringify(E);
     x.current?.key !== G && (x.current = { key: G, id: Qe() });
-    const K = await Ve.plan(
+    const K = await je.plan(
       { ...E, request_id: x.current.id },
       H
     );
     !H.aborted && c() && l(K.scope_revision) && s(K.id);
   }), T = (H) => {
     !t || !p || p.archived || D || W(async (E) => {
-      const G = H ? await Ve.retry(t, H, E) : await Ve.confirm(t, E);
+      const G = H ? await je.retry(t, H, E) : await je.confirm(t, E);
       !E.aborted && c() && l(G.scope_revision) && g(G);
     }, !0);
   }, L = p && typeof p.archived == "boolean" && p.status !== "running" && p.members.every((H) => H.status !== "running"), q = () => {
@@ -4741,17 +4745,17 @@ function Al({
     W(async (E) => {
       let G;
       try {
-        const de = await Ve.archive(p, H, E);
+        const de = await je.archive(p, H, E);
         if (E.aborted || !c() || !l(de.scope_revision))
           return;
       } catch (de) {
         if (E.aborted || !c() || u(de)) return;
-        if (de instanceof j && (de.status === 404 || de.reason === "UNO_REVIEW_SCOPE_CHANGED"))
+        if (de instanceof V && (de.status === 404 || de.reason === "UNO_REVIEW_SCOPE_CHANGED"))
           throw de;
         G = de;
       }
       const K = await S(t, E);
-      !K || E.aborted || !c() || (G instanceof j && G.reason ? v(Lt(G, d)) : K.archived !== H ? v(
+      !K || E.aborted || !c() || (G instanceof V && G.reason ? v(Lt(G, d)) : K.archived !== H ? v(
         d(
           "归档状态与请求不一致，已显示最新回执。请核对后再操作。",
           "The archive state differs from your request. Check the refreshed receipt before continuing."
@@ -4939,8 +4943,8 @@ function Al({
     )
   ));
 }
-function jt(t) {
-  return t instanceof j && (t.status === 404 || t.reason === "UNO_REVIEW_SCOPE_CHANGED");
+function Vt(t) {
+  return t instanceof V && (t.status === 404 || t.reason === "UNO_REVIEW_SCOPE_CHANGED");
 }
 function Ol(t) {
   return /[\p{L}\p{N}]/u.test(t) && !/[\r\n]/.test(t) && t.trim().length <= 128;
@@ -4964,7 +4968,7 @@ function Il({
   }
   const C = d.every(
     (x) => x.plan?.status === "planned" && !x.plan.archived
-  ), A = d[0].topic.trim() === d[1].topic.trim() && d[0].goal.trim() === d[1].goal.trim(), M = !A && d.every((x) => Ol(x.topic) && !jt(x.error)), v = d.some((x) => !!x.error && !jt(x.error)), D = async (x) => {
+  ), A = d[0].topic.trim() === d[1].topic.trim() && d[0].goal.trim() === d[1].goal.trim(), M = !A && d.every((x) => Ol(x.topic) && !Vt(x.error)), v = d.some((x) => !!x.error && !Vt(x.error)), D = async (x) => {
     if (g.current || !n()) return;
     const P = new AbortController();
     g.current = P;
@@ -4974,7 +4978,7 @@ function Il({
     try {
       if (x === "confirm") {
         if (k || !C) return;
-        const T = await Ve.confirmPair(I, W);
+        const T = await je.confirmPair(I, W);
         S() && a(T.scope_revision) && r(I);
         return;
       }
@@ -4982,7 +4986,7 @@ function Il({
         d.map(async (T, L) => {
           if (x === "plan" && T.plan) return T.plan;
           try {
-            const q = T.topic.trim(), B = T.goal.trim(), H = x === "check" ? await Ve.get(T.id, W) : await Ve.plan(
+            const q = T.topic.trim(), B = T.goal.trim(), H = x === "check" ? await je.get(T.id, W) : await je.plan(
               { request_id: T.id, language: u, topic: q, goal: B },
               W
             );
@@ -4990,7 +4994,7 @@ function Il({
             if (H.id !== T.id || H.topic !== q || H.goal !== B || H.members.length !== 2 || H.members[0].agent_id === H.members[1].agent_id || H.members.some(
               (E, G) => E.slot !== G + 1 || !E.items.length || E.items.some((K) => K.agent_id !== E.agent_id)
             ))
-              throw new j(502, "Invalid assignments");
+              throw new V(502, "Invalid assignments");
             return R(L, { plan: H, error: void 0 }), H;
           } catch (q) {
             S() && !s(q) && R(L, { plan: void 0, error: q });
@@ -5001,7 +5005,7 @@ function Il({
       f(!1), w.every((T) => !T?.archived && T?.status !== "planned") && r(I);
     } catch (w) {
       if (!S() || s(w)) return;
-      p(w), f(!0), jt(w) && i((T) => T.map((L) => ({ ...L, plan: void 0 })));
+      p(w), f(!0), Vt(w) && i((T) => T.map((L) => ({ ...L, plan: void 0 })));
     } finally {
       S() && h(!1), g.current === P && (g.current = void 0);
     }
@@ -5064,7 +5068,7 @@ function Il({
           error: void 0
         })
       }
-    ))), !!I && /* @__PURE__ */ e.createElement("p", { className: N.failure, role: "alert" }, Lt(I, l)), jt(I) && (!k || !v) && /* @__PURE__ */ e.createElement(
+    ))), !!I && /* @__PURE__ */ e.createElement("p", { className: N.failure, role: "alert" }, Lt(I, l)), Vt(I) && (!k || !v) && /* @__PURE__ */ e.createElement(
       "button",
       {
         type: "button",
@@ -5137,7 +5141,7 @@ function xl(t, n) {
   if (n.archived !== !1 || n.status !== t.status || n.topic !== t.topic || n.goal !== t.goal || n.members.length !== t.total || new Set(n.members.map((a) => a.agent_id)).size !== t.total || n.members.filter((a) => a.status === "completed").length !== t.completed || n.members.filter((a) => a.status === "failed").length !== t.failed || n.members.some(
     (a, s) => a.slot !== s + 1 || a.attempt !== t.attempts?.[s] || a.status === "completed" && !Dt(a)
   ) || t.completed + t.failed !== t.total || !n.summary.trim())
-    throw new j(409, "Review changed", "UNO_REVIEW_RETRY_STALE");
+    throw new V(409, "Review changed", "UNO_REVIEW_RETRY_STALE");
   return n;
 }
 function Tl({
@@ -5150,7 +5154,7 @@ function Tl({
   if (Ne(() => {
     if (!n()) return;
     const y = new AbortController(), p = () => !y.signal.aborted && n();
-    return Ve.get(m.id, y.signal).then((g) => {
+    return je.get(m.id, y.signal).then((g) => {
       p() && a(g.scope_revision) && l(xl(m, g));
     }).catch((g) => {
       p() && !s(g) && d(g);
@@ -5174,7 +5178,7 @@ function Tl({
       label: (y.agent_name || y.agent_id) + " [" + (g + 1) + "]"
     }))
   );
-  return /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("p", null, h), f.length > 0 && /* @__PURE__ */ e.createElement("details", null, /* @__PURE__ */ e.createElement("summary", null, r("核对原文 · ", "Checked quotes · "), f.length), f.map(({ item: y, label: p }, g) => /* @__PURE__ */ e.createElement("blockquote", { key: g }, /* @__PURE__ */ e.createElement("strong", null, p), " ", /* @__PURE__ */ e.createElement(Vn, { item: y }), /* @__PURE__ */ e.createElement("p", null, y.excerpt), y.kind === "memory" && /* @__PURE__ */ e.createElement("code", null, y.path, " · ", y.line))), !!k.length && /* @__PURE__ */ e.createElement("p", null, k.join(`
+  return /* @__PURE__ */ e.createElement(e.Fragment, null, /* @__PURE__ */ e.createElement("p", null, h), f.length > 0 && /* @__PURE__ */ e.createElement("details", null, /* @__PURE__ */ e.createElement("summary", null, r("核对原文 · ", "Checked quotes · "), f.length), f.map(({ item: y, label: p }, g) => /* @__PURE__ */ e.createElement("blockquote", { key: g }, /* @__PURE__ */ e.createElement("strong", null, p), " ", /* @__PURE__ */ e.createElement(jn, { item: y }), /* @__PURE__ */ e.createElement("p", null, y.excerpt), y.kind === "memory" && /* @__PURE__ */ e.createElement("code", null, y.path, " · ", y.line))), !!k.length && /* @__PURE__ */ e.createElement("p", null, k.join(`
 `))));
 }
 function Ul({ ids: t, rows: n, select: a, dismiss: s, ...r }) {
@@ -5213,7 +5217,7 @@ function Rl(t, n, a, s, r) {
       const g = new AbortController();
       k.current = g, d(!0);
       try {
-        const O = await Ve.board(g.signal);
+        const O = await je.board(g.signal);
         if (g.signal.aborted || !n() || !s(O.scope_revision))
           return;
         l(O.reviews), p && h((R) => R + 1), o(void 0);
@@ -5495,7 +5499,7 @@ function Pl({
   )), /* @__PURE__ */ e.createElement("p", null, i(
     "并行复核「青山项目」和「北岸项目」",
     "Review «Hillside» and «North Shore»"
-  )))), F.map((I) => /* @__PURE__ */ e.createElement("section", { key: I.topic, className: ce.project }, /* @__PURE__ */ e.createElement("div", { className: ce.heading }, /* @__PURE__ */ e.createElement("h3", null, I.topic), I.watched && /* @__PURE__ */ e.createElement("span", null, /* @__PURE__ */ e.createElement(js, { size: 13 }), a.proactive ? i("关注中", "Watching") : i("已暂停", "Paused"))), !!I.updates && /* @__PURE__ */ e.createElement("p", null, i(
+  )))), F.map((I) => /* @__PURE__ */ e.createElement("section", { key: I.topic, className: ce.project }, /* @__PURE__ */ e.createElement("div", { className: ce.heading }, /* @__PURE__ */ e.createElement("h3", null, I.topic), I.watched && /* @__PURE__ */ e.createElement("span", null, /* @__PURE__ */ e.createElement(Vs, { size: 13 }), a.proactive ? i("关注中", "Watching") : i("已暂停", "Paused"))), !!I.updates && /* @__PURE__ */ e.createElement("p", null, i(
     "工作简报中有 " + I.updates + " 条更新",
     I.updates + " updates in the briefing"
   )), /* @__PURE__ */ e.createElement("ul", null, I.rows.slice(0, 2).map(S)), I.rows.length > 2 && /* @__PURE__ */ e.createElement("details", null, /* @__PURE__ */ e.createElement("summary", null, i("更多复核 · ", "More reviews · "), I.rows.length - 2), /* @__PURE__ */ e.createElement("ul", null, I.rows.slice(2).map(S))), y !== "archived" && /* @__PURE__ */ e.createElement("div", { className: ce.projectActions }, !/[「」«»]/.test(I.topic) && /* @__PURE__ */ e.createElement(
@@ -5601,7 +5605,7 @@ function Hl({
     "关注的「" + t.topic + "」有新进展",
     "New work on “" + t.topic + "”"
   ) : null;
-  return /* @__PURE__ */ e.createElement("li", { className: N.alertRow }, /* @__PURE__ */ e.createElement("span", { className: N.dot, "data-kind": t.kind }), /* @__PURE__ */ e.createElement("div", { className: N.rowMain }, /* @__PURE__ */ e.createElement("span", { className: N.rowTitle }, m || /* @__PURE__ */ e.createElement(e.Fragment, null, l.expired ? r("审批", "Approval") : Xa(t.kind, r), c.title && /* @__PURE__ */ e.createElement(e.Fragment, null, " ", "· ", /* @__PURE__ */ e.createElement("span", null, c.title)))), /* @__PURE__ */ e.createElement("span", { className: N.rowMeta }, m && c.title && c.title + " · ", c.agent_name || c.agent_id, " ·", " ", l.label || /* @__PURE__ */ e.createElement("span", { className: N.time }, Pe(t.created_at, r))), c.excerpt && c.excerpt !== o && /* @__PURE__ */ e.createElement("span", { className: N.preview }, c.excerpt)), /* @__PURE__ */ e.createElement("div", { className: N.actions }, /* @__PURE__ */ e.createElement(Vn, { item: c, action: !0 }), l.expired && /* @__PURE__ */ e.createElement(
+  return /* @__PURE__ */ e.createElement("li", { className: N.alertRow }, /* @__PURE__ */ e.createElement("span", { className: N.dot, "data-kind": t.kind }), /* @__PURE__ */ e.createElement("div", { className: N.rowMain }, /* @__PURE__ */ e.createElement("span", { className: N.rowTitle }, m || /* @__PURE__ */ e.createElement(e.Fragment, null, l.expired ? r("审批", "Approval") : Xa(t.kind, r), c.title && /* @__PURE__ */ e.createElement(e.Fragment, null, " ", "· ", /* @__PURE__ */ e.createElement("span", null, c.title)))), /* @__PURE__ */ e.createElement("span", { className: N.rowMeta }, m && c.title && c.title + " · ", c.agent_name || c.agent_id, " ·", " ", l.label || /* @__PURE__ */ e.createElement("span", { className: N.time }, Pe(t.created_at, r))), c.excerpt && c.excerpt !== o && /* @__PURE__ */ e.createElement("span", { className: N.preview }, c.excerpt)), /* @__PURE__ */ e.createElement("div", { className: N.actions }, /* @__PURE__ */ e.createElement(jn, { item: c, action: !0 }), l.expired && /* @__PURE__ */ e.createElement(
     "button",
     {
       type: "button",
@@ -5762,7 +5766,7 @@ function $l({ brief: t }) {
   }
   return l ? c ? /* @__PURE__ */ e.createElement("div", { className: N.notice, role: "status" }, c) : null : /* @__PURE__ */ e.createElement("div", { className: N.waiting, role: "status" }, n("正在读取专家进展…", "Checking expert progress…"));
 }
-function Vl({
+function jl({
   brief: t,
   focus: n,
   compare: a
@@ -5858,7 +5862,7 @@ function Vl({
     )
   )));
 }
-function jl({
+function Vl({
   proposal: t,
   turnId: n,
   registerOffer: a,
@@ -5884,7 +5888,7 @@ function jl({
     } catch ($) {
       if (D.signal.aborted) return;
       h(
-        $ instanceof j && ($.reason === "UNO_ACTION_STALE" || $.reason === "UNO_ACTION_NOT_FOUND") ? "stale" : "uncertain"
+        $ instanceof V && ($.reason === "UNO_ACTION_STALE" || $.reason === "UNO_ACTION_NOT_FOUND") ? "stale" : "uncertain"
       );
     } finally {
       D.signal.aborted || o(void 0), k.current = void 0;
@@ -6242,7 +6246,7 @@ function Zl({
             },
             i("接着这轮问", "Follow up here")
           ), O.action && /* @__PURE__ */ e.createElement(
-            jl,
+            Vl,
             {
               key: O.action.id,
               proposal: O.action,
@@ -6335,7 +6339,7 @@ function ed({
         return;
       }
     }
-    const et = !P && s && Vr(ve);
+    const et = !P && s && jr(ve);
     if (et) {
       M(!1), y(), h.researchProjects(
         {
@@ -6349,7 +6353,7 @@ function ed({
       return;
     }
     if (!P && !o) {
-      const ie = s && jr(ve);
+      const ie = s && Vr(ve);
       if (s && ie) {
         M(!1), s(ie);
         return;
@@ -6593,7 +6597,7 @@ function ed({
     ))
   )));
 }
-const Gn = "/uno/threads", td = (t) => /^[a-f0-9]{32}$/.test(t), Wn = () => new j(502, "Invalid Uno history receipt"), Za = (t) => ({
+const Gn = "/uno/threads", td = (t) => /^[a-f0-9]{32}$/.test(t), Wn = () => new V(502, "Invalid Uno history receipt"), Za = (t) => ({
   expected: t.version,
   scope_revision: t.scope_revision
 }), es = (t) => ({
@@ -6658,7 +6662,7 @@ function md({
     (S) => S.result?.history_tag && S.error === void 0 && !S.past && (S.request.agent_ids?.[0] ?? "") === u ? [{ request: S.request, result: S.result }] : []
   ).slice(-20), x = (S) => {
     if (r(S)) return;
-    const I = S instanceof j ? S.reason : "";
+    const I = S instanceof V ? S.reason : "";
     p(
       I === "UNO_THREAD_LIMIT" ? d(
         "已保留 100 条对话。请先删除不再需要的一条。",
@@ -6689,9 +6693,9 @@ function md({
       if (!L() || !c(q.scope_revision)) return;
       const B = S?.operation === "delete" && S.thread_id !== i?.active;
       if (S && i && (q.version !== i.version + 1 || S.operation === "resume" && q.active !== S.thread_id || S.operation === "keep" && (!q.active || i.threads.some((E) => E.id === q.active)) || S.operation === "detach" && q.active !== null || S.operation === "delete" && q.threads.some((E) => E.id === S.thread_id)))
-        throw new j(409, "Changed", "UNO_THREAD_CHANGED");
+        throw new V(409, "Changed", "UNO_THREAD_CHANGED");
       if (I && (q.version !== i?.version || q.active !== i.active))
-        throw new j(409, "Changed", "UNO_THREAD_CHANGED");
+        throw new V(409, "Changed", "UNO_THREAD_CHANGED");
       const H = q.threads.find((E) => E.id === q.active);
       if (!B)
         if (H && !H.unavailable) {
@@ -6731,7 +6735,7 @@ function md({
     }
     return n.writer.current = async (S, I) => {
       if (v.current || A || $?.unavailable || D.current)
-        throw new j(
+        throw new V(
           409,
           "Conversation unavailable",
           "UNO_THREAD_CHANGED"
@@ -6984,7 +6988,7 @@ function Ed() {
   ge(() => {
     const u = qa(c), d = (i) => {
       const o = i.detail;
-      (o === 401 || o === 403 || o === 409) && r(new j(o, "Uno access changed"));
+      (o === 401 || o === 403 || o === 409) && r(new V(o, "Uno access changed"));
     };
     return window.addEventListener(In, d), () => {
       u(), window.removeEventListener(In, d);
@@ -6992,7 +6996,7 @@ function Ed() {
   }, [c]);
   const l = Ce((u) => {
     const d = za(u);
-    return d ? (r(new j(d, "Uno access changed")), !0) : u instanceof j && u.reason === "UNO_STATE_UNAVAILABLE" ? (r(u), !0) : !1;
+    return d ? (r(new V(d, "Uno access changed")), !0) : u instanceof V && u.reason === "UNO_STATE_UNAVAILABLE" ? (r(u), !0) : !1;
   }, []);
   return s ? /* @__PURE__ */ e.createElement("div", { className: N.blocked, role: "alert" }, /* @__PURE__ */ e.createElement(dn, { size: 26, "aria-hidden": !0 }), /* @__PURE__ */ e.createElement("p", null, s.status === 409 ? t(
     "可见范围已变更，请刷新后重新提问。",
@@ -7086,7 +7090,7 @@ function vd({
         return we.current = void 0, ye.current = ze.scope_revision, ze.previous_scope_revision !== ze.scope_revision && (window.dispatchEvent(new Event(tn)), Nt()), ze;
       } catch (ze) {
         if (Ee.aborted || !r() || t(ze)) return;
-        throw ze instanceof j && (ze.reason === "UNO_ACTION_STALE" || ze.reason === "UNO_ACTION_NOT_FOUND") && (we.current = void 0, Nt()), ze;
+        throw ze instanceof V && (ze.reason === "UNO_ACTION_STALE" || ze.reason === "UNO_ACTION_NOT_FOUND") && (we.current = void 0, Nt()), ze;
       } finally {
         hn.current = !1, Jn(!1);
       }
@@ -7270,7 +7274,7 @@ function vd({
           D.current = Ee;
           const st = window.setTimeout(() => Ee.abort(), 6e4);
           try {
-            await Va(z, ae, at, Ee.signal);
+            await ja(z, ae, at, Ee.signal);
           } finally {
             window.clearTimeout(st);
           }
@@ -7358,7 +7362,7 @@ function vd({
         }
       }
     ), q && /* @__PURE__ */ e.createElement(
-      Vl,
+      jl,
       {
         brief: Re,
         focus: Qn,

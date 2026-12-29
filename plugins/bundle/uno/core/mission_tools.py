@@ -116,6 +116,46 @@ def _source_texts(inputs):
             yield packet["draft"]
 
 
+_KEEP_TIME = re.compile(
+    r"(?<!不)(?<!不要)(?<!无需)(?<!不必)(?<!不再)"
+    r"(?:保留|照录|原样引用|逐字引用)[^，。；\n]{0,20}(?:时间|时刻)"
+    r"|(?<!not )(?<!n't )(?<!never )\b(?:keep|retain|preserve|copy|quote)"
+    r"\b[^.;\n]{0,36}"
+    r"\b(?:times?|timestamps?|date[- ]times?)\b",
+    re.I,
+)
+_STAMP = re.compile(
+    r"(?<!\d)\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
+    r"[ T](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:[.,]\d+)?"
+    r"(?:Z| ?(?:UTC|GMT)?[+-](?:[01]\d|2[0-3]):?[0-5]\d)?(?!\d)",
+)
+_OTHER_TIME = re.compile(
+    r"\d{1,2}[:：]\d{2}|\d{4}[-年]\d{1,2}[-月]\d{1,2}"
+    r"|凌晨|上午|中午|下午|傍晚|晚上|\b[ap]\.?m\b",
+    re.I,
+)
+
+
+def _required_times(instruction, inputs):
+    """Only use complete timestamps actually shared over approved edges."""
+    if not _KEEP_TIME.search(instruction):
+        return set()
+    return {
+        stamp
+        for source in _source_texts(inputs)
+        for stamp in _STAMP.findall(source)
+    }
+
+
+def _verify_times(text, required):
+    if not required:
+        return
+    # Copying the right stamp alongside a different clock reading is unsafe.
+    rest = _STAMP.sub("", text)
+    if set(_STAMP.findall(text)) != required or _OTHER_TIME.search(rest):
+        raise ReviewError(502, "UNO_MISSION_TIME_MISMATCH")
+
+
 def _compare_inputs(inputs, en):
     """Surface differing readings even when the reviewer overlooks one."""
     groups = {}
@@ -285,6 +325,24 @@ def without_recipient(goal):
     )
 
 
+def _checked_result(text, inputs, kind, en, times):
+    if INVALID_TEXT.search(text):
+        raise ReviewError(502, "UNO_MISSION_INVALID_RESPONSE")
+    grounded = _ground_measurements(text, inputs, en)
+    if kind == "check":
+        _check_repetition(text)
+        grounded = _compare_inputs(inputs, en) + grounded
+        grounded += (
+            "\n\nModel assessment only. Verify the original records "
+            "before accepting this work."
+            if en
+            else "\n\n以上为模型审阅意见，仍需人工核对原文并决定是否验收。"
+        )
+    output = redacted_source(grounded)
+    _verify_times(output, times)
+    return StepResult(output=output)
+
+
 async def execute_step(
     service,
     step: StepSpec,
@@ -369,6 +427,19 @@ async def execute_step(
                     if language == "zh"
                     else "\nInclude each phrase verbatim, with content.\n"
                 ) + "\n".join(terms)
+        times = _required_times(
+            step.instruction
+            if not brief
+            else brief["goal"] + "\n" + brief["guidance"],
+            inputs,
+        )
+        if times:
+            task += (
+                "\n逐字复制输入中的完整日期和时间，精确到秒。保留 24 小时制，不拆开日期与时间，不另写上午、下午或其他时间。"
+                if language == "zh"
+                else "\nCopy each full timestamp verbatim, including seconds. "
+                "Keep the 24-hour clock. Do not add AM, PM or other times."
+            )
         text = await infer(
             prompt,
             {
@@ -379,18 +450,12 @@ async def execute_step(
             verify,
             profile=profile,
         )
-        if INVALID_TEXT.search(text):
-            raise ReviewError(502, "UNO_MISSION_INVALID_RESPONSE")
-        grounded = _ground_measurements(text, inputs, language == "en")
-        if step.kind == "check":
-            _check_repetition(text)
-            grounded = _compare_inputs(inputs, language == "en") + grounded
-            grounded += (
-                "\n\nModel assessment only. Verify the original records "
-                "before accepting this work."
-                if language == "en"
-                else "\n\n以上为模型审阅意见，仍需人工核对原文并决定是否验收。"
-            )
-        return StepResult(output=redacted_source(grounded))
+        return _checked_result(
+            text,
+            inputs,
+            step.kind,
+            language == "en",
+            times,
+        )
     except ScopeChanged as exc:
         raise ReviewError(409, "UNO_MISSION_SCOPE_CHANGED") from exc

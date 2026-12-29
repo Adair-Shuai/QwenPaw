@@ -18,6 +18,43 @@ from qwenpaw.config.config import ModelSlotConfig
 from qwenpaw.providers.provider_manager import ProviderManager
 
 
+def test_explicit_timestamp_preservation_uses_direct_inputs_only():
+    from plugins.bundle.uno.core.mission_tools import (
+        _required_times,
+        _verify_times,
+    )
+
+    a = "2026-12-30 00:48:34"
+    b = "2026-12-29T15:24:17"
+    inputs = [
+        {"draft": a, "other": "2026-01-01 01:02:03"},
+        {"records": [{"excerpt": b}]},
+    ]
+    required = _required_times("Please preserve both timestamps.", inputs)
+    assert required == {a, b}
+    _verify_times(f"{a} Asia/Shanghai\n{b}", required)
+    for output in (
+        a,
+        f"{a} and {b} PM",
+        f"{a} 和 {b}，下午 12:48",
+        f"{a} {b} 2026-12-29 00:48:34",
+        f"{a} 2026-12-29T15:24:18",
+    ):
+        with pytest.raises(ReviewError, match="UNO_MISSION_TIME_MISMATCH"):
+            _verify_times(output, required)
+    assert not _required_times("转换成当地时区", inputs)
+    assert not _required_times("请不要保留原时间戳", inputs)
+    assert not _required_times("Do not keep the timestamps.", inputs)
+    assert not _required_times("保留时间", [{"draft": "上午取样"}])
+    _verify_times("2026年12月30日，下午另有安排。", set())
+    precise = b + ".009+08:00"
+    times = _required_times("保留时间戳", [{"draft": precise}])
+    assert times == {precise}
+    _verify_times(precise, times)
+    with pytest.raises(ReviewError, match="UNO_MISSION_TIME_MISMATCH"):
+        _verify_times(b + ".009Z", times)
+
+
 async def test_incomplete_stream_cannot_become_a_delivery(monkeypatch):
     from plugins.bundle.uno.bridge.mission import infer
 

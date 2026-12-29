@@ -3499,6 +3499,29 @@ test("saves an adaptive instruction in place and retries only after a separate a
   assert.deepEqual(failed.steps[0], before[0]);
 });
 
+test("locates a withheld timestamp on its own step and recovers a lost retry receipt", async () => {
+  const { job, button, click, posts } = await mountAdaptiveFlow();
+  const failed = failAdaptiveStep(job, 2);
+  failed.review_model = "matched";
+  failed.steps[0].output = "上游记录 2026-12-30 00:48:34";
+  failed.steps[1].code = "UNO_MISSION_TIME_MISMATCH";
+  const before = structuredClone(failed.steps[0]);
+  click("刷新任务状态");
+  const warning = await screen.findByText(/模型未按要求原样保留时间/);
+  assert.ok(screen.getByRole("region", { name: "步骤 2" }).contains(warning));
+  assert.ok(screen.getByText(/上游记录 2026-12-30 00:48:34/));
+  assert.equal(button("重试步骤 2").disabled, false);
+  assert.equal(posts.length, 2);
+  click("重试步骤 2");
+  await screen.findByText("补齐分工 2");
+  assert.equal(screen.queryByText(/模型未按要求原样保留时间/), null);
+  assert.deepEqual(
+    posts.slice(2).map((p) => p.body),
+    [{ action: "retry", version: 8, step: 2 }],
+  );
+  assert.deepEqual(failed.steps[0], before);
+});
+
 test("rechecks an adaptive reviewer before retrying the failed checkpoint", async () => {
   const { job, button, click, posts } = await mountAdaptiveFlow();
   job().steps[3].output = "没有关键内容";

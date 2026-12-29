@@ -2621,6 +2621,7 @@ requireCases(unoRuntime, [
   "rejects an adaptive receipt with an unexpected expert and hides revoked decisions",
   "saves an adaptive instruction in place and retries only after a separate action",
   "rechecks an adaptive reviewer before retrying the failed checkpoint",
+  "locates a withheld timestamp on its own step and recovers a lost retry receipt",
   "requires fresh approval for exact tool instructions and cross-expert outputs in edited or reused plans",
   "reruns only the failed tool assignment after rechecking its original receipt and side effects",
   "blocks tool plans on unsupported hosts and rejects a tool step with upstream inputs",

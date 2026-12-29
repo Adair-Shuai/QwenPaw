@@ -82,6 +82,47 @@ async def test_mission_rejects_invalid_dags_and_changed_scope(console):
     assert not (await api.get("missions")).json()["missions"]
 
 
+async def test_mission_retries_the_check_without_changing_the_timestamp(
+    console,
+    monkeypatch,
+):
+    api = console.api
+    body = await _plan(
+        console,
+        _step("整理记录"),
+        _step("验收结果并保留日期和时间", [1], kind="check"),
+    )
+    stamp = "2026-12-30 00:48:34"
+    calls = []
+
+    async def infer(_system, data, verify, *, profile):
+        await verify()
+        assert profile.agent_id == "lab"
+        calls.append(data["instruction"])
+        if not data["inputs"]:
+            return "采样完成 " + stamp
+        assert "24 小时制" in data["instruction"]
+        assert data["inputs"][0]["draft"] == "采样完成 " + stamp
+        if len(calls) == 2:
+            return "时间为48:34（下午），日期为2026-12-30。验收准确。"
+        return "原始时间为 " + stamp
+
+    monkeypatch.setattr(mission_tools, "infer", infer)
+    assert (await api.post("missions", json=body)).status_code == 200
+    failed = await _detail(api, body)
+    assert failed["status"] == "failed"
+    assert failed["steps"][1]["code"] == "UNO_MISSION_TIME_MISMATCH"
+    assert not failed["steps"][1]["output"]
+    assert "验收准确" not in str(failed)
+    assert (await _action(api, failed, "retry", 2)).status_code == 200
+    final = await _detail(api, body)
+    assert final["status"] == "completed"
+    assert final["steps"][0] == failed["steps"][0]
+    assert final["steps"][1]["attempt"] == 2
+    assert stamp in final["steps"][1]["output"]
+    assert len(calls) == 3 and calls[1] == calls[2]
+
+
 async def test_mission_runs_dependencies_and_retries_only_the_failed_step(
     console,
     monkeypatch,

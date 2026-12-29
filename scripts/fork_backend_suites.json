@@ -2709,6 +2709,7 @@
       "test_adaptive_amendment_refuses_completed_and_generated_steps"
     ],
     "tests/unit/app/uno/test_mission_tools.py": [
+      "test_explicit_timestamp_preservation_uses_direct_inputs_only",
       "test_incomplete_stream_cannot_become_a_delivery",
       "test_repeated_review_paragraphs_are_not_a_completed_check",
       "test_check_compares_direct_inputs_even_when_model_omits_values",
@@ -2722,6 +2723,7 @@
       "test_mission_rechecks_at_send_and_before_return"
     ],
     "tests/unit/app/uno/test_missions.py": [
+      "test_mission_retries_the_check_without_changing_the_timestamp",
       "test_mission_rejects_invalid_dags_and_changed_scope",
       "test_mission_runs_dependencies_and_retries_only_the_failed_step",
       "test_mission_slots_are_shared_with_reviews_and_duplicate_starts",

@@ -199,6 +199,10 @@ const issues: Record<string, Label> = {
     "验收正文连续重复了至少四段，未交付。请核对模型设置，再重试此步骤。",
     "The review repeated the same passage at least four times. Check the model and retry this step.",
   ],
+  UNO_MISSION_TIME_MISMATCH: [
+    "模型未按要求原样保留时间，或添加了其他时间表述。本步结果已拦截。请核对依赖步骤中的时间，再只重试此步骤。",
+    "The model changed or omitted a timestamp, or added another time expression. This output was withheld. Check the input steps, then retry just this step.",
+  ],
   UNO_MISSION_INVALID_RESPONSE: [
     "模型没有返回可用的正文。",
     "The model did not return usable text.",
