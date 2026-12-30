@@ -58,6 +58,16 @@ def test_stdio_proxy_inheritance_respects_source_and_host_boundaries(
     monkeypatch.setattr("qwenpaw.envs.load_envs", lambda: configured)
     monkeypatch.setattr(http, "_network_config", None)
     monkeypatch.setattr(http, "_original_proxy_env", {})
+    monkeypatch.setattr(http, "system_proxy_env", lambda: {})
+    assert _driver_environment("qwenpaw-mcp", card) == configured
+    monkeypatch.setattr(
+        http,
+        "_network_config",
+        SimpleNamespace(proxy_mode="disabled"),
+    )
+    direct = _driver_environment("qwenpaw-mcp", card)
+    assert direct == {**configured, "NO_PROXY": "*", "no_proxy": "*"}
+    monkeypatch.setattr(http, "_network_config", None)
     monkeypatch.setattr(
         http,
         "system_proxy_env",
@@ -67,6 +77,7 @@ def test_stdio_proxy_inheritance_respects_source_and_host_boundaries(
     env = _driver_environment("qwenpaw-mcp", card)
     assert env["HTTPS_PROXY"] == env["https_proxy"] == "http://127.0.0.1:7897"
     assert "localhost" in env["NO_PROXY"]
+    assert env["NO_PROXY"] == env["no_proxy"]
     assert env["CONFIGURED"] == "yes"
     assert "HOST_ONLY" not in env
     assert _driver_environment("another-plugin", card) == configured

@@ -219,13 +219,20 @@ def _driver_environment(plugin_id, card):
         if key.upper() in NETWORK_PROXY_ENVIRONMENT
     }
     inherited, _ = build_runner_proxy_env(base, {})
+    routes = {}
     for key in NETWORK_PROXY_ENVIRONMENT:
         value = inherited.get(key)
         # Proxy credentials are not part of the driver's saved environment.
-        if not value or "@" in value:
+        if key.upper() == "NO_PROXY" or not value or "@" in value:
             continue
-        if key.upper() == "NO_PROXY" or is_valid_proxy_url(value):
-            configured[key] = value
+        if is_valid_proxy_url(value):
+            routes[key] = value
+    configured.update(routes)
+    # Keep a direct stdio environment minimal. An explicit wildcard also
+    # blocks clients from rediscovering a disabled desktop proxy.
+    bypass = inherited.get("NO_PROXY")
+    if bypass and "@" not in bypass and (routes or bypass == "*"):
+        configured["NO_PROXY"] = configured["no_proxy"] = bypass
     return configured
 
 

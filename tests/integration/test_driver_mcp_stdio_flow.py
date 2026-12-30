@@ -10,6 +10,7 @@ from qwenpaw.drivers.contracts import CredentialRef, DriverCard, PolicyRule
 from qwenpaw.drivers.credentials.store import AsyncCredentialStore
 from qwenpaw.drivers.credentials.types import CredentialRecord
 from qwenpaw.drivers.storage import card_path, dump_card
+from qwenpaw.utils import http
 from tests.integration.driver_mcp_fakes import (
     mcp_runtime_host as _mcp_runtime_host,
     sdk_mcp_manager,
@@ -23,12 +24,22 @@ mcp_runtime_host = _mcp_runtime_host
 @pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.p1
+@pytest.mark.parametrize("with_proxy", [False, True])
 async def test_driver_mcp_stdio_env_secret_flow(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     mcp_runtime_host,
+    with_proxy: bool,
 ) -> None:
     patch_mcp_runtime_clients(monkeypatch)
+    # Check the entire child environment independently of the developer's
+    # system proxy and the network settings of the CI runner.
+    proxy = "http://127.0.0.1:7897"
+    system = {"HTTPS_PROXY": proxy} if with_proxy else {}
+    monkeypatch.setattr(http, "_network_config", None)
+    monkeypatch.setattr(http, "_original_proxy_env", {})
+    monkeypatch.setattr(http, "system_proxy_env", lambda: system)
+    monkeypatch.setenv("UNRELATED_HOST_SECRET", "must-stay-private")
     store = AsyncCredentialStore(tmp_path / "credentials.yaml")
     await store.put(
         CredentialRecord(
@@ -75,7 +86,15 @@ async def test_driver_mcp_stdio_env_secret_flow(
 
     assert result.ok is True
     assert result.value.structured_content == {"has_secret": True}
-    assert FakeStdIOClient.instances[0].kwargs["env"] == {
+    expected = {
         "ECHO_PUBLIC_MODE": "test",
         "ECHO_SECRET": "secret-value",
     }
+    if with_proxy:
+        expected.update(
+            HTTPS_PROXY=proxy,
+            https_proxy=proxy,
+            NO_PROXY="127.0.0.1,::1,localhost",
+            no_proxy="127.0.0.1,::1,localhost",
+        )
+    assert FakeStdIOClient.instances[0].kwargs["env"] == expected
