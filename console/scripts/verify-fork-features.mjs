@@ -2616,6 +2616,21 @@ requireCases(
 
 const unoRuntime = "../plugins/bundle/uno/ui/tests/runtime.test.mjs";
 requireCases(unoRuntime, [
+  "auto collaboration requires session consent and forgets it on scope, owner and new chat changes",
+  "auto collaboration isolates memory permissions and verifies forgotten entries",
+  "auto collaboration tracks the original mission and downloads only a verified receipt",
+  "auto collaboration checks uncertain receipts without replay and keeps sensitive work in drafts",
+  "auto collaboration isolates saved chats and preserves single-turn behavior",
+  "auto collaboration checks the selected external provider before enabling",
+  "auto collaboration follows recent progress without posting a duplicate task",
+  "coordinator follows a rechecked saved answer by reference and never restores model consent",
+  "coordinator routes natural file work, reports, scoped plans and reviews into editable drafts only",
+  "coordinator carries checked context only, renders a safe cited table and requires approval for a suggestion",
+  "coordinator keeps a mission follow-up local to its ID and opens a weekly draft without changing the schedule",
+  "coordinator blocks unsupported work and drops withdrawn references on the next request",
+  "coordinator preselects requested Office formats and preserves manual export changes",
+  "coordinator recovers malformed smart plans once with the same local scope and fresh tool approval",
+  "coordinator never substitutes local planning for permissions, cancellation or an existing draft",
   "pins adaptive consent to the edited mission and continues a blocked revision without repeating the submission",
   "keeps an unfinished draft only after explicit confirmation and forgets adaptive permissions on reuse",
   "rejects an adaptive receipt with an unexpected expert and hides revoked decisions",

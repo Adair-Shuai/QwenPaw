@@ -55,6 +55,7 @@ export function useThreads({
   const sealable = chat.turns
     .flatMap((t) =>
       t.result?.history_tag &&
+      !t.auto &&
       t.error === undefined &&
       !t.past &&
       (t.request.agent_ids?.[0] ?? "") === agent
@@ -222,7 +223,12 @@ export function useThreads({
         }
         return reply.result;
       } catch (e) {
-        if (!signal.aborted && current()) trouble(e);
+        if (
+          !signal.aborted &&
+          current() &&
+          !(e instanceof ApiError && e.reason === "UNO_CONTEXT_CHANGED")
+        )
+          trouble(e);
         throw e;
       } finally {
         writing.current = false;
@@ -238,6 +244,7 @@ export function useThreads({
     else done();
   };
   return {
+    automatic: !!chat.grant,
     book,
     busy,
     problem,
@@ -310,7 +317,7 @@ export function ThreadBar({
             {say(" 轮", " turns")}
           </span>
         )}
-        {!selected && book && (
+        {!selected && book && !state.automatic && (
           <button
             type="button"
             className={css.link}

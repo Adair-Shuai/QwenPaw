@@ -34,6 +34,18 @@ export const statuses: Record<MissionStatus | MissionStep["status"], Label> = {
 };
 
 const issues: Record<string, Label> = {
+  UNO_MISSION_RESEARCH_SCOPE: [
+    "无法确定调研范围。请写清项目名和日期，例如“调研「青山项目」，只看上周的记录”，再重新规划。",
+    "Specify the project and time range, such as “Research «Atlas» using last week’s records”, then plan again.",
+  ],
+  UNO_MISSION_TOOL_DEPENDENCY: [
+    "工具不能使用上一步生成的内容作为指令。请为工具写一条独立、完整的指令再规划。",
+    "Tool steps cannot take instructions from generated text. Write a complete standalone tool instruction and plan again.",
+  ],
+  UNO_MISSION_SMART_FORMAT: [
+    "无法解析模型返回的计划。请重试智能规划，或选择本地拆分。",
+    "Could not read the model’s plan. Retry AI planning or split locally.",
+  ],
   UNO_MISSION_INVALID_DECISION: [
     "复查未返回唯一、可识别的决定。已停止追加步骤，核对当前稿后可单独重试这次复查。",
     "The review did not return one valid decision. Check the current draft and retry just this review.",

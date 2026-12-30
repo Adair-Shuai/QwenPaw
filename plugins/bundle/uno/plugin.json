@@ -1,12 +1,12 @@
 {
   "id": "uno",
   "name": "Uno",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "general",
-  "description": "在长期对话中跟进项目，编排调研与专家工具任务，根据交付结果自主复查、调整计划和修订报告。",
+  "description": "连接外部模型，在对话中检索资料、分派专家、复核并交付文档。可随时暂停任务，按需记住项目和写作偏好。",
   "description_i18n": {
-    "zh-CN": "在长期对话中跟进项目，编排调研与专家工具任务，根据交付结果自主复查、调整计划和修订报告。",
-    "en-US": "Resume conversations, coordinate research and expert tools, and adapt mission plans to review and revise deliverables."
+    "zh-CN": "连接外部模型，在对话中检索资料、分派专家、复核并交付文档。可随时暂停任务，按需记住项目和写作偏好。",
+    "en-US": "Connect an external model to search records, coordinate experts, review drafts and deliver files in chat. Pause tasks and choose which projects and writing preferences to remember."
   },
   "author": "UGSci",
   "entry": {
@@ -35,6 +35,10 @@
   "meta": {
     "category": "productivity",
     "features": [
+      "external-model-collaboration",
+      "scoped-work-memory",
+      "verified-conversation-followups",
+      "editable-task-proposals",
       "project-library",
       "host-agent-dispatch",
       "expert-task-planning",

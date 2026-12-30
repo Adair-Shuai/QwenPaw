@@ -68,6 +68,16 @@ export function reviewDraft(text: string) {
       goal: explicit[2].replace(/[。.!！\s]/g, "") ? text : "",
     };
   }
+  const named =
+    /^(?:请(?:帮我)?|帮我)?(?:两位专家|跨专家)?复核([\p{L}\p{N}·_-]{1,40}?项目)(?:的([^；;「」\r\n]+))?[。!！?？]?$/u.exec(
+      text,
+    );
+  if (
+    named &&
+    !/(?:的|专家|其他|其它|所有|全部|这个|那个)/u.test(named[1]) &&
+    !named[2]?.includes("项目")
+  )
+    return { topic: named[1], goal: named[2] ? text : "" };
   const check =
     /^(?:请|帮我)?查清(?:楚)?([\p{L}\p{N}·_-]{1,40}?项目)([^「」\r\n]+)$/u.exec(
       text,
@@ -136,6 +146,10 @@ export function sourceLabel(item: UnoEvidence, say: Say) {
 }
 
 const problems: Record<string, Phrase> = {
+  UNO_CONTEXT_CHANGED: [
+    "原答复的依据或任务版本已变化。请重读原记录，核对来源后再追问。",
+    "The source or mission version changed. Reopen the original record and verify its sources before following up.",
+  ],
   AGENT_UNAVAILABLE: ["专家暂不可用", "Expert unavailable"],
   AGENT_STARTING: ["专家正在启动", "Expert starting"],
   AGENT_FAILED: ["专家启动失败", "Expert failed to start"],
@@ -145,6 +159,18 @@ const problems: Record<string, Phrase> = {
   SOURCE_TIMEOUT: ["读取超时", "Read timed out"],
   MODEL_UNAVAILABLE: ["全局模型不可用", "Global model unavailable"],
   MODEL_TIMEOUT: ["全局模型响应超时", "Global model timed out"],
+  UNO_AGENT_CAPACITY: [
+    "已有 20 项协作在排队或执行。请先暂停一项，或等待完成。",
+    "20 tasks are active. Pause one or let it finish.",
+  ],
+  UNO_AGENT_INVALID_RECEIPT: [
+    "协作回执无法核验，请重读原任务。",
+    "The receipt could not be verified. Reload the original task.",
+  ],
+  UNO_MEMORY_NOT_FOUND: [
+    "当前范围内没有此条记忆，请重读。",
+    "Memory not found in this scope. Reload the list.",
+  ],
   UNO_MODEL_BUSY: [
     "Uno 正在分析另一个问题，请稍后重试。",
     "Uno is analysing another question. Try again shortly.",

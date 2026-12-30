@@ -35,6 +35,7 @@ import { unoApi, type UnoBadge } from "../../api/modules/uno";
 import type { RunAction } from "./ActionCard";
 import { Brief, BriefStatus } from "./Brief";
 import { Composer, Conversation } from "./Conversation";
+import type { ReportRequest } from "./intent";
 import { useBrief, useConversation } from "./useUno";
 import { ThreadBar, useThreads } from "./ThreadBar";
 import { useUnoBadge } from "./useUnoBadge";
@@ -137,6 +138,9 @@ function Workspace({
   const [dispatchIds, track] = useState<string[]>([]);
   const [template, setTemplate] = useState<Mission>();
   const [following, follow] = useState("");
+  const [verifiedReport, setVerifiedReport] = useState<string>();
+  const [targetReport, setTargetReport] = useState<ReportRequest>();
+  const [scopeAgent, setScopeAgent] = useState<string>();
   const typedMission = useRef(false);
   const downloading = useRef<AbortController>();
   const [wide, setWide] = useState(false);
@@ -194,10 +198,12 @@ function Workspace({
   const openProject = (id = "") =>
     navigateDesk("?project=" + encodeURIComponent(id));
   useLayoutEffect(() => () => downloading.current?.abort(), [mission]);
-  const selectMission = (id: string) => {
+  const selectMission = (id: string, request?: ReportRequest) => {
     setMobileBoard(false);
+    setTargetReport(request);
     setPair(undefined);
     if (id) {
+      setScopeAgent(undefined);
       follow(id);
       setTemplate(undefined);
       setGoal("");
@@ -214,7 +220,9 @@ function Workspace({
     typed = false,
     prior?: Mission,
     origin?: string,
+    scope?: string,
   ) => {
+    setScopeAgent(scope || undefined);
     setProjectId(origin);
     setGoal(value);
     setTemplate(prior);
@@ -239,6 +247,8 @@ function Workspace({
       if (stream.current) stream.current.scrollTop = 0;
     }
     if (missionView) {
+      setTargetReport(undefined);
+      setScopeAgent(undefined);
       if (mission && isMissionId(mission)) {
         follow(mission);
         setShowBrief(false);
@@ -307,6 +317,9 @@ function Workspace({
     (initialText = "") => {
       predicted.current = undefined;
       follow("");
+      setVerifiedReport(undefined);
+      setTargetReport(undefined);
+      setScopeAgent(undefined);
       track([]);
       setRecent([]);
       resetConversation();
@@ -327,6 +340,8 @@ function Workspace({
     acceptRevision,
   );
   const focused = tasks.rows.find((r) => r.id === following && !r.archived);
+  const reportKey =
+    focused && [focused.id, focused.version, tasks.epoch].join("-");
   const guard = { current, invalidate, acceptRevision };
   const history = useThreads({
     ...guard,
@@ -528,7 +543,15 @@ function Workspace({
               type="button"
               aria-label={say("安排任务", "Plan work")}
               title={say("安排任务", "Plan work")}
-              onClick={() => planMission()}
+              onClick={() =>
+                planMission(
+                  "",
+                  false,
+                  undefined,
+                  undefined,
+                  data?.coordinator ? agent : undefined,
+                )
+              }
             >
               <ListChecks size={17} />
               <span>{say("安排任务", "Plan work")}</span>
@@ -664,6 +687,7 @@ function Workspace({
         (missionsEnabled ? (
           <MissionDesk
             {...guard}
+            scopedAgent={scopeAgent}
             dispatchEnabled={!!data.dispatch_enabled}
             projectId={projectId}
             goal={goal}
@@ -685,8 +709,11 @@ function Workspace({
             }}
             renderExtras={(job) => (
               <TaskExtras
-                key={job.id}
+                key={job.id + "-" + job.version}
                 job={job}
+                requested={
+                  targetReport?.id === job.id ? targetReport : undefined
+                }
                 {...guard}
                 reuse={() => planMission(job.goal, false, job)}
                 select={selectMission}
@@ -804,7 +831,9 @@ function Workspace({
               {focused && !showReviews && (
                 <TaskReport
                   row={focused}
-                  key={focused.id + "-" + focused.version + "-" + tasks.epoch}
+                  key={reportKey}
+                  reportKey={reportKey!}
+                  verified={setVerifiedReport}
                   {...guard}
                   select={selectMission}
                   close={() => {
@@ -830,6 +859,19 @@ function Workspace({
               )}
               {data && (
                 <Conversation
+                  tasks={tasks}
+                  openMission={
+                    missionsEnabled && (!agent || data.coordinator)
+                      ? (value) =>
+                          planMission(value, false, undefined, undefined, agent)
+                      : undefined
+                  }
+                  openDispatch={
+                    data.dispatch_enabled
+                      ? (value) => openDispatch(value, agent)
+                      : undefined
+                  }
+                  openReport={selectMission}
                   openPair={openPair}
                   current={current}
                   invalidate={invalidate}
@@ -857,6 +899,37 @@ function Workspace({
             )}
           {data && (
             <Composer
+              collaboration={
+                data.agent_enabled && data.scope_revision && missionsEnabled
+                  ? {
+                      revision: data.scope_revision,
+                      current,
+                      invalidate,
+                      saved: !!history.selected,
+                      openJob: selectMission,
+                      begin: (grant, draft) =>
+                        history.detach(() => {
+                          if (
+                            !current() ||
+                            !acceptRevision(grant.scope_revision)
+                          )
+                            return;
+                          if (history.selected) {
+                            setAgent(agent);
+                            reset(draft);
+                          }
+                          conversation.authorize(grant);
+                          input.current?.focus({ preventScroll: true });
+                        }),
+                    }
+                  : undefined
+              }
+              coordinator={data.coordinator}
+              report={focused}
+              reportReady={
+                !!reportKey && reportKey === verifiedReport && !showReviews
+              }
+              openReport={(request) => selectMission(request.id, request)}
               showingReport={showingReport || !!focused}
               openDispatch={
                 data.dispatch_enabled
@@ -865,7 +938,8 @@ function Workspace({
               }
               openMission={
                 missionsEnabled
-                  ? (value) => planMission(value, !!value)
+                  ? (value) =>
+                      planMission(value, !!value, undefined, undefined, agent)
                   : undefined
               }
               key={composer.key}

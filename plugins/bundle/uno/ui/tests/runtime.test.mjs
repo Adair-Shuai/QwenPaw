@@ -3175,7 +3175,7 @@ test("blocks tool plans on unsupported hosts and rejects a tool step with upstre
   assert.equal(state.creates.length, 0);
 });
 
-async function mountThread({ lost = false } = {}) {
+async function mountThread({ lost = false, coordinator = false } = {}) {
   const { mount, owner } = await hostFixture();
   const host = window.QwenPaw.host;
   const base = host.fetch.bind(host);
@@ -3207,6 +3207,7 @@ async function mountThread({ lost = false } = {}) {
       return Response.json({
         ...(await (await base(path, options)).json()),
         threads_enabled: true,
+        coordinator,
       });
     const body = options.body && JSON.parse(options.body);
     if (path === "/uno/threads") {
@@ -3236,7 +3237,11 @@ async function mountThread({ lost = false } = {}) {
           position: i + 1,
           generated_at: 1789000000,
           request: { ...request, use_model: false },
-          result: { ...result, history_tag: null },
+          result: {
+            ...result,
+            history_tag: null,
+            ...(coordinator ? { context_ref: "restored-" + i } : {}),
+          },
         })),
       });
     }
@@ -3546,4 +3551,827 @@ test("rechecks an adaptive reviewer before retrying the failed checkpoint", asyn
   assert.ok(screen.getByText(/现已恢复原配置/));
   assert.equal(button("重试步骤 5").disabled, false);
   assert.equal(posts.length, 2);
+});
+
+test("coordinator follows a rechecked saved answer by reference and never restores model consent", async () => {
+  const { asks, view, mount, click, send } = await mountThread({
+    coordinator: true,
+  });
+  await screen.findByRole("button", { name: "转到临时对话" });
+  view.unmount();
+  mount("/uno");
+  await screen.findByRole("button", { name: "接着这轮问" });
+  await send("核实另一件事");
+  await click("接着这轮问");
+  await send("把第二条改成两句话");
+  assert.deepEqual(asks.at(-1), {
+    question: "把第二条改成两句话",
+    previous_questions: ["青山孔隙度"],
+    context_ref: "restored-0",
+    language: "zh",
+    use_model: false,
+  });
+});
+
+async function mountCoordinator({
+  report = false,
+  dispatch = true,
+  goal = "调研「青山项目」",
+} = {}) {
+  const { mount, owner } = await hostFixture({ board: true, missions: true });
+  const host = window.QwenPaw.host;
+  const original = host.fetch.bind(host);
+  const posts = [],
+    reads = [];
+  const job = {
+    id: "e".repeat(32),
+    scope_revision: owner.token,
+    goal,
+    version: 8,
+    created_at: 1742000000,
+    updated_at: 1742000001,
+    archived: false,
+    language: "zh",
+    total: 2,
+    status: "completed",
+    completed: 2,
+    failed: 0,
+    requires_review: true,
+    steps: [
+      {
+        kind: "research",
+        instruction: "青山项目",
+        slot: 1,
+        agent_id: "lab",
+        depends_on: [],
+        status: "completed",
+        attempt: 1,
+        items: [fixture],
+        output: "实验组读数 18%，对照组 21%。",
+      },
+      {
+        kind: "check",
+        instruction: "检查关键结果",
+        slot: 2,
+        agent_id: "lab",
+        depends_on: [1],
+        status: "completed",
+        attempt: 1,
+        items: [],
+        output: "尚缺实验条件。",
+        assessment: "changes_requested",
+      },
+    ],
+  };
+  const path = "/uno/missions/" + job.id;
+  host.fetch = async (url, options = {}) => {
+    const body = options.body && JSON.parse(options.body);
+    if (options.method === "POST") posts.push({ url, body });
+    else reads.push(url);
+    if (url === "/uno/overview")
+      return Response.json({
+        ...(await (await original(url, options)).json()),
+        coordinator: true,
+        dispatch_enabled: dispatch,
+      });
+    if (url === "/uno/missions")
+      return Response.json({
+        missions: report ? [job] : [],
+        scope_revision: owner.token,
+      });
+    if (url === "/uno/missions/plan")
+      return Response.json({
+        scope_revision: owner.token,
+        steps: [
+          {
+            kind: "research",
+            agent_id: body.agent_id || "",
+            instruction: "青山项目",
+            depends_on: [],
+          },
+        ],
+      });
+    if (url === "/uno/dispatches")
+      return Response.json({ dispatches: [], scope_revision: owner.token });
+    if (url === "/uno/reviews")
+      return Response.json({ reviews: [], scope_revision: owner.token });
+    if (url === path) return Response.json(job);
+    if (url === path + "/schedule")
+      return Response.json({
+        id: job.id,
+        scope_revision: owner.token,
+        frequency: "off",
+        at: null,
+        last_id: null,
+        version: 3,
+      });
+    if (url !== "/uno/ask") return original(url, options);
+    if (body.question === "复查刚才的来源")
+      return Response.json(
+        { detail: { reason: "UNO_CONTEXT_CHANGED" } },
+        { status: 409 },
+      );
+    const result = await (await original(url, options)).json();
+    const table = body.question.includes("表格");
+    const suggest = body.question === "帮我实际处理这件事";
+    return Response.json({
+      ...result,
+      answer: "核对完成 " + posts.length,
+      context_ref: "checked-turn-" + posts.length,
+      ...(table
+        ? {
+            table: {
+              columns: ["专家", "读数"],
+              rows: [
+                ["实验专家 [1]", "18%"],
+                ["<img src=x>", "21%"],
+              ],
+            },
+          }
+        : {}),
+      ...(suggest
+        ? {
+            mode: "model",
+            suggestion: { kind: "dispatch", goal: body.question },
+          }
+        : {}),
+    });
+  };
+  const button = (name) => screen.getByRole("button", { name });
+  const field = (name) => screen.getByRole("textbox", { name });
+  const click = (name) =>
+    act(async () => {
+      fireEvent.click(button(name));
+    });
+  const send = async (text) => {
+    fireEvent.change(field("向 Uno 提问"), { target: { value: text } });
+    await click("发送");
+  };
+  mount(report ? "/uno?mission=" + job.id : "/uno");
+  if (report) {
+    await screen.findByText(/验收意见建议修改/);
+    await click("返回对话跟进");
+    await screen.findByText("实验组读数 18%，对照组 21%。");
+    assert.ok(screen.getByText(/验收建议修改，待人工核对/));
+  }
+  await screen.findByRole("textbox", { name: "向 Uno 提问" });
+  return { posts, reads, job, path, send, click, button, field };
+}
+
+test("coordinator routes natural file work, reports, scoped plans and reviews into editable drafts only", async () => {
+  const { send, click, button, field, posts } = await mountCoordinator();
+  const brief =
+    "帮我把青山项目的两份孔隙度记录整理成一页简报，标出分歧和下一步，给我 Word 文件。";
+  await send(brief);
+  assert.equal(field("任务目标").value, brief);
+  await click("返回对话");
+  for (const task of [
+    "帮我复核青山项目的孔隙度",
+    "帮我复核「青山项目」的孔隙度",
+  ]) {
+    await send(task);
+    assert.equal(field("复核项目").value, "青山项目");
+    await click("返回 Uno 对话");
+  }
+  const read = "先读一下项目里的 README，然后跑测试，最后给出修复建议";
+  for (const task of [read, read + "？"]) {
+    await send(task);
+    assert.equal(field("任务目标").value, task);
+    await click("返回对话");
+  }
+  fireEvent.change(screen.getByRole("combobox", { name: "提问范围" }), {
+    target: { value: "lab" },
+  });
+  const command = "帮我打开项目文件然后检查一遍";
+  for (const prefix of ["", "请让专家执行：", "/run "]) {
+    await send(prefix + command);
+    assert.equal(field("执行指令").value, command);
+    assert.equal(
+      screen.getByRole("combobox", { name: "执行专家" }).value,
+      "lab",
+    );
+    assert.equal(button("确认交给专家").disabled, true);
+    await click("返回对话");
+  }
+  await send("/plan " + read + "？");
+  assert.equal(field("任务目标").value, read + "？");
+  await click("返回对话");
+  await send(read + "？");
+  assert.equal(field("任务目标").value, read + "？");
+  await click("本地拆分");
+  const expert = screen.getByRole("combobox", { name: "步骤 1 专家" });
+  assert.equal(expert.value, "lab");
+  assert.equal(expert.disabled, true);
+  assert.deepEqual(posts, [
+    {
+      url: "/uno/missions/plan",
+      body: {
+        goal: read + "？",
+        agent_id: "lab",
+        language: "zh",
+        smart: false,
+      },
+    },
+  ]);
+});
+
+test("coordinator carries checked context only, renders a safe cited table and requires approval for a suggestion", async () => {
+  const { send, click, button, field, posts } = await mountCoordinator();
+  await send("对照「青山项目」");
+  await click("使用全局模型");
+  await send("把上面这段话整理成表格");
+  assert.deepEqual(posts[1].body, {
+    question: "把上面这段话整理成表格",
+    previous_questions: ["对照「青山项目」"],
+    language: "zh",
+    context_ref: "checked-turn-1",
+    use_model: true,
+    assist: true,
+  });
+  const table = screen.getByRole("table", { name: "答复表格" });
+  assert.equal(table.rows.length, 3);
+  assert.equal(table.rows[2].cells[0].textContent, "<img src=x>");
+  assert.equal(table.querySelector("img"), null);
+  fireEvent.click(table.querySelector("button"));
+  assert.ok(screen.getByText("第一批已校验。"));
+  fireEvent.click(screen.getAllByRole("button", { name: "接着这轮问" })[0]);
+  await send("再详细一点");
+  assert.equal(posts[2].body.context_ref, "checked-turn-1");
+  assert.equal(posts[2].body.use_model, false);
+  assert.equal(posts[2].body.assist, undefined);
+  await click("使用全局模型");
+  await send("帮我实际处理这件事");
+  assert.equal(posts[3].body.context_ref, "checked-turn-3");
+  await click("查看派工草稿");
+  assert.equal(field("执行指令").value, "帮我实际处理这件事");
+  assert.equal(button("确认交给专家").disabled, true);
+  assert.deepEqual(
+    posts.map((p) => p.url),
+    Array(4).fill("/uno/ask"),
+  );
+});
+
+test("coordinator keeps a mission follow-up local to its ID and opens a weekly draft without changing the schedule", async () => {
+  const { job, send, click, posts, reads, path, button } =
+    await mountCoordinator({ report: true });
+  const question = "把刚才那份报告改成三条结论，保留两个数值。";
+  await click("使用全局模型");
+  await send(question);
+  const mission_ref = { id: job.id, version: job.version };
+  assert.deepEqual(posts[0].body, {
+    question,
+    mission_ref,
+    language: "zh",
+    use_model: true,
+    assist: true,
+  });
+  await send("再简短些");
+  assert.deepEqual(posts[1].body, {
+    question: "再简短些",
+    mission_ref,
+    language: "zh",
+    use_model: false,
+  });
+  await send("以后每周一早上九点按刚才的格式再做一份。");
+  const first = await screen.findByLabelText("首次执行时间");
+  assert.equal(new Date(first.value).getDay(), 1);
+  assert.ok(new Date(first.value).getTime() > Date.now());
+  assert.match(first.value, /T09:00$/);
+  assert.equal(screen.getByLabelText("运行频率").value, "weekly");
+  assert.ok(reads.includes(path + "/schedule"));
+  assert.equal(button("确认定时运行").disabled, true);
+  assert.ok(screen.getByText(/按原任务分工定时运行/));
+  await click("返回对话跟进");
+  await screen.findByText("实验组读数 18%，对照组 21%。");
+  await send("照着原来的分工再做一份");
+  assert.ok(await screen.findByText(/可沿用原分工拟一份新草稿/));
+  await click("沿用分工再安排");
+  assert.equal(screen.getByLabelText("任务目标").value, job.goal);
+  assert.deepEqual(
+    posts.map((p) => p.url),
+    ["/uno/ask", "/uno/ask"],
+  );
+});
+
+test("coordinator blocks unsupported work and drops withdrawn references on the next request", async () => {
+  const { send, posts } = await mountCoordinator({ dispatch: false });
+  await send("专家执行：运行测试");
+  assert.ok(screen.getByText(/未派工/));
+  assert.equal(posts.length, 0);
+  await send("查找青山项目");
+  await send("复查刚才的来源");
+  assert.ok(screen.getByRole("alert").textContent.includes("请重读原记录"));
+  assert.equal(screen.queryByText("核对完成 1"), null);
+  assert.ok(screen.getByRole("button", { name: "重新查找原问题" }));
+  assert.equal(screen.queryByRole("button", { name: "重试原问题" }), null);
+  await send("检索另一个项目");
+  assert.equal(posts[2].body.context_ref, undefined);
+  assert.equal(posts[2].body.previous_questions, undefined);
+});
+
+test("coordinator preselects requested Office formats and preserves manual export changes", async () => {
+  for (const [goal, format] of [
+    ["调研青山项目，给我 Word 文件。", "docx"],
+    ["基于 Word 记录生成 Excel 表格", "xlsx"],
+    ["写一份 PPT 汇报", "pptx"],
+  ]) {
+    const { click, posts } = await mountCoordinator({ report: true, goal });
+    await click("查看交付与原文");
+    const select = await screen.findByLabelText("导出格式");
+    assert.equal(select.value, format);
+    fireEvent.change(select, { target: { value: "md" } });
+    await click("刷新任务状态");
+    assert.equal(screen.getByLabelText("导出格式").value, "md");
+    assert.deepEqual(posts, []);
+    cleanup();
+  }
+});
+
+test("coordinator recovers malformed smart plans once with the same local scope and fresh tool approval", async () => {
+  const { send, click, field, button, posts } = await mountCoordinator();
+  const host = window.QwenPaw.host;
+  const base = host.fetch.bind(host);
+  const url = "/uno/missions/plan";
+  const target = "先读 README，然后跑测试？";
+  const scoped = { goal: target, language: "zh", agent_id: "lab" };
+  const calls = [];
+  let reason = "UNO_MISSION_SMART_FORMAT";
+  host.fetch = async (path, opts) => {
+    if (path !== url) return base(path, opts);
+    const payload = JSON.parse(opts.body);
+    calls.push(payload);
+    if (payload.smart && reason)
+      return Response.json({ detail: { reason } }, { status: 422 });
+    if (payload.smart) return base(path, opts);
+    return Response.json({
+      scope_revision: "synthetic",
+      steps: [
+        {
+          kind: "dispatch",
+          agent_id: "lab",
+          instruction: "读取 README",
+          depends_on: [],
+        },
+      ],
+    });
+  };
+  fireEvent.change(screen.getByRole("combobox", { name: "提问范围" }), {
+    target: { value: "lab" },
+  });
+  await send(target);
+  await click("智能规划");
+  assert.ok(
+    screen.getByText(/无法解析模型返回的计划。已改用本地拆分.*尚未执行/),
+  );
+  assert.deepEqual(calls, [
+    { ...scoped, smart: true },
+    { ...scoped, smart: false },
+  ]);
+  assert.equal(field("步骤 1 指令").value, "读取 README");
+  assert.equal(
+    screen.getByRole("checkbox", { name: "允许专家执行以上工具指令" }).checked,
+    false,
+  );
+  assert.equal(button("确认并执行").disabled, true);
+  await click("返回对话");
+  reason = "UNO_MISSION_INVALID_PLAN";
+  await send(target);
+  await click("智能规划");
+  assert.ok(screen.getByText(/分工未通过计划校验。已改用本地拆分.*尚未执行/));
+  assert.deepEqual(calls.slice(2), [
+    { ...scoped, smart: true },
+    { ...scoped, smart: false },
+  ]);
+  reason = "";
+  await click("重试智能规划");
+  assert.equal(field("步骤 1 指令").value, "青山项目");
+  assert.equal(screen.queryByText(/已改用本地拆分/), null);
+  assert.deepEqual(calls.slice(4), [{ ...scoped, smart: true }]);
+  assert.deepEqual(
+    posts.map((p) => p.url),
+    [url],
+  );
+});
+
+test("coordinator never substitutes local planning for permissions, cancellation or an existing draft", async () => {
+  const { send, click, field, posts } = await mountCoordinator();
+  const host = window.QwenPaw.host;
+  const base = host.fetch.bind(host);
+  const calls = [];
+  const target = "先分析青山项目，然后写成简报";
+  let reason = "UNO_MISSION_EXPERT_UNAVAILABLE",
+    status = 422;
+  let release;
+  host.fetch = async (path, opts) => {
+    if (path !== "/uno/missions/plan") return base(path, opts);
+    const { smart } = JSON.parse(opts.body);
+    calls.push(smart);
+    if (!smart) return base(path, opts);
+    if (reason === "defer")
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+    return Response.json({ detail: { reason } }, { status });
+  };
+  await send(target);
+  await click("智能规划");
+  assert.ok(screen.getByText(/专家暂不可用/));
+  reason = "UNO_MISSION_SMART_FORMAT";
+  status = 503;
+  await click("智能规划");
+  assert.deepEqual(calls, [true, true]);
+  reason = "defer";
+  status = 422;
+  await click("智能规划");
+  await click("停止等待");
+  reason = "UNO_MISSION_SMART_FORMAT";
+  await act(async () => release());
+  assert.deepEqual(calls, [true, true, true]);
+  assert.equal(screen.queryByRole("textbox", { name: "步骤 1 指令" }), null);
+  await click("本地拆分");
+  fireEvent.change(field("步骤 1 指令"), { target: { value: "保留我的修改" } });
+  await click("智能规划");
+  assert.equal(field("步骤 1 指令").value, "保留我的修改");
+  assert.equal(screen.queryByText(/已改用本地拆分/), null);
+  assert.deepEqual(calls, [true, true, true, false, true]);
+  assert.deepEqual(
+    posts.map((p) => p.url),
+    ["/uno/missions/plan"],
+  );
+});
+
+async function mountCollaboration({ saved = false, unavailable = false } = {}) {
+  const { mount, owner } = await hostFixture({ missions: true, board: true });
+  const host = window.QwenPaw.host;
+  const base = host.fetch.bind(host);
+  const state = {
+    posts: [],
+    reads: [],
+    jobs: [],
+    unavailable,
+    lost: false,
+    badHeader: false,
+    memory: [{ id: "3".repeat(32), kind: "preference", text: "以后先写结论" }],
+  };
+  const old = "7".repeat(32);
+  let attached = saved,
+    version = 1;
+  const oldChat = {
+    id: old,
+    title: "保留的原问题",
+    count: 1,
+    agent_id: "",
+    updated_at: 1789000000,
+    unavailable: false,
+  };
+  const answer = (text) => ({
+    mode: "model",
+    scope_revision: owner.token,
+    answer: text,
+    generated_at: 1789000000,
+    limited: false,
+    issues: [],
+    items: [],
+  });
+  const mission = (data) => {
+    const spec = (kind, slot, output) => ({
+      kind,
+      slot,
+      agent_id: "lab",
+      depends_on: slot === 1 ? [] : [slot - 1],
+      status: "completed",
+      output,
+      instruction: "整理记录",
+      attempt: 1,
+      items: [],
+    });
+    const result = {
+      id: data.request_id,
+      goal: data.question,
+      scope_revision: owner.token,
+      version: 4,
+      created_at: 1789000000,
+      updated_at: 1789000001,
+      language: "zh",
+      status: "completed",
+      archived: false,
+      total: 3,
+      completed: 3,
+      failed: 0,
+      delivery_format: "docx",
+      steps: [
+        spec("write", 1, "核对资料"),
+        spec("synthesize", 2, "第一份简报正文"),
+        spec("check", 3, "已经并列了两组读数。"),
+      ],
+      autonomy: {
+        original_steps: 2,
+        round_limit: 1,
+        delivery: 2,
+        kept: false,
+        checkpoints: [
+          {
+            slot: 3,
+            decision: "finish",
+            blocked: null,
+            added: [],
+            guided: false,
+          },
+        ],
+      },
+    };
+    state.jobs.push(result);
+    return result;
+  };
+  host.fetch = async (path, options = {}) => {
+    const data = options.body && JSON.parse(options.body);
+    if (options.method === "POST") state.posts.push({ path, data });
+    else state.reads.push(path);
+    const scope_revision = owner.token;
+    if (path === "/uno/overview")
+      return Response.json({
+        ...(await (await base(path, options)).json()),
+        coordinator: true,
+        agent_enabled: true,
+        dispatch_enabled: true,
+        threads_enabled: saved,
+      });
+    if (path === "/uno/threads") {
+      if (data) {
+        assert.equal(data.operation, "detach");
+        attached = false;
+        version++;
+      }
+      return Response.json({
+        active: attached ? old : null,
+        version,
+        scope_revision,
+        threads: [oldChat],
+      });
+    }
+    if (path.startsWith("/uno/threads/" + old + "?"))
+      return Response.json({
+        id: old,
+        version,
+        scope_revision,
+        more: false,
+        server_time: 1789000001,
+        turns: [
+          {
+            position: 1,
+            generated_at: 1789000000,
+            request: {
+              question: "历史私密问题",
+              language: "zh",
+              use_model: false,
+            },
+            result: answer("历史私密答复"),
+          },
+        ],
+      });
+    if (path === "/uno/agent/model") {
+      if (state.unavailable)
+        return Response.json(
+          { detail: { reason: "UNO_MISSION_MODEL_UNAVAILABLE" } },
+          { status: 503 },
+        );
+      return Response.json({
+        scope_revision,
+        provider: "external",
+        model: "chat",
+        model_revision: "c".repeat(64),
+      });
+    }
+    if (path.startsWith("/uno/agent/memory")) {
+      if (data) state.memory = state.memory.filter((row) => row.id !== data.id);
+      return Response.json({ scope_revision, items: state.memory });
+    }
+    if (path === "/uno/agent") {
+      assert.equal(options.method, "POST");
+      const request_id = data.request_id;
+      const reply = {
+        request_id,
+        scope_revision,
+        result: answer("主对话回复"),
+      };
+      if (data.question.includes("Word")) {
+        reply.mission = mission(data);
+        reply.format = "docx";
+        if (state.lost)
+          return Response.json(
+            { detail: { reason: "UNCERTAIN" } },
+            { status: 502 },
+          );
+      } else if (data.question.includes("进度") && data.recent_tasks?.length) {
+        reply.related = data.recent_tasks[0];
+        reply.result = { ...answer("原任务已完成"), mode: "local" };
+      } else if (data.question.includes("README")) {
+        reply.result.suggestion = { kind: "dispatch", goal: data.question };
+      } else reply.result.context_ref = "verified-" + state.posts.length;
+      return Response.json(reply);
+    }
+    if (path === "/uno/missions")
+      return Response.json({ missions: state.jobs, scope_revision });
+    const job = state.jobs.find((j) =>
+      path.startsWith("/uno/missions/" + j.id),
+    );
+    if (job && path.includes("/export/"))
+      return new Response("synthetic docx", {
+        headers: {
+          "x-uno-scope": scope_revision,
+          "x-uno-job": state.badHeader ? old : job.id,
+          "x-uno-version": String(job.version),
+        },
+      });
+    if (job) return Response.json(job);
+    if (path === "/uno/dispatches")
+      return Response.json({ scope_revision, dispatches: [] });
+    if (path === "/uno/reviews")
+      return Response.json({ scope_revision, reviews: [] });
+    return base(path, options);
+  };
+  const click = async (name) => {
+    const button = await screen.findByRole("button", { name });
+    await waitFor(() => assert.equal(button.disabled, false));
+    await act(async () => fireEvent.click(button));
+  };
+  const send = async (text) => {
+    const box = screen.getByRole("textbox", { name: "向 Uno 提问" });
+    fireEvent.change(box, { target: { value: text } });
+    await click("发送");
+  };
+  const allow = async (remember = false) => {
+    await click("自动协作");
+    await screen.findByText("external / chat");
+    if (remember)
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "允许使用工作记忆" }),
+      );
+    await click("开启本次自动协作");
+    await screen.findByRole("button", { name: "关闭自动协作" });
+  };
+  mount("/uno");
+  await screen.findByRole("button", { name: "自动协作" });
+  return { state, allow, click, send, owner };
+}
+
+test("auto collaboration requires session consent and forgets it on scope, owner and new chat changes", async () => {
+  const { state, allow, send, click, owner } = await mountCollaboration();
+  assert.equal(state.posts.length, 0);
+  await allow();
+  assert.equal(state.posts.length, 0);
+  await send("谈谈青山项目");
+  await send("换个思路");
+  assert.equal(state.posts.length, 2);
+  const second = state.posts[1];
+  assert.equal(second.path, "/uno/agent");
+  assert.equal(second.data.consent, true);
+  assert.equal(second.data.remember, false);
+  assert.equal(second.data.model_revision, "c".repeat(64));
+  assert.deepEqual(second.data.previous_questions, ["谈谈青山项目"]);
+  assert.equal(second.data.context_ref, "verified-1");
+  assert.equal(second.data.session, undefined);
+  fireEvent.change(screen.getByRole("combobox", { name: "提问范围" }), {
+    target: { value: "lab" },
+  });
+  await screen.findByRole("button", { name: "自动协作" });
+  await allow();
+  await send("看项目");
+  assert.equal(state.posts.at(-1).data.agent_id, "lab");
+  assert.deepEqual(state.posts.at(-1).data.previous_questions, []);
+  await click("新对话");
+  await screen.findByRole("button", { name: "自动协作" });
+  await allow();
+  owner.token = "changed";
+  await act(async () =>
+    window.dispatchEvent(new Event("qwenpaw:auth-changed")),
+  );
+  await screen.findByRole("button", { name: "自动协作" });
+  assert.equal(state.posts.length, 3);
+});
+
+test("auto collaboration isolates memory permissions and verifies forgotten entries", async () => {
+  const { state, allow, send, click } = await mountCollaboration();
+  await allow(true);
+  await send("按我的偏好整理");
+  assert.equal(state.posts[0].data.remember, true);
+  await click("查看工作记忆");
+  await click("忘记 以后先写结论");
+  await screen.findByText("当前范围暂无工作记忆。");
+  assert.equal(state.posts[1].path, "/uno/agent/memory/forget");
+  assert.equal(state.posts[1].data.id, "3".repeat(32));
+  assert.equal(
+    state.reads.filter((url) => url.startsWith("/uno/agent/memory?")).length,
+    2,
+  );
+  await click("关闭自动协作");
+  await allow();
+  await send("新一轮");
+  assert.equal(state.posts.at(-1).data.remember, false);
+  assert.deepEqual(state.posts.at(-1).data.previous_questions, []);
+});
+
+test("auto collaboration tracks the original mission and downloads only a verified receipt", async (t) => {
+  const { state, allow, send, click } = await mountCollaboration();
+  const files = [];
+  t.mock.method(window.HTMLAnchorElement.prototype, "click", function () {
+    files.push(this.download);
+  });
+  await allow();
+  await send("整理一份青山项目 Word 简报");
+  await screen.findByText("已经并列了两组读数。");
+  assert.ok(screen.getByRole("region", { name: "协作任务" }));
+  const job = state.jobs[0];
+  assert.equal(job.id, state.posts[0].data.request_id);
+  await click(/下载交付文件/);
+  assert.deepEqual(files, ["Uno-" + job.id.slice(0, 8) + ".docx"]);
+  await click("追问这份报告");
+  await send("改成表格");
+  assert.deepEqual(state.posts.at(-1).data.mission_ref, {
+    id: job.id,
+    version: 4,
+  });
+  state.badHeader = true;
+  await click(/下载交付文件/);
+  assert.equal(files.length, 1);
+  await screen.findByRole("button", { name: "重读原任务" });
+  assert.equal(screen.queryByText("第一份简报正文"), null);
+});
+
+test("auto collaboration follows recent progress without posting a duplicate task", async () => {
+  const { state, allow, send } = await mountCollaboration();
+  await allow();
+  await send("做一份 Word 简报");
+  await screen.findByText("已经并列了两组读数。");
+  await send("还有个别的问题");
+  await send("看一下刚才简报的进度");
+  await screen.findByRole("button", { name: "打开原协作任务" });
+  const job = state.jobs[0];
+  assert.equal(state.jobs.length, 1);
+  assert.deepEqual(state.posts.at(-1).data.recent_tasks, [
+    { id: job.id, version: job.version },
+  ]);
+  assert.equal(
+    state.posts.filter((post) => post.path !== "/uno/agent").length,
+    0,
+  );
+});
+
+test("auto collaboration checks uncertain receipts without replay and keeps sensitive work in drafts", async () => {
+  const { state, allow, send, click } = await mountCollaboration();
+  state.lost = true;
+  await allow();
+  await send("写一份 Word 简报");
+  await click("核对原任务是否已提交");
+  await screen.findByText("已经并列了两组读数。");
+  assert.equal(state.posts.length, 1);
+  await send("先读一下项目里的 README，然后跑测试");
+  await click("查看派工草稿");
+  assert.equal(
+    screen.getByRole("textbox", { name: "执行指令" }).value,
+    "先读一下项目里的 README，然后跑测试",
+  );
+  assert.deepEqual(
+    state.posts.map((p) => p.path),
+    ["/uno/agent", "/uno/agent"],
+  );
+});
+
+test("auto collaboration isolates saved chats and preserves single-turn behavior", async () => {
+  const { state, allow, send, click } = await mountCollaboration({
+    saved: true,
+  });
+  await screen.findByText("历史私密答复");
+  await allow();
+  assert.equal(screen.queryByText("历史私密答复"), null);
+  assert.equal(state.posts[0].data.operation, "detach");
+  await send("继续协作");
+  assert.deepEqual(state.posts[1].data.previous_questions, []);
+  assert.equal(screen.queryByRole("button", { name: "保留对话" }), null);
+  await click("关闭自动协作");
+  await click("使用全局模型");
+  await send("后续新问题");
+  assert.equal(state.posts.at(-1).path, "/uno/ask");
+  assert.equal(state.posts.at(-1).data.use_model, true);
+  assert.equal(state.posts.at(-1).data.context_ref, undefined);
+  assert.ok(!JSON.stringify(state.posts).includes("历史私密"));
+});
+
+test("auto collaboration checks the selected external provider before enabling", async () => {
+  const { state, click } = await mountCollaboration({ unavailable: true });
+  await click("自动协作");
+  await screen.findByRole("link", { name: "全局模型设置" });
+  assert.equal(
+    screen.getByRole("button", { name: "开启本次自动协作" }).disabled,
+    true,
+  );
+  state.unavailable = false;
+  await click("复查模型配置");
+  await screen.findByText("external / chat");
+  await click("开启本次自动协作");
+  assert.equal(state.posts.length, 0);
+  assert.equal(
+    state.reads.filter((url) => url === "/uno/agent/model").length,
+    2,
+  );
 });

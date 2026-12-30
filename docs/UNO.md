@@ -4,9 +4,50 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 ## 安装与使用
 
-打开「扩展工具 → 插件」，找到 Uno 后安装或更新。也可以选择「安装插件」，导入可信的 `uno-1.0.0.zip`。插件管理页地址为 `/market?tab=plugins`。双栏布局从「更多 → 扩展工具 → Uno」进入，也可以直接访问 `/uno`。在菜单中悬停 Uno 后可以固定到侧栏，保留个人已有的导航顺序。宿主兼容范围以当前市场条目为准，独立工具任务需要宿主提供相应的任务回执。
+打开「扩展工具 → 插件」，找到 Uno 后安装或更新。也可以选择「安装插件」，导入可信的 `uno-2.0.0.zip`。插件管理页地址为 `/market?tab=plugins`。双栏布局从「更多 → 扩展工具 → Uno」进入，也可以直接访问 `/uno`。在菜单中悬停 Uno 后可以固定到侧栏，保留个人已有的导航顺序。宿主兼容范围以当前市场条目为准，独立工具任务需要宿主提供相应的任务回执。
 
 点击「调研一个项目」并填写项目名，也可以直接说“调研「青山项目」”。Uno 在本机整理当前可见的工作记录和已启用的专家记忆，给出带编号的依据。遇到两位专家记录的数值不同，可以沿各自的引用回到原文核对。在全部专家范围得到有依据的简报后，点「持续关注此项目」会填好委托草稿，发送并确认后生效。
+
+### 开启 2.0 自动协作
+
+打开 [Uno](/uno)，点输入框上方的「自动协作」。核对当前供应商、模型和所选专家。按需勾选「允许使用工作记忆」，然后点「开启本次自动协作」。没有可用外部模型时，可从原位置进入[全局模型设置](/settings/models)，选好后点「复查模型配置」。检查配置不会发送问题。
+
+试试这个完整流程。把项目名称换成你实际有记录的项目。
+
+1. 输入“把青山项目的两份孔隙度记录整理成一页 Word 简报，标出分歧和下一步”。有权限查看的专家各自核对自己的原文。Uno 汇总、检查、按需修订，再提供下载。缺少依据时会先询问或要求补充。
+2. 继续问另一个问题，或问“刚才简报的进度怎么样了”。点击「打开原协作任务」可查看分工和依据。只有一个明确目标且任务版本仍匹配时，也可以说“请暂停刚才的任务”。暂停后已发出的请求可能返回，新的步骤会等待你点「继续任务」。取消要在原卡片再次确认。
+3. 验收后点「查看交付正文」或「下载交付文件」。正文中保留不同专家的读数，检查意见放在任务卡。点「追问这份报告」，输入“按来源列成表格”。如果资料已变更，先在原任务核对来源，旧稿会被隐藏。
+4. 需要使用现有文件、实际执行工具或安排定时任务时，Uno 先展示可编辑的草稿。核对专家和指令后再提交。派工后的工具审批在原专家会话中处理。
+
+自动协作使用全局外部 HTTPS 模型。程序会核对已选模型、服务地址和参与专家的有效模型，拒绝本机供应商。协作模式不会自动切换到其他提供方。最近三个问题、上一轮可用答复、可见专家名称、任务所需的资料摘录和稿件可能发送给该模型。一次任务可能产生多次调用及费用。刷新、切换可见范围或开始新对话会结束本次授权，已提交任务的进度仍在事项中。打开原有的已保存对话再启用协作，会切换到临时对话，原历史保留。
+
+「工作记忆」按用户、工作区和专家范围隔离。可以记下“以后先给结论，再列依据”这样的明确表达、已核对的项目名称以及未完成任务的关联。关联按当前任务状态重新读取，完成或取消的目标自动从活动列表消失。偏好和项目名可被用于后续模型请求。在「查看工作记忆」中可逐条忘记。忘记任务关联不会取消任务或删除交付。
+
+一个用户最多同时保留 20 个排队或运行中的自动协作任务，每项最多自动安排 3 位专家。专家步骤共用宿主执行名额。自动协作验收遇到返回格式错误时，最多向原模型再请求一次验收，不重跑已完成的分工。仍然失败时可在原任务中单独重试。更多功能边界和测试场景见 [与 MiniMax Bunny 的对照](UNO_BUNNY.md)。
+
+### 单轮问答和手动计划
+
+在宿主的[模型设置](/settings/models)中启用外部供应商，将它的对话模型选为全局模型。Uno 共用这份配置，无需另填密钥、安装本机模型或运行推理服务。
+
+- 主对话勾选「使用全局模型」后发出问题，授权仅限本轮。选择第几条改写时，Uno 只发选中的记录，并向模型说明引用编号的对应关系。
+- 任务草稿点「智能规划」即可请求全局模型拟定分工。Uno 提前告知已限定的工具执行人和检索主题，Word 等格式由宿主导出。工具步骤仍需确认。
+- 专家撰写和复核优先使用该专家单独配置的模型，未指定时沿用全局模型。工具会话属于所选专家。只使用外部模型时，同时检查专家的独立设置和备用模型。
+- 时钟、原文检索、表格和已交付报告的续问可直接在宿主内完成，不调用推理服务。
+
+### 在对话里接着处理
+
+| 你可以这样说 | 常规对话和手动计划的行为 |
+| --- | --- |
+| 先问“青山项目的记忆”，再说“把第二条改写成给领导看的两句话” | 重新核对上一轮的原始记录，保留来源编号。再说“再简洁一点”仍指向第二条。点“接着这轮问”可改用较早的回答 |
+| 在对照结果后说“把上面这段话整理成表格” | 在对话里按来源、专家、类型和记录列出原文，可点击来源。数值有分歧时保留双方的读数 |
+| “调研「青山项目」，只看上周的记录，最后写一份给领导的简报” | 打开任务草稿。检查检索步骤的时间范围，再决定是否执行。相对日期以本次任务开始时为准。无法识别的限定需要先改写 |
+| “先读一下项目里的 README，然后跑测试，最后给出修复建议” | 先核对工具任务、工作区和专家。授权并确认后才可执行。只选一位专家时不会自动增加其他专家 |
+| 在任务汇报下说“把刚才那份报告改成三条结论” | 按任务编号和版本重新核实交付及来源，在对话中整理，原文件保持不变 |
+| “以后每周一早上九点按刚才的格式再做一份” | 预填每周执行草稿，仍需单独确认。定时执行沿用原分工。要保留聊天中的新格式，请在新任务的分工中写清格式要求 |
+
+临时对话用本次服务签发的引用找回材料。资料已变、权限撤回或引用过期时，按提示重新查找原问题。点击“使用全局模型”只对这一轮有效，按编号改写时只选取该条可用证据，任务交付正文在本机处理。
+
+如果在空白计划中点「智能规划」后，模型给出的分工无法解析或校验，Uno 会标明原因，并按同一目标和所选专家尝试一次本地拆分。核对草稿后可修改，也可以再次点击「智能规划」。已有步骤时保留原草稿，权限变化或取消时不会自动重新规划。
 
 ### 把主对话留到下次
 
@@ -163,7 +204,7 @@ Uno 是 UGSci 的个人工作智能体，以独立插件运行。你可以把项
 
 ## 插件与宿主
 
-- 源码集中在 [plugins/bundle/uno](../plugins/bundle/uno)。插件 ID 为 `uno`，类型为 `general`，版本为 `1.0.0`。不更改主程序内置白名单，独立安装、停用、升级。
+- 源码集中在 [plugins/bundle/uno](../plugins/bundle/uno)。插件 ID 为 `uno`，类型为 `general`，版本为 `1.0.2`。不更改主程序内置白名单，独立安装、停用、升级。
 - [plugin.py](../plugins/bundle/uno/plugin.py) 通过插件 API 注册 HTTP 路由。若宿主已有原生 Uno 路由，后端跳过重复注册。前端也会识别 `core.uno`。
 - [UgsciSettingsPage.ts](../plugins/bundle/uno/ui/src/settings/UgsciSettingsPage.ts) 通过 `route.wrap` 在既有 UGSci 设置页内加入 Uno，保留原页及 GenUI。UGSci 未加载时复用设置中心的同一地址，后续加载或卸载会重新组合。两份 UGSci 发行物无需被绑定到 Uno 的版本。
 - [bridge/transcript.py](../plugins/bundle/uno/bridge/transcript.py) 优先使用宿主的只读投影。2.3.1b5 使用会话目录的读租约和只读事务，对照真实会话身份与终结事件。内部注入和工具结果不作为用户陈述。关闭游标后才归还租约。宿主升级时须核对该适配层。
@@ -208,6 +249,9 @@ flowchart TB
   Evidence --> Watch["待关注、主题更新与反馈"]
   Evidence --> Consent{"本次允许模型？"}
   Consent -->|是且有可用证据| Model["全局模型，禁用工具"]
+  Consent -->|是且普通搜索未命中| Route["仅判断下一步"]
+  Route --> Local["本地重查、整理、澄清或待确认草稿"]
+  Local --> Page
   Model --> Check["引文、数值、单位、状态与权限复查"]
   Check -->|通过| Page
   Check -->|失败| Brief
@@ -273,11 +317,15 @@ UGSci 后端在线且已启用 Uno 时，已关注的主题会在后台继续检
 
 ## 模型边界
 
-状态汇总、检索、比较和提醒都能本地完成。单次勾选后，存在可用证据才会使用宿主全局模型。纯任务回执、审批以及以往用户发言不作为模型证据。一次最多发出当前问题 2,000 字、至多 3 条相关历史问题各 400 字、8 条专家答复或记忆摘录各 480 字，以及对应标题、专家显示名、时间、角色与状态。对照问题每位专家选 1 条代表证据，最多 5 位。更多原文仍可在本地查看。传输前过滤已识别的路径及部分敏感值。这不能保证匿名，专有名词、业务数据和个人信息仍可能在正文或标题里。配置云端供应商会把这些材料传给该供应商。
+2.0 自动协作还可用已配置的外部模型执行 `python scripts/check_uno_external.py --agent --provider deepseek --model deepseek-flash --report uno-collaboration.json`。该命令使用合成资料，最多发出 12 次 HTTPS 请求，可能计费。验收两位专家的分歧、复核、Word 正文、表格追问、工具草稿和工作记忆。成功时在报告旁写出同名 Word 样本。离线浏览器用例只替换模型响应，安装、升级、数据库、任务和文件导出走真实宿主。
+
+开发验收可单独执行 `python scripts/check_uno_external.py --provider deepseek --model deepseek-flash --report uno-external.json`。参数须对应宿主已选的外部供应商和对话模型。脚本在临时工作区创建合成资料，经过宿主模型工厂最多发送四次模型请求，可能计费。验证一条改写及三份规划，不提交任务。常规离线测试不读取个人供应商配置。
+
+状态汇总、检索、比较和提醒都能本地完成。单次勾选「使用全局模型」后，Uno 可按本轮请求做一次判断或分析。未命中的普通搜索允许向模型发送当前问题和是否有关联上下文，判断应换用原问题中的哪个关键词、整理上文、询问细节或建议起草任务。建议保留用户原话。此判断不传上轮正文，改用关键词后只做本地检索。已有证据时才可用模型分析原文。纯任务回执、审批以及以往用户发言不作为模型证据。一次最多发出当前问题 2,000 字、至多 3 条相关历史问题各 400 字、8 条专家答复或记忆摘录各 480 字，以及对应标题、专家显示名、时间、角色与状态。对照问题每位专家选 1 条代表证据，最多 5 位。更多原文仍可在本地查看。传输前过滤已识别的路径及部分敏感值。这不能保证匿名，专有名词、业务数据和个人信息仍可能在正文或标题里。配置云端供应商会把这些材料传给该供应商。
 
 模型调用不提供执行工具，关闭宿主自动重试，同一应用进程同时只允许一个 Uno 模型请求，超时预算 40 秒。显式重试仅重新发送原问题，保留输入框的草稿和专家选择。复查模型配置期间可以继续本地提问，复查或实际重试后下一问都恢复本地检索。开新对话或离开时浏览器会中止请求，服务端检测到断开后取消生成并释放模型占用。已发出的材料仍受供应商处理规则约束。提交前与生成后复查所有者、设置、目录及证据。引用序号、原文字句、量值、单位、状态和否定关系需要通过校验。超时、回复格式不合规、引用失真等情况保留可核对的本地结果。在进展概览和对照问题中，模型只为证据补充经过校验的文字。即使它只写出某位专家的观点，原有的核对提示和其他专家的代表性记录依然保留。范围改变则丢弃旧结果并提示刷新。校验能拦截一批常见错误，不能自动证明结论成立。工程决策应回到原始记录确认。
 
-受信任的独立本机宿主可以从 Python 调用 `UnoService.ask(request, local_generator=...)`，将生成限制在它自己的本地进程。HTTP 请求不能选择生成器、模型地址或可执行文件。此模式仍需单次授权，沿用相同的证据筛选、权限复查和回答校验。生成失败时直接返回本地检索结果，不会转去全局供应商。
+2.0 自动协作不使用本机生成器。为兼容已有集成，受信任的独立本机宿主仍可以从 Python 调用 `UnoService.ask(request, local_generator=...)`，将生成限制在它自己的本地进程。HTTP 请求不能选择生成器、模型地址或可执行文件。此模式仍需单次授权，沿用相同的证据筛选、权限复查和回答校验。生成失败时直接返回本地检索结果，不会转去全局供应商。
 
 ## 接口与故障处理
 
@@ -285,6 +333,9 @@ UGSci 后端在线且已启用 Uno 时，已关注的主题会在后台继续检
 
 | 方法与路径 | 关键输入及返回 |
 | --- | --- |
+| `GET /api/uno/agent/model` | 本地检查全局外部模型，返回供应商名、模型名、配置标识和可见范围 |
+| `POST /api/uno/agent` | 按本次许可处理一个问题。以请求 ID 关联任务，返回回答、可核对的任务回执或原任务引用 |
+| `GET /api/uno/agent/memory`、`POST /api/uno/agent/memory/forget` | 查看或按 ID 忘记当前范围的单条工作记忆 |
 | `GET /api/uno/projects` | 按当前账号和可见范围列出事项、笔记和所属任务 ID |
 | `POST /api/uno/projects/{id}`、`POST /api/uno/projects/{id}/move` | 按版本修改事项或在两个可见事项间移动单条任务。提交多步任务时可用 `project_id` 指定归属 |
 | `GET /api/uno/dispatches` | 读取宿主独立任务及原始会话，核对归属、终态与输出 |
@@ -330,7 +381,7 @@ UGSci 后端在线且已启用 Uno 时，已关注的主题会在后台继续检
 
 ## 构建与验收
 
-在完整的 2.3.1b5 检出目录安装开发依赖，准备好宿主要求的内置插件前端及频道。Uno 的构建可复用 `console/node_modules`。使用一个全新的输出目录，避免覆盖既有发布包。
+在完整的 2.3.1b9 检出目录安装开发依赖，准备好宿主要求的内置插件前端及频道。Uno 的构建可复用 `console/node_modules`。使用一个全新的输出目录，避免覆盖既有发布包。
 
 ```powershell
 Push-Location plugins/bundle/uno/ui
@@ -342,9 +393,10 @@ npm --prefix console run build:prod
 npm --prefix console run test:fork-features
 python -m pytest -q tests/unit/app/uno
 python scripts/verify_fork_regressions.py
+python scripts/verify_update_regressions.py
 $out = Join-Path $env:TEMP ("uno-" + [guid]::NewGuid())
 python scripts/pack/generate_plugin_metadata.py --plugins-root plugins --dist $out --cdn-prefix /files/plugins --exclude-apps --only uno
-$zip = Join-Path $out "bundle/uno/uno-1.0.0.zip"
+$zip = Join-Path $out "bundle/uno/uno-2.0.0.zip"
 python scripts/check_uno_plugin.py --archive $zip --channel chrome --install-ui --research
 python scripts/check_uno_plugin.py --archive $zip --engine webkit --preinstalled
 python scripts/check_uno_plugin.py --archive $zip --channel chrome --preview
@@ -352,6 +404,10 @@ python scripts/check_uno_review.py --archive $zip --model-url $env:UNO_TEST_MODE
 python scripts/check_uno_board.py --resume --archive $zip --model-url $env:UNO_TEST_MODEL_URL --model-id $env:UNO_TEST_MODEL_ID --report "$out/board.json" --screens "$out/screens"
 python scripts/check_uno_missions.py --projects --archive $zip --report "$out/missions.json" --screens "$out/mission-screens"
 python scripts/check_uno_threads.py --archive $zip --report "$out/threads.json" --screens "$out/thread-screens"
+python scripts/check_uno_collaboration.py --archive $zip --screens "$out/auto-install"
+python scripts/check_uno_collaboration.py --previous $env:UNO_PREVIOUS_ZIP --archive $zip --screens "$out/auto-upgrade"
+python scripts/check_uno_coordinator.py --archive $zip --screens "$out/coordinator"
+python scripts/check_uno_coordinator.py --archive $zip --screens "$out/coordinator-model" --model-url $env:UNO_TEST_MODEL_URL --model-id $env:UNO_TEST_MODEL_ID
 python scripts/check_uno_tool_plan.py --archive $zip --report "$out/tool-plan.json" --screens "$out/tool-screens"
 python scripts/check_uno_autonomy.py --archive $zip --channel chrome --report "$out/flow.json" --screens "$out/flow-screens"
 python scripts/check_uno_autonomy.py --archive $zip --channel chrome --model-url $env:UNO_TEST_MODEL_URL --model-id $env:UNO_TEST_MODEL_ID --report "$out/model.json" --screens "$out/model-screens"

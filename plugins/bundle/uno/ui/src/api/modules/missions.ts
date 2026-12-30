@@ -27,6 +27,7 @@ export interface StepSpec {
 }
 
 export interface MissionStep extends StepSpec {
+  assessment?: "changes_requested" | "unverified" | null;
   dispatch_id?: string;
   chat_id?: string;
   task_id?: string;
@@ -40,6 +41,7 @@ export interface MissionStep extends StepSpec {
 }
 
 export interface MissionRow {
+  requires_review?: boolean;
   needs_input?: boolean;
   next_run?: number | null;
   schedule_code?: string | null;
@@ -76,6 +78,7 @@ export interface Autonomy {
   kept: boolean;
 }
 export interface Mission extends MissionRow, Scope {
+  delivery_format?: MissionFormat;
   language: "zh" | "en";
   steps: MissionStep[];
   autonomy?: Autonomy | null;
@@ -143,6 +146,8 @@ function validRow(row: MissionRow) {
     Number.isFinite(row.created_at) &&
     Number.isFinite(row.updated_at) &&
     count(row.version) &&
+    (row.requires_review === undefined ||
+      typeof row.requires_review === "boolean") &&
     (row.needs_input === undefined ||
       (typeof row.needs_input === "boolean" &&
         (!row.needs_input || row.status === "paused"))) &&
@@ -307,7 +312,7 @@ function validAutonomy(job: Mission) {
     (job.status !== "completed" || flow.kept || last.decision === "finish")
   );
 }
-function checked(job: Mission, id: string) {
+export function checked(job: Mission, id: string) {
   if (
     !validRow(job) ||
     job.id !== id ||
@@ -323,6 +328,9 @@ function checked(job: Mission, id: string) {
       (s, i) =>
         s.slot !== i + 1 ||
         !validDispatch(s) ||
+        (s.assessment != null &&
+          (s.kind !== "check" ||
+            !["changes_requested", "unverified"].includes(s.assessment))) ||
         !count(s.attempt) ||
         !["pending", "running", "completed", "failed", "cancelled"].includes(
           s.status,
@@ -373,12 +381,20 @@ export const missionApi = {
   async get(id: string, signal: AbortSignal) {
     return checked(await request<Mission>(byId(id), { signal }), id);
   },
-  async plan(input: Goal & { smart: boolean }, signal: AbortSignal) {
+  async plan(
+    input: Goal & { smart: boolean; agent_id?: string },
+    signal: AbortSignal,
+  ) {
     const data = await request<MissionPlan>(root + "/plan", {
       ...post(input, signal),
       timeout: 95000,
     });
-    if (!nonempty(data?.scope_revision) || !validSpecs(data.steps)) bad();
+    if (
+      !nonempty(data?.scope_revision) ||
+      !validSpecs(data.steps) ||
+      (input.agent_id && data.steps.some((s) => s.agent_id !== input.agent_id))
+    )
+      bad();
     return data;
   },
   async create(input: MissionInput, signal: AbortSignal) {

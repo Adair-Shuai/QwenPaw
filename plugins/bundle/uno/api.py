@@ -26,6 +26,10 @@ from qwenpaw.utils.io_utils import run_sync_io
 from qwenpaw.app import auth
 from qwenpaw.app.routers.community_connection import is_local_request
 from .core.action_store import ActionNotFound, ActionStale, ActionStep
+from .core.agent import Agent
+from .core.agent_memory import AgentMemory, MemoryList
+from .core.agent_jobs import status as model_status
+from .core.agent_planning import AgentReply, AgentTurn, Forget, ModelStatus
 from .core.models import (
     ActionCommand,
     ActionReceipt,
@@ -554,6 +558,41 @@ async def _answer(body: Ask, request: Request, service: Service) -> Answer:
 @router.post("/ask")
 async def ask(body: Ask, request: Request, service: Service) -> Answer:
     return seal(body, await _answer(body, request, service))
+
+
+@router.post("/agent")
+async def collaborate(
+    body: AgentTurn,
+    request: Request,
+    service: Service,
+    background: BackgroundTasks,
+) -> AgentReply:
+    agent = Agent(service, body, _active(request, service))
+    async with _model_lock(request):
+        prepared = await while_connected(request, agent.prepare())
+        return await agent.finish(prepared, background)
+
+
+@router.get("/agent/model")
+async def check_external_model(service: Service) -> ModelStatus:
+    return await model_status(service)
+
+
+@router.get("/agent/memory")
+async def read_memory(
+    service: Service,
+    agent_id: str | None = Query(default=None, max_length=128),
+) -> MemoryList:
+    return await AgentMemory(service).read(agent_id=agent_id or None)
+
+
+@router.post("/agent/memory/forget")
+async def forget_memory(body: Forget, service: Service) -> MemoryList:
+    return await AgentMemory(service).forget(
+        agent_id=body.agent_id,
+        scope_revision=body.scope_revision,
+        item_id=body.id,
+    )
 
 
 @router.get("/threads")

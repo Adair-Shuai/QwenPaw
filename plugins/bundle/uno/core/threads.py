@@ -13,7 +13,8 @@ from pydantic import Field
 
 from qwenpaw.utils.io_utils import run_sync_io
 from .check_in import is_check_in
-from .models import Answer, Ask, ScopeChanged, _Model
+from . import continuity
+from .models import Answer, Ask, MissionReference, ScopeChanged, _Model
 from .periods import InvalidPeriod
 from .planning import Plan, plan_question
 from .service import _follow_up
@@ -36,6 +37,8 @@ class Turn(_Model):
 class StoredTurn(Turn):
     plan: Plan | None
     sources: list[str]
+    mission: MissionReference | None = None
+    focus: int | None = Field(default=None, ge=1, le=24)
 
 
 class HistoryChange(_Model):
@@ -115,16 +118,35 @@ def _stored(request, answer, directory):
         plan = plan_question(request, directory.names, answer.generated_at)
     except InvalidPeriod:
         plan = None
+    mission = None
+    focus = None
+    if answer.context_ref:
+        locator = continuity.parse(
+            answer.context_ref,
+            directory.revision,
+            request.agent_ids,
+        )
+        mission = locator.mission
+        focus = locator.focus
+        plan = locator.plan()
     filters = _follow_up(plan, directory, retained=True) if plan else None
     return StoredTurn(
         plan=plan,
+        mission=mission,
+        focus=focus,
         request=Ask(
             question=request.question,
             agent_ids=request.agent_ids,
             language=request.language,
         ),
         result=answer.model_copy(
-            update={"items": [], "history_tag": None, "follow_up": filters},
+            update={
+                "items": [],
+                "history_tag": None,
+                "follow_up": filters,
+                "context_ref": None,
+                "suggestion": None,
+            },
         ),
         sources=[fingerprint(item) for item in answer.items],
     ).model_dump_json()
@@ -349,7 +371,19 @@ class Threads:
         result = turn.result
         if result.action:
             return None
-        if turn.sources:
+        if turn.mission:
+            try:
+                context = await continuity.delivery(
+                    self.service,
+                    turn.mission,
+                    directory.revision,
+                )
+            except ReviewError:
+                return None
+            if context.locator.sources != turn.sources:
+                return None
+            result.items = context.items
+        elif turn.sources:
             if not turn.plan:
                 return None
             _, items, _ = await self.service.find_sources(
@@ -365,6 +399,13 @@ class Threads:
         result.scope_revision = directory.revision
         if result.follow_up:
             result.follow_up.scope_revision = directory.revision
+        continuity.issue(
+            turn.request,
+            result,
+            result.follow_up,
+            turn.mission,
+            turn.focus,
+        )
         return result
 
     async def page(self, key, version, before):

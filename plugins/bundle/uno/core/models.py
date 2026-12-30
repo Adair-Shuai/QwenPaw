@@ -225,6 +225,8 @@ class WatchCheck(_Model):
 
 
 class Overview(_ScopedResult):
+    agent_enabled: bool = True
+    coordinator: bool = True
     threads_enabled: bool = True
     missions_enabled: bool = True
     projects_enabled: bool = True
@@ -291,6 +293,23 @@ class FollowUp(_ScopedResult):
         return self
 
 
+class MissionReference(_Model):
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    version: int = Field(ge=1, le=2**53 - 1, strict=True)
+
+
+class ResultTable(_Model):
+    columns: list[str]
+    rows: list[list[str]]
+
+
+class Suggestion(_Model):
+    """A route to a draft. No execution arguments or standing authority."""
+
+    kind: Literal["mission", "dispatch"]
+    goal: Question
+
+
 class Ask(_Model):
     question: Question
     agent_ids: list[AgentId] | None = Field(
@@ -303,8 +322,19 @@ class Ask(_Model):
         max_length=3,
     )
     follow_up: FollowUp | None = None
+    context_ref: str | None = Field(default=None, max_length=16384)
+    mission_ref: MissionReference | None = None
+    assist: bool = Field(default=False, strict=True)
     use_model: bool = Field(default=False, strict=True)
     language: Literal["zh", "en"] = "zh"
+
+    @model_validator(mode="after")
+    def one_context(self) -> "Ask":
+        if self.mission_ref and (
+            self.agent_ids is not None or self.context_ref
+        ):
+            raise ValueError("A mission must be referenced on its own")
+        return self
 
 
 class WatchAction(_Model):
@@ -326,6 +356,9 @@ class ActionCommand(_Model):
 
 
 class Answer(_ScopedResult):
+    context_ref: str | None = None
+    table: ResultTable | None = None
+    suggestion: Suggestion | None = None
     history_tag: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     answer: str
     research_brief: bool = False

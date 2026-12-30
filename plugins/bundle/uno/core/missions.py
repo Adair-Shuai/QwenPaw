@@ -10,6 +10,7 @@ from qwenpaw import constant
 
 from . import mission_dispatch, mission_flow, mission_tools
 from .mission_models import Mission, MissionList, MissionStep, StepResult
+from .mission_research import period_label
 from .mission_store import MissionStore, changed, identity
 from .models import ScopeChanged
 from .review_models import ReviewError, digest, fingerprint
@@ -22,7 +23,7 @@ class Missions:
         self.active = active
         self.request = request
 
-    async def _scope(self, record):
+    async def verified_scope(self, record):
         materials = await self.service.review_materials(None)
         if identity(record.plan, materials) != record.authority:
             raise changed()
@@ -72,7 +73,7 @@ class Missions:
 
     async def action(self, job, command, background):
         prior = await self.store.get(job)
-        materials = await self._scope(prior)
+        materials = await self.verified_scope(prior)
         if command.action in {"resume", "retry", "guide", "keep", "amend"}:
             if not self.active():
                 raise ReviewError(503, "UNO_NOT_READY")
@@ -84,7 +85,7 @@ class Missions:
                 if prior.plan.scope_revision != materials.directory.revision:
                     raise changed()
             await self._results(prior)
-            materials = await self._scope(prior)
+            materials = await self.verified_scope(prior)
             if prior.flow and command.action not in {"keep", "amend"}:
                 await mission_flow.verify_model(prior, materials)
         record, schedule = await self.store.action(prior, command, materials)
@@ -98,7 +99,7 @@ class Missions:
         return await self._receipt(await self.store.get(job), strict=strict)
 
     async def _receipt(self, record, *, strict=False):
-        current = await self._scope(record)
+        current = await self.verified_scope(record)
         hidden = set()
         views = await mission_dispatch.deliveries(
             self.service,
@@ -111,7 +112,7 @@ class Missions:
             views=views,
         )
         if results or hidden or views:
-            current = await self._scope(record)
+            current = await self.verified_scope(record)
         steps = []
         for slot in range(1, len(record.states) + 1):
             spec = record.assignment(slot)
@@ -134,6 +135,11 @@ class Missions:
                     status=state.status,
                     code=code,
                     output=result.output if result else "",
+                    assessment=(
+                        mission_tools.assessment(result.output)
+                        if result and spec.kind == "check" and not record.flow
+                        else None
+                    ),
                     items=result.items if result else [],
                     dispatch_id=view.id if view else "",
                     task_id=view.task_id if view else "",
@@ -156,9 +162,12 @@ class Missions:
                     if exc.code == "UNO_MISSION_AUTO_MODEL_CHANGED"
                     else "unavailable"
                 )
-            current = await self._scope(record)
+            current = await self.verified_scope(record)
         return Mission(
             **record.row().model_dump(),
+            delivery_format=(
+                record.plan.agent_job.format if record.plan.agent_job else None
+            ),
             scope_revision=current.directory.revision,
             language=record.plan.language,
             steps=steps,
@@ -186,6 +195,7 @@ class Missions:
             self.service,
             spec,
             record.plan.language,
+            reference=record.created_at,
         )
         # New records may sort ahead of the original citations.
         # Keep the approved set and original numbering intact.
@@ -297,11 +307,14 @@ class Missions:
                 await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _verify_step(self, record, slot, spec, attempt):
-        materials = await self._scope(record)
+        materials = await self.verified_scope(record)
         results = await self._results(record, spec.depends_on)
         if (
             record.flow
-            and spec.agent_id == record.plan.steps[-1].agent_id
+            and (
+                record.plan.agent_job
+                or spec.agent_id == record.plan.steps[-1].agent_id
+            )
             and spec.kind not in {"research", "dispatch"}
         ):
             await mission_flow.verify_model(record, materials)
@@ -336,11 +349,18 @@ class Missions:
             result, decision = await mission_flow.assess(
                 record,
                 dependencies,
-                await self._scope(record),
+                await self.verified_scope(record),
                 before_send,
             )
         else:
             adaptive = record.flow and slot > record.flow.review.original_steps
+            periods = {}
+            for dep in spec.depends_on:
+                source = record.assignment(dep)
+                if source.kind == "research":
+                    period = period_label(source.instruction)
+                    if period:
+                        periods[dep] = period
             result = await mission_tools.execute_step(
                 self.service,
                 spec,
@@ -348,6 +368,13 @@ class Missions:
                 record.plan.language,
                 self.active,
                 before_send=before_send,
+                reference=record.created_at,
+                periods=periods,
+                **(
+                    {"delivery_format": record.plan.agent_job.format}
+                    if record.plan.agent_job
+                    else {}
+                ),
                 **(
                     {"brief": mission_flow.context(record, slot)}
                     if adaptive

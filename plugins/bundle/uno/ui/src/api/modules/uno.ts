@@ -65,6 +65,8 @@ export interface UnoWatchCheck {
 }
 
 export interface UnoOverview extends UnoSnapshot {
+  agent_enabled?: boolean;
+  coordinator?: boolean;
   threads_enabled?: boolean;
   missions_enabled?: boolean;
   projects_enabled?: boolean;
@@ -81,6 +83,9 @@ export interface UnoOverview extends UnoSnapshot {
 
 export interface UnoQuestion {
   question: string;
+  context_ref?: string;
+  mission_ref?: { id: string; version: number };
+  assist?: boolean;
   agent_ids?: string[];
   previous_questions?: string[];
   follow_up?: Record<string, unknown> | null;
@@ -122,6 +127,9 @@ export function isAction(value: unknown): value is UnoAction {
 export type UnoActionOperation = "check" | "confirm" | "cancel" | "undo";
 
 export interface UnoAnswer extends UnoSnapshot {
+  context_ref?: string | null;
+  table?: { columns: string[]; rows: string[][] } | null;
+  suggestion?: { kind: "mission" | "dispatch"; goal: string } | null;
   history_tag?: string | null;
   research_brief?: boolean;
   action?: UnoAction | null;

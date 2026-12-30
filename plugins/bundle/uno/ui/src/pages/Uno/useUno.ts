@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/request";
 import {
+  checkedMission,
+  runAgent,
+  type AgentTurn,
+  type Grant,
+} from "../../api/modules/agent";
+import { missionApi, type Mission } from "../../api/modules/missions";
+import {
   unoApi,
   type UnoAnswer,
   type UnoAttention,
@@ -206,6 +213,7 @@ export function useBrief(
 }
 
 interface Turn {
+  auto?: AgentTurn;
   id: number;
   past?: number;
   unavailable?: boolean;
@@ -229,6 +237,9 @@ export function useConversation(
   invalidate: (error: unknown) => boolean,
   acceptRevision: (value?: string) => boolean,
 ) {
+  const { say } = useUnoLanguage();
+  const [grant, setGrant] = useState<Grant>();
+  const authorized = useRef<Grant>();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [anchor, setAnchor] = useState<number>();
   const [pending, setPending] = useState<number>();
@@ -238,7 +249,11 @@ export function useConversation(
     checking !== undefined ||
     (pending !== undefined &&
       turns.some((turn) => turn.id === pending && turn.request.use_model));
-  const active = useRef<{ id: number; controller: AbortController }>();
+  const active = useRef<{
+    id: number;
+    controller: AbortController;
+    automatic?: boolean;
+  }>();
   const sequence = useRef(0);
   const writer = useRef<typeof unoApi.ask>();
   const offers = useRef(new Map<number, AnswerOffer | undefined>());
@@ -265,6 +280,8 @@ export function useConversation(
     setPending(undefined);
     setChecking(undefined);
     setModel(false);
+    authorized.current = undefined;
+    setGrant(undefined);
     offers.current.clear();
     setAnchor(undefined);
     setTurns([]);
@@ -291,9 +308,41 @@ export function useConversation(
     running.controller.abort();
     setPending(undefined);
     setTurns((prev) =>
-      prev.map((turn) => (turn.id === id ? { ...turn, stopped: true } : turn)),
+      prev.map((turn) =>
+        turn.id === id
+          ? {
+              ...turn,
+              stopped: true,
+              auto: turn.auto && { ...turn.auto, uncertain: true },
+            }
+          : turn,
+      ),
     );
   };
+  const authorize = (next?: Grant) => {
+    if (next && (!current() || active.current || modelBusy)) return;
+    if (active.current?.automatic) stop(active.current.id);
+    setAnchor(undefined);
+    setModel(false);
+    authorized.current = next;
+    setGrant(next);
+  };
+  const refreshMission = useCallback(
+    (turnId: number, mission: Mission) => {
+      if (!current()) return;
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turnId &&
+          t.auto &&
+          t.auto.input.request_id === mission.id &&
+          (!t.auto.mission || mission.version >= t.auto.mission.version)
+            ? { ...t, auto: { ...t.auto, mission } }
+            : t,
+        ),
+      );
+    },
+    [current],
+  );
   const startCheck = (id: number) => {
     if (modelBusy || !current()) return;
     setModel(false);
@@ -309,8 +358,22 @@ export function useConversation(
     const turn = { id: ++sequence.current, request, projects };
     setTurns((prev) => [...prev, turn]);
   };
-  const ask = async (request: UnoQuestion, retry?: number) => {
+  const ask = async (
+    request: UnoQuestion,
+    retry?: number,
+    auto?: AgentTurn,
+    checkOnly = false,
+  ) => {
     if (active.current || !current() || (request.use_model && modelBusy))
+      return;
+    if (
+      auto &&
+      !checkOnly &&
+      (authorized.current?.session !== auto.session ||
+        authorized.current.remember !== auto.input.remember ||
+        auto.uncertain ||
+        auto.mission)
+    )
       return;
     // Consent belongs to a single model request, including explicit retries
     // of earlier turns. Leave any draft and its selected expert untouched.
@@ -318,16 +381,66 @@ export function useConversation(
     const controller = new AbortController();
     const { signal } = controller;
     const id = retry ?? ++sequence.current;
-    active.current = { id, controller };
+    active.current = { id, controller, automatic: !!auto };
     const update = (patch: Partial<Turn>) => {
       setTurns((prev) =>
         prev.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)),
       );
     };
     if (retry !== undefined) update({ error: undefined, stopped: false });
-    else setTurns((prev) => [...prev, { id, request }]);
+    else setTurns((prev) => [...prev, { id, request, auto }]);
     setPending(id);
     try {
+      if (auto) {
+        // Never post an automatic turn to a saved thread. A receipt check is
+        // read-only, including after consent has been withdrawn.
+        if (checkOnly) {
+          const job = await missionApi.get(auto.input.request_id, signal);
+          if (
+            signal.aborted ||
+            !current() ||
+            !acceptRevision(job.scope_revision)
+          )
+            return;
+          checkedMission(job, auto.input);
+          update({
+            auto: { ...auto, mission: job, uncertain: false, missing: false },
+            result: {
+              mode: "local",
+              scope_revision: job.scope_revision,
+              items: [],
+              issues: [],
+              limited: false,
+              generated_at: job.updated_at,
+              answer: say(
+                "已找到原任务，未重新提交。",
+                "Found the original mission. Nothing was resubmitted.",
+              ),
+            },
+          });
+        } else {
+          const data = await runAgent(auto.input, signal);
+          if (
+            signal.aborted ||
+            !current() ||
+            authorized.current?.session !== auto.session ||
+            !acceptRevision(data.scope_revision)
+          )
+            return;
+          update({
+            auto: {
+              ...auto,
+              mission: data.mission ?? undefined,
+              related: data.related?.id,
+              format: data.format ?? undefined,
+              missing: false,
+            },
+            result: data.result,
+            clock: { server: data.result.generated_at, received: Date.now() },
+          });
+        }
+        return;
+      }
       const result = await (writer.current ?? unoApi.ask)(request, signal);
       if (!signal.aborted && current() && acceptRevision(result.scope_revision))
         update({
@@ -335,7 +448,45 @@ export function useConversation(
           clock: { server: result.generated_at, received: Date.now() },
         });
     } catch (error) {
-      if (!signal.aborted && current() && !invalidate(error)) update({ error });
+      if (!signal.aborted && current() && !invalidate(error)) {
+        if (
+          error instanceof ApiError &&
+          error.reason === "UNO_CONTEXT_CHANGED"
+        ) {
+          // Revoke only the rejected reference. Never reuse the same evidence
+          // in a retry, including a manually selected older answer.
+          setTurns((prev) =>
+            prev.map((t) => {
+              if (t.id === id) return { ...t, result: undefined, error };
+              if (
+                request.context_ref &&
+                t.result?.context_ref === request.context_ref
+              )
+                return { ...t, result: undefined, unavailable: true };
+              return t;
+            }),
+          );
+        } else if (auto) {
+          const missing =
+            checkOnly &&
+            error instanceof ApiError &&
+            error.status === 404 &&
+            error.reason === "UNO_MISSION_NOT_FOUND";
+          update({
+            error,
+            auto: {
+              ...auto,
+              missing,
+              uncertain:
+                !missing &&
+                (checkOnly ||
+                  !(error instanceof ApiError) ||
+                  error.status >= 500 ||
+                  error.status === 408),
+            },
+          });
+        } else update({ error });
+      }
     } finally {
       if (active.current?.controller === controller) {
         active.current = undefined;
@@ -344,6 +495,9 @@ export function useConversation(
     }
   };
   return {
+    grant,
+    authorize,
+    refreshMission,
     turns,
     anchor,
     setAnchor,

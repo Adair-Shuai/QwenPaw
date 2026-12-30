@@ -10,7 +10,14 @@ from pydantic import Field
 
 from qwenpaw.utils.io_utils import run_sync_io
 from . import mission_flow
-from .mission_models import MissionPlan, MissionRow, MissionStatus, StepStatus
+from .mission_models import (
+    AgentBinding,
+    MissionPlan,
+    MissionRow,
+    MissionStatus,
+    StepStatus,
+)
+from .mission_research import check_scopes
 from .review_evidence import authority
 from .review_models import ReviewData, ReviewError, digest, fingerprint
 from .scope import Directory
@@ -77,6 +84,11 @@ class Record(ReviewData):
             archived=self.archived,
             needs_input=bool(
                 self.status == "paused" and self.flow and self.flow.waiting,
+            ),
+            requires_review=(
+                self.status == "completed"
+                and self.flow is None
+                and any(s.kind == "check" for s in self.plan.steps)
             ),
         )
 
@@ -152,25 +164,40 @@ def _records(db, owner, job=None):
         "SELECT 1 FROM sqlite_master WHERE type='table' "
         "AND name='mission_flows'",
     ).fetchone()
-    query = (
-        "SELECT m.payload,f.payload FROM missions AS m "
-        "LEFT JOIN mission_flows AS f ON m.owner=f.owner AND m.id=f.id "
-        if has_flows
-        else "SELECT m.payload,NULL FROM missions AS m "
-    )
+    has_agents = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' "
+        "AND name='mission_agent_bindings'",
+    ).fetchone()
+    query = "SELECT m.payload," + ("f.payload," if has_flows else "NULL,")
+    query += ("a.payload" if has_agents else "NULL") + " FROM missions AS m "
+    if has_flows:
+        query += (
+            "LEFT JOIN mission_flows AS f ON m.owner=f.owner AND m.id=f.id "
+        )
+    if has_agents:
+        query += (
+            "LEFT JOIN mission_agent_bindings AS a "
+            "ON m.owner=a.owner AND m.id=a.id "
+        )
     query += "WHERE m.owner=? "
     if job is not None:
         query += "AND m.id=?"
     else:
         query += "ORDER BY m.created DESC,m.id"
     records = []
-    for raw, flow in db.execute(
+    for raw, flow, binding in db.execute(
         query,
         (owner, job) if job is not None else (owner,),
     ):
         record = Record.model_validate_json(raw)
         if flow:
             record.flow = mission_flow.Flow.model_validate_json(flow)
+        if binding:
+            record.plan.bind_agent(AgentBinding.model_validate_json(binding))
+        if bool(binding) != bool(
+            record.flow and record.flow.model.startswith("agent:"),
+        ):
+            raise changed()
         records.append(record.current())
     return records
 
@@ -239,6 +266,8 @@ def _start(
 ):
     from .projects import bind_mission, check_replay
 
+    check_scopes(plan.goal, plan.steps)
+
     if plan.auto_rounds and (
         scheduled_models or scheduled_scope or parent_id or not flow_model
     ):
@@ -274,7 +303,9 @@ def _start(
                 : prior.flow.review.original_steps
             ]
         if (
-            (prior.flow.initial_limit if prior.flow else 0) != plan.auto_rounds
+            prior.plan.agent_job != plan.agent_job
+            or (prior.flow.initial_limit if prior.flow else 0)
+            != plan.auto_rounds
             or (prior.flow.review.required_phrases if prior.flow else [])
             != plan.required_phrases
             or original != plan.model_dump(exclude={"scope_revision"})
@@ -287,6 +318,17 @@ def _start(
     ).fetchone()[0]
     if count >= 256:
         raise ReviewError(429, "UNO_MISSION_LIMIT")
+    if plan.agent_job:
+        _check_agent_capacity(db, owner)
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS mission_agent_bindings ("
+            "owner TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL,"
+            "PRIMARY KEY(owner,id)) WITHOUT ROWID",
+        )
+        db.execute(
+            "INSERT INTO mission_agent_bindings VALUES (?,?,?)",
+            (owner, plan.request_id, plan.agent_job.model_dump_json()),
+        )
     now = time.time()
     record = Record(
         plan=plan.model_copy(deep=True),
@@ -326,6 +368,19 @@ def _retry_step(record, slot):
     step = record.states[slot - 1]
     step.status = "pending"
     step.code = None
+
+
+def _check_agent_capacity(db, owner):
+    # Rate-limit admission independently of the host-wide inference slots.
+    if (
+        sum(
+            1
+            for r in _entries(db, owner)
+            if r.plan.agent_job and r.status in {"queued", "running"}
+        )
+        >= 20
+    ):
+        raise ReviewError(429, "UNO_AGENT_CAPACITY")
 
 
 def _apply_action(db, owner, record, command):
@@ -378,6 +433,8 @@ def _action(db, owner, job, command, access):
     _apply_action(db, owner, record, command)
     schedule = op in {"resume", "retry", "guide"}
     if schedule:
+        if record.plan.agent_job:
+            _check_agent_capacity(db, owner)
         record.status = "queued"
         record.settle()
         record.generation += 1

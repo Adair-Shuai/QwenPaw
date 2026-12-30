@@ -9,6 +9,7 @@ import styles from "./index.module.less";
 import css from "./mission.module.less";
 
 export interface MissionProps {
+  scopedAgent?: string;
   dispatchEnabled?: boolean;
   projectId?: string;
   id?: string;

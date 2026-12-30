@@ -9,6 +9,7 @@ import {
 import { hostFetch } from "../../core/runtime";
 import { request, ApiError } from "../../api/request";
 import { failure, timestamp, useUnoLanguage } from "./text";
+import { scheduleDraft, type ReportRequest } from "./intent";
 import css from "./taskShelf.module.less";
 import board from "./board.module.less";
 
@@ -131,6 +132,7 @@ export function TaskShelf({
                 ? running(r)
                 : r.status === "failed" ||
                   r.status === "paused" ||
+                  !!r.requires_review ||
                   !!r.schedule_code))) &&
         r.goal.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
     )
@@ -202,6 +204,8 @@ export function TaskShelf({
               <b>
                 {r.needs_input
                   ? say("等待补充", "Waiting for input")
+                  : r.requires_review
+                  ? say("已执行，待核对", "Run finished, review needed")
                   : say(...labels[r.status])}{" "}
                 · {r.completed}/{r.total}
               </b>
@@ -239,7 +243,11 @@ export function TaskPulse({
   const unseen = tasks.rows.filter((r) => !r.archived && r.id !== focused?.id);
   const next =
     unseen.find(
-      (r) => r.status === "failed" || r.status === "paused" || r.schedule_code,
+      (r) =>
+        r.status === "failed" ||
+        r.status === "paused" ||
+        r.schedule_code ||
+        r.requires_review,
     ) || unseen.find((r) => running(r));
   if (tasks.error)
     return (
@@ -260,6 +268,8 @@ export function TaskPulse({
             ? say("定时已停止", "Schedule stopped")
             : next.needs_input
             ? say("等待补充", "Waiting for input")
+            : next.requires_review
+            ? say("待核对", "Review needed")
             : say(...labels[next.status])}{" "}
           · {next.completed}/{next.total}
         </span>
@@ -270,13 +280,21 @@ export function TaskPulse({
 }
 
 export function TaskReport({
+  reportKey,
+  verified,
   row,
   select,
   close,
   current,
   invalidate,
   acceptRevision,
-}: Guard & { row: MissionRow; select: Select; close: () => void }) {
+}: Guard & {
+  row: MissionRow;
+  select: Select;
+  close: () => void;
+  reportKey: string;
+  verified: (value?: string) => void;
+}) {
   const { say } = useUnoLanguage();
   const [job, setJob] = useState<Mission>();
   const [error, setError] = useState<unknown>();
@@ -302,13 +320,24 @@ export function TaskReport({
         )
           throw new ApiError(409, "Mission changed");
         setJob(r);
+        if (
+          r.status === "completed" &&
+          r.steps.some((s) => s.output.trim()) &&
+          !r.steps.some((s) => s.code === "UNO_MISSION_SOURCE_CHANGED")
+        )
+          verified(reportKey);
       })
       .catch((e) => {
         if (current() && !ctrl.signal.aborted && !invalidate(e)) setError(e);
       });
-    return () => ctrl.abort();
+    return () => {
+      ctrl.abort();
+      verified(undefined);
+    };
   }, [
     id,
+    reportKey,
+    verified,
     status,
     version,
     row.needs_input,
@@ -338,6 +367,8 @@ export function TaskReport({
         <span role="status">
           {row.needs_input
             ? say("等待补充", "Waiting for input")
+            : row.requires_review
+            ? say("已执行，待核对", "Run finished, review needed")
             : say(...labels[status])}{" "}
           · {row.completed}/{row.total}
         </span>
@@ -399,6 +430,13 @@ export function TaskReport({
               ? say("需要你决定", "Your input needed")
               : job?.autonomy
               ? say("目标复查", "Progress review")
+              : check.assessment === "changes_requested"
+              ? say(
+                  "验收建议修改，待人工核对",
+                  "Changes requested, review needed",
+                )
+              : check.assessment === "unverified"
+              ? say("验收意见待人工核对", "Assessment needs review")
               : say("验收意见", "Assessment")}
           </b>
           <p>
@@ -473,18 +511,41 @@ interface Schedule {
   code?: string | null;
 }
 export function TaskExtras({
+  requested,
   job,
   reuse,
   select,
   current,
   invalidate,
   acceptRevision,
-}: Guard & { job: Mission; reuse: () => void; select: Select }) {
+}: Guard & {
+  job: Mission;
+  reuse: () => void;
+  select: Select;
+  requested?: ReportRequest;
+}) {
   const { say } = useUnoLanguage();
+  const stale =
+    requested &&
+    (requested.version !== job.version ||
+      job.archived ||
+      job.steps.some((s) => s.code === "UNO_MISSION_SOURCE_CHANGED"));
+  const [draft] = useState(() =>
+    !stale && requested?.action === "schedule"
+      ? scheduleDraft(requested.text)
+      : undefined,
+  );
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (requested && requested.action !== "details") {
+      panel.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [requested]);
   const [receipt, setReceipt] = useState<Schedule>();
-  const [open, setOpen] = useState(false);
-  const [when, setWhen] = useState("");
-  const [mode, setMode] = useState<Repeat>("once");
+  const [open, setOpen] = useState(!!draft);
+  const [when, setWhen] = useState(draft?.when ?? "");
+  const [mode, setMode] = useState<Repeat>(draft?.mode ?? "once");
   const [allow, setAllow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -494,6 +555,7 @@ export function TaskExtras({
   const url = "/uno/missions/" + job.id + "/schedule";
   const schedulable =
     job.status === "completed" &&
+    !job.steps.some((step) => step.code === "UNO_MISSION_SOURCE_CHANGED") &&
     !job.autonomy &&
     !job.steps.some((step) => step.kind === "dispatch");
   const at = Math.floor(new Date(when).getTime() / 1000);
@@ -576,7 +638,38 @@ export function TaskExtras({
     off: say("未启用", "Off"),
   };
   return (
-    <div className={css.extras}>
+    <div className={css.extras} ref={panel} tabIndex={-1}>
+      {stale ? (
+        <p role="alert">
+          {say(
+            "任务已变化，请核实最新记录后再安排。",
+            "The mission changed. Verify the latest record before planning.",
+          )}
+        </p>
+      ) : (
+        requested &&
+        requested.action !== "details" && (
+          <>
+            <p>{requested.text}</p>
+            <p role="status">
+              {requested.action === "reuse"
+                ? say(
+                    "可沿用原分工拟一份新草稿。请在草稿中调整目标和步骤，再单独确认。",
+                    "Reuse this plan to create a draft. Edit the goal and steps before confirming.",
+                  )
+                : !schedulable
+                ? say(
+                    "仅已完成且不含工具和自主推进的任务可定时运行。",
+                    "Only completed missions without tools or adaptive runs can be scheduled.",
+                  )
+                : say(
+                    "按原任务分工定时运行，不会自动采用对话中的改稿。请核对频率和首次执行时间，确认前不生效。",
+                    "This schedule repeats the original plan. Edits in chat are excluded. Verify the first run and frequency before confirming.",
+                  )}
+            </p>
+          </>
+        )
+      )}
       <div className={css.commands}>
         <button type="button" onClick={reuse}>
           {say("沿用分工再安排", "Reuse this plan")}
@@ -606,7 +699,7 @@ export function TaskExtras({
           )}
         </p>
       )}
-      {open && (
+      {open && schedulable && (
         <div className={css.schedule}>
           {error && (
             <p role="alert">
@@ -646,14 +739,22 @@ export function TaskExtras({
                   <div className={css.commands}>
                     <input
                       type="datetime-local"
+                      disabled={busy}
                       value={when}
                       aria-label={say("首次执行时间", "First run")}
-                      onChange={(e) => setWhen(e.target.value)}
+                      onChange={(e) => {
+                        setAllow(false);
+                        setWhen(e.target.value);
+                      }}
                     />
                     <select
                       aria-label={say("运行频率", "Repeat")}
+                      disabled={busy}
                       value={mode}
-                      onChange={(e) => setMode(e.target.value as Repeat)}
+                      onChange={(e) => {
+                        setAllow(false);
+                        setMode(e.target.value as Repeat);
+                      }}
                     >
                       {(["once", "daily", "weekly"] as const).map((k) => (
                         <option key={k} value={k}>

@@ -1,6 +1,9 @@
 {
   "groups": {
     "unoPlugin": [
+      "tests/unit/app/uno/test_agent.py",
+      "tests/unit/app/uno/test_agent_jobs.py",
+      "tests/unit/app/uno/test_agent_memory.py",
       "tests/unit/app/uno/test_api.py",
       "tests/unit/app/uno/test_approvals.py",
       "tests/unit/app/uno/test_briefing.py",
@@ -25,6 +28,8 @@
       "tests/unit/app/uno/test_dispatches.py",
       "tests/unit/app/uno/test_projects.py",
       "tests/unit/app/uno/test_threads.py",
+      "tests/unit/app/uno/test_coordinator.py",
+      "tests/unit/app/uno/test_mission_intent.py",
       "tests/unit/app/uno/test_mission_dispatch.py",
       "tests/unit/app/uno/test_mission_flow.py",
       "tests/unit/app/uno/test_reviews.py"
@@ -2745,6 +2750,59 @@
       "test_batch_rechecks_sources_and_scope_before_either_claim",
       "test_batch_respects_capacity_and_rolls_back_both_claims",
       "test_review_board_lists_all_scoped_progress_without_source_bodies"
+    ],
+    "tests/unit/app/uno/test_agent.py": [
+      "test_external_first_uses_verified_context_and_no_legacy_command",
+      "test_agent_corrects_empty_lookup_once_within_scope",
+      "test_agent_answer_and_follow_up_cannot_be_forged",
+      "test_agent_remembered_reply_expires_on_revocation",
+      "test_agent_acknowledges_only_verified_style_writes",
+      "test_agent_rechecks_new_exports_and_never_executes_existing_files",
+      "test_agent_task_status_reopens_just_the_original_job",
+      "test_agent_approval_is_never_an_execution_argument",
+      "test_agent_rejects_untrusted_scope_consent_and_local_models",
+      "test_agent_rejects_untrusted_planner_data",
+      "test_agent_delivers_from_two_owners_and_replays_only_the_receipt"
+    ],
+    "tests/unit/app/uno/test_agent_jobs.py": [
+      "test_only_external_model_endpoints_are_permitted",
+      "test_agent_jobs_recheck_all_experts_and_endpoint_before_send",
+      "test_task_pause_requires_current_unambiguous_user_instruction",
+      "test_auto_jobs_require_scope_and_exactly_one_submission",
+      "test_agent_twenty_independent_tasks_admit_and_resume_atomically",
+      "test_missing_measurement_or_delegated_export_forces_revision",
+      "test_measurement_repair_only_quotes_valid_input_pairs",
+      "test_auto_review_rechecks_bad_format_once_without_replaying_work",
+      "test_only_reviewed_content_is_exported_after_self_correction"
+    ],
+    "tests/unit/app/uno/test_agent_memory.py": [
+      "test_memory_keeps_literal_preferences_and_projects_only",
+      "test_memory_isolates_owner_expert_and_workspace_after_restart",
+      "test_memory_rechecks_unfinished_mission_status_and_authority",
+      "test_memory_rejects_foreign_or_expanded_mission_scope",
+      "test_memory_forget_is_limited_to_the_selected_scope"
+    ],
+    "tests/unit/app/uno/test_coordinator.py": [
+      "test_rewrite_maps_original_second_item_to_single_model_source",
+      "test_turn_reference_preserves_identity_without_saving",
+      "test_context_withdrawal_and_changed_selection_fail_closed",
+      "test_restored_table_rechecks_original_sources",
+      "test_live_mission_followup_uses_one_checked_receipt",
+      "test_context_model_can_only_rewrite_the_requested_verified_source",
+      "test_assistant_drafts_are_opt_in_and_never_execute"
+    ],
+    "tests/unit/app/uno/test_mission_intent.py": [
+      "test_smart_planner_pins_dispatch_and_word_research",
+      "test_mission_project_brief_uses_owned_sources_and_word_export",
+      "test_mission_research_weeks_change_sources_and_expert_inputs",
+      "test_research_period_reference_is_the_run_not_the_current_day",
+      "test_mission_unusable_limits_never_expand_research",
+      "test_mission_plain_file_request_needs_explicit_tool_consent",
+      "test_mission_unquoted_projects_questions_and_selected_scope",
+      "test_mission_smart_scope_and_malformed_response",
+      "test_mission_completed_is_distinct_from_acceptance",
+      "test_mission_review_revocation_hides_derived_assessment",
+      "test_mission_repair_can_correct_topic_but_not_drop_the_week"
     ]
   }
 }

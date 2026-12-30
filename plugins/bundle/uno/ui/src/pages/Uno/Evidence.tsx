@@ -136,12 +136,14 @@ export function Evidence({
 /** Only numeric references can open a source. Neither model nor memory text
  * is parsed as HTML, Markdown or an arbitrary navigation target. */
 export function AnswerText({
+  table,
   answer,
   items,
   clock,
   research = false,
 }: {
   answer: string;
+  table?: { columns: string[]; rows: string[][] } | null;
   items: UnoEvidence[];
   clock?: BriefClock;
   research?: boolean;
@@ -182,6 +184,19 @@ export function AnswerText({
   // Missing-topic guidance and ordinary replies use the plain text renderer.
   // Only these fixed labels from the local brief have heading semantics.
   const brief = research && /^(?:项目研究简报|Research brief) · /.test(answer);
+  const validTable =
+    table &&
+    Array.isArray(table.columns) &&
+    table.columns.length > 0 &&
+    table.columns.every((c) => typeof c === "string") &&
+    Array.isArray(table.rows) &&
+    table.rows.length > 0 &&
+    table.rows.every(
+      (r) =>
+        Array.isArray(r) &&
+        r.length === table.columns.length &&
+        r.every((c) => typeof c === "string"),
+    );
   return (
     <>
       <div className={styles.answerText}>
@@ -195,6 +210,37 @@ export function AnswerText({
               return <p key={index}>{citations(line)}</p>;
             })
           : citations(answer)}
+        {validTable && (
+          <div
+            className={styles.answerTable}
+            tabIndex={0}
+            role="region"
+            aria-label={say("表格内容", "Table contents")}
+          >
+            <table aria-label={say("答复表格", "Answer table")}>
+              <thead>
+                <tr>
+                  {table.columns.map((column, i) => (
+                    <th scope="col" key={i}>
+                      {column}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.rows.map((row, i) => (
+                  <tr key={i}>
+                    {row.map((cell, j) => (
+                      <td key={j} data-column={table.columns[j]}>
+                        <span>{citations(cell)}</span>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
       {items.length > 0 && (
         <details

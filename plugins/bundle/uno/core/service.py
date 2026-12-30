@@ -11,7 +11,8 @@ from typing import Any
 
 from ..bridge import dispatch
 from ..bridge.tasks import task_store
-from . import sources, synthesis
+from . import continuity, sources, synthesis
+from .coordinator import Coordinator, clock_answer
 from .briefing import ANSWER_LIMIT, evidence_for, local_answer
 from .check_in import check_in_answer, is_check_in
 from .models import (
@@ -204,6 +205,12 @@ class UnoService:
     async def _directory(self, prefs: Preferences) -> Directory:
         return await Directory.read(self.manager, self.owner.scope, prefs)
 
+    async def verified_directory(self, prefs: Preferences) -> Directory:
+        """Load the visible roster and confirm access before returning it."""
+        directory = await self._directory(prefs)
+        await self._check(prefs)
+        return directory
+
     async def _check_snapshot(
         self,
         prefs: Preferences,
@@ -229,12 +236,18 @@ class UnoService:
             raise ScopeChanged()
         await self._check(prefs)
 
-    async def review_materials(self, topic: str | None, ids=None):
+    async def review_materials(
+        self,
+        topic: str | None,
+        ids=None,
+        *,
+        window=None,
+    ):
         """Read exactly the current owner's sources for a project review."""
-        (materials,) = await self.review_sources([(topic, ids)])
+        (materials,) = await self.review_sources([(topic, ids)], window=window)
         return materials
 
-    async def review_sources(self, requests):
+    async def review_sources(self, requests, *, window=None):
         """Check all requested packets against the same owner and directory."""
         from .review_evidence import Materials
 
@@ -254,6 +267,7 @@ class UnoService:
                     prefs,
                     query=topic,
                     ids=ids,
+                    window=window,
                     literal=True,
                     research=True,
                     limit=72,
@@ -423,19 +437,7 @@ class UnoService:
         await self._check_snapshot(prefs, directory, snapshot)
         return snapshot, items, limited
 
-    async def ask(
-        self,
-        request: Ask,
-        *,
-        local_generator: synthesis.LocalGenerator | None = None,
-    ) -> Answer:
-        prefs = await self.state.settings(self.owner.scope)
-        directory = await self._directory(prefs)
-        if (
-            request.follow_up
-            and request.follow_up.scope_revision != directory.revision
-        ):
-            raise ScopeChanged()
+    async def _quick_answer(self, request, prefs, directory):
         if is_check_in(request.question):
             fresh, snapshot, notices = await self.work_snapshot(
                 prefs,
@@ -476,6 +478,28 @@ class UnoService:
                 limited=False,
                 generated_at=time.time(),
             )
+        clock = clock_answer(request, directory)
+        if clock:
+            await self._check(prefs)
+            return clock
+        return None
+
+    async def ask(
+        self,
+        request: Ask,
+        *,
+        local_generator: synthesis.LocalGenerator | None = None,
+    ) -> Answer:
+        prefs = await self.state.settings(self.owner.scope)
+        directory = await self._directory(prefs)
+        if (
+            request.follow_up
+            and request.follow_up.scope_revision != directory.revision
+        ):
+            raise ScopeChanged()
+        immediate = await self._quick_answer(request, prefs, directory)
+        if immediate is not None:
+            return immediate
         try:
             plan = plan_question(request, directory.names, time.time())
         except InvalidPeriod:
@@ -492,11 +516,62 @@ class UnoService:
                 limited=False,
                 generated_at=time.time(),
             )
+        coordinator = Coordinator(
+            self,
+            request,
+            prefs,
+            directory,
+            local_generator,
+        )
+        contextual = await coordinator.direct(plan)
+        if contextual is not None:
+            return contextual
         snapshot, items, limited = await self.find_sources(
             plan,
             prefs,
             directory,
         )
+        routed = False
+        if not items and not limited and not snapshot.issues:
+            alternative = await coordinator.recover(plan)
+            if isinstance(alternative, Answer):
+                return alternative
+            if isinstance(alternative, Plan):
+                # The turn's model permission was consumed by the planner.
+                routed = True
+                plan = alternative
+                snapshot, items, limited = await self.find_sources(
+                    plan,
+                    prefs,
+                    directory,
+                )
+        return await self.answer_from_sources(
+            request,
+            prefs,
+            directory,
+            plan,
+            snapshot,
+            items,
+            limited,
+            routed=routed,
+            local_generator=local_generator,
+        )
+
+    async def answer_from_sources(
+        self,
+        request,
+        prefs,
+        directory,
+        plan,
+        snapshot,
+        items,
+        limited,
+        *,
+        routed=False,
+        local_generator=None,
+        verify=None,
+    ) -> Answer:
+        """Render a checked plan without reinterpreting the query."""
         directory.label_items(items)
         briefing = partial(
             local_answer,
@@ -519,7 +594,18 @@ class UnoService:
             limited=limited,
             generated_at=time.time(),
         )
-        if request.use_model and items and not result.research_brief:
+        if items:
+            continuity.issue(
+                request,
+                result,
+                _follow_up(plan, directory, retained=True),
+            )
+        if (
+            request.use_model
+            and not routed
+            and items
+            and not result.research_brief
+        ):
 
             async def revalidate():
                 # Provider setup and inference can each outlive an account,
@@ -529,6 +615,8 @@ class UnoService:
                 directory.label_items(current)
                 if any(item not in current for item in items):
                     raise ScopeChanged()
+                if verify:
+                    await verify()
 
             try:
                 history = (

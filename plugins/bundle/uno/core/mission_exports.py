@@ -120,7 +120,7 @@ def _markdown(job):
     ).encode()
 
 
-def _docx(job):
+def _document(job):
     from docx import Document
     from docx.shared import Cm, Pt, RGBColor
     from docx.oxml.ns import qn
@@ -141,6 +141,11 @@ def _docx(job):
         style.font.size = Pt(size)
         style.font.color.rgb = RGBColor.from_string(color)
         style.element.rPr.rFonts.set(qn("w:eastAsia"), "Microsoft YaHei")
+    return doc
+
+
+def _docx(job):
+    doc = _document(job)
     doc.add_heading(_clean(job.goal), 0)
     doc.add_paragraph(_note(job), "Subtitle")
     for title, task, body in _sections(job):
@@ -219,6 +224,10 @@ def export_mission(job: Mission, extension: Format):
     ):
         raise ReviewError(409, "UNO_MISSION_STALE")
     try:
+        if job.delivery_format:
+            from .agent_files import manuscript
+
+            return manuscript(job, extension), MIMES[extension]
         data = {"docx": _docx, "md": _markdown, "xlsx": _xlsx, "pptx": _pptx}[
             extension
         ](job)

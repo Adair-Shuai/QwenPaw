@@ -60,6 +60,7 @@ interface Retry {
 }
 
 export function MissionPlanner({
+  scopedAgent,
   goal: initial,
   dispatchEnabled,
   retry,
@@ -113,10 +114,24 @@ export function MissionPlanner({
   }, [rows, goal, revision, dispatchEnabled, roster, language, projectId]);
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState("");
+  const [smartFailure, setSmartFailure] = useState("");
   const [busy, setBusy] = useState<"local" | "smart" | "confirm" | "check">();
   const [uncertain, setUncertain] = useState(false);
   const request = useRef<MissionInput>();
   const active = useRef<AbortController>();
+  const planning = useRef<AbortController>();
+  useLayoutEffect(() => {
+    // Do not issue a second preview after the roster or scope changes.
+    // A confirmation already in progress has its own receipt checks.
+    const preview = planning.current;
+    if (preview && preview === active.current) {
+      preview.abort();
+      active.current = undefined;
+      planning.current = undefined;
+      setBusy(undefined);
+    }
+    setSmartFailure("");
+  }, [scopedAgent, roster, language, projectId, dispatchEnabled, goal]);
   const list = useRef<HTMLDivElement>(null);
   const focus = useRef<string>();
   useLayoutEffect(
@@ -138,7 +153,9 @@ export function MissionPlanner({
   const validGoal = !!goal.trim() && Array.from(goal.trim()).length <= 2000;
   const locked = !!busy || uncertain;
   const missing = (row: Draft) =>
-    row.agent_id
+    scopedAgent && row.agent_id !== scopedAgent
+      ? true
+      : row.agent_id
       ? !agents.some((a) => a.agent_id === row.agent_id)
       : row.kind !== "research";
   const invalid = rows.findIndex(
@@ -229,13 +246,52 @@ export function MissionPlanner({
     setError(undefined);
     try {
       if (operation === "local" || operation === "smart") {
+        planning.current = controller;
+        setSmartFailure("");
         setRounds(0);
         setAllowTools(false);
         setAllowTransfer(false);
-        const plan = await missionApi.plan(
-          { goal: goal.trim(), language, smart: operation === "smart" },
-          signal,
-        );
+        const preview = (smart: boolean) =>
+          missionApi.plan(
+            {
+              goal: goal.trim(),
+              language,
+              smart,
+              ...(scopedAgent ? { agent_id: scopedAgent } : {}),
+            },
+            signal,
+          );
+        let plan;
+        try {
+          plan = await preview(operation === "smart");
+        } catch (cause) {
+          if (!valid()) return;
+          // An invalid model draft can fall back to one local preview only.
+          // Never replace existing work, replay a model call, or retry a POST
+          // that could have started an execution.
+          if (
+            operation !== "smart" ||
+            rows.length ||
+            !(cause instanceof ApiError) ||
+            cause.status !== 422 ||
+            (cause.reason !== "UNO_MISSION_SMART_FORMAT" &&
+              cause.reason !== "UNO_MISSION_INVALID_PLAN")
+          )
+            throw cause;
+          setSmartFailure(
+            cause.reason === "UNO_MISSION_SMART_FORMAT"
+              ? say(
+                  "无法解析模型返回的计划。",
+                  "The model returned an unreadable plan.",
+                )
+              : say(
+                  "模型返回的分工未通过计划校验。",
+                  "The model’s assignments failed plan validation.",
+                ),
+          );
+          setBusy("local");
+          plan = await preview(false);
+        }
         if (!valid() || !acceptRevision(plan.scope_revision)) return;
         if (!dispatchEnabled && plan.steps.some((s) => s.kind === "dispatch"))
           throw new ApiError(
@@ -255,6 +311,7 @@ export function MissionPlanner({
       }
       if (operation === "confirm") {
         if (!ready || !revision || !acceptRevision(revision)) return;
+        setSmartFailure("");
         setAllowTools(false);
         setAllowTransfer(false);
         if (retry) {
@@ -357,6 +414,7 @@ export function MissionPlanner({
       }
       setError(cause);
     } finally {
+      if (planning.current === controller) planning.current = undefined;
       if (active.current === controller) {
         active.current = undefined;
         if (valid()) setBusy(undefined);
@@ -373,7 +431,13 @@ export function MissionPlanner({
     focus.current = key;
     setRows([
       ...rows,
-      { key, kind: "write", agent_id: "", instruction: "", inputs: [] },
+      {
+        key,
+        kind: "write",
+        agent_id: scopedAgent || "",
+        instruction: "",
+        inputs: [],
+      },
     ]);
   }
   function move(i: number, delta: number) {
@@ -519,15 +583,26 @@ export function MissionPlanner({
             onClick={() => void run("smart")}
           >
             <Sparkles size={16} aria-hidden />
-            {say("智能规划", "Plan with AI")}
+            {smartFailure
+              ? say("重试智能规划", "Retry AI planning")
+              : say("智能规划", "Plan with AI")}
           </button>
           <span className={css.count}>{Array.from(goal).length}/2000</span>
         </div>
         <p className={css.note}>
-          {say(
-            "本地拆分不调用模型。智能规划会把目标和可见专家名称发送给全局模型，可能产生费用。",
-            "Local planning uses no model. AI planning sends your goal and visible expert names to the global model. Charges may apply.",
-          )}
+          {scopedAgent
+            ? say(
+                "仅限所选专家“" +
+                  expertName(agents, scopedAgent) +
+                  "”。本地拆分不调用模型。智能规划会将目标和这位专家的名称发送给全局模型，可能产生费用。",
+                "Limited to " +
+                  expertName(agents, scopedAgent) +
+                  ". Local planning uses no model. AI planning may incur charges and sends your goal and this expert’s name to the global model.",
+              )
+            : say(
+                "本地拆分不调用模型。智能规划会把目标和可见专家名称发送给全局模型，可能产生费用。",
+                "Local planning uses no model. AI planning sends your goal and visible expert names to the global model. Charges may apply.",
+              )}
         </p>
         {dispatchEnabled && (
           <p className={css.note}>
@@ -545,6 +620,25 @@ export function MissionPlanner({
             )}
           </p>
         )}
+        {smartFailure && (
+          <p role="status" className={css.warning}>
+            {smartFailure}
+            {busy === "local"
+              ? say(
+                  "正在按原目标和专家范围尝试本地拆分。",
+                  "Trying a local split with the same goal and expert scope.",
+                )
+              : rows.length
+              ? say(
+                  "已改用本地拆分，以下是可编辑草稿，尚未执行。",
+                  "Local planning produced an editable draft. Nothing has run.",
+                )
+              : say(
+                  "本地拆分也未生成草稿，尚未执行。",
+                  "Local planning did not produce a draft. Nothing has run.",
+                )}
+          </p>
+        )}
         {(busy === "local" || busy === "smart") && (
           <div className={css.actions}>
             <span role="status">
@@ -556,6 +650,8 @@ export function MissionPlanner({
               onClick={() => {
                 active.current?.abort();
                 active.current = undefined;
+                planning.current = undefined;
+                setSmartFailure("");
                 setBusy(undefined);
               }}
             >
@@ -648,7 +744,7 @@ export function MissionPlanner({
                     <select
                       value={row.agent_id}
                       aria-label={prefix + say(" 专家", " expert")}
-                      disabled={locked}
+                      disabled={locked || !!scopedAgent}
                       onChange={(e) =>
                         change(row.key, { agent_id: e.target.value })
                       }

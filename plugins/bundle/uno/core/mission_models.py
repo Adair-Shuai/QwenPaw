@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, PrivateAttr, StringConstraints, model_validator
 
 from .models import Evidence, Question
 from .review_models import JobId, ReviewData
@@ -36,6 +36,7 @@ class MissionDraft(ReviewData):
     goal: Question
     language: Language = "zh"
     smart: bool = Field(default=False, strict=True)
+    agent_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class StepSpec(ReviewData):
@@ -64,7 +65,18 @@ class DispatchConfirmation(ReviewData):
     instruction: str = Field(min_length=1, max_length=800)
 
 
+class AgentBinding(ReviewData):
+    """Private receipt of the external model and the initiating turn."""
+
+    model: str
+    turn: str
+    assignment: str
+    format: Literal["docx", "md", "xlsx", "pptx"]
+    agent_id: str | None
+
+
 class MissionPlan(ReviewData):
+    _agent_job: AgentBinding | None = PrivateAttr(default=None)
     request_id: JobId
     # One fresh opt-in per submission. Never carry this into a template.
     auto_rounds: int = Field(default=0, strict=True, ge=0, le=3, exclude=True)
@@ -86,6 +98,16 @@ class MissionPlan(ReviewData):
     goal: Question
     language: Language = "zh"
     steps: list[StepSpec] = Field(min_length=1, max_length=20)
+
+    @property
+    def agent_job(self) -> AgentBinding | None:
+        """Internal receipt, never a client-submittable planning field."""
+        return self._agent_job
+
+    def bind_agent(self, receipt: AgentBinding) -> None:
+        if self._agent_job is not None:
+            raise ValueError("A task can be bound only once")
+        self._agent_job = receipt
 
     @model_validator(mode="after")
     def check_graph(self) -> MissionPlan:
@@ -196,6 +218,10 @@ class MissionRow(ReviewData):
     version: int
     archived: bool
     needs_input: bool = False
+    requires_review: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+    )
 
 
 class MissionStep(StepSpec):
@@ -203,6 +229,10 @@ class MissionStep(StepSpec):
     attempt: int
     status: StepStatus
     output: str = ""
+    assessment: Literal["changes_requested", "unverified"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     items: list[Evidence] = Field(default_factory=list)
     code: str | None = None
     dispatch_id: str = ""
@@ -213,6 +243,10 @@ class MissionStep(StepSpec):
 
 class Mission(MissionRow):
     scope_revision: str
+    delivery_format: Literal["docx", "xlsx", "pptx", "md"] | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+    )
     language: Language
     steps: list[MissionStep]
     autonomy: Autonomy | None = None

@@ -55,6 +55,20 @@ const formats: Record<MissionFormat, string> = {
   md: "Markdown (.md)",
 };
 
+// Read the final explicit format in the original goal. A chosen format
+// takes priority even when polling or refreshing replaces the receipt.
+function requestedFormat(goal: string): MissionFormat {
+  const match = goal
+    .match(
+      /word|docx|pptx?|powerpoint|演示文稿|幻灯片|excel|xlsx|markdown|\.md\b/giu,
+    )
+    ?.at(-1);
+  if (!match) return "docx";
+  if (/excel|xlsx/iu.test(match)) return "xlsx";
+  if (/ppt|powerpoint|演示文稿|幻灯片/iu.test(match)) return "pptx";
+  return /markdown|\.md/iu.test(match) ? "md" : "docx";
+}
+
 export function MissionRun(props: MissionProps & { id: string }) {
   const {
     id,
@@ -74,7 +88,8 @@ export function MissionRun(props: MissionProps & { id: string }) {
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const [cancelVersion, setCancelVersion] = useState<number>();
-  const [format, setFormat] = useState<MissionFormat>("docx");
+  const [chosen, setFormat] = useState<MissionFormat>();
+  const format = chosen ?? requestedFormat(job?.goal ?? "");
   const saveFile = useRef(download);
   useLayoutEffect(() => {
     saveFile.current = download;
@@ -270,6 +285,8 @@ export function MissionRun(props: MissionProps & { id: string }) {
               ? say("来源已变化", "Sources changed")
               : job.needs_input
               ? say("等待补充", "Waiting for input")
+              : job.requires_review
+              ? say("已执行，待核对", "Run finished, review needed")
               : say(...statuses[job.status])}
           </strong>
         )}
@@ -683,6 +700,19 @@ export function MissionRun(props: MissionProps & { id: string }) {
                   )}
                   {!withheld && step.status === "completed" && (
                     <div className={css.output}>
+                      {step.assessment && (
+                        <p className={css.warning}>
+                          {step.assessment === "changes_requested"
+                            ? say(
+                                "验收意见建议修改。请核对原文后决定是否改稿。",
+                                "The reviewer requested changes. Check the sources before revising.",
+                              )
+                            : say(
+                                "验收意见由模型生成，请人工核对。",
+                                "Check the model’s assessment before accepting the result.",
+                              )}
+                        </p>
+                      )}
                       {step.kind === "research" ? (
                         <AnswerText
                           research

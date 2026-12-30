@@ -18,6 +18,7 @@ from .mission_models import (
     StepResult,
     StepSpec,
 )
+from .mission_research import invalid_scope, period_label, research_query
 from .models import ScopeChanged
 from .review_models import ReviewData, ReviewError, digest
 from .synthesis import outbound_text
@@ -64,6 +65,11 @@ def amend(record, command):
     original = record.plan.steps[slot - 1]
     if original.kind == "dispatch":
         raise ReviewError(409, "UNO_MISSION_DISPATCH_REPLAN")
+    if original.kind == "research":
+        research_query(command.instruction)
+        approved = period_label(original.instruction)
+        if approved and period_label(command.instruction) != approved:
+            raise invalid_scope()
     if record.assignment(slot).instruction == command.instruction:
         raise ReviewError(409, "UNO_MISSION_STALE")
     edits = flow.review.amendments
@@ -150,7 +156,18 @@ async def binding(plan, materials):
         )
     ):
         raise ReviewError(422, "UNO_MISSION_AUTO_PLAN")
+    if plan.agent_job:
+        return await _agent_model(plan, materials)
     return await _model(final, materials)
+
+
+async def _agent_model(plan, materials):
+    from .agent_jobs import verify_experts
+
+    receipt = plan.agent_job
+    experts = sorted({s.agent_id for s in plan.steps})
+    await verify_experts(materials, experts, receipt.model)
+    return "agent:" + digest([receipt.model_dump(), experts])
 
 
 async def _model(step, materials):
@@ -164,7 +181,12 @@ async def _model(step, materials):
 async def verify_model(record, materials):
     flow = record.flow
     target = record.plan.steps[flow.review.original_steps - 1]
-    if await _model(target, materials) != flow.model:
+    current = (
+        await _agent_model(record.plan, materials)
+        if record.plan.agent_job
+        else await _model(target, materials)
+    )
+    if current != flow.model:
         raise ReviewError(409, "UNO_MISSION_AUTO_MODEL_CHANGED")
 
 
@@ -269,15 +291,46 @@ async def assess(record, dependencies, materials, verify):
                 "local_revision",
             )
     inputs = mission_tools.authorized_inputs(spec, dependencies)
+    system = _REVIEW_ZH if record.plan.language == "zh" else _REVIEW
+    if record.plan.agent_job:
+        from . import agent_delivery
+
+        originals = [p for p in inputs if p["step"] < review.original_steps]
+        repair = agent_delivery.correction(
+            draft,
+            originals,
+            record.plan.language,
+        )
+        if repair:
+            return StepResult(output=repair), "local_revision"
+        system += agent_delivery.review_prompt(record.plan.agent_job.format)
     data = {**context(record), "inputs": inputs}
     data["matched_phrases"] = data.pop("required_phrases")
-    raw = await mission_tools.infer(
-        _REVIEW_ZH if record.plan.language == "zh" else _REVIEW,
-        data,
-        verify,
-        profile=materials.profiles[spec.agent_id],
+
+    async def verdict(prompt):
+        return await mission_tools.infer(
+            prompt,
+            data,
+            verify,
+            profile=materials.profiles[spec.agent_id],
+        )
+
+    raw = await verdict(system)
+    try:
+        return _parse(raw)
+    except ReviewError:
+        if not record.plan.agent_job or mission_tools.INVALID_TEXT.search(
+            raw,
+        ):
+            raise
+    # A malformed review is neither approval nor a reason to rerun the job.
+    # Recheck the same inputs once, without forwarding any untrusted output.
+    retry = (
+        '上一次格式无效。重新验收，只返回含 "action" 和 "reason" 的 JSON 对象。'
+        if record.plan.language == "zh"
+        else "Review again. Return just action and reason as JSON."
     )
-    return _parse(raw)
+    return _parse(await verdict(system + "\n" + retry))
 
 
 _LABELS = {
