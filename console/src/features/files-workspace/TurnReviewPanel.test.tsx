@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../../test/common_setup";
 import i18n from "../../i18n";
@@ -7,6 +7,11 @@ import {
   type TurnFileManifest,
 } from "../../api/modules/turnFiles";
 import TurnReviewPanel from "./TurnReviewPanel";
+import TurnFileSummary from "./TurnFileSummary";
+import ChatFilesLayout from "../../pages/Chat/components/ChatFilesLayout";
+import { filesWorkspaceScopeKey } from "./filesWorkspaceScope";
+import { useFilesSurfaceStore } from "../../stores/filesSurfaceStore";
+import type { FilesDrawerEvent } from "./types";
 
 vi.mock("../../monacoSetup", () => ({}));
 vi.mock("@monaco-editor/react", () => ({
@@ -26,6 +31,7 @@ vi.mock("../../api/modules/turnFiles", async (original) => ({
   ...(await original<typeof import("../../api/modules/turnFiles")>()),
   turnFilesApi: {
     list: vi.fn(),
+    get: vi.fn(),
     diff: vi.fn(),
     fileUrl: vi.fn(() => "/archive"),
   },
@@ -123,4 +129,60 @@ it("shows an empty review for an unsaved chat without requesting a nonexistent a
     await screen.findByText(i18n.t("workbench.review.empty")),
   ).toBeVisible();
   expect(turnFilesApi.list).not.toHaveBeenCalled();
+});
+
+it("opens an exact archived change from chat and reuses its review tab for the next file", async () => {
+  const turn = { ...makeTurn("direct"), response_id: "response-direct" };
+  turn.files.push({
+    ...turn.files[0],
+    id: "other-file",
+    name: "other.txt",
+    path: "nested/other.txt",
+  });
+  vi.mocked(turnFilesApi.list).mockResolvedValue({ turns: [turn] });
+  vi.mocked(turnFilesApi.get).mockResolvedValue(turn);
+  const scopeKey = filesWorkspaceScopeKey(scope);
+  const dispatch = (event: FilesDrawerEvent) =>
+    useFilesSurfaceStore.getState().dispatchSession(scopeKey, event);
+  renderWithProviders(
+    <ChatFilesLayout
+      scope={scope}
+      scopeKey={scopeKey}
+      transitioning={false}
+      dispatch={dispatch}
+    >
+      <TurnFileSummary scope={scope} responseId={turn.response_id} completed />
+    </ChatFilesLayout>,
+  );
+  const files = await screen.findByRole("region", {
+    name: i18n.t("turnFiles.title"),
+  });
+  const openChange = (name: string) =>
+    fireEvent.click(
+      within(files).getByRole("button", {
+        name: `${i18n.t("turnFiles.diff")} ${name}`,
+      }),
+    );
+  openChange("direct.txt");
+  const drawer = await screen.findByRole("region", {
+    name: i18n.t("workbench.tabs.workspace"),
+  });
+  await within(drawer).findByTestId("archive-diff", {}, { timeout: 10_000 });
+  expect(turnFilesApi.get).toHaveBeenCalledWith(scope, "direct");
+  expect(turnFilesApi.diff).toHaveBeenLastCalledWith(
+    scope,
+    "direct",
+    "direct-file",
+  );
+  openChange("other.txt");
+  await waitFor(() =>
+    expect(turnFilesApi.diff).toHaveBeenLastCalledWith(
+      scope,
+      "direct",
+      "other-file",
+    ),
+  );
+  expect(within(drawer).getAllByRole("tab")).toHaveLength(1);
+  expect(turnFilesApi.get).toHaveBeenCalledTimes(1);
+  dispatch({ type: "CLOSE" });
 });

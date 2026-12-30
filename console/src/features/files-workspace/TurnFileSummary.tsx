@@ -35,11 +35,15 @@ import { DownloadCancelledError } from "../../utils/downloadFileFromUrl";
 import { filesWorkspaceScopeKey } from "./filesWorkspaceScope";
 import { openFilePreview } from "./openFilePreview";
 import { usePublishReplyFiles } from "./ReplyFileReferences";
-import { turnFileTarget } from "./turnFileTarget";
+import { isArchivedOutputFile, turnFileTarget } from "./turnFileTarget";
 import TurnFileReviewHeader from "./TurnFileReviewHeader";
 import DeliveryFileActions from "./DeliveryFileActions";
 import ZoomableChatImage from "./ZoomableChatImage";
 import { normalizeTurnFileCapture } from "./turnFileCaptureDiagnostics";
+import { distinguishFileNames } from "./fileDisplayNames";
+import FilePathLabel from "./FilePathLabel";
+import { useFilesSurfaceStore } from "../../stores/filesSurfaceStore";
+import type { TurnReviewTarget } from "./types";
 import styles from "./TurnFileSummary.module.less";
 
 const DiffViewer = lazy(() => import("./TurnFileDiffViewer"));
@@ -122,10 +126,12 @@ function SummaryContent({
   scope,
   turn,
   review = false,
+  reviewTarget,
 }: {
   scope: SessionFilesScope;
   turn: TurnFileManifest;
   review?: boolean;
+  reviewTarget?: TurnReviewTarget;
 }) {
   const { t } = useTranslation();
   const captureWarnings = [
@@ -135,6 +141,7 @@ function SummaryContent({
   const [expanded, setExpanded] = useState(false);
   const [archiveExpanded, setArchiveExpanded] = useState(false);
   const [otherExpanded, setOtherExpanded] = useState(false);
+  const otherChanges = useRef<HTMLDetailsElement>(null);
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState("");
   const [diffId, setDiffId] = useState<string>();
@@ -155,10 +162,21 @@ function SummaryContent({
   const deliveries = turn.files.filter(
     (file) => file.delivered && file.status !== "deleted",
   );
-  const otherFiles = turn.files.filter(
-    (file) => !file.delivered || file.status === "deleted",
+  // Match the session's Results view when the model wrote output without
+  // explicitly delivering it. Keep explicit deliveries authoritative.
+  const results =
+    deliveries.length > 0 || review
+      ? deliveries
+      : turn.files.filter(isArchivedOutputFile);
+  const hasResults = results.length > 0;
+  const resultIds = new Set(results.map((file) => file.id));
+  const otherFiles = turn.files.filter((file) => !resultIds.has(file.id));
+  const primaryFiles = hasResults ? results : turn.files;
+  const filePrefixes = useMemo(
+    () => distinguishFileNames(turn.files),
+    [turn.files],
   );
-  const primaryFiles = deliveries.length > 0 ? deliveries : turn.files;
+  const singleResult = !review && hasResults && turn.files.length === 1;
   const changed = turn.files.filter((file) => file.status !== "delivered");
   const additions = changed.reduce(
     (sum, file) => sum + (file.additions ?? 0),
@@ -240,14 +258,31 @@ function SummaryContent({
   };
 
   const selectedFile = turn.files.find((file) => file.id === diffId);
-  const initialReview = useRef(false);
+  const diffInOtherFiles =
+    hasResults && otherFiles.some((file) => file.id === diffId);
   useEffect(() => {
-    if (!review || initialReview.current || !turn.files.length) return;
-    initialReview.current = true;
-    void showDiff(turn.files.find(canCompare) ?? turn.files[0]);
-    // The enclosing turn/scope identity remounts this archive view.
+    if (!review || !turn.files.length) return;
+    const file = reviewTarget
+      ? turn.files.find((item) => item.id === reviewTarget.fileId)
+      : turn.files.find(canCompare) ?? turn.files[0];
+    if (file) void showDiff(file, true);
+    // File selection changes only on explicit navigation or initial mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [review, turn.id]);
+  }, [review, turn.id, reviewTarget]);
+
+  const openReview = (file: TurnFileEntry, trigger: HTMLElement) =>
+    useFilesSurfaceStore
+      .getState()
+      .dispatchSession(filesWorkspaceScopeKey(scope), {
+        type: "OPEN_WORKSPACE",
+        mode: "review",
+        reviewTarget: {
+          turnId: turn.id,
+          fileId: file.id,
+          startedAt: turn.started_at,
+        },
+        trigger,
+      });
 
   const comparison = selectedFile && (
     <div className={styles.diff}>
@@ -256,7 +291,10 @@ function SummaryContent({
         turn={turn}
         file={selectedFile}
         onSelect={(file) => {
-          if (file.id !== diffId) void showDiff(file);
+          if (file.id === diffId) return;
+          if (otherChanges.current && !resultIds.has(file.id))
+            otherChanges.current.open = true;
+          void showDiff(file);
         }}
         split={split}
         onSplit={setSplit}
@@ -299,7 +337,12 @@ function SummaryContent({
   );
 
   const renderFiles = (files: TurnFileEntry[], featured = false) => (
-    <ul className={`${styles.files}${featured ? "" : ` ${styles.changeList}`}`}>
+    <ul
+      className={`${styles.files} ${featured ? "" : styles.changeList}`}
+      data-single-result={
+        (!review && featured && files.length === 1) || undefined
+      }
+    >
       {files.map((file) => {
         const version = file.status === "deleted" ? "before" : "after";
         const available =
@@ -321,12 +364,33 @@ function SummaryContent({
           document: FileText,
         }[kind];
         const size = version === "before" ? file.before_size : file.size;
+        const prefix = filePrefixes.get(file.id);
+        const displayName = `${prefix ?? ""}${file.name}`;
         const target = turnFileTarget(archiveScope, turn, file, version);
+        const downloadAction = {
+          key: "download",
+          label: t(
+            version === "before"
+              ? "turnFiles.downloadBefore"
+              : "turnFiles.download",
+          ),
+          icon:
+            busy === file.id ? (
+              <LoaderCircle size={14} className={styles.spinner} />
+            ) : (
+              <Download size={14} />
+            ),
+          disabled: !available || Boolean(busy),
+          onSelect: () =>
+            void download(file.id, () =>
+              turnFilesApi.downloadFile(archiveScope, turn.id, file, version),
+            ),
+        };
         return (
           <DeliveryFileActions
             key={file.id}
             compact
-            name={file.name}
+            name={displayName}
             target={target}
             scope={archiveScope}
             disabled={!available}
@@ -363,30 +427,7 @@ function SummaryContent({
                     },
                   ]
                 : []),
-              {
-                key: "download",
-                label: t(
-                  version === "before"
-                    ? "turnFiles.downloadBefore"
-                    : "turnFiles.download",
-                ),
-                icon:
-                  busy === file.id ? (
-                    <LoaderCircle size={16} className={styles.spinner} />
-                  ) : (
-                    <Download size={16} />
-                  ),
-                disabled: !available || Boolean(busy),
-                onSelect: () =>
-                  void download(file.id, () =>
-                    turnFilesApi.downloadFile(
-                      archiveScope,
-                      turn.id,
-                      file,
-                      version,
-                    ),
-                  ),
-              },
+              downloadAction,
             ]}
           >
             {(actions) => (
@@ -403,23 +444,11 @@ function SummaryContent({
                     openFilePreview(target, event.currentTarget, scope);
                 }}
               >
-                {featured &&
-                  file.delivered &&
-                  available &&
-                  version === "after" &&
-                  IMAGE_FILE.test(file.name) && (
-                    <DeliveredImage
-                      key={`${turn.id}:${file.id}`}
-                      scope={archiveScope}
-                      turn={turn}
-                      file={file}
-                    />
-                  )}
                 <div className={styles.row}>
                   <button
                     className={styles.previewButton}
                     type="button"
-                    aria-label={`${t("turnFiles.openArchive")} ${file.name}`}
+                    aria-label={`${t("turnFiles.openArchive")} ${displayName}`}
                     title={`${file.root}/${file.path}`}
                     disabled={!available}
                     onClick={(event) =>
@@ -440,7 +469,13 @@ function SummaryContent({
                             {file.path.slice(0, file.path.lastIndexOf("/") + 1)}
                           </span>
                         )}
-                        <strong>{file.name}</strong>
+                        <strong>
+                          {featured ? (
+                            <FilePathLabel name={file.name} prefix={prefix} />
+                          ) : (
+                            file.name
+                          )}
+                        </strong>
                       </span>
                       <span className={styles.fileMeta}>
                         {featured && (
@@ -484,8 +519,43 @@ function SummaryContent({
                       </span>
                     </span>
                   </button>
+                  {featured && !review && (
+                    <button
+                      className={styles.downloadFile}
+                      type="button"
+                      aria-label={`${downloadAction.label} ${displayName}`}
+                      title={downloadAction.label}
+                      aria-busy={busy === file.id}
+                      disabled={downloadAction.disabled}
+                      onClick={downloadAction.onSelect}
+                    >
+                      {downloadAction.icon}
+                    </button>
+                  )}
+                  {!featured && !review && canDiff && (
+                    <button
+                      className={styles.downloadFile}
+                      type="button"
+                      aria-label={`${t("turnFiles.diff")} ${displayName}`}
+                      title={t("turnFiles.diff")}
+                      onClick={(event) => openReview(file, event.currentTarget)}
+                    >
+                      <GitCompareArrows size={14} aria-hidden="true" />
+                    </button>
+                  )}
                   {actions}
                 </div>
+                {featured &&
+                  available &&
+                  version === "after" &&
+                  IMAGE_FILE.test(file.name) && (
+                    <DeliveredImage
+                      key={`${turn.id}:${file.id}`}
+                      scope={archiveScope}
+                      turn={turn}
+                      file={file}
+                    />
+                  )}
                 {!available && (
                   <span className={styles.unavailable}>
                     {t("turnFiles.unavailable")}
@@ -505,8 +575,9 @@ function SummaryContent({
       className={styles.summary}
       aria-label={t("turnFiles.title")}
       data-turn-id={turn.id}
+      data-single-result={singleResult || undefined}
     >
-      {deliveries.length === 0 && turn.files.length > 0 && (
+      {!hasResults && turn.files.length > 0 && (
         <div className={styles.changesHeading}>
           <span className={styles.fileIcon}>
             <FileCode2 size={20} aria-hidden="true" />
@@ -527,7 +598,7 @@ function SummaryContent({
       {review && comparison}
       {renderFiles(
         expanded ? primaryFiles : primaryFiles.slice(0, COLLAPSED_FILES),
-        deliveries.length > 0,
+        hasResults,
       )}
       <header className={styles.header}>
         <div className={styles.heading}>
@@ -535,9 +606,11 @@ function SummaryContent({
             {delivered > 0 && (
               <span>{t("turnFiles.deliveredCount", { count: delivered })}</span>
             )}
-            <span>
-              {t("turnFiles.fileCount", { count: turn.files.length })}
-            </span>
+            {!singleResult && (
+              <span>
+                {t("turnFiles.fileCount", { count: turn.files.length })}
+              </span>
+            )}
           </div>
         </div>
         <button
@@ -603,8 +676,8 @@ function SummaryContent({
           ))}
         </nav>
       )}
-      {deliveries.length > 0 && otherFiles.length > 0 && (
-        <details className={styles.otherFiles}>
+      {hasResults && otherFiles.length > 0 && (
+        <details className={styles.otherFiles} ref={otherChanges}>
           <summary>
             <ChevronDown
               size={14}
@@ -617,9 +690,7 @@ function SummaryContent({
           {renderFiles(
             otherExpanded ? otherFiles : otherFiles.slice(0, COLLAPSED_FILES),
           )}
-          {!review &&
-            otherFiles.some((file) => file.id === diffId) &&
-            comparison}
+          {!review && diffInOtherFiles && comparison}
           {otherFiles.length > COLLAPSED_FILES && (
             <button
               className={styles.expand}
@@ -639,11 +710,7 @@ function SummaryContent({
           )}
         </details>
       )}
-      {!review &&
-        !(
-          deliveries.length > 0 && otherFiles.some((file) => file.id === diffId)
-        ) &&
-        comparison}
+      {!review && !diffInOtherFiles && comparison}
       <footer className={styles.footer}>
         <details
           className={styles.archiveDetails}

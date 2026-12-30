@@ -3,7 +3,7 @@ name: office-documents
 description: "使用 officecli 工具创建、读取、修改 Word/Excel/PowerPoint 文档。当需要创建 .docx/.xlsx/.pptx 文件、编辑文档内容、查看文档截图、验证格式或合并模板时触发。包括：从零创建演示文稿/报告/表格；修改现有文档的元素属性；截图查看渲染效果；验证文档格式正确性。"
 license: Proprietary. LICENSE.txt has complete terms
 metadata:
-  builtin_skill_version: "1.1"
+  builtin_skill_version: "1.3"
   qwenpaw:
     emoji: "📄"
 ---
@@ -14,7 +14,7 @@ metadata:
 
 - **officecli**：AI 专用的 Office 处理工具，支持 Word/Excel/PPT 的创建、修改及高保真渲染
 - 安装地址：https://github.com/iOfficeAI/OfficeCLI/releases
-- 如果 officecli 未安装，所有 office_* 工具会返回友好错误提示
+- 本地 DOCX 和 DOCM 正文表格可以直接用 `office_view_document(mode="tables")` 读取，其他模式需要 OfficeCLI。
 
 ## 工具清单
 
@@ -30,9 +30,11 @@ metadata:
 | `office_get_element` | 获取元素详情 | 否 |
 | `office_query_elements` | 查询元素（CSS 选择器） | 否 |
 | `office_remove_element` | 删除元素 | 是 |
-| `office_view_document` | 读回正文、单元格或结构（text/outline/html/issues/forms） | 否 |
+| `office_view_document` | 读回正文、单元格或结构（text/outline/tables/html/issues/forms） | 否 |
+| `office_check_pagination` | 后台核对 Word 页数、分页位置、表格和标题所在页 | 否 |
 | `office_view_screenshot` | 检查视觉版式，默认用 HTML 渲染 | 否 |
-| `office_validate_document` | 验证文档格式 | 否 |
+| `office_validate_document` | 检查结构、公式与版式风险，可指定关键文字 | 否 |
+| `office_replace_text` | 预览替换范围，写入后逐处核对 | 是 |
 | `office_merge_template` | 合并模板数据 | 是 |
 | `office_batch_operations` | 批量操作 | 是 |
 
@@ -288,7 +290,14 @@ office_batch_operations("论文.docx", [
 
 ## 核对内容与版式
 
-日常核对先用 `office_view_document` 或 `office_query_elements` 读回修改，再用 `office_validate_document` 检查结构。用户要求截图或需要检查分页、重叠、对齐等视觉效果时，使用 `office_view_screenshot`。默认的 `render="html"` 可在后台完成渲染。只有需要核对 Word 或 PowerPoint 的原生版式时，才指定 `render="native"`，此模式会使用相应的桌面应用。
+1. 调用 `office_validate_document(file_path, required_text=["项目名称", "审核意见"])`，将示例替换为实际要核对的短语。未指定关键文字时可以省略这个参数。指定后会在段落、单元格或幻灯片对象内逐项查找，并提示疑似未填的模板标记。以返回的 `status` 为准。遇到 `failed` 按结构错误位置修复，遇到 `review` 复核具体风险，遇到 `advisory` 判断是否为有意排版，遇到 `unverified` 说明未完成的检查。修改后用相同参数复查。
+   - Word 的 `text` 和 `outline` 模式会附带 `word_tables`。有后续行时调用 `office_view_document(file_path, mode="tables", table_start_row=next_row)`，把 `next_row` 换成返回的行号。单元格内容被截断时用 `office_query_elements(file_path, selector="tc")` 补读。
+   - Excel 可用 `office_view_document(file_path, mode="text", cell_range="预算!B2:D5")` 核对指定范围。检查 `issues` 的公式、引用和缓存提示，以及 `cell_errors` 中的错误值。PPT 重点核对 `issues` 标出的文本溢出和越界对象。
+   - 替换前可用 `office_replace_text(..., preview_only=True)` 查看位置和出现次数。单处替换传 `all_matches=False`。若已保存但未能核实，先检查 `unverified_paths`，不要直接重复替换。
+2. 验收 DOCX 或 DOCM 的分页时，先调用 `office_check_pagination(file_path, markers=["经理意见", "报告正文"])`，将示例换成文档中的实际短语。`ok=true` 表示测量完成，仍要对照要求检查结果。例如，审核表应完整放在第 1 页时，检查所有相关表格的 `first_page` 和 `last_page` 是否均为 1。正文应从第 2 页开始时，检查正文标题的 `at_start` 是否包含 2。检查可能的空白页和溢出，用 `next_page` 的值作为下次调用的 `start_page` 查看后续各页。
+3. 需要检查表格宽度、对齐、遮挡或用户要求截图时，用 `office_view_screenshot(file_path, page=1, render="html")` 查看对应页及相邻页。修改后重新检查受影响的页面。
+
+说明使用的渲染方式。后台 HTML 结果不能保证 Word 原生分页一致。后台检查无法确认时，说明原因和未验证范围，不自动打开 Word、Pages，不尝试桌面截图或 AppleScript。只有用户明确要求原生 Office 渲染时，才能指定 `render="native"`。
 
 检查要点：
 - 元素是否重叠
@@ -297,7 +306,7 @@ office_batch_operations("论文.docx", [
 - 布局间距是否合理
 - 是否有残留的占位符文本
 
-如果发现问题，使用 `office_set_properties` 修正后再次截图确认，直到满意为止。
+如果发现问题，使用 `office_set_properties` 修正后复查。渲染失败时，先排查具体原因，避免重复执行相同的失败操作。
 
 ## 关联技能
 

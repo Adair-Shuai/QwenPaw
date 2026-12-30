@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -52,6 +52,7 @@ import type { ToolCallContent } from "./types";
 import { useBackgroundTasksStore } from "../../../../stores/backgroundTasksStore";
 import { adaptCardForV1 } from "../adapters/v1Adapter";
 import BackgroundTaskPanel from "../../../../pages/Chat/components/BackgroundTaskPanel";
+import { toolCallsApi } from "../../../../api/modules/toolCalls";
 
 vi.mock("../../../../contexts/ThemeContext", () => ({
   useTheme: () => ({ isDark: false }),
@@ -93,6 +94,43 @@ describe("ToolCardShell lazy body", () => {
     localStorage.removeItem("qwenpaw_tool_calls_default_expanded");
     localStorage.removeItem("qwenpaw_tool_display_mode");
     rawDisplayMocks.formatRawToolValue.mockClear();
+  });
+
+  it("opens the exact tool call record without expanding the chat step", async () => {
+    sessionState.id = "recorded-session";
+    const info = vi.spyOn(toolCallsApi, "getInfo").mockResolvedValue({
+      session_id: "recorded-session",
+      tool_call_id: "call-1",
+      tool_name: content.name,
+      status: "done",
+      elapsed: 4.2,
+      offload_remaining: null,
+      kill_remaining: null,
+      end_state: "completed",
+    });
+    try {
+      const { container } = render(
+        <ToolCardShell
+          content={content}
+          icon={<span />}
+          title="A recorded step"
+        />,
+      );
+      expect(info).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("button", { name: "tool.inspector.open" }),
+      );
+      const dialog = await screen.findByRole("dialog", {
+        name: "tool.inspector.title",
+      });
+      await within(dialog).findByText("completed");
+      expect(info).toHaveBeenCalledWith("recorded-session", "call-1");
+      expect(dialog).toHaveTextContent(content.name);
+      expect(dialog).toHaveTextContent("output");
+      expect(container.querySelector("details")).not.toHaveAttribute("open");
+    } finally {
+      info.mockRestore();
+    }
   });
 
   it("records agent calls for the workbench trace", () => {

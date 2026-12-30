@@ -20,13 +20,18 @@ import {
   cancelBackgroundTask,
   startBackgroundTaskStream,
   stopBackgroundTaskStream,
-  stopBackgroundTaskWatcher,
 } from "../../../hooks/useBackgroundTaskWatcher";
 import { message } from "antd";
+import {
+  hasToolCall,
+  useBackgroundTaskActions,
+} from "./useBackgroundTaskActions";
 
 /** ~3 collapsed rows (bordered ~36px + 6px gaps) so 1–3 items do not overflow. */
 const LIST_MAX_HEIGHT_PX = 120;
 const SCROLL_EDGE_PX = 1;
+// Chat and the workbench can show the same output at the same time.
+const outputViewers = new Map<string, number>();
 
 function measureListOverflow(el: HTMLElement): {
   canScrollUp: boolean;
@@ -61,14 +66,6 @@ interface BackgroundTaskPanelProps {
   selectedTaskId?: string | null;
 }
 
-function isFinished(task: BackgroundTask): boolean {
-  return (
-    task.status === "done" ||
-    task.status === "cancelled" ||
-    task.status === "error"
-  );
-}
-
 function formatDuration(startTime: number, endTime: number | null): string {
   const end = endTime ?? Date.now();
   const secs = Math.max(0, Math.floor((end - startTime) / 1000));
@@ -92,9 +89,6 @@ export default function BackgroundTaskPanel({
 }: BackgroundTaskPanelProps) {
   const { t } = useTranslation();
   const tasks = useBackgroundTasksStore((s) => s.tasks);
-  const removeTask = useBackgroundTasksStore((s) => s.removeTask);
-  const removeTasks = useBackgroundTasksStore((s) => s.removeTasks);
-
   const sessionTasks = useMemo(
     () =>
       selectTasksForSession(tasks, sessionId).filter(
@@ -105,7 +99,6 @@ export default function BackgroundTaskPanel({
 
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [batchBusy, setBatchBusy] = useState(false);
   const [localShowFinished, setLocalShowFinished] = useState(false);
   const [listOverflow, setListOverflow] = useState({
     canScrollUp: false,
@@ -134,14 +127,16 @@ export default function BackgroundTaskPanel({
     return () => clearInterval(id);
   }, [sessionTasks]);
 
-  const runningTasks = useMemo(
-    () => sessionTasks.filter((t) => t.status === "running"),
-    [sessionTasks],
-  );
-  const finishedTasks = useMemo(
-    () => sessionTasks.filter(isFinished),
-    [sessionTasks],
-  );
+  const {
+    runningTasks,
+    finishedTasks,
+    batchBusy,
+    cancelDisabled,
+    failedCount,
+    handleCancelAll,
+    handleClearFinished,
+    removeFinished,
+  } = useBackgroundTaskActions(sessionTasks);
   const visibleTasks = showFinished ? sessionTasks : runningTasks;
   const expandedTask = visibleTasks.find(
     (task) => task.toolCallId === expandedId,
@@ -151,7 +146,10 @@ export default function BackgroundTaskPanel({
     if (expandedId && !expandedTask) setExpandedId(null);
   }, [expandedId, expandedTask]);
 
-  const expandedToolCallId = expandedTask?.toolCallId;
+  const expandedToolCallId =
+    expandedTask && hasToolCall(expandedTask)
+      ? expandedTask.toolCallId
+      : undefined;
   const expandedSessionId = expandedTask?.sessionId;
   const expandedStatus = expandedTask?.status;
 
@@ -164,8 +162,19 @@ export default function BackgroundTaskPanel({
     ) {
       return;
     }
-    startBackgroundTaskStream(expandedSessionId, expandedToolCallId);
-    return () => stopBackgroundTaskStream(expandedToolCallId);
+    const key = JSON.stringify([expandedSessionId, expandedToolCallId]);
+    const viewers = outputViewers.get(key) ?? 0;
+    outputViewers.set(key, viewers + 1);
+    if (!viewers)
+      startBackgroundTaskStream(expandedSessionId, expandedToolCallId);
+    return () => {
+      const remaining = (outputViewers.get(key) ?? 1) - 1;
+      if (remaining) outputViewers.set(key, remaining);
+      else {
+        outputViewers.delete(key);
+        stopBackgroundTaskStream(expandedToolCallId, expandedSessionId);
+      }
+    };
   }, [showBody, expandedToolCallId, expandedSessionId, expandedStatus]);
 
   useLayoutEffect(() => {
@@ -181,55 +190,20 @@ export default function BackgroundTaskPanel({
     return () => observer.disconnect();
   }, [showBody, visibleTasks, showFinished, syncListOverflow]);
 
-  const handleClose = useCallback(
-    async (task: BackgroundTask) => {
-      if (task.status === "running") {
-        try {
-          await cancelBackgroundTask(task.sessionId, task.toolCallId);
-          message.info(
-            t("tool.control.toast.cancelled", "Tool call cancelled"),
-          );
-        } catch (e) {
-          console.error("[BackgroundTaskPanel] cancel failed:", e);
-          message.error(
-            t("tool.control.toast.cancelFailed", "Failed to cancel tool"),
-          );
-        }
-        return;
-      }
-      stopBackgroundTaskWatcher(task.toolCallId);
-      removeTask(task.toolCallId);
-    },
-    [removeTask, t],
-  );
-
-  const handleCancelAll = useCallback(async () => {
-    if (runningTasks.length === 0 || batchBusy) return;
-    setBatchBusy(true);
+  const handleClose = async (task: BackgroundTask) => {
+    if (task.status !== "running") {
+      removeFinished([task]);
+      return;
+    }
     try {
-      await Promise.allSettled(
-        runningTasks.map((task) =>
-          cancelBackgroundTask(task.sessionId, task.toolCallId),
-        ),
+      await cancelBackgroundTask(task.sessionId, task.toolCallId);
+    } catch {
+      // The row retains the backend reason and its own retry action.
+      message.error(
+        t("tool.control.toast.cancelFailed", "Failed to cancel tool"),
       );
-      message.info(
-        t("tool.control.bgQueue.cancelAllDone", "Cancelled all running tasks"),
-      );
-    } finally {
-      setBatchBusy(false);
     }
-  }, [runningTasks, batchBusy, t]);
-
-  const handleClearFinished = useCallback(() => {
-    if (finishedTasks.length === 0 || batchBusy) return;
-    for (const task of finishedTasks) {
-      stopBackgroundTaskWatcher(task.toolCallId);
-    }
-    removeTasks(finishedTasks.map((task) => task.toolCallId));
-    message.info(
-      t("tool.control.bgQueue.clearAllDone", "Cleared completed tasks"),
-    );
-  }, [finishedTasks, batchBusy, removeTasks, t]);
+  };
 
   if (sessionTasks.length === 0) return emptyState ?? null;
 
@@ -297,16 +271,15 @@ export default function BackgroundTaskPanel({
       {showFinishedProp === undefined && showFinishedToggle}
       <button
         type="button"
-        disabled={batchBusy || runningTasks.length === 0}
+        disabled={cancelDisabled}
         onClick={(e) => {
           e.stopPropagation();
           void handleCancelAll();
         }}
         style={{
           ...actionBtnStyle,
-          opacity: batchBusy || runningTasks.length === 0 ? 0.4 : 1,
-          cursor:
-            batchBusy || runningTasks.length === 0 ? "not-allowed" : "pointer",
+          opacity: cancelDisabled ? 0.4 : 1,
+          cursor: cancelDisabled ? "not-allowed" : "pointer",
         }}
       >
         {t("tool.control.bgQueue.cancelAll", "Cancel all")}
@@ -406,6 +379,25 @@ export default function BackgroundTaskPanel({
 
       {showBody && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {failedCount > 0 && (
+            <div
+              role="status"
+              style={{ fontSize: 12, color: "var(--app-error-text)" }}
+            >
+              {t("tool.control.bgQueue.stopFailed", {
+                count: failedCount,
+                defaultValue: "{{count}} stop requests failed",
+              })}{" "}
+              <button
+                type="button"
+                disabled={batchBusy}
+                onClick={() => void handleCancelAll(true)}
+                style={actionBtnStyle}
+              >
+                {t("tool.control.bgQueue.retryFailed", "Retry failed stops")}
+              </button>
+            </div>
+          )}
           <div style={{ position: "relative" }}>
             <div
               ref={listRef}
@@ -444,11 +436,16 @@ export default function BackgroundTaskPanel({
                 const isSelected = selectedTaskId === task.toolCallId;
                 const isRunning = task.status === "running";
                 const duration = formatDuration(task.startTime, task.endTime);
+                const stopping = isRunning && !!task.stopState;
+                const showAction = !isRunning || hasToolCall(task);
+                const activeLabel =
+                  task.stopState === "requesting"
+                    ? t("tool.control.bgQueue.requesting", "Requesting stop")
+                    : stopping
+                    ? t("tool.control.bgQueue.stopping", "Stopping")
+                    : t("tool.control.bgQueue.running", "Running");
                 const statusText = isRunning
-                  ? `${t(
-                      "tool.control.bgQueue.running",
-                      "Running",
-                    )} ${duration}`
+                  ? `${activeLabel} ${duration}`
                   : task.status === "cancelled"
                   ? `${t("tool.control.bgQueue.cancelled", "Cancelled")} · ${t(
                       "tool.control.bgQueue.totalDuration",
@@ -480,6 +477,7 @@ export default function BackgroundTaskPanel({
                       })()
                     }
                     onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         setExpandedId((id) =>
@@ -533,6 +531,34 @@ export default function BackgroundTaskPanel({
                       title={task.toolName}
                     >
                       {task.toolName}
+                      {isRunning && task.stopError && (
+                        <span
+                          role="alert"
+                          style={{
+                            display: "block",
+                            whiteSpace: "normal",
+                            overflowWrap: "anywhere",
+                            color: "var(--app-error-text)",
+                          }}
+                        >
+                          {task.stopError}
+                        </span>
+                      )}
+                      {isRunning && task.statusUnconfirmed && (
+                        <span
+                          role="status"
+                          style={{
+                            display: "block",
+                            whiteSpace: "normal",
+                            color: "var(--app-warning-text)",
+                          }}
+                        >
+                          {t(
+                            "tool.control.bgQueue.statusUnconfirmed",
+                            "Checking task status again…",
+                          )}
+                        </span>
+                      )}
                     </span>
                     <span
                       style={{
@@ -542,32 +568,38 @@ export default function BackgroundTaskPanel({
                     >
                       {statusText}
                     </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleClose(task);
-                      }}
-                      style={{
-                        border: `1px solid ${
-                          isRunning ? "var(--app-error-border)" : borderColor
-                        }`,
-                        background: "transparent",
-                        cursor: "pointer",
-                        color: isRunning
-                          ? "var(--app-error-text)"
-                          : "var(--app-text-secondary)",
-                        fontSize: 11,
-                        padding: "1px 8px",
-                        borderRadius: 4,
-                        flexShrink: 0,
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {isRunning
-                        ? t("tool.control.bgQueue.cancel", "Cancel")
-                        : t("tool.control.bgQueue.remove", "Remove")}
-                    </button>
+                    {showAction && (
+                      <button
+                        type="button"
+                        disabled={stopping}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleClose(task);
+                        }}
+                        style={{
+                          border: `1px solid ${
+                            isRunning ? "var(--app-error-border)" : borderColor
+                          }`,
+                          background: "transparent",
+                          cursor: stopping ? "not-allowed" : "pointer",
+                          opacity: stopping ? 0.5 : 1,
+                          color: isRunning
+                            ? "var(--app-error-text)"
+                            : "var(--app-text-secondary)",
+                          fontSize: 11,
+                          padding: "1px 8px",
+                          borderRadius: 4,
+                          flexShrink: 0,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {isRunning
+                          ? task.stopError
+                            ? t("tool.control.bgQueue.retryStop", "Retry stop")
+                            : t("tool.control.bgQueue.cancel", "Cancel")
+                          : t("tool.control.bgQueue.remove", "Remove")}
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -596,6 +628,53 @@ export default function BackgroundTaskPanel({
               </div>
             )}
           </div>
+          {expandedTask?.streamError && expandedStatus === "running" && (
+            <div
+              role="alert"
+              style={{
+                fontSize: 12,
+                color: "var(--app-warning-text)",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {t("tool.control.bgQueue.streamLost", "Live output disconnected")}{" "}
+              · {expandedTask.streamError}{" "}
+              <button
+                type="button"
+                style={{ ...actionBtnStyle, cursor: "pointer", opacity: 1 }}
+                onClick={() =>
+                  startBackgroundTaskStream(
+                    expandedTask.sessionId,
+                    expandedTask.toolCallId,
+                  )
+                }
+              >
+                {t("tool.control.bgQueue.reconnect", "Reconnect output")}
+              </button>
+            </div>
+          )}
+          {expandedTask?.outputIncomplete && (
+            <span
+              role="status"
+              style={{ fontSize: 11, color: "var(--app-warning-text)" }}
+            >
+              {t(
+                "tool.control.bgQueue.outputIncomplete",
+                "Output during the disconnection may be missing.",
+              )}
+            </span>
+          )}
+          {expandedTask?.outputTruncated && (
+            <span
+              role="status"
+              style={{ fontSize: 11, color: "var(--app-warning-text)" }}
+            >
+              {t(
+                "tool.control.bgQueue.outputTruncated",
+                "Only the last 80,000 characters are shown.",
+              )}
+            </span>
+          )}
           {expandedTask && (
             <pre
               style={{

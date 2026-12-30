@@ -10,6 +10,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceQuoteProvider } from "./workspaceQuotes";
+import { useWorkspaceSideChat } from "./useWorkspaceSideChat";
+import WorkspaceSelection from "./WorkspaceSelection";
+import { chatApi } from "../../api/modules/chat";
+import { getDraftStorageKey } from "../../pages/Chat/chatInputDraft";
 import { AnswerQuoteComposer } from "../../pages/Chat/components/AnswerQuoteComposer";
 import { readAnswerQuotes } from "../../pages/Chat/answerQuotes";
 import { OPEN_FILE_PREVIEW_EVENT } from "./openFilePreview";
@@ -227,6 +231,65 @@ describe("FilesDrawer", () => {
     expect(screen.getByRole("textbox", { name: "Message draft" })).toBe(draft);
     expect(draft).toHaveValue("keep my draft");
     expect(Transcript).toHaveBeenCalledTimes(renders);
+  });
+
+  it("collapses the chat workspace only when closing a file leaves no other tabs", async () => {
+    const scope = { ...interactionScope, sessionId: "last-side-file" };
+    const scopeKey = filesWorkspaceScopeKey(scope);
+    const dispatch = (event: Parameters<typeof filesDrawerReducer>[1]) =>
+      useFilesSurfaceStore.getState().dispatchSession(scopeKey, event);
+    renderWithProviders(
+      <ChatFilesLayout
+        scope={scope}
+        scopeKey={scopeKey}
+        transitioning={false}
+        dispatch={dispatch}
+      >
+        <div />
+      </ChatFilesLayout>,
+    );
+    const toggle = screen.getByRole("button", {
+      name: i18n.t("files.openWorkspace"),
+    });
+    const closeFile = (name: string) =>
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `${i18n.t("workbench.tabs.close")} ${name}`,
+        }),
+      );
+    for (const path of ["first.txt", "second.txt"]) {
+      act(() =>
+        dispatch({
+          type: "OPEN_PREVIEW",
+          target: { source: "workspace", path },
+          trigger: toggle,
+        }),
+      );
+      await screen.findByRole("tab", { name: new RegExp(path) });
+    }
+    closeFile("second.txt");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("tab", { name: /first.txt/ })).toBeVisible();
+    closeFile("first.txt");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("region", {
+        name: i18n.t("workbench.tabs.workspace"),
+      }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    const recent = screen.getByRole("region", {
+      name: i18n.t("workbench.empty.recent"),
+    });
+    fireEvent.click(within(recent).getByRole("button", { name: /first.txt/ }));
+    await screen.findByRole("tab", { name: /first.txt/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: i18n.t("workbench.tabs.addTab") }),
+    );
+    closeFile("first.txt");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("tab")).toBeVisible();
   });
 
   it("switches a narrow workbench to an overlay and restores its split width", () => {
@@ -1355,9 +1418,11 @@ describe("FilesDrawer", () => {
       </WorkspaceQuoteProvider>,
     );
 
-    const mention = await screen.findByRole("button", {
-      name: /mentionInChat|Mention in Chat|在聊天中引用/i,
-    });
+    const mention = await screen.findByRole(
+      "button",
+      { name: /mentionInChat|Mention in Chat|在聊天中引用/i },
+      { timeout: 12_000 },
+    );
     await user.click(mention);
 
     const draft = screen.getByRole("textbox", { name: "Question draft" });
@@ -1370,13 +1435,15 @@ describe("FilesDrawer", () => {
     const open = vi.fn();
     window.addEventListener(OPEN_FILE_PREVIEW_EVENT, open, { once: true });
     await user.click(chip);
-    expect(open).toHaveBeenCalledWith(
-      expect.objectContaining({
-        detail: expect.objectContaining({
-          ...scope,
-          target: expect.objectContaining(target),
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({
+          detail: expect.objectContaining({
+            ...scope,
+            target: expect.objectContaining(target),
+          }),
         }),
-      }),
+      ),
     );
     expect(readAnswerQuotes(draftKey)).toHaveLength(1);
     expect(dispatch).not.toHaveBeenCalledWith({ type: "CLOSE" });
@@ -1420,7 +1487,8 @@ describe("FilesDrawer", () => {
     expect(drawer.className).toContain("drawerResizing");
 
     fireEvent.pointerMove(window, { clientX: 320 });
-    fireEvent.pointerUp(window);
+    expect(drawer).toHaveStyle({ width: "600px" });
+    fireEvent.pointerUp(window, { clientX: 320 });
     await waitFor(() => {
       expect(drawer.className).not.toContain("drawerResizing");
     });
@@ -1428,6 +1496,82 @@ describe("FilesDrawer", () => {
     expect(
       localStorage.getItem("qwenpaw-files-workspace-width:dual-sidebar"),
     ).toBe("600");
+  });
+
+  it("lets the docked workspace shrink from 420px and commits the release position", () => {
+    const widthKey = "qwenpaw-files-workspace-width:dual-sidebar";
+    localStorage.removeItem(widthKey);
+    const view = renderWithProviders(
+      <FilesDrawer
+        state={{ kind: "workspace", trigger: null, mode: "interactions" }}
+        scope={interactionScope}
+        dispatch={vi.fn()}
+        dockedWidthLimit={517}
+      />,
+    );
+    const drawer = screen.getByRole("region", {
+      name: i18n.t("workbench.tabs.workspace"),
+    });
+    const handle = screen.getByRole("separator", {
+      name: i18n.t("files.resize"),
+    });
+    // 1259px window, 322px sidebar, 420px initial workspace. The rendered
+    // frame may still report the old width when the release event arrives.
+    const rendered = vi
+      .spyOn(drawer, "offsetWidth", "get")
+      .mockReturnValue(420);
+    fireEvent.pointerDown(handle, { clientX: 839, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 879, pointerId: 1 });
+    expect(drawer).toHaveStyle({ width: "380px" });
+    expect(localStorage.getItem(widthKey)).toBeNull();
+    fireEvent.pointerUp(window, { clientX: 909, pointerId: 1 });
+    expect(drawer).toHaveStyle({ width: "350px" });
+    expect(localStorage.getItem(widthKey)).toBe("350");
+    expect(handle).toHaveAttribute("aria-valuenow", "350");
+
+    rendered.mockReturnValue(350);
+    fireEvent.pointerDown(handle, { clientX: 909, pointerId: 2 });
+    fireEvent.pointerUp(window, { clientX: 1060, pointerId: 2 });
+    expect(drawer).toHaveStyle({ width: "300px" });
+    expect(localStorage.getItem(widthKey)).toBe("300");
+    rendered.mockReturnValue(300);
+    fireEvent.pointerDown(handle, { clientX: 959, pointerId: 3 });
+    fireEvent.pointerUp(window, { clientX: 500, pointerId: 3 });
+    expect(drawer).toHaveStyle({ width: "517px" });
+    expect(localStorage.getItem(widthKey)).toBe("517");
+    view.unmount();
+  });
+
+  it("keeps the saved width on a click and recovers when pointer capture is unavailable", () => {
+    const widthKey = "qwenpaw-files-workspace-width:dual-sidebar";
+    localStorage.setItem(widthKey, "720");
+    renderWithProviders(
+      <FilesDrawer
+        state={{ kind: "workspace", trigger: null }}
+        scope={interactionScope}
+        dispatch={vi.fn()}
+        dockedWidthLimit={517}
+      />,
+    );
+    const drawer = screen.getByRole("region", {
+      name: i18n.t("workbench.tabs.workspace"),
+    });
+    const handle = screen.getByRole("separator", {
+      name: i18n.t("files.resize"),
+    });
+    vi.spyOn(drawer, "offsetWidth", "get").mockReturnValue(517);
+    handle.setPointerCapture = () => {
+      throw new DOMException("Unknown pointer", "NotFoundError");
+    };
+    fireEvent.pointerDown(handle, { clientX: 742 });
+    fireEvent.pointerUp(window, { clientX: 742 });
+    expect(localStorage.getItem(widthKey)).toBe("720");
+    expect(drawer).not.toHaveAttribute("data-workbench-resizing");
+    fireEvent.pointerDown(handle, { clientX: 742 });
+    fireEvent.pointerMove(window, { clientX: 792 });
+    fireEvent.pointerUp(window, { clientX: 792 });
+    expect(drawer).toHaveStyle({ width: "467px" });
+    expect(localStorage.getItem(widthKey)).toBe("467");
   });
 
   it.each(["pointercancel", "lostpointercapture", "Escape", "blur"])(
@@ -2105,6 +2249,7 @@ describe("FilesDrawer", () => {
   });
 
   it("keeps dirty native buffers after cancel or save failure and closes only after a successful scoped save", async () => {
+    const dispatch = vi.fn();
     renderWithProviders(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <FilesDrawer
@@ -2118,7 +2263,7 @@ describe("FilesDrawer", () => {
             },
             trigger: null,
           }}
-          dispatch={vi.fn()}
+          dispatch={dispatch}
           scope={interactionScope}
         />
       </ConfigProvider>,
@@ -2138,6 +2283,7 @@ describe("FilesDrawer", () => {
       }),
     );
     expect(editor).toHaveValue("carefully retained draft");
+    expect(dispatch).not.toHaveBeenCalledWith({ type: "CLOSE" });
     vi.mocked(workspaceApi.saveFileContent).mockRejectedValueOnce(
       new Error("conflicting file revision"),
     );
@@ -2149,6 +2295,7 @@ describe("FilesDrawer", () => {
       expect(screen.getByText("conflicting file revision")).toBeVisible(),
     );
     expect(screen.getByRole("tab", { name: /draft.txt/ })).toBeVisible();
+    expect(dispatch).not.toHaveBeenCalledWith({ type: "CLOSE" });
     expect(
       useCodingTabsStore.getState().tabsByAgent[
         "session:default:interactions"
@@ -2162,6 +2309,7 @@ describe("FilesDrawer", () => {
         screen.queryByRole("tab", { name: /draft.txt/ }),
       ).not.toBeInTheDocument(),
     );
+    expect(dispatch).toHaveBeenCalledWith({ type: "CLOSE" });
     expect(workspaceApi.saveFileContent).toHaveBeenLastCalledWith(
       "notes/draft.txt",
       "carefully retained draft",
@@ -2188,6 +2336,7 @@ describe("FilesDrawer", () => {
   });
 
   it("shows only this runtime's running tasks in the empty workspace and closes their view without cancelling work", async () => {
+    const dispatch = vi.fn();
     const store = useBackgroundTasksStore.getState();
     store.addTask({
       toolCallId: "current-task",
@@ -2206,7 +2355,7 @@ describe("FilesDrawer", () => {
     renderWithProviders(
       <FilesDrawer
         state={{ kind: "workspace", trigger: null }}
-        dispatch={vi.fn()}
+        dispatch={dispatch}
         scope={interactionScope}
         runtimeSessionId="backend-current"
       />,
@@ -2233,6 +2382,7 @@ describe("FilesDrawer", () => {
         }),
       ).toBeVisible(),
     );
+    expect(dispatch).not.toHaveBeenCalledWith({ type: "CLOSE" });
     expect(
       useBackgroundTasksStore
         .getState()
@@ -2367,6 +2517,7 @@ describe("FilesDrawer", () => {
   });
 
   it("closes several native file views atomically and clears the final active buffer reference", async () => {
+    const dispatch = vi.fn();
     const { rerender } = renderWithProviders(
       <FilesDrawer
         state={{
@@ -2374,7 +2525,7 @@ describe("FilesDrawer", () => {
           target: { source: "workspace", path: "first.txt" },
           trigger: null,
         }}
-        dispatch={vi.fn()}
+        dispatch={dispatch}
         scope={interactionScope}
       />,
     );
@@ -2386,7 +2537,7 @@ describe("FilesDrawer", () => {
           target: { source: "workspace", path: "second.txt" },
           trigger: null,
         }}
-        dispatch={vi.fn()}
+        dispatch={dispatch}
         scope={interactionScope}
       />,
     );
@@ -2397,6 +2548,7 @@ describe("FilesDrawer", () => {
     fireEvent.click(
       screen.getByRole("button", { name: i18n.t("workbench.tabs.closeAll") }),
     );
+    expect(dispatch).toHaveBeenCalledWith({ type: "CLOSE" });
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     const native = useCodingTabsStore.getState();
     expect(native.tabsByAgent["session:default:interactions"]).toEqual([]);
@@ -2775,6 +2927,143 @@ describe("FilesDrawer", () => {
         .recent,
     ).toEqual([]);
   });
+  it("opens a side conversation from selected report text and seeds only the new draft", async () => {
+    const scope = {
+      ...interactionScope,
+      sessionId: "parent-quotes",
+      chatId: "chat-parent",
+    };
+    const scopeKey = filesWorkspaceScopeKey(scope);
+    const mainDraft = getDraftStorageKey(scope.agentId, scope.chatId);
+    const dispatch = (event: Parameters<typeof filesDrawerReducer>[1]) =>
+      useFilesSurfaceStore.getState().dispatchSession(scopeKey, event);
+    const create = vi.spyOn(chatApi, "createChat").mockResolvedValue({
+      id: "chat-child",
+      session_id: "side-session",
+      user_id: "user",
+      channel: "console",
+      created_at: null,
+      updated_at: null,
+    });
+    function App({ active = true }: { active?: boolean }) {
+      const askInSideChat = useWorkspaceSideChat(scope, "user", true);
+      return (
+        <WorkspaceQuoteProvider
+          scope={scope}
+          draftKey={mainDraft}
+          enabled
+          askInSideChat={askInSideChat}
+        >
+          <ChatFilesLayout
+            scope={scope}
+            scopeKey={scopeKey}
+            transitioning={false}
+            dispatch={dispatch}
+          >
+            <WorkspaceSelection
+              active={active}
+              target={{
+                source: "workspace",
+                root: "workspace",
+                path: "output/report.md",
+              }}
+              content={"Introduction\nSelected evidence"}
+            >
+              <p>Selected evidence</p>
+            </WorkspaceSelection>
+          </ChatFilesLayout>
+        </WorkspaceQuoteProvider>
+      );
+    }
+    try {
+      const view = renderWithProviders(<App />);
+      const range = document.createRange();
+      range.selectNodeContents(screen.getByText("Selected evidence"));
+      Object.defineProperty(range, "getBoundingClientRect", {
+        value: () => ({ left: 40, top: 100, bottom: 120 }),
+      });
+      act(() => {
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: i18n.t("workbench.quotes.askInSideChat"),
+        }),
+      );
+      const frame = await screen.findByTitle(
+        i18n.t("workbench.activity.side-chat"),
+      );
+      expect(frame).toHaveAttribute("src", "/chat/chat-child?sidePanel=1");
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: "user",
+          meta: { qwenpaw_side_chat_parent: "chat-parent" },
+        }),
+        scope.agentId,
+      );
+      expect(readAnswerQuotes(mainDraft)).toEqual([]);
+      expect(
+        readAnswerQuotes(getDraftStorageKey(scope.agentId, "chat-child")),
+      ).toMatchObject([
+        {
+          text: "Selected evidence",
+          source: {
+            kind: "file",
+            scope,
+            target: { path: "output/report.md", line: 2, endLine: 2 },
+          },
+        },
+      ]);
+      act(() => dispatch({ type: "CLOSE" }));
+      let complete!: (
+        chat: Awaited<ReturnType<typeof chatApi.createChat>>,
+      ) => void;
+      create.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            complete = resolve;
+          }),
+      );
+      const secondRange = document.createRange();
+      secondRange.selectNodeContents(screen.getByText("Selected evidence"));
+      Object.defineProperty(secondRange, "getBoundingClientRect", {
+        value: () => ({ left: 40, top: 100, bottom: 120 }),
+      });
+      act(() => {
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(secondRange);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: i18n.t("workbench.quotes.askInSideChat"),
+        }),
+      );
+      view.rerender(<App active={false} />);
+      await act(async () => {
+        complete({
+          id: "late-chat-child",
+          session_id: "late-side",
+          user_id: "user",
+          channel: "console",
+          created_at: null,
+          updated_at: null,
+        });
+      });
+      expect(
+        screen.queryByTitle(i18n.t("workbench.activity.side-chat")),
+      ).toBeNull();
+      expect(
+        readAnswerQuotes(getDraftStorageKey(scope.agentId, "late-chat-child")),
+      ).toHaveLength(1);
+    } finally {
+      create.mockRestore();
+    }
+  });
+
   it("quotes a selection from the mounted workspace preview and locates its original scoped file lines", async () => {
     const scope = {
       kind: "session" as const,

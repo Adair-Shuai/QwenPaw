@@ -2,7 +2,7 @@
 name: officecli-xlsx
 description: "Use this skill any time a .xlsx file is involved. QwenPaw wraps common operations as office_* tools; this skill provides the deep XLSX schema knowledge (cells, formulas, charts, pivot tables, conditional formatting) that complements the tools."
 metadata:
-  builtin_skill_version: "1.1"
+  builtin_skill_version: "1.2"
   qwenpaw:
     emoji: "📄"
 ---
@@ -385,6 +385,8 @@ Safe props: `title`, `min`, `max`, `majorGridlines`, `visible`, `labelRotation`.
 Your first workbook is almost never correct. Treat QA as a bug hunt, not a confirmation step. If you found zero issues on first inspection, you were not looking hard enough. The formulas look fine **until** you check two of them against source cells.
 
 ### Minimum cycle before "done"
+
+In QwenPaw, use `office_validate_document` to check the saved workbook. Review both formula diagnostics in `issues` and typed errors in `cell_errors`. Literal text like "#REF!" may be a label. Inspect the affected region with `office_view_document(file_path, mode="text", cell_range="Budget!B2:D5")`. If a computed value is unavailable or differs from a cached value, verify the formula and inputs before reporting a total.
 
 1. `officecli view "$FILE" issues` — empty sheets, broken formulas, missing refs.
 2. `officecli view "$FILE" annotated` (sample ranges) — values + types + warnings.

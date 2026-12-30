@@ -151,15 +151,14 @@ export function GenUiInline({
   if (!React) return null;
 
   const store = useGenUiActions();
-  const exportedValues = React.useRef(
-    new Map<string, Record<string, unknown>>(),
+  // Until the host resolves the real chat, only this mounted reply owns
+  // its snapshots. Once resolved, replay its own output into that chat.
+  const pendingId = `__current_chat__:${React.useId()}`;
+  const sessionId = host.getCurrentSessionId?.() || pendingId;
+  const exportedValues = React.useMemo(
+    () => new Map<string, Record<string, unknown>>(),
+    [sessionId],
   );
-
-  // Get sessionId from the host (response data doesn't carry it directly).
-  // During initial replay the host may not have resolved the backend session
-  // id yet.  A stable fallback still keeps tree/patch identity coherent (the
-  // server-generated ui_id is globally unique) and avoids dropping the UI.
-  const sessionId = host.getCurrentSessionId?.() || "__current_chat__";
 
   // Normalize once instead of repeatedly asserting `unknown` to `unknown[]`.
   // This also keeps malformed/streaming response envelopes from reaching the
@@ -172,6 +171,10 @@ export function GenUiInline({
   // (extractGenUiResults returns a new array reference each call).
   const results = React.useMemo(() => extractGenUiResults(output), [output]);
   const derivations = React.useMemo(() => extractDerivations(output), [output]);
+  const pending = sessionId === pendingId && results.length > 0;
+  React.useEffect(() => {
+    if (pending) return () => store.clearSession(pendingId);
+  }, [pending, pendingId, store]);
 
   // Persist new snapshots in a useEffect (NOT during render) to avoid
   // the React anti-pattern of calling state setters during render.
@@ -200,8 +203,8 @@ export function GenUiInline({
     () =>
       (results as GenUiTreeResult[])
         .filter((result) => result.kind === "genui" && Boolean(result.ui_id))
-        .map((result) => result.ui_id as string),
-    [results],
+        .map((result) => genUiSnapshotKey(sessionId, result.ui_id as string)),
+    [results, sessionId],
   );
   const baseUiIdsKey = baseUiIds.join("\u0000");
   React.useEffect(() => {
@@ -231,7 +234,8 @@ export function GenUiInline({
         (r: GenUiTreeResult) =>
           r.ui_id === snap.uiId &&
           (r.kind === "genui" ||
-            (r.kind === "genui_patch" && !hasMountedBase(snap.uiId))),
+            (r.kind === "genui_patch" &&
+              !hasMountedBase(genUiSnapshotKey(sessionId, snap.uiId)))),
       ),
     )
     .sort((a: GenUiSnapshot, b: GenUiSnapshot) => a.updatedAt - b.updatedAt)
@@ -327,7 +331,7 @@ export function GenUiInline({
         React.createElement(GenUiInteractionProvider, {
           node: snap.tree.root,
           onValuesChange: (values: Record<string, unknown>) =>
-            exportedValues.current.set(snap.uiId, values),
+            exportedValues.set(snap.uiId, values),
           children: React.createElement(GenUiTreeView, {
             node: snap.tree.root,
           }),
@@ -336,7 +340,7 @@ export function GenUiInline({
       React.createElement(ExportActions, {
         snap,
         calculation,
-        getValues: () => exportedValues.current.get(snap.uiId) || {},
+        getValues: () => exportedValues.get(snap.uiId) || {},
       }),
     );
 

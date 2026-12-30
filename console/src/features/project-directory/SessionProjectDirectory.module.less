@@ -58,6 +58,21 @@
   min-width: var(--app-icon-button);
   padding: 0;
   justify-content: center;
+
+  &[data-project-memory] {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block-start: 3px;
+      inset-inline-end: 3px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--app-accent);
+    }
+  }
 }
 
 .triggerFullPath {
@@ -158,6 +173,94 @@
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .panel:has(.projectMemory) {
+    .splitBody {
+      min-height: 138px;
+    }
+
+    .boundDirs {
+      flex-shrink: 0;
+    }
+  }
+}
+
+.projectMemory {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-inline: 2px;
+
+  > span,
+  > small {
+    font-size: var(--app-font-caption);
+    line-height: 1.45;
+    color: var(--app-text-secondary);
+  }
+
+  > small[role="alert"] {
+    color: var(--app-error-text);
+  }
+}
+
+.preferenceTooltip {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.preferenceList {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 4px;
+  margin: 0;
+  font-size: var(--app-font-caption);
+  line-height: 1.35;
+  color: var(--app-text-secondary);
+
+  > div {
+    padding: 6px 9px;
+    background: var(--app-fill-subtle);
+    border-radius: 8px;
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  strong {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--app-text);
+    font-size: var(--app-font-secondary);
+  }
+
+  small {
+    display: block;
+    font-size: inherit;
+  }
+
+  [data-preference-state="applied"] small {
+    color: var(--app-accent-text);
+  }
+}
+
+.panel:has(.preferenceList) {
+  overflow-y: auto;
+
+  .boundDirs {
+    flex-shrink: 0;
+  }
+
+  .splitBody {
+    min-height: 172px;
   }
 }
 
@@ -871,11 +974,20 @@
 }
 
 .mobileDrawer {
+  .preferenceList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panel:has(.preferenceList) .splitBody {
+    min-height: 236px;
+  }
   .panel {
     width: 100%;
     max-width: none;
     height: 100%;
     max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   }
 

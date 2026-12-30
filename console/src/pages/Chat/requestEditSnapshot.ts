@@ -1,6 +1,7 @@
 import type { QueueAttachment } from "../../stores/messageQueueStore";
 import { extractClientMessageId } from "../../utils/clientMessageId";
 import { readOrchestrationPrompt } from "./readOrchestrationPrompt";
+import { getHistoryContentFragment } from "./sessionApi/historyFragments";
 import type { AgentMentionModesSnapshot } from "./components/agentMentionModes";
 import {
   quotesFromMessage,
@@ -189,6 +190,25 @@ export function getRequestEditSnapshot(
   const attachments: QueueAttachment[] = [];
   let unsupported = false;
   for (const message of users) {
+    // Corrupt images are replaced by a text warning in persisted history.
+    // Sending that warning alone would silently drop the attachment.
+    const metadata = record(message!.metadata);
+    const invalidImages =
+      metadata?.qwenpaw_invalid_images ??
+      record(metadata?.metadata)?.qwenpaw_invalid_images;
+    if (Array.isArray(invalidImages) && invalidImages.length) unsupported = true;
+    // A paged history can expose just a suffix of a text or attachment list.
+    // Rewinding that preview would permanently discard the unloaded content.
+    const fragment = getHistoryContentFragment({ metadata: message!.metadata });
+    if (
+      fragment &&
+      (fragment.content_start !== 0 ||
+        fragment.content_end !== fragment.content_total ||
+        fragment.text_start ||
+        fragment.text_end !== fragment.text_total ||
+        fragment.serialized_start !== undefined)
+    )
+      unsupported = true;
     const content = withoutAnswerQuoteContent(message!).content;
     if (typeof content === "string") {
       text.push(content);
@@ -209,7 +229,16 @@ export function getRequestEditSnapshot(
       }
     }
   }
-  const modes = mentionModes(root.metadata) ?? mentionModes(users[0]!.metadata);
+  const userMetadata = record(users[0]!.metadata);
+  const wrappedMetadata =
+    userMetadata &&
+    Object.prototype.hasOwnProperty.call(userMetadata, "metadata")
+      ? record(userMetadata.metadata)
+      : undefined;
+  const modes =
+    mentionModes(root.metadata) ??
+    mentionModes(userMetadata) ??
+    mentionModes(wrappedMetadata);
   const answerQuotes = users.flatMap((message) => quotesFromMessage(message!));
   const combined = text.join("\n");
   const envelope = root.assignmentDetails
@@ -226,13 +255,14 @@ export function getRequestEditSnapshot(
         )
       : undefined;
   const legacyTarget = !original.includes("@") && assignment?.[1];
-  const retryMetadata = record(users[0]!.metadata);
   const retryAgentId = string(
     root.qwenpaw_expert_retry_agent_id,
-    retryMetadata?.qwenpaw_expert_retry_agent_id,
+    userMetadata?.qwenpaw_expert_retry_agent_id,
+    wrappedMetadata?.qwenpaw_expert_retry_agent_id,
   );
   const retryTask = string(
-    retryMetadata?.qwenpaw_expert_retry_task,
+    userMetadata?.qwenpaw_expert_retry_task,
+    wrappedMetadata?.qwenpaw_expert_retry_task,
     assignment?.[1] === (retryAgentId || legacyTarget)
       ? assignment?.[2]
       : undefined,

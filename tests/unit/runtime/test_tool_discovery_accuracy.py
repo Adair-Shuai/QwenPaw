@@ -29,40 +29,23 @@ from qwenpaw.schemas import FileContent, ImageContent, Message, Role
 from .test_tool_discovery import CatalogTool, invoke, names
 
 
-@pytest.mark.parametrize(
-    "entry",
-    ["text", "attachment", "file_url", "image", "unrelated"],
-)
-async def test_local_office_requests_expose_first_turn_tools(tmp_path, entry):
-    if entry in {"attachment", "file_url", "image"}:
-        part = {
-            "attachment": FileContent(
-                filename="report.docx",
-                file_url="/api/turn-files/opaque-id",
-            ),
-            "file_url": FileContent(file_url="file:///uploads/report.xlsx"),
-            "image": ImageContent(image_url="file:///uploads/chart.png"),
-        }[entry]
-        input_msgs = _request_input_to_msgs(
-            [Message(role=Role.USER, content=[part])],
-        )
-    else:
-        text = "核对Word文档格式" if entry == "text" else "读取普通文件并总结"
-        input_msgs = [UserMsg(name="user", content=text)]
+async def _office_toolkit(tmp_path, input_msgs, *, enabled=True, extra=()):
     registry = ToolRegistry()
     for func in (
         office_tools.office_view_document,
         office_tools.office_validate_document,
+        office_tools.office_replace_text,
         office_tools.office_create_document,
+        office_tools.office_check_pagination,
+        office_tools.office_view_screenshot,
     ):
         registry.register(func._tool_descriptor)
+    overrides = {"office_create_document": SimpleNamespace(enabled=False)}
+    if not enabled:
+        overrides["office_check_pagination"] = SimpleNamespace(enabled=False)
     config = SimpleNamespace(
         coding_mode=SimpleNamespace(enabled=False),
-        tools=SimpleNamespace(
-            builtin_tools={
-                "office_create_document": SimpleNamespace(enabled=False),
-            },
-        ),
+        tools=SimpleNamespace(builtin_tools=overrides),
     )
     ctx = SimpleNamespace(
         input_msgs=input_msgs,
@@ -74,12 +57,43 @@ async def test_local_office_requests_expose_first_turn_tools(tmp_path, entry):
             ),
         ),
     )
-    toolkit = await AgentBuilder().build_toolkit(
+    return await AgentBuilder().build_toolkit(
         config,
         ctx=ctx,
         workspace_dir=str(tmp_path),
-        extra_tools=[CatalogTool(f"other_tool_{i}") for i in range(30)],
+        extra_tools=[
+            *extra,
+            *(CatalogTool(f"other_tool_{i}") for i in range(30)),
+        ],
     )
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["text", "attachment", "docm", "file_url", "image", "unrelated", "pdf"],
+)
+async def test_local_office_requests_expose_first_turn_tools(tmp_path, entry):
+    if entry in {"attachment", "docm", "file_url", "image"}:
+        part = {
+            "attachment": FileContent(
+                filename="report.docx",
+                file_url="/api/turn-files/opaque-id",
+            ),
+            "file_url": FileContent(file_url="file:///uploads/report.xlsx"),
+            "docm": FileContent(file_url="file:///uploads/test.DOCM?rev=2"),
+            "image": ImageContent(image_url="file:///uploads/chart.png"),
+        }[entry]
+        input_msgs = _request_input_to_msgs(
+            [Message(role=Role.USER, content=[part])],
+        )
+    else:
+        text = {
+            "text": "核对Word文档格式",
+            "unrelated": "读取普通文件并总结",
+            "pdf": "检查 PDF 报告分页",
+        }[entry]
+        input_msgs = [UserMsg(name="user", content=text)]
+    toolkit = await _office_toolkit(tmp_path, input_msgs)
     model_input = await Agent(
         name="test",
         system_prompt="Test",
@@ -87,15 +101,70 @@ async def test_local_office_requests_expose_first_turn_tools(tmp_path, entry):
         toolkit=toolkit,
     )._prepare_model_input()
     exposed = set(names(model_input["tools"]))
-    expected = entry in {"text", "attachment", "file_url"}
+    word = entry in {"text", "attachment", "docm"}
+    expected = word or entry == "file_url"
     assert ("office_validate_document" in exposed) is expected
     assert ("office_view_document" in exposed) is expected
+    assert ("office_replace_text" in exposed) is expected
+    if expected:
+        params = {
+            tool["function"]["name"]: tool["function"]["parameters"][
+                "properties"
+            ]
+            for tool in model_input["tools"]
+            if tool["function"]["name"].startswith("office_")
+        }
+        assert "required_text" in params["office_validate_document"]
+        assert "preview_only" in params["office_replace_text"]
+        assert {"table_start_row", "table_max_rows", "cell_range"} <= set(
+            params["office_view_document"],
+        )
+    assert ("office_check_pagination" in exposed) is word
     assert "office_create_document" not in exposed
     assert "search_tools" in exposed
     assert len(exposed) <= 24
+    instructions = await toolkit.get_skill_instructions()
+    assert ("routine verification" in instructions) is expected
+    assert ("required_text" in instructions) is expected
+    assert ("table_start_row=next_row" in instructions) is word
+    assert ("office_check_pagination" in instructions) is word
+    assert ("selector='tc'" in instructions) is word
+    assert ("render='html'" in instructions) is expected
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_word_pagination_is_visible_with_busy_tool_catalog(
+    tmp_path,
+    enabled,
+):
+    toolkit = await _office_toolkit(
+        tmp_path,
+        [UserMsg(name="user", content="检查审核表是否跨页，正文应另起一页")],
+        enabled=enabled,
+        extra=[CatalogTool("execute_shell_command", size=14_000)],
+    )
+    model_input = await Agent(
+        name="test",
+        system_prompt="Test",
+        model=None,
+        toolkit=toolkit,
+    )._prepare_model_input()
+    schemas = model_input["tools"]
+    assert ("office_check_pagination" in names(schemas)) is enabled
     assert (
-        "routine verification" in await toolkit.get_skill_instructions()
-    ) is expected
+        len(json.dumps(schemas, ensure_ascii=False).encode("utf-8")) <= 16_000
+    )
+    instructions = await toolkit.get_skill_instructions()
+    assert ("office_check_pagination" in instructions) is enabled
+    result = await invoke(
+        toolkit,
+        AgentState(),
+        "search_tools",
+        query="office_check_pagination",
+    )
+    assert [item["name"] for item in result["tools"]] == (
+        ["office_check_pagination"] if enabled else []
+    )
 
 
 @pytest.mark.parametrize(
@@ -103,6 +172,11 @@ async def test_local_office_requests_expose_first_turn_tools(tmp_path, entry):
     [
         ("检查 Word 文档格式", "office_validate_document"),
         ("验证 DOCX 排版截图", "office_view_screenshot"),
+        ("检查 DOCX 分页", "office_check_pagination"),
+        ("检查 Word 审核表是否跨页", "office_check_pagination"),
+        ("核对 Word 报告页数", "office_check_pagination"),
+        ("审核表是否跨页，正文另起一页", "office_check_pagination"),
+        ("审核表不要跨页", "office_check_pagination"),
     ],
 )
 async def test_chinese_office_intents_find_matching_tools(
@@ -116,6 +190,7 @@ async def test_chinese_office_intents_find_matching_tools(
         office_tools.office_view_document,
         office_tools.office_validate_document,
         office_tools.office_view_screenshot,
+        office_tools.office_check_pagination,
     ):
         registry.register(func._tool_descriptor)
     workspace = QwenPawLocalWorkspace(tool_registry=registry, workdir=tmp_path)

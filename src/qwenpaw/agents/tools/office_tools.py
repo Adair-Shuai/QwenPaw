@@ -6,10 +6,10 @@ structured Office document creation, modification, and inspection
 capabilities for AI agents.
 
 OfficeCLI supports Word (.docx), Excel (.xlsx), and PowerPoint (.pptx)
-with high-fidelity rendering. When ``officecli`` is not installed, all
-tools return a friendly error message guiding the user to install it.
+with high-fidelity rendering. Saved Word body tables can also be read
+directly without the engine.
 
-Tool list (20 tools):
+Tool list (21 tools):
     - office_create_document
     - office_add_element
     - office_set_properties
@@ -19,6 +19,7 @@ Tool list (20 tools):
     - office_move_element
     - office_swap_elements
     - office_view_document
+    - office_check_pagination
     - office_view_screenshot
     - office_get_text
     - office_get_stats
@@ -52,13 +53,25 @@ from agentscope.tool import ToolChunk
 
 from ...config.context import get_current_workspace_dir
 from ...constant import WORKING_DIR
-from ...officecli_runtime import officecli_environment
+from ...officecli_runtime import officecli_environment, saved_office_copy
 from ...runtime.tool_registry import tool_descriptor
 from .file_io import _path_to_file_url, _resolve_file_path
+from .office_content import check_content, validate_required_text
+from .office_diagnostics import (
+    normalize_cell_errors,
+    normalize_issues,
+    normalize_validation,
+)
+from .office_pagination import PaginationError, measure_pages
+from .office_tables import read_word_tables
 
 logger = logging.getLogger(__name__)
 
 _OFFICECLI_TIMEOUT = 60  # seconds
+_WORD = {".docx", ".docm"}
+_EXCEL = {".xlsx", ".xlsm"}
+_POWERPOINT = {".pptx", ".pptm"}
+_OOXML = _WORD | _EXCEL | _POWERPOINT
 
 _RAW_ACTIONS = {
     "append",
@@ -86,6 +99,19 @@ async def _communicate_officecli(
     timeout: float,
 ) -> subprocess.CompletedProcess[bytes]:
     """Run OfficeCLI on both Proactor and Windows Selector event loops."""
+    if len(cmd) >= 4 and Path(cmd[2]).suffix.lower() in _OOXML:
+        # NO_AUTO_RESIDENT alone can still read a stale, open document.
+        view = cmd[3] if cmd[1] == "view" else None
+        if (
+            cmd[1] in {"query", "validate"}
+            or view in {"text", "outline", "issues", "forms"}
+            or (
+                view in {"html", "stats", "screenshot"}
+                and Path(cmd[2]).suffix.lower() in _WORD
+                and "native" not in cmd
+            )
+        ):
+            return await asyncio.to_thread(_saved_office_read, cmd, timeout)
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -112,9 +138,22 @@ async def _communicate_officecli(
     return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
 
 
+def _saved_office_read(
+    cmd: list[str],
+    timeout: float,
+) -> subprocess.CompletedProcess[bytes]:
+    with saved_office_copy(Path(cmd[2])) as snapshot:
+        return _run_officecli_sync(
+            [*cmd[:2], str(snapshot), *cmd[3:]],
+            timeout,
+            OFFICECLI_NO_AUTO_RESIDENT="1",
+        )
+
+
 def _run_officecli_sync(
     cmd: list[str],
     timeout: float,
+    **overrides: str,
 ) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         cmd,
@@ -122,7 +161,7 @@ def _run_officecli_sync(
         stderr=subprocess.PIPE,
         timeout=timeout,
         creationflags=_SUBPROCESS_FLAGS,
-        env=officecli_environment(),
+        env=officecli_environment({**os.environ, **overrides}),
         check=False,
     )
 
@@ -281,9 +320,10 @@ def _json_toolchunk(data: Any) -> ToolChunk:
     )
 
 
-async def _run_officecli(  # pylint: disable=too-many-return-statements
+async def _run_officecli(
     *args: str,
     timeout: float = _OFFICECLI_TIMEOUT,
+    read_only_batch: bool = False,
 ) -> dict[str, Any]:
     """Run an officecli command and return parsed JSON output.
 
@@ -303,12 +343,23 @@ async def _run_officecli(  # pylint: disable=too-many-return-statements
     logger.debug("Running officecli: %s", " ".join(cmd))
 
     try:
-        proc = await _communicate_officecli(cmd, timeout)
-    except FileNotFoundError:
-        return {"ok": False, "error": "officecli binary not found"}
+        if read_only_batch:
+            proc = await asyncio.to_thread(_saved_office_read, cmd, timeout)
+        else:
+            proc = await _communicate_officecli(cmd, timeout)
+    except OSError as exc:
+        if isinstance(exc, FileNotFoundError) and exc.filename != cmd[2]:
+            return {"ok": False, "error": "officecli binary not found"}
+        return {"ok": False, "error": str(exc)}
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "officecli command timed out"}
 
+    return _parse_officecli_response(proc)
+
+
+def _parse_officecli_response(
+    proc: subprocess.CompletedProcess[bytes],
+) -> dict[str, Any]:
     stdout_text = proc.stdout.decode(errors="replace") if proc.stdout else ""
     stderr_text = proc.stderr.decode(errors="replace") if proc.stderr else ""
 
@@ -321,42 +372,40 @@ async def _run_officecli(  # pylint: disable=too-many-return-statements
         except json.JSONDecodeError:
             pass
 
-    if proc.returncode != 0:
-        if isinstance(parsed, dict):
-            # OfficeCLI error format: {"success": false, "error": {...}}
-            # Normalise into our own shape
-            err_obj = parsed.get("error", parsed.get("message", ""))
-            if isinstance(err_obj, dict):
-                err_str = err_obj.get("error", str(err_obj))
-            else:
-                err_str = str(err_obj)
-            return {
-                "ok": False,
-                "success": False,
-                "error": err_str
-                or stderr_text.strip()
-                or f"officecli exited with code {proc.returncode}",
-            }
+    if not isinstance(parsed, dict):
         return {
             "ok": False,
             "success": False,
+            "exit_code": proc.returncode,
             "error": stderr_text.strip()
-            or f"officecli exited with code {proc.returncode}",
-        }
-
-    if parsed is None:
-        return {
-            "ok": False,
-            "success": False,
-            "error": "officecli returned no output",
+            or "officecli returned no JSON object",
             "raw": stdout_text[:500],
         }
 
-    # Normalise: ensure "ok" key exists for success cases
-    if isinstance(parsed, dict) and "ok" not in parsed:
-        parsed["ok"] = parsed.get("success", True)
-    if isinstance(parsed, dict) and parsed.get("ok") is False:
-        parsed.setdefault("success", False)
+    if proc.returncode or any(
+        parsed.get(flag) is False for flag in ("success", "ok")
+    ):
+        # Schema failures carry paths and descriptions in data.errors even
+        # on exit 1. Preserve that payload for the validation tool.
+        detail = parsed.get("error")
+        if isinstance(detail, dict):
+            parsed["error_detail"] = detail
+            if detail.get("code"):
+                parsed["error_code"] = detail["code"]
+            if detail.get("suggestion"):
+                parsed["suggestion"] = detail["suggestion"]
+            detail = detail.get("error") or detail.get("message")
+        return {
+            **parsed,
+            "ok": False,
+            "success": False,
+            "exit_code": proc.returncode,
+            "error": detail
+            or parsed.get("message")
+            or stderr_text.strip()
+            or "OfficeCLI reported a failure.",
+        }
+    parsed.setdefault("ok", True)
     return parsed
 
 
@@ -401,17 +450,35 @@ def _officecli_ok(result: Any) -> bool:
     )
 
 
-def _officecli_results(result: Any) -> list[dict[str, Any]]:
-    """Extract the common ``data.results`` list from OfficeCLI output."""
-    if not isinstance(result, dict):
-        return []
+def _query_text_by_path(result: dict) -> dict[str, str] | None:
+    """Refuse ambiguous paths and partial queries before a batch edit."""
     data = result.get("data")
-    if not isinstance(data, dict):
-        return []
-    results = data.get("results")
-    if not isinstance(results, list):
-        return []
-    return [item for item in results if isinstance(item, dict)]
+    if not _officecli_ok(result) or not isinstance(data, dict):
+        return None
+    rows = data.get("results")
+    if not isinstance(rows, list) or any(
+        result.get(key) or data.get(key)
+        for key in ("truncated", "hasMore", "has_more", "omitted")
+    ):
+        return None
+    count = data.get("matches", len(rows))
+    if type(count) is not int or count != len(rows):
+        return None
+    texts = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("truncated"):
+            return None
+        path = row.get("path")
+        text = row.get("text")
+        if (
+            not isinstance(path, str)
+            or not path.strip()
+            or path in texts
+            or not isinstance(text, str)
+        ):
+            return None
+        texts[path] = text
+    return texts
 
 
 async def _flush_and_probe(
@@ -791,25 +858,27 @@ async def office_remove_element(
 async def office_view_document(
     file_path: str,
     mode: str = "outline",
+    table_start_row: int = 1,
+    table_max_rows: int = 40,
+    cell_range: str = "",
 ) -> ToolChunk:
-    """Read back saved Word, Excel, or PowerPoint content and structure.
+    """Read saved Word, Excel or PowerPoint content without opening Office.
+
+    Word text and outline include word_tables. Continue with mode="tables"
+    at next_row. For a clipped cell use office_query_elements selector="tc".
+    For page boundaries use office_check_pagination.
 
     Args:
-        file_path (`str`):
-            Document path (.docx/.xlsx/.pptx).
-        mode (`str`):
-            View mode: "text" (saved text or cell values), "outline"
-            (document structure), "html" (rendered HTML), "issues"
-            (formatting/accessibility issues), or "forms" (Word content
-            controls and their current values).
-            Default: "outline".
-
-    Returns:
-        `ToolChunk`:
-            JSON or text with the document view.
+        file_path: Document path.
+        mode: "outline", "text", "tables" (Word), "html", "issues"
+            (formula and layout risks), or "forms" (Word controls).
+        table_start_row: First Word row across all tables, starting at 1.
+        table_max_rows: Word preview size, 1 to 100 rows.
+        cell_range: Excel text mode only, e.g. "Budget!B2:D5".
     """
     resolved = _resolve_workspace_path(file_path)
-    valid_modes = {"text", "outline", "html", "issues", "forms"}
+    suffix = Path(resolved).suffix.lower()
+    valid_modes = {"text", "outline", "html", "issues", "forms", "tables"}
     if mode not in valid_modes:
         return _json_toolchunk(
             {
@@ -817,12 +886,68 @@ async def office_view_document(
                 "error": f"Invalid mode '{mode}'. Use one of: {valid_modes}",
             },
         )
-
+    if cell_range and (mode != "text" or suffix not in _EXCEL):
+        return _json_toolchunk(
+            {
+                "ok": False,
+                "error": "Use cell_range with Excel text mode only.",
+            },
+        )
     if mode == "html":
         return await _office_view_html(resolved)
+    if mode == "tables":
+        tables = await asyncio.to_thread(
+            read_word_tables,
+            Path(resolved),
+            start_row=table_start_row,
+            max_rows=table_max_rows,
+        )
+        return _json_toolchunk({"file_path": resolved, **tables})
 
-    result = await _run_officecli("view", resolved, mode)
+    args = ["view", resolved, mode]
+    if cell_range:
+        args.extend(["--range", cell_range])
+    result = await _run_officecli(*args)
+    if mode == "issues":
+        result = {"file_path": resolved, **normalize_issues(result)}
+    elif suffix in _WORD and mode in {"text", "outline"}:
+        result = await _include_word_tables(
+            result,
+            resolved,
+            table_start_row,
+            table_max_rows,
+        )
     return _json_toolchunk(result)
+
+
+async def _include_word_tables(
+    result: dict,
+    resolved: str,
+    start_row: int = 1,
+    max_rows: int = 40,
+) -> dict:
+    if not _officecli_ok(result):
+        return result
+    tables = await asyncio.to_thread(
+        read_word_tables,
+        Path(resolved),
+        start_row=start_row,
+        max_rows=max_rows,
+    )
+    if not tables["ok"]:
+        return {
+            "file_path": resolved,
+            "word_tables": tables,
+            **result,
+            "ok": False,
+            "success": False,
+            "error_code": tables["error_code"],
+            "error": tables["error"],
+            "hint": "Check table bounds or query individual cells with tc.",
+        }
+    if tables["table_count"]:
+        return {"word_tables": tables, **result}
+    return result
 
 
 async def _office_view_html(resolved: str) -> ToolChunk:
@@ -838,8 +963,10 @@ async def _office_view_html(resolved: str) -> ToolChunk:
             [_officecli_bin(), "view", resolved, "html"],
             _OFFICECLI_TIMEOUT,
         )
-    except FileNotFoundError:
-        return _not_installed_error()
+    except OSError as exc:
+        if isinstance(exc, FileNotFoundError) and exc.filename != resolved:
+            return _not_installed_error()
+        return _json_toolchunk({"ok": False, "error": str(exc)})
     except subprocess.TimeoutExpired:
         return _json_toolchunk(
             {
@@ -869,6 +996,122 @@ async def _office_view_html(resolved: str) -> ToolChunk:
     )
 
 
+async def _word_pagination(
+    resolved: str,
+    start_page: int = 1,
+    max_pages: int = 6,
+    markers: list[str] | None = None,
+) -> dict[str, Any]:
+    """Measure all pages before any HTML truncation for model output."""
+
+    def failure(code: str, detail: str) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "error_code": code,
+            "file_path": resolved,
+            "error": detail,
+            "pagination": "unverified",
+            "hint": (
+                "Do not start desktop apps. After correcting the cause, "
+                "retry office_check_pagination on this file. For individual "
+                "pages use office_view_screenshot with render='html'."
+            ),
+        }
+
+    if Path(resolved).suffix.lower() not in {".docx", ".docm"}:
+        return failure(
+            "OFFICE_PAGINATION_FORMAT",
+            "Page measurement supports DOCX and DOCM only.",
+        )
+    if (
+        type(start_page) is not int
+        or type(max_pages) is not int
+        or start_page < 1
+        or not 1 <= max_pages <= 12
+    ):
+        return failure(
+            "OFFICE_PAGINATION_RANGE",
+            "Use a positive start_page and max_pages between 1 and 12.",
+        )
+    if markers is not None and (
+        not isinstance(markers, list)
+        or len(markers) > 8
+        or any(
+            not isinstance(value, str) or not value.strip() or len(value) > 120
+            for value in markers
+        )
+    ):
+        return failure(
+            "OFFICE_PAGINATION_MARKERS",
+            "Use at most 8 non-empty text markers of up to 120 characters.",
+        )
+    try:
+        proc = await _communicate_officecli(
+            [_officecli_bin(), "view", resolved, "html"],
+            _OFFICECLI_TIMEOUT,
+        )
+        if proc.returncode or not proc.stdout.strip():
+            detail = (proc.stderr or b"").decode(errors="replace").strip()
+            return failure(
+                "OFFICE_HTML_FAILED",
+                detail[:500]
+                or f"OfficeCLI returned no HTML (exit {proc.returncode}).",
+            )
+        return await measure_pages(
+            proc.stdout,
+            start_page=start_page,
+            max_pages=max_pages,
+            markers=markers or [],
+        )
+    except (subprocess.TimeoutExpired, asyncio.TimeoutError):
+        return failure(
+            "OFFICE_PAGINATION_TIMEOUT",
+            "Page measurement timed out.",
+        )
+    except OSError as exc:
+        if exc.filename == resolved:
+            return failure("OFFICE_DOCUMENT_UNREADABLE", str(exc))
+        return failure("OFFICE_ENGINE_UNAVAILABLE", str(exc))
+    except PaginationError as exc:
+        return failure(exc.code, str(exc))
+
+
+@tool_descriptor(
+    requires_sandbox=("file_read",),
+    async_execution=True,
+    tool_type="file",
+    target_param="file_path",
+    policy_name="OfficeCheckPagination",
+    ui_description="Check Word pagination, page breaks and split tables",
+    ui_icon="📄",
+)
+async def office_check_pagination(
+    file_path: str,
+    start_page: int = 1,
+    max_pages: int = 6,
+    markers: list[str] | None = None,
+) -> ToolChunk:
+    """Check Word pagination in a headless HTML preview without desktop Office.
+
+    Inspect page count, body starts/ends, table locations and possible blank
+    pages or overflow. This does not certify native Word layout.
+
+    Args:
+        file_path (`str`): Saved DOCX or DOCM document.
+        start_page (`int`): First page to describe, starting at 1.
+        max_pages (`int`): Number of pages to describe, 1 to 12.
+        markers (`list[str]`): Up to 8 short phrases or headings to locate
+            across pages, ignoring whitespace, headers and footers.
+    """
+    result = await _word_pagination(
+        _resolve_workspace_path(file_path),
+        start_page,
+        max_pages,
+        markers,
+    )
+    return _json_toolchunk(result)
+
+
 # ---------------------------------------------------------------------------
 # Tool 8: office_view_screenshot
 # ---------------------------------------------------------------------------
@@ -891,8 +1134,8 @@ async def office_view_screenshot(
 ) -> ToolChunk:
     """Screenshot a Word, Excel, or PowerPoint page for visual layout checks.
 
-    Use office_view_document and office_validate_document for routine
-    content and structure verification.
+    For Word page boundaries first use office_check_pagination. Use native
+    only for an explicit user request for native Office rendering.
 
     Args:
         file_path (`str`):
@@ -912,6 +1155,10 @@ async def office_view_screenshot(
         return _not_installed_error()
 
     resolved = _resolve_workspace_path(file_path)
+    if render not in {"html", "native"} or page < 1:
+        return _json_toolchunk(
+            {"ok": False, "error": "Use html or native and a positive page."},
+        )
     if render == "native" and Path(resolved).suffix.lower() not in {
         ".docx",
         ".docm",
@@ -953,9 +1200,11 @@ async def office_view_screenshot(
             ],
             _OFFICECLI_TIMEOUT,
         )
-    except FileNotFoundError:
+    except OSError as exc:
         Path(tmp_path).unlink(missing_ok=True)
-        return _not_installed_error()
+        if isinstance(exc, FileNotFoundError) and exc.filename != resolved:
+            return _not_installed_error()
+        return _json_toolchunk({"ok": False, "error": str(exc)})
     except subprocess.TimeoutExpired:
         Path(tmp_path).unlink(missing_ok=True)
         return _json_toolchunk(
@@ -1025,23 +1274,103 @@ async def office_view_screenshot(
     ui_description="Validate Office document format and structure",
     ui_icon="✅",
 )
-async def office_validate_document(file_path: str) -> ToolChunk:
-    """Validate the format and structure of Word, Excel, or PowerPoint files.
+async def office_validate_document(
+    file_path: str,
+    required_text: list[str] | None = None,
+) -> ToolChunk:
+    """Check saved Office structure, formula errors and layout risks.
 
-    Use this to check a saved document for structural errors without
-    rendering pages or opening Office.
+    Inspect status and each check even when ok=true. Use
+    office_check_pagination separately for Word page breaks.
 
     Args:
-        file_path (`str`):
-            Document path to validate.
-
-    Returns:
-        `ToolChunk`:
-            JSON with validation results (issues, warnings, etc.).
+        file_path: Word, Excel or PowerPoint document.
+        required_text: Up to 12 exact phrases (120 characters each).
+            Also flag likely template markers in paragraphs, cells or shapes.
     """
     resolved = _resolve_workspace_path(file_path)
-    result = await _run_officecli("validate", resolved)
-    return _json_toolchunk(result)
+    path = Path(resolved)
+    suffix = path.suffix.lower()
+    problem = validate_required_text(required_text)
+    if problem or (required_text and suffix not in _OOXML):
+        return _json_toolchunk(
+            {
+                "ok": False,
+                "file_path": resolved,
+                "status": "unverified",
+                "error_code": "OFFICE_CONTENT_INPUT",
+                "error": problem or "Content checks require OOXML.",
+            },
+        )
+
+    version = _saved_version(path)
+    result = normalize_validation(await _run_officecli("validate", resolved))
+    report = {
+        "file_path": resolved,
+        "status": result["diagnostics"]["status"],
+        **result,
+    }
+    if result["ok"] and suffix in _OOXML:
+        issues = normalize_issues(
+            await _run_officecli("view", resolved, "issues"),
+        )
+        _add_review(report, "issues", issues["diagnostics"], issues)
+        if suffix in _EXCEL:
+            cells = normalize_cell_errors(
+                await _run_officecli("query", resolved, "cell[type=Error]"),
+            )
+            _add_review(report, "cell_errors", cells["diagnostics"], cells)
+        if required_text:
+            selector = "paragraph" if suffix in _WORD else "shape,cell"
+            if suffix in _EXCEL:
+                selector = "cell"
+            content = check_content(
+                await _run_officecli("query", resolved, selector),
+                required_text,
+            )
+            _add_review(report, "content", content, content)
+
+    if version != _saved_version(path):
+        report = {
+            "file_path": resolved,
+            "status": "unverified",
+            "ok": False,
+            "success": False,
+            "error_code": "OFFICE_DOCUMENT_CHANGED",
+            "error": "The file changed during validation.",
+        }
+    if not report["ok"] or report["status"] == "review":
+        report["hint"] = (
+            "Check the reported objects in this file. After corrections, "
+            "rerun office_validate_document with the same arguments."
+        )
+    return _json_toolchunk(report)
+
+
+def _saved_version(path: Path) -> tuple[int, int, int] | None:
+    """Reject mixed observations if another writer replaces the document."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def _add_review(report: dict, name: str, check: dict, source: dict) -> None:
+    """Keep schema status independent of risks and incomplete inspections."""
+    report[name] = check
+    status = check["status"]
+    if status == "unverified":
+        report.update(ok=False, success=False, status=status)
+        report.setdefault(
+            "error_code",
+            source.get("error_code") or "OFFICE_CHECK_INCOMPLETE",
+        )
+        report.setdefault("error", source.get("error") or f"Incomplete {name}")
+    elif status == "review" and report["status"] != "unverified":
+        report["status"] = status
+    elif status == "advisory" and report["status"] == "passed":
+        report["status"] = status
 
 
 # ---------------------------------------------------------------------------
@@ -1357,7 +1686,9 @@ async def office_get_text(
         args.extend(["--start", str(start)])
     if end > 0:
         args.extend(["--end", str(end)])
-    result = await _run_officecli_mutation(resolved, *args)
+    result = await _run_officecli(*args)
+    if len(args) == 3 and Path(resolved).suffix.lower() in _WORD:
+        result = await _include_word_tables(result, resolved)
     return _json_toolchunk(result)
 
 
@@ -1383,25 +1714,34 @@ async def office_get_stats(
     """Get statistics about an Office document.
 
     Returns paragraph count, word count, character count, style
-    distribution, font usage, and font-size distribution. For DOCX on
-    Windows with Word installed, can also report total page count.
+    distribution, font usage, and font-size distribution. Word page counts
+    use headless HTML layout. For page details use office_check_pagination.
 
     Args:
         file_path (`str`):
             Document path (.docx/.xlsx/.pptx).
         page_count (`bool`):
-            If True, also report total page count via Word repagination
-            (DOCX only, requires Windows + Word; slow on long docs).
+            If True, measure DOCX/DOCM pages without starting Word.
 
     Returns:
         `ToolChunk`:
             JSON with document statistics.
     """
     resolved = _resolve_workspace_path(file_path)
-    args: list[str] = ["view", resolved, "stats"]
-    if page_count:
-        args.append("--page-count")
-    result = await _run_officecli_mutation(resolved, *args)
+    result = await _run_officecli("view", resolved, "stats")
+    if (
+        page_count
+        and Path(resolved).suffix.lower() in {".docx", ".docm"}
+        and _officecli_ok(result)
+    ):
+        # Even a nominally read-only --page-count can launch Word on Windows.
+        report = await _word_pagination(resolved, max_pages=1)
+        if not report["ok"]:
+            return _json_toolchunk(report)
+        data = result.get("data")
+        stats = data if isinstance(data, dict) else result
+        stats["pageCount"] = report["page_count"]
+        stats["pageCountSource"] = report["renderer"]
     return _json_toolchunk(result)
 
 
@@ -1501,6 +1841,9 @@ async def office_import_data(
 )
 async def office_refresh_fields(file_path: str) -> ToolChunk:
     """Refresh derived field values in an Office document.
+
+    Do not use for pagination checks. For Word this may open the desktop
+    app and modify the file. Use office_check_pagination to inspect it.
 
     Recalculates TOC page numbers, PAGE/NUMPAGES fields, and
     cross-references. For DOCX this requires Word on Windows; on other
@@ -1683,30 +2026,39 @@ async def office_replace_text(
     new_text: str,
     selector: str = "run",
     all_matches: bool = True,
+    preview_only: bool = False,
 ) -> ToolChunk:
-    """Safely replace visible text while preserving the target formatting.
-
-    This is the preferred Word text-editing tool. It uses OfficeCLI's
-    structured ``query --find`` followed by ``set ... --prop text=...``;
-    it never treats plain text as an OpenXML fragment. The output includes
-    matched paths, replacement count, save status, and a read-back probe.
+    """Replace literal text within Office objects and verify saved paths.
 
     Args:
         file_path: Office document path.
-        old_text: Exact text (or substring) to find.
+        old_text: Exact nonempty text within one object.
         new_text: Replacement text.
-        selector: OfficeCLI selector, normally ``run`` for Word text.
-        all_matches: Replace every match; false requires exactly one match.
+        selector: OfficeCLI selector, normally "run" for Word.
+        all_matches: False requires one occurrence in the whole query.
+        preview_only: Report matching paths and counts without writing.
     """
-    if not old_text:
+    resolved = _resolve_workspace_path(file_path)
+
+    def reject(code: str, error: str, **details: Any) -> ToolChunk:
         return _json_toolchunk(
             {
                 "ok": False,
                 "success": False,
-                "error": "old_text must not be empty.",
+                "file_path": resolved,
+                "error_code": code,
+                "error": error,
+                "modified": False,
+                **details,
             },
         )
-    resolved = _resolve_workspace_path(file_path)
+
+    if not old_text or old_text == new_text:
+        return reject(
+            "OFFICE_REPLACE_INPUT",
+            "old_text must be nonempty and different from new_text.",
+        )
+    version = _saved_version(Path(resolved))
     found = await _run_officecli(
         "query",
         resolved,
@@ -1715,111 +2067,172 @@ async def office_replace_text(
         old_text,
     )
     if not _officecli_ok(found):
-        return _json_toolchunk(found)
-    matches = _officecli_results(found)
-    if not matches:
+        return _json_toolchunk({"file_path": resolved, **found})
+    texts = _query_text_by_path(found)
+    if texts is None:
+        return reject(
+            "OFFICE_REPLACE_INCOMPLETE",
+            "Incomplete or ambiguous query. Narrow the selector and retry.",
+        )
+    expected = {
+        path: value.replace(old_text, new_text)
+        for path, value in texts.items()
+        if old_text in value
+    }
+    if not expected:
+        return reject(
+            "OFFICE_TEXT_NOT_FOUND",
+            "No literal match. Check for text split across formatted runs.",
+            matched_count=0,
+            old_text=old_text,
+        )
+    occurrences = sum(texts[path].count(old_text) for path in expected)
+    change = {
+        "old_text": old_text,
+        "new_text": new_text,
+        "selector": selector,
+        "matched_count": len(expected),
+        "occurrences": occurrences,
+        "replaced_count": 0,
+        "paths": list(expected)[:50],
+        "paths_omitted": max(0, len(expected) - 50),
+    }
+    if not all_matches and occurrences != 1:
+        return reject(
+            "OFFICE_REPLACE_AMBIGUOUS",
+            f"Expected one occurrence, found {occurrences}. "
+            "Narrow the selector or specify a longer phrase.",
+            matched_count=len(expected),
+            change=change,
+        )
+    if preview_only:
         return _json_toolchunk(
             {
-                "ok": False,
-                "success": False,
-                "error": "No matching text found; document was not modified.",
-                "matched_count": 0,
-                "old_text": old_text,
+                "ok": True,
+                "file_path": resolved,
+                "preview_only": True,
+                "modified": False,
+                "change": change,
             },
         )
-    if not all_matches and len(matches) != 1:
-        return _json_toolchunk(
-            {
-                "ok": False,
-                "success": False,
-                "error": (
-                    f"Expected exactly one match, found {len(matches)}; "
-                    "document was not modified."
-                ),
-                "matched_count": len(matches),
-            },
-        )
-    commands = []
-    for item in matches if all_matches else matches[:1]:
-        path = item.get("path")
-        current_text = item.get("text")
-        if (
-            not path
-            or not isinstance(current_text, str)
-            or old_text not in current_text
-        ):
-            continue
-        commands.append(
-            {
-                "command": "set",
-                "path": path,
-                "props": {"text": current_text.replace(old_text, new_text)},
-            },
-        )
-    if not commands:
-        return _json_toolchunk(
-            {
-                "ok": False,
-                "success": False,
-                "error": (
-                    "Matches were reported but none contained replaceable "
-                    "text; document was not modified."
-                ),
-                "matched_count": len(matches),
-            },
-        )
-    cmd_handle = tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        suffix="_office_replace.json",
-        delete=False,
-    )
-    cmd_file = cmd_handle.name
-    with cmd_handle as handle:
-        json.dump(commands, handle, ensure_ascii=False)
-    try:
+    commands = [
+        {"command": "set", "path": path, "props": {"text": value}}
+        for path, value in expected.items()
+    ]
+    with tempfile.TemporaryDirectory(prefix="office-replace-") as directory:
+        cmd_file = Path(directory) / "batch.json"
+        cmd_file.write_text(json.dumps(commands, ensure_ascii=False), "utf-8")
+        if _saved_version(Path(resolved)) != version:
+            return reject(
+                "OFFICE_DOCUMENT_CHANGED",
+                "The document changed. Preview the updated matches first.",
+            )
         result = await _run_officecli_mutation(
             resolved,
             "batch",
             resolved,
             "--input",
-            cmd_file,
+            str(cmd_file),
         )
-    finally:
-        Path(cmd_file).unlink(missing_ok=True)
-    if _officecli_ok(result):
-        readback = await _run_officecli(
-            "query",
-            resolved,
-            selector,
-            "--find",
-            new_text,
-        )
-        readback_count = len(_officecli_results(readback))
-        if not _officecli_ok(readback) or readback_count < len(commands):
-            result = {
-                "ok": False,
-                "success": False,
-                "error": (
-                    "Text replacement command completed but semantic "
-                    "read-back did not confirm every replacement."
-                ),
-                "mutation": result,
-                "verification": readback,
-            }
-        else:
-            result["verification"] = {
-                "readable": True,
-                "new_text_matches": readback_count,
-                "expected_minimum": len(commands),
-                "method": "officecli query --find after explicit save",
-            }
-    result["change"] = {
-        "old_text": old_text,
-        "new_text": new_text,
-        "selector": selector,
-        "matched_count": len(matches),
-        "replaced_count": len(commands),
-        "paths": [cmd["path"] for cmd in commands],
-    }
+    result.update(file_path=resolved, change=change)
+    if not _officecli_ok(result):
+        return _json_toolchunk(result)
+    await _verify_replacement(result, resolved, selector, new_text, expected)
     return _json_toolchunk(result)
+
+
+async def _verify_replacement(
+    result: dict[str, Any],
+    resolved: str,
+    selector: str,
+    new_text: str,
+    expected: dict[str, str],
+) -> None:
+    """Record which requested replacements survived the save."""
+    change = result["change"]
+    # A pre-existing occurrence elsewhere cannot prove a target changed.
+    saved_version = _saved_version(Path(resolved))
+    find = ["--find", new_text] if new_text else []
+    readback = await _run_officecli("query", resolved, selector, *find)
+    saved = _query_text_by_path(readback)
+    actual = saved or {}
+    missing = [
+        path for path, value in expected.items() if actual.get(path) != value
+    ]
+    method = "Compare full text at each original path after save"
+    if (
+        missing
+        and Path(resolved).suffix.lower() in _WORD
+        and any("/p[@paraId=" in path for path in actual)
+    ):
+        # First save can re-key p[1] as p[@paraId=...]. Ask the engine
+        # to resolve each original address instead of guessing the ID.
+        numeric = [p for p in missing if re.search(r"/p\[\d+\]", p)]
+        if numeric:
+            confirmed = await _check_word_addresses(
+                resolved,
+                numeric,
+                expected,
+            )
+            missing = [p for p in missing if p not in confirmed]
+            method += " and resolve numbered Word paragraphs with get"
+    if saved_version != _saved_version(Path(resolved)):
+        missing = list(expected)
+    change["replaced_count"] = len(expected) - len(missing)
+    result["verification"] = {
+        "readable": saved is not None,
+        "new_text_matches": len(actual) if new_text else None,
+        "verified_count": change["replaced_count"],
+        "unverified_paths": missing[:50],
+        "method": method,
+    }
+    if missing:
+        result.update(
+            ok=False,
+            success=False,
+            error_code="OFFICE_REPLACE_UNVERIFIED",
+            error=(
+                "Saved text could not be confirmed at every original path. "
+                "Inspect unverified_paths before making further edits."
+            ),
+        )
+        if readback.get("error"):
+            result["verification"]["error"] = readback["error"]
+
+
+async def _check_word_addresses(
+    resolved: str,
+    paths: list[str],
+    expected: dict[str, str],
+) -> set[str]:
+    """Resolve the original numbered addresses in one saved-file batch."""
+    commands = [{"command": "get", "path": path} for path in paths]
+    with tempfile.TemporaryDirectory(prefix="office-verify-") as directory:
+        cmd_file = Path(directory) / "batch.json"
+        cmd_file.write_text(json.dumps(commands, ensure_ascii=False), "utf-8")
+        result = await _run_officecli(
+            "batch",
+            resolved,
+            "--input",
+            str(cmd_file),
+            read_only_batch=True,
+        )
+    data = result.get("data")
+    if not _officecli_ok(result) or not isinstance(data, dict):
+        return set()
+    rows = data.get("results")
+    if not isinstance(rows, list) or len(rows) != len(paths):
+        return set()
+    confirmed = set()
+    for index, row in enumerate(rows):
+        if (
+            not isinstance(row, dict)
+            or row.get("index") != index
+            or row.get("success") is not True
+        ):
+            continue
+        texts = _query_text_by_path({"ok": True, "data": row.get("output")})
+        path = paths[index]
+        if texts and list(texts.values()) == [expected[path]]:
+            confirmed.add(path)
+    return confirmed

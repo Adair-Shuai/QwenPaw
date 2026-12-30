@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +43,30 @@ beforeEach(() => {
 });
 
 describe("SessionItem status indicator", () => {
+  it("shows a pending approval ahead of running and unread states without nesting another button", () => {
+    const select = vi.fn();
+    const props = {
+      sessionId: "approval",
+      name: "Review",
+      chatStatus: "running" as const,
+      unseenResult: true,
+      onClick: select,
+    };
+    const view = render(<SessionItem {...props} pendingApproval />);
+    const row = screen.getByRole("button", { name: "Review" });
+    expect(within(row).getByText("chat.home.status.approval")).toBeVisible();
+    expect(within(row).queryByRole("button")).toBeNull();
+    fireEvent.click(within(row).getByRole("img"));
+    expect(select).toHaveBeenCalledWith("approval");
+    view.rerender(<SessionItem {...props} />);
+    expect(
+      within(row).getByRole("img", { name: "chat.statusInProgress" }),
+    ).toBeVisible();
+    view.rerender(<SessionItem {...props} chatStatus="idle" />);
+    expect(
+      within(row).getByRole("img", { name: "chat.statusUnseenResult" }),
+    ).toBeVisible();
+  });
   it.each([
     {
       name: "running takes priority",

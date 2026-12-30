@@ -52,6 +52,7 @@ export type WorkbenchMode =
   | "browser"
   | "terminal"
   | "review"
+  | "side-chat"
   | "agents"
   | "genui"
   | "compute"
@@ -63,6 +64,19 @@ export interface WorkbenchBrowserFile {
   tabPath: string;
   requestId: number;
 }
+
+export interface TurnReviewTarget {
+  turnId: string;
+  fileId: string;
+  startedAt: string;
+}
+
+export interface SideChatTarget {
+  chatId: string;
+  title: string;
+  source: import("../../pages/Chat/answerQuotes").AnswerFilePassageSource;
+}
+export const SIDE_CHAT_REFERENCE_EVENT = "qwenpaw:side-chat-reference";
 
 export type FilesDrawerState =
   | { kind: "closed" }
@@ -79,6 +93,8 @@ export type FilesDrawerState =
       mode?: WorkbenchMode;
       simulationRunId?: string;
       interactionRequestId?: string;
+      reviewTarget?: TurnReviewTarget;
+      sideChatTarget?: SideChatTarget;
       trigger: HTMLElement | null;
     };
 
@@ -96,6 +112,8 @@ export type FilesDrawerEvent =
       mode?: WorkbenchMode;
       simulationRunId?: string;
       interactionRequestId?: string;
+      reviewTarget?: TurnReviewTarget;
+      sideChatTarget?: SideChatTarget;
       trigger: HTMLElement | null;
     }
   | { type: "SET_PRESENTATION"; presentation?: "floating" }

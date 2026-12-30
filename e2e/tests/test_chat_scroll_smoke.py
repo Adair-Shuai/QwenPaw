@@ -510,6 +510,54 @@ def test_session_switch_success_fallback_and_retry(page, failures, running):
 
 @pytest.mark.ui_smoke
 @pytest.mark.chat
+@pytest.mark.parametrize("status", ["idle", "running"])
+def test_message_gaps_do_not_start_text_selection(
+    page: Page, status: str,
+) -> None:
+    """Cross a gap by a few pixels, then deliberately select message text."""
+    page.set_viewport_size({"width": 1366, "height": 705})
+    _register_api_mocks(page)
+    _register_chat_routes(page, status=status)
+    page.add_init_script(
+        "localStorage.setItem('qwenpaw_auth_token', 'scroll-smoke-token');"
+    )
+    chat = ChatPage(page)
+    chat.goto(f"{config.server.base_url}/chat/{CHAT_ID}")
+    scroller = page.locator(
+        '[data-history-message-window="true"]' if status == "idle"
+        else '[class*="chat-anywhere-message-list-bubble-scroll"]',
+    )
+    message = scroller.get_by_text("history message 1", exact=True)
+    expect(message).to_be_in_viewport(timeout=chat.timeout)
+    message.hover()
+    above = scroller.locator("#history-2").bounding_box()
+    below = scroller.locator("#history-1").bounding_box()
+    assert above and below
+    gap_top = above["y"] + above["height"]
+    assert below["y"] - gap_top > 4
+    x = below["x"] + 40
+    y = (gap_top + below["y"]) / 2
+
+    page.mouse.move(x, y - 2)
+    page.mouse.down()
+    page.mouse.move(x + 1, y + 2)
+    page.mouse.up()
+    assert page.evaluate("window.getSelection().isCollapsed")
+
+    text = message.bounding_box()
+    assert text
+    midline = text["y"] + text["height"] / 2
+    page.mouse.move(text["x"] + 1, midline)
+    page.mouse.down()
+    page.mouse.move(text["x"] + text["width"] - 1, midline, steps=5)
+    page.mouse.up()
+    assert page.evaluate("window.getSelection().toString()") == "history message 1"
+    page.mouse.click(x, y)
+    assert page.evaluate("window.getSelection().isCollapsed")
+
+
+@pytest.mark.ui_smoke
+@pytest.mark.chat
 @pytest.mark.test_id("CHAT-SCROLL-002")
 @pytest.mark.parametrize("status", ["idle", "running"])
 def test_message_list_scrolls_with_the_keyboard(

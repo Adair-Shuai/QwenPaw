@@ -133,6 +133,24 @@ export async function loadSessionModel(
 ) {
   return activeModels(await loadSessionThinkingView(agent, scope));
 }
+
+export async function restoreProjectModel(
+  agent: string,
+  model: SessionModel,
+  stillCurrent: () => boolean,
+) {
+  const view = await readThinkingView(
+    agent,
+    `/chats/thinking-default?${new URLSearchParams({ ...model })}`,
+  );
+  if (!stillCurrent()) return;
+  if (view.model !== model.model || view.provider_id !== model.provider_id) {
+    return null;
+  }
+  updatePendingSettings(agent, "new", model);
+  return view;
+}
+
 export async function saveSessionModel(
   agent: string,
   scope: SessionModelScope,

@@ -1,10 +1,12 @@
 import { TaskLayout } from "./TaskLayout";
+import { DataView } from "./DataView";
 import { InteractionForm } from "./interactions/InteractionForm";
 import type { QwenPawWindowNamespace } from "./qwenpaw-host";
 
 export interface OpenUITaskApi {
   version: 1;
   TaskLayout: typeof TaskLayout;
+  DataView?: typeof DataView;
   InteractionForm: typeof InteractionForm;
   dispose(): void;
 }
@@ -18,6 +20,7 @@ export function registerTaskLayout(
   const api: OpenUITaskApi = {
     version: 1,
     TaskLayout,
+    DataView,
     InteractionForm,
     dispose() {
       if (apiHost.openui !== api) return;

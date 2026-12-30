@@ -15,6 +15,7 @@ import {
   Globe2,
   Network,
   ListChecks,
+  MessageSquare,
   SquareTerminal,
   FileDiff,
   GitCompareArrows,
@@ -28,6 +29,8 @@ import type { FilesWorkspaceScope } from "./filesWorkspaceScope";
 import type {
   FilesDrawerState,
   FileTarget,
+  SideChatTarget,
+  TurnReviewTarget,
   WorkbenchMode,
   WorkbenchBrowserFile,
 } from "./types";
@@ -40,6 +43,7 @@ import {
   type WorkbenchBrowserStartContent,
 } from "./WorkbenchPanels";
 import TurnReviewPanel from "./TurnReviewPanel";
+import SideChatPanel from "./SideChatPanel";
 import styles from "./FilesWorkspace.module.less";
 import type { BrowserSession } from "./workbenchTabsStore";
 import type { InteractionRequest } from "../user-input/types";
@@ -63,6 +67,8 @@ function WorkbenchTerminalPanel(context: WorkbenchPanelContext) {
 /** Extensions receive the native session scope; they do not own file tabs. */
 export interface WorkbenchPanelContext {
   reviewState?: { offset: number; turnId: string };
+  reviewTarget?: TurnReviewTarget;
+  sideChatTarget?: SideChatTarget;
   onReviewStateChange?: (state: { offset: number; turnId: string }) => void;
   terminalTarget?: { id: string; nonce: string };
   browserStartContent?: WorkbenchBrowserStartContent;
@@ -89,6 +95,7 @@ interface WorkbenchPanelDefinition {
   component: ComponentType<WorkbenchPanelContext>;
   /** Only passive UI is retained. Polling/GPU panels dispose when hidden. */
   retainWhenHidden?: boolean;
+  hiddenFromRail?: boolean;
 }
 
 // One integration boundary for fork panels. Existing plugin Slot/global APIs
@@ -100,6 +107,14 @@ const panels: readonly WorkbenchPanelDefinition[] = [
     icon: GitCompareArrows,
     component: TurnReviewPanel,
     retainWhenHidden: true,
+  },
+  {
+    id: "side-chat",
+    label: "旁聊",
+    icon: MessageSquare,
+    component: SideChatPanel,
+    retainWhenHidden: true,
+    hiddenFromRail: true,
   },
   {
     id: "interactions",
@@ -153,6 +168,7 @@ const shortLabels: Record<WorkbenchMode, string> = {
   browser: "浏览器",
   terminal: "终端",
   review: "修改",
+  "side-chat": "旁聊",
   agents: "智能体",
   genui: "GenUI",
   compute: "计算",
@@ -219,33 +235,35 @@ export function WorkbenchNavigation({
       className={styles.workbenchRail}
       aria-label={t("workbench.activities", "工作台活动")}
     >
-      {activities.map(({ id, label, icon: Icon }) => (
-        <Tooltip
-          key={id}
-          title={t(`workbench.activity.${id}`, label)}
-          placement="right"
-        >
-          <button
-            type="button"
-            className={mode === id ? styles.activityActive : undefined}
-            aria-label={t(`workbench.activity.${id}`, label)}
+      {activities
+        .filter((item) => !("hiddenFromRail" in item && item.hiddenFromRail))
+        .map(({ id, label, icon: Icon }) => (
+          <Tooltip
+            key={id}
             title={t(`workbench.activity.${id}`, label)}
-            aria-pressed={mode === id}
-            onClick={() => onSelect(id)}
+            placement="right"
           >
-            <Icon size={18} aria-hidden="true" />
-            <span>{t(`workbench.activityShort.${id}`, shortLabels[id])}</span>
-            {!!indicators?.[id] && (
-              <i
-                className={styles.activityBadge}
-                aria-label={String(indicators[id])}
-              >
-                {indicators[id]}
-              </i>
-            )}
-          </button>
-        </Tooltip>
-      ))}
+            <button
+              type="button"
+              className={mode === id ? styles.activityActive : undefined}
+              aria-label={t(`workbench.activity.${id}`, label)}
+              title={t(`workbench.activity.${id}`, label)}
+              aria-pressed={mode === id}
+              onClick={() => onSelect(id)}
+            >
+              <Icon size={18} aria-hidden="true" />
+              <span>{t(`workbench.activityShort.${id}`, shortLabels[id])}</span>
+              {!!indicators?.[id] && (
+                <i
+                  className={styles.activityBadge}
+                  aria-label={String(indicators[id])}
+                >
+                  {indicators[id]}
+                </i>
+              )}
+            </button>
+          </Tooltip>
+        ))}
     </nav>
   );
 }

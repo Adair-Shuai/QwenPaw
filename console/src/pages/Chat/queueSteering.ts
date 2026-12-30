@@ -4,6 +4,19 @@ import {
   getSubmittedAgentMention,
 } from "./agentMentionSubmission";
 
+/** A history target belongs to the original session and must never be rerouted. */
+export function isHistoryReplacement(
+  item: Pick<QueueItem, "requestContext">,
+): boolean {
+  const edit = item.requestContext?.qwenpaw_edit_resend;
+  return (
+    typeof edit === "object" &&
+    edit !== null &&
+    "keep_original" in edit &&
+    edit.keep_original === false
+  );
+}
+
 /** Steering only adds user text to the existing run; it cannot change dispatch. */
 export function queueSteeringBlockReason(
   item: QueueItem,

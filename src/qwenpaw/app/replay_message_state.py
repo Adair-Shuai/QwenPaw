@@ -5,7 +5,24 @@ from __future__ import annotations
 
 import json
 from collections import OrderedDict
+from dataclasses import dataclass, field
+from io import StringIO
 from typing import Any
+
+_TOOL_CALL_TYPES = frozenset({"plugin_call", "tool_call", "mcp_call"})
+
+
+@dataclass
+class _PendingAppend:
+    """Keep appended text separate until a replay or replacement needs it."""
+
+    target: dict[str, Any]
+    key: str
+    fragments: StringIO = field(default_factory=StringIO)
+
+    def flush(self) -> None:
+        """Publish the buffered fragments to the content block."""
+        self.target[self.key] += self.fragments.getvalue()
 
 
 def _decode(frame: str) -> dict[str, Any] | None:
@@ -63,11 +80,7 @@ def _merge_delta(
         return True
     if incoming.get("type") != "data":
         return False
-    if message.get("type") not in {
-        "plugin_call",
-        "tool_call",
-        "mcp_call",
-    }:
+    if message.get("type") not in _TOOL_CALL_TYPES:
         previous["data"] = incoming.get("data")
         return True
     old_data = dict(previous.get("data") or {})
@@ -161,25 +174,92 @@ class ReplayMessageState:
     def __init__(self) -> None:
         self.response: dict[str, Any] = {}
         self.messages: dict[str, dict[str, Any]] = {}
+        self._pending: dict[str, _PendingAppend] = {}
 
-    def apply(self, event: dict[str, Any]) -> None:
+    def apply(self, event: dict[str, Any]) -> int | None:
+        """Report exact JSON byte growth for pure appends."""
         kind = event.get("object")
         if kind == "response":
+            self.flush()
             _apply_response(self.response, self.messages, event)
         elif kind == "message":
             if event.get("type") != "heartbeat":
+                self._flush_message(event.get("id"))
                 _upsert_message(self.response, self.messages, event)
         elif kind == "content":
             message_id = event.get("msg_id")
-            message = (
-                self.messages.get(message_id)
-                if isinstance(message_id, str)
-                else None
-            )
+            if not isinstance(message_id, str):
+                return None
+            message = self.messages.get(message_id)
             if message is not None:
+                size = self._append_delta(message_id, message, event)
+                if size is not None:
+                    return size
+                self._flush_message(message_id)
                 _apply_content(message, event)
+        return None
+
+    def _append_delta(
+        self,
+        message_id: str,
+        message: dict[str, Any],
+        event: dict[str, Any],
+    ) -> int | None:
+        if not event.get("delta"):
+            return None
+        content = message.get("content") or []
+        if not content or not content[-1].get("delta"):
+            return None
+        target = content[-1]
+        if event.get("type") == target.get("type") == "text":
+            key = "text"
+            fragment = event.get(key, "")
+        elif (
+            event.get("type") == "data"
+            and message.get("type") in _TOOL_CALL_TYPES
+        ):
+            data = event.get("data")
+            if not isinstance(data, dict) or data.keys() != {"arguments"}:
+                return None
+            target = target.get("data")
+            key = "arguments"
+            fragment = data[key]
+        else:
+            return None
+        if (
+            not isinstance(target, dict)
+            or not isinstance(target.get(key), str)
+            or not isinstance(fragment, str)
+        ):
+            return None
+        pending = self._pending.get(message_id)
+        if pending is not None and (
+            pending.target is not target or pending.key != key
+        ):
+            pending.flush()
+            pending = None
+        if pending is None:
+            pending = self._pending[message_id] = _PendingAppend(target, key)
+        pending.fragments.write(fragment)
+        return (
+            len(json.dumps(fragment, ensure_ascii=False).encode("utf-8")) - 2
+        )
+
+    def _flush_message(self, message_id: Any) -> None:
+        if isinstance(message_id, str):
+            pending = self._pending.pop(message_id, None)
+            if pending is not None:
+                pending.flush()
+
+    def flush(self) -> None:
+        """Materialize buffered appends before exposing a replay snapshot."""
+        for pending in self._pending.values():
+            pending.flush()
+        self._pending.clear()
 
     def remove(self, message_id: str) -> None:
+        """Remove a completed message and any buffered content."""
+        self._pending.pop(message_id, None)
         self.messages.pop(message_id, None)
         self.response["output"] = list(self.messages.values())
 

@@ -76,15 +76,20 @@ export function unfinishedLocalReceipt(bubbles: Bubble[]): string | undefined {
   return latestLocalReceipt(bubbles);
 }
 
-export function hasSavedReply(history: Bubble[], receipt: string): boolean {
+function findSavedReply(history: Bubble[], receipt: string): Bubble | undefined {
   const index = history.findIndex((user) => userReceipt(user) === receipt);
-  if (index < 0) return false;
+  if (index < 0) return;
   const reply = history[index + 1];
-  return (
+  if (
     reply?.role === "assistant" &&
     (reply.msgStatus === "finished" || reply.msgStatus === "interrupted") &&
     isReceiptReply(history, receipt, reply)
-  );
+  )
+    return reply;
+}
+
+export function hasSavedReply(history: Bubble[], receipt: string): boolean {
+  return Boolean(findSavedReply(history, receipt));
 }
 
 /** Index the last bubble of each submission, excluding ambiguous receipts. */
@@ -184,6 +189,7 @@ export interface LiveTurnOwner {
   receipt?: string;
   visit: object;
   freshUser: boolean;
+  unacceptedRewind?: boolean;
 }
 type OwnedBubble = Bubble & {
   [liveTurn]?: LiveTurnOwner;
@@ -463,6 +469,22 @@ export function reconcileHistorySnapshot(
     if (!owner || response.role !== "assistant") continue;
     const user = previous.find((message) => message.id === owner.userId);
     const turnId = responseTurnId(response);
+    // Each retry uses a new SDK bubble but the same queue receipt. Once the
+    // server confirms that exact resend, retire just its rejected attempts.
+    if (
+      confirm &&
+      owner.unacceptedRewind &&
+      owner.freshUser &&
+      owner.receipt &&
+      !turnId &&
+      response.msgStatus !== "generating" &&
+      findSavedReply(snapshot, owner.receipt)?.cards?.some(
+        (card) =>
+          card.code === "AgentScopeRuntimeResponseCard" &&
+          card.data?.status === "completed",
+      )
+    )
+      continue;
     const savedResponses = result.filter(
       (message) =>
         message.role === "assistant" &&

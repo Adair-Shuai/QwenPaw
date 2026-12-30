@@ -471,6 +471,66 @@ class TestConvertOfficeEndpoint:
         }
         assert source.read_bytes() == b"binary presentation fixture"
 
+    @pytest.mark.parametrize(
+        ("filename", "stats", "total"),
+        [
+            ("report.docx", {"paragraphs": 9}, None),
+            ("slides.pptx", {"slides": 3}, "3"),
+        ],
+    )
+    def test_print_preview_forces_html_and_keeps_requested_page(
+        self,
+        legacy_client,
+        tmp_path,
+        monkeypatch,
+        filename,
+        stats,
+        total,
+    ):
+        client, ws = legacy_client
+        source = tmp_path / filename
+        source.write_bytes(b"print preview fixture")
+        calls = []
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            assert _kwargs["env"]["OFFICECLI_NO_AUTO_RESIDENT"] == "1"
+            assert Path(command[2]).read_bytes() == source.read_bytes()
+            if command[3] == "stats":
+                return subprocess.CompletedProcess(
+                    command,
+                    0,
+                    stdout=json.dumps({"data": stats}),
+                )
+            Path(command[command.index("-o") + 1]).write_bytes(b"page two")
+            return subprocess.CompletedProcess(command, 0)
+
+        monkeypatch.setattr(ws, "_officecli_bin", lambda: "officecli")
+        monkeypatch.setattr(ws.subprocess, "run", run)
+        response = client.post(
+            "/api/workspace/office-screenshot",
+            json={
+                "url": "/api/workspace/file-download"
+                f"?path={filename}&root=workspace",
+                "page": 2,
+            },
+        )
+        assert response.status_code == 200
+        assert response.content == b"page two"
+        assert response.headers.get("X-Total-Pages") == total
+        render, metadata = calls
+        selected_path = Path(render[2])
+        if source.suffix == ".docx":
+            assert selected_path != source and not selected_path.exists()
+        else:
+            assert selected_path == source
+        assert render[1:4] == ["view", str(selected_path), "screenshot"]
+        assert render[render.index("--render") + 1] == "html"
+        assert render[render.index("--page") + 1] == "2"
+        assert metadata[1:4] == ["view", str(selected_path), "stats"]
+        # Missing metadata must not trigger Word repagination.
+        assert "--page-count" not in metadata
+
     def test_spreadsheet_print_uses_active_sheet_and_retries_legacy_conversion(
         self,
         legacy_client,
@@ -486,6 +546,7 @@ class TestConvertOfficeEndpoint:
         modern = tmp_path / "workbook.xlsx"
         modern.write_bytes(b"modern workbook")
         rendered = []
+        render_args = []
         converted = []
 
         def run(command, **_kwargs):
@@ -503,6 +564,7 @@ class TestConvertOfficeEndpoint:
             assert args[0] == "screenshot"
             assert "--page" not in args
             rendered.append(Path(file_name))
+            render_args.append(args)
             if Path(file_name).suffix == ".xls":
                 return subprocess.CompletedProcess(
                     command,
@@ -540,6 +602,9 @@ class TestConvertOfficeEndpoint:
         assert recovered.headers["X-Total-Pages"] == "1"
         assert recovered.content == b"png preview"
         assert rendered == [modern, source, source, *converted]
+        assert all(
+            args[args.index("--render") + 1] == "html" for args in render_args
+        )
         assert all(not path.exists() for path in converted)
         assert source.read_bytes() == fixture.read_bytes()
 
@@ -1020,6 +1085,7 @@ async def test_managed_office_preview_passes_update_guard_to_real_child(
             AsyncMock(return_value=tmp_path / "preview.docx"),
         )
         if entry == "screenshot":
+            (tmp_path / "preview.docx").write_bytes(b"print preview")
             monkeypatch.setattr(
                 ws,
                 "_get_officecli_page_count",

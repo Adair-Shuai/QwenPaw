@@ -10,7 +10,7 @@ from functools import lru_cache
 from types import MappingProxyType
 from typing import Any
 
-from ..config.config import MCPConfig
+from ..config.config import ACPConfig, MCPConfig
 from ..drivers.contracts import CredentialRef, DriverCard
 
 
@@ -124,10 +124,13 @@ def _feature_status(config: Mapping) -> str:
     """Recognize explicit Mail/ACP intent before model defaults are filled."""
     mail = config.get("mail")
     configured = mail is not None
-    if configured and not isinstance(mail, Mapping):
-        return "needs_review"
     tools = config.get("tools", {})
-    if not isinstance(tools, Mapping):
+    acp = config.get("acp", {})
+    if (
+        (configured and not isinstance(mail, Mapping))
+        or not isinstance(tools, Mapping)
+        or not isinstance(acp, Mapping)
+    ):
         return "needs_review"
     builtin = tools.get("builtin_tools", {})
     if not isinstance(builtin, Mapping):
@@ -136,23 +139,11 @@ def _feature_status(config: Mapping) -> str:
     if not isinstance(delegate, Mapping):
         return "needs_review"
     configured |= delegate.get("enabled") is True
-    acp = config.get("acp", {})
-    if not isinstance(acp, Mapping):
-        return "needs_review"
     configured |= acp.get("enabled") is True
     agents = acp.get("agents", {})
     if not isinstance(agents, Mapping):
         return "needs_review"
-    defaults = {
-        "opencode": ("opencode", ["acp"], "update_detail"),
-        "qwen_code": ("qwen", ["--acp"], "call_detail"),
-        "claude_code": (
-            "npx",
-            ["-y", "@zed-industries/claude-agent-acp"],
-            "update_detail",
-        ),
-        "codex": ("npx", ["-y", "@zed-industries/codex-acp"], "call_detail"),
-    }
+    defaults = ACPConfig().agents if agents else {}
     for name, runner in agents.items():
         if not isinstance(runner, Mapping):
             return "needs_review"
@@ -161,16 +152,14 @@ def _feature_status(config: Mapping) -> str:
         if name not in defaults:
             configured = True
             continue
-        command, args, parse_mode = defaults[name]
-        fingerprint = {
-            "enabled": True,
-            "command": command,
-            "args": args,
-            "env": {},
-            "trusted": True,
-            "tool_parse_mode": parse_mode,
-            "stdio_buffer_limit_bytes": 50 * 1024 * 1024,
-        }
+        fingerprint = defaults[name].model_dump()
+        # The former built-in Codex adapter also appears in untouched
+        # profiles. Keep comparing all of its other settings for user intent.
+        if name == "codex" and runner.get("args") == [
+            "-y",
+            "@zed-industries/codex-acp",
+        ]:
+            fingerprint["args"] = runner["args"]
         configured |= {**fingerprint, **runner} != fingerprint
     return "configured" if configured else "unused"
 

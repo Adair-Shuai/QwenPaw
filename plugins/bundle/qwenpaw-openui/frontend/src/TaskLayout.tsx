@@ -62,7 +62,7 @@ interface PanelContextValue {
 }
 const PanelContext = createContext<PanelContextValue | null>(null);
 
-class PanelBoundary extends Component<
+export class PanelBoundary extends Component<
   {
     children: ReactNode;
     fallback: ReactNode;

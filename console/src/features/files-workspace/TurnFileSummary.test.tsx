@@ -143,6 +143,67 @@ afterEach(() => {
 });
 
 describe("TurnFileSummary", () => {
+  it("disambiguates same-name archived deliverables with the shortest parent suffix", async () => {
+    const first = {
+      ...manifest().files[0],
+      name: "report.md",
+      path: "long/run-a/output/report.md",
+    };
+    const second = {
+      ...first,
+      id: "file-b",
+      path: "long/run-b/output/report.md",
+    };
+    mocks.list.mockResolvedValue({
+      turns: [manifest({ files: [first, second] })],
+    });
+    const deliveryCard = renderSummary();
+    expect(
+      await screen.findByRole("button", {
+        name: "turnFiles.openArchive run-a/output/report.md",
+      }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "turnFiles.download run-b/output/report.md",
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.downloadFile).toHaveBeenCalledWith(
+        { ...scope, sessionId: "runtime-a" },
+        "turn-a",
+        second,
+        "after",
+      ),
+    );
+    deliveryCard.unmount();
+
+    mocks.list.mockResolvedValue({
+      turns: [
+        manifest({
+          files: [first, second].map((file) => ({
+            ...file,
+            delivered: false,
+            status: "created",
+            before_available: false,
+            before_size: 0,
+            deletions: 0,
+          })),
+        }),
+      ],
+    });
+    renderSummary();
+    for (const path of ["run-a/output/report.md", "run-b/output/report.md"]) {
+      expect(
+        await screen.findByRole("button", {
+          name: `turnFiles.openArchive ${path}`,
+        }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: `turnFiles.diff ${path}` }),
+      ).toBeEnabled();
+    }
+  });
   it("keeps browser card and primary preview on the archived version with menu downloads", async () => {
     const turn = manifest();
     const preview = vi.fn();
@@ -505,6 +566,47 @@ describe("TurnFileSummary", () => {
         "before",
       ),
     );
+  });
+
+  it("reveals the other changes when switching the comparison from a generated result", async () => {
+    const result = { ...manifest().files[0], delivered: false };
+    const change = {
+      ...result,
+      id: "notes",
+      name: "notes.md",
+      path: "notes.md",
+    };
+    mocks.list.mockResolvedValue({
+      turns: [manifest({ files: [result, change] })],
+    });
+    mocks.diff
+      .mockResolvedValueOnce({
+        before: "draft",
+        after: "report",
+        truncated: false,
+      })
+      .mockResolvedValueOnce({
+        before: "draft",
+        after: "notes",
+        truncated: false,
+      });
+    renderSummary();
+    fireEvent.click(await fileMenuItem("report.md", "turnFiles.diff"));
+    expect(await screen.findByTestId("read-only-diff")).toHaveTextContent(
+      "report",
+    );
+    const changes = screen
+      .getByText("turnFiles.otherChanges")
+      .closest("details");
+    expect(changes).not.toHaveAttribute("open");
+    fireEvent.click(
+      screen.getByRole("button", { name: "turnFiles.selectFile report.md" }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: /notes.md/ }));
+    expect(changes).toHaveAttribute("open");
+    const diff = await within(changes!).findByTestId("read-only-diff");
+    expect(diff).toBeVisible();
+    expect(diff).toHaveTextContent("notes");
   });
 
   it("expands delivery and change lists independently without hiding unavailable deliveries", async () => {

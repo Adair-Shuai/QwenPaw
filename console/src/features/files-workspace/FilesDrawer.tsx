@@ -26,9 +26,11 @@ import { useTheme } from "../../contexts/ThemeContext";
 const PREVIEW_WIDTH_STORAGE_KEY = "qwenpaw-files-preview-width";
 const WORKSPACE_WIDTH_STORAGE_KEY = "qwenpaw-files-workspace-width";
 const FLOATING_WIDTH_STORAGE_KEY = "qwenpaw-files-floating-width";
-const MIN_DRAWER_WIDTH = 420;
+const MIN_DRAWER_WIDTH = 300;
 export const MIN_CHAT_WIDTH = 420;
-export const MIN_DOCKED_FILES_LAYOUT_WIDTH = MIN_CHAT_WIDTH + MIN_DRAWER_WIDTH;
+// Keep the existing breakpoint and first-open width. Only a user resize
+// should make a docked workspace narrower than 420px.
+export const MIN_DOCKED_FILES_LAYOUT_WIDTH = MIN_CHAT_WIDTH + 420;
 
 function readStoredWidth(key: string): number {
   if (typeof window === "undefined") return 0;
@@ -107,13 +109,10 @@ function SessionFilesDrawer({
   const [width, setWidth] = useState(() => readStoredWidth(widthStorageKey));
 
   useLayoutEffect(() => {
-    setWidth(readStoredWidth(widthStorageKey));
-  }, [widthStorageKey]);
-
-  useLayoutEffect(() => {
-    if (!dockedOverlay || !resizeCleanupRef.current) return;
-    resizeCleanupRef.current();
-    setIsResizing(false);
+    if (resizeCleanupRef.current) {
+      resizeCleanupRef.current();
+      setIsResizing(false);
+    }
     setWidth(readStoredWidth(widthStorageKey));
   }, [dockedOverlay, widthStorageKey]);
 
@@ -164,27 +163,31 @@ function SessionFilesDrawer({
   };
 
   const resizeFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || resizeCleanupRef.current) return;
+    const drawer = drawerRef.current;
+    if (!drawer || event.button !== 0 || resizeCleanupRef.current) return;
     event.preventDefault();
-    setIsResizing(true);
     const handle = event.currentTarget;
     const pointerId = event.pointerId;
     handle.focus({ preventScroll: true });
-    handle.setPointerCapture?.(pointerId);
+    try {
+      handle.setPointerCapture?.(pointerId);
+    } catch {
+      // Some WebViews reject capture. Window listeners still handle the drag.
+    }
+    setIsResizing(true);
     const startX = event.clientX;
-    const initial =
-      drawerRef.current?.offsetWidth ||
-      drawerRef.current?.getBoundingClientRect().width ||
-      0;
+    const originalStyle = drawer.style.width;
+    const initial = drawer.offsetWidth || drawer.getBoundingClientRect().width;
     const maximum = maximumResizeWidth();
-    let requestedWidth = initial;
+    const widthAt = (x: number) =>
+      Math.min(
+        maximum,
+        Math.max(minimumWidth, Math.round(initial + startX - x)),
+      );
     const move = (nextEvent: PointerEvent) => {
       if (nextEvent.pointerId !== pointerId) return;
-      requestedWidth = Math.min(
-        Math.max(minimumWidth, initial + startX - nextEvent.clientX),
-        maximum,
-      );
-      setWidth(requestedWidth);
+      // Preview on the frame without re-rendering every open tab per event.
+      drawer.style.width = `${widthAt(nextEvent.clientX)}px`;
     };
     const cleanup = () => {
       window.removeEventListener("pointermove", move);
@@ -193,15 +196,15 @@ function SessionFilesDrawer({
       window.removeEventListener("blur", cancel);
       window.removeEventListener("keydown", cancelOnEscape, true);
       handle.removeEventListener("lostpointercapture", pointerCancelled);
+      drawer.style.width = originalStyle;
+      resizeCleanupRef.current = undefined;
       if (handle.hasPointerCapture?.(pointerId)) {
         handle.releasePointerCapture(pointerId);
       }
-      resizeCleanupRef.current = undefined;
     };
     const cancel = () => {
       cleanup();
       setIsResizing(false);
-      setWidth(width);
     };
     const pointerCancelled = (nextEvent: PointerEvent) => {
       if (nextEvent.pointerId === pointerId) cancel();
@@ -214,16 +217,14 @@ function SessionFilesDrawer({
     };
     const up = (nextEvent: PointerEvent) => {
       if (nextEvent.pointerId !== pointerId) return;
-      if (requestedWidth === initial) {
-        cancel();
-        return;
-      }
+      // A fast release can arrive without a final move. Never persist a
+      // previous frame's offsetWidth or replace a preference on a click.
+      const next = widthAt(nextEvent.clientX);
       cleanup();
       setIsResizing(false);
-      const current =
-        drawerRef.current?.offsetWidth ||
-        drawerRef.current?.getBoundingClientRect().width;
-      if (current) localStorage.setItem(widthStorageKey, String(current));
+      if (next === initial || nextEvent.clientX === startX) return;
+      setWidth(next);
+      localStorage.setItem(widthStorageKey, String(next));
     };
     resizeCleanupRef.current = cleanup;
     window.addEventListener("pointermove", move);
@@ -256,6 +257,8 @@ function SessionFilesDrawer({
                       mode: state.mode,
                       simulationRunId: state.simulationRunId,
                       interactionRequestId: state.interactionRequestId,
+                      reviewTarget: state.reviewTarget,
+                      sideChatTarget: state.sideChatTarget,
                     }
                   : {
                       type: "OPEN_PREVIEW",
@@ -327,12 +330,17 @@ function SessionFilesDrawer({
           role="separator"
           aria-orientation="vertical"
           aria-label={t("files.resize")}
-          aria-valuenow={Math.round(width)}
+          aria-valuemin={minimumWidth}
+          aria-valuemax={dockedWidthLimit}
+          aria-valuenow={
+            width ? Math.min(width, dockedWidthLimit ?? width) : undefined
+          }
           tabIndex={0}
           onPointerDown={resizeFromPointer}
           onKeyDown={(event) => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
             event.preventDefault();
+            if (resizeCleanupRef.current) return;
             const base = drawerRef.current?.offsetWidth || width || 640;
             const next = Math.min(
               Math.max(
@@ -346,26 +354,29 @@ function SessionFilesDrawer({
           }}
         />
       )}
-      <WorkbenchContent
-        state={state}
-        scope={scope}
-        runtimeSessionId={runtimeSessionId}
-        onToggleFilePresentation={() => {
-          dispatch({
-            type: "SET_PRESENTATION",
-            presentation: isFloating ? undefined : "floating",
-          });
-        }}
-        onBackToPreview={
-          mode === "files" && isWorkspace && target
-            ? () => dispatch({ type: "COLLAPSE_TO_PREVIEW", target })
-            : undefined
-        }
-        panelActions={panelActions}
-        footerActions={footerActions}
-        onActiveTargetChange={setActiveFileTarget}
-        onBrowseMemoryTag={() => dispatch({ type: "EXPAND_WORKSPACE" })}
-      />
+      <div className={styles.drawerBody}>
+        <WorkbenchContent
+          state={state}
+          scope={scope}
+          runtimeSessionId={runtimeSessionId}
+          onLastFileClosed={isFloating ? undefined : close}
+          onToggleFilePresentation={() => {
+            dispatch({
+              type: "SET_PRESENTATION",
+              presentation: isFloating ? undefined : "floating",
+            });
+          }}
+          onBackToPreview={
+            mode === "files" && isWorkspace && target
+              ? () => dispatch({ type: "COLLAPSE_TO_PREVIEW", target })
+              : undefined
+          }
+          panelActions={panelActions}
+          footerActions={footerActions}
+          onActiveTargetChange={setActiveFileTarget}
+          onBrowseMemoryTag={() => dispatch({ type: "EXPAND_WORKSPACE" })}
+        />
+      </div>
     </aside>
   );
 }

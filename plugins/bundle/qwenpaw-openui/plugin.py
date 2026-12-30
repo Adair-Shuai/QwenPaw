@@ -74,6 +74,7 @@ class OpenUIPlugin:
                     "subagent",
                 }
                 or context.get("subagent_allowed_tools") is not None
+                or context.get("_spawn_subagent")
             ):
                 return None
             return OpenUIMiddleware(prompt)

@@ -13,6 +13,8 @@
  */
 
 import React, {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -20,7 +22,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Settings } from "lucide-react";
+import { Search, Settings } from "lucide-react";
 import { UgsciAssistantVisual } from "@/components/UgsciAssistantVisual";
 import { ResponseExpansionId, useExpansion } from "../../expansionState";
 import type { ToolCallContent } from "./types";
@@ -60,6 +62,7 @@ export interface ToolCardShellProps {
 }
 
 const AUTO_POPUP_TOTAL_SECS = 30;
+const ToolCallInspector = lazy(() => import("./ToolCallInspector"));
 
 const ToolCardShell: React.FC<ToolCardShellProps> = ({
   content,
@@ -74,6 +77,9 @@ const ToolCardShell: React.FC<ToolCardShellProps> = ({
 }) => {
   const { t } = useTranslation();
   const sessionId = useToolCallSessionId();
+  const [inspection, setInspection] = useState<string>();
+  const inspectionKey = JSON.stringify([sessionId, content.id]);
+  useEffect(() => setInspection(undefined), [inspectionKey]);
   useAgentProcessTracking(sessionId, content);
   const toolDisplayPreference = useSyncExternalStore(
     subscribeChatDisplayPreference,
@@ -231,6 +237,21 @@ const ToolCardShell: React.FC<ToolCardShellProps> = ({
               {inlineResult}
             </span>
           )}
+          {sessionId && content.id && (
+            <button
+              type="button"
+              className={styles.inspectCall}
+              aria-label={t("tool.inspector.open", "Inspect this call")}
+              title={t("tool.inspector.open", "Inspect this call")}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setInspection(inspectionKey);
+              }}
+            >
+              <Search size={14} aria-hidden="true" />
+            </button>
+          )}
 
           {showGear && (
             <button
@@ -311,6 +332,15 @@ const ToolCardShell: React.FC<ToolCardShellProps> = ({
             </>
           ))}
       </details>
+      {inspection === inspectionKey && (
+        <Suspense fallback={null}>
+          <ToolCallInspector
+            sessionId={sessionId}
+            content={content}
+            onClose={() => setInspection(undefined)}
+          />
+        </Suspense>
+      )}
 
       {control.bannerVisible && showGear && (
         <OffloadBanner

@@ -2,6 +2,7 @@ import { UgsciMotion } from "../../UgsciMotion";
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,6 +19,7 @@ import {
   VariableSizeList,
   type ListChildComponentProps,
   type ListOnItemsRenderedProps,
+  type ListOnScrollProps,
 } from "react-window";
 import type {
   PDFDocumentLoadingTask,
@@ -35,6 +37,20 @@ const DEFAULT_PAGE_HEIGHT = 800;
 const PAGE_GAP = 16;
 
 type ZoomMode = "fit-width" | number;
+interface PdfPosition {
+  page: number;
+  fraction: number;
+  zoom: ZoomMode;
+}
+const recentPositions = new Map<string, PdfPosition>();
+
+function rememberPosition(key: string | undefined, position: PdfPosition) {
+  if (!key) return;
+  recentPositions.delete(key);
+  recentPositions.set(key, position);
+  if (recentPositions.size > 64)
+    recentPositions.delete(recentPositions.keys().next().value!);
+}
 type CitationHighlights = {
   page: number;
   boxes: { left: number; top: number; width: number; height: number }[];
@@ -49,6 +65,7 @@ interface LightweightPdfViewerProps {
   headers?: Record<string, string>;
   fileSize?: number;
   theme: "light" | "dark";
+  readingKey?: string;
   onLoadError?: (error: Error) => void;
 }
 
@@ -289,10 +306,20 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
   fileSize,
   onLoadError,
   citation,
+  readingKey,
 }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<VariableSizeList<PageRowData>>(null);
+  const listOuter = useRef<HTMLDivElement>(null);
+  const [startPosition] = useState(() =>
+    readingKey ? recentPositions.get(readingKey) : undefined,
+  );
+  const readingPosition = useRef<PdfPosition | undefined>(
+    citation ? undefined : startPosition,
+  );
+  const visiblePage = useRef(1);
+  const layoutReady = useRef(false);
   const loadingTaskRef = useRef<PDFDocumentLoadingTask | null>(null);
   const documentRef = useRef<PDFDocumentProxy | null>(null);
   const pageDimensionsRef = useRef(new Map<number, PageDimensions>());
@@ -301,8 +328,16 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
   const [pageDimensionsVersion, setPageDimensionsVersion] = useState(0);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageCount, setPageCount] = useState(0);
-  const [zoom, setZoom] = useState<ZoomMode>("fit-width");
-  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const [zoom, setZoom] = useState<ZoomMode>(
+    startPosition?.zoom ?? "fit-width",
+  );
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const [containerSize, setContainerSize] = useState({
+    width: 0,
+    height: 0,
+    hasOpened: false,
+  });
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -317,11 +352,16 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const updateSize = () =>
-      setContainerSize({
-        width: container.clientWidth,
-        height: container.clientHeight,
-      });
+    const updateSize = () => {
+      const { clientWidth: width, clientHeight: height } = container;
+      setContainerSize((previous) => ({
+        width,
+        height,
+        // Defer citation lookup until first display. Hiding an open tab must
+        // not replay an old citation over a subsequent manual scroll.
+        hasOpened: previous.hasOpened || (width > 0 && height > 0),
+      }));
+    };
     updateSize();
     const observer = new ResizeObserver(updateSize);
     observer.observe(container);
@@ -330,6 +370,7 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    layoutReady.current = false;
     setStatus("loading");
     setError(null);
     setPageNumber(1);
@@ -446,25 +487,63 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
     [getDimensions, getPageWidth],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     listRef.current?.resetAfterIndex(0, true);
-  }, [containerSize.width, pageDimensionsVersion, zoom]);
+  }, [containerSize.width, zoom]);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || status !== "ready" || pageCount === 0) {
+      // react-window emits an initial zero scroll before the parent layout
+      // effect when a hidden tab regains a viewport.
+      layoutReady.current = false;
+      return;
+    }
+    layoutReady.current = true;
+    if (!readingPosition.current && zoom === "fit-width") return;
+    const anchor = readingPosition.current ?? { page: 1, fraction: 0, zoom };
+    const index = Math.min(pageCount, anchor.page) - 1;
+    const defaultSize = getItemSize(-1);
+    let offset = index * defaultSize;
+    for (const measured of pageDimensionsRef.current.keys()) {
+      if (measured < index) offset += getItemSize(measured) - defaultSize;
+    }
+    // Each user scroll replaces the anchor. Late measurements correct this
+    // latest position, including the first visible page after a long jump.
+    list.scrollTo(offset + anchor.fraction * getItemSize(index));
+    setPageNumber(index + 1);
+    const next = { ...anchor, page: index + 1, zoom };
+    readingPosition.current = next;
+    rememberPosition(readingKey, next);
+  }, [
+    containerSize.height,
+    containerSize.width,
+    getItemSize,
+    pageCount,
+    pageDimensionsVersion,
+    readingKey,
+    status,
+    zoom,
+  ]);
 
   const goToPage = useCallback(
     (number: number | null) => {
       if (number === null || pageCount === 0) return;
-      const next = Math.max(1, Math.min(pageCount, number));
+      const next = Math.max(1, Math.min(pageCount, Math.round(number)));
+      const position = { page: next, fraction: 0, zoom: zoomRef.current };
+      readingPosition.current = position;
+      rememberPosition(readingKey, position);
       setPageNumber(next);
       listRef.current?.scrollToItem(next - 1, "start");
     },
-    [pageCount],
+    [pageCount, readingKey],
   );
 
-  const hasViewport = containerSize.height > 0;
+  const { hasOpened } = containerSize;
   useEffect(() => {
     const document = documentRef.current;
     setCitationHighlights(undefined);
-    if (!citation || !document || status !== "ready" || !hasViewport) {
+    if (!citation || !document || status !== "ready" || !hasOpened) {
       setCitationStatus(undefined);
       return;
     }
@@ -541,13 +620,35 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [citation, goToPage, hasViewport, pageCount, status]);
+  }, [citation, goToPage, hasOpened, pageCount, status]);
 
   const handleItemsRendered = useCallback(
     ({ visibleStartIndex }: ListOnItemsRenderedProps) => {
-      setPageNumber(visibleStartIndex + 1);
+      visiblePage.current = visibleStartIndex + 1;
+      setPageNumber(visiblePage.current);
     },
     [],
+  );
+
+  const handleScroll = useCallback(
+    ({ scrollOffset, scrollUpdateWasRequested }: ListOnScrollProps) => {
+      if (scrollUpdateWasRequested || !layoutReady.current) return;
+      const page = visiblePage.current;
+      const row = listOuter.current?.querySelector<HTMLElement>(
+        `[data-pdf-page="${page}"]`,
+      );
+      if (!row) return;
+      // Use the geometry that produced this scroll event. The PDF worker may
+      // already have updated the dimension map for the next layout.
+      const top = parseFloat(row.style.top);
+      const height = parseFloat(row.style.height);
+      if (!Number.isFinite(top) || !(height > 0)) return;
+      const fraction = Math.min(1, Math.max(0, (scrollOffset - top) / height));
+      const position = { page, fraction, zoom };
+      readingPosition.current = position;
+      rememberPosition(readingKey, position);
+    },
+    [readingKey, zoom],
   );
 
   const itemData = useMemo<PageRowData>(
@@ -699,14 +800,17 @@ const LightweightPdfViewer: React.FC<LightweightPdfViewerProps> = ({
         containerSize.height > 0 ? (
           <VariableSizeList<PageRowData>
             ref={listRef}
+            outerRef={listOuter}
             width={containerSize.width}
             height={containerSize.height}
             itemCount={pageCount}
             itemSize={getItemSize}
+            estimatedItemSize={getItemSize(-1)}
             itemData={itemData}
             itemKey={(index) => `${documentVersion}:${index}`}
             overscanCount={1}
             onItemsRendered={handleItemsRendered}
+            onScroll={handleScroll}
             style={{ background: "#f5f5f5" }}
           >
             {PdfPageRow}

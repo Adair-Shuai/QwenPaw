@@ -64,6 +64,10 @@ import {
 import { chatApi } from "../api/modules/chat";
 import type { ChatGroup } from "../api/types/chat";
 import { useAppMessage } from "../hooks/useAppMessage";
+import {
+  sessionApprovalRequests,
+  type SessionApproval,
+} from "../hooks/sessionApprovalRequests";
 import { useSessionAttention } from "../hooks/useSessionAttention";
 import { useAgentStore } from "../stores/agentStore";
 import sessionApi from "../pages/Chat/sessionApi";
@@ -118,6 +122,7 @@ interface ListSection {
 interface VirtualRowData {
   flatRows: FlatRow[];
   unseenSessionIds: ReadonlySet<string>;
+  pendingRequests: ReadonlyMap<ExtendedChatSession, string>;
   currentSessionId: string | undefined;
   switchingSessionId: string | null;
   editingSessionId: string | null;
@@ -239,6 +244,7 @@ const VirtualRow = React.memo(function VirtualRow({
           channelLabel={channelLabel}
           chatStatus={session.status}
           generating={session.generating}
+          pendingApproval={data.pendingRequests.has(session)}
           unseenResult={data.unseenSessionIds.has(session.id)}
           archived={session.archived}
           pinned={session.pinned}
@@ -280,7 +286,8 @@ export interface SidebarSessionListProps {
   /** Called when user clicks "New Chat". Provided by parent (Sidebar) which has navigate(). */
   onNewChat?: () => void;
   /** Called when user clicks a session. Provided by parent for direct navigation. */
-  onSessionClick?: (sessionId: string) => void;
+  onSessionClick?: (sessionId: string, approvalId?: string) => void;
+  approvals?: readonly SessionApproval[];
 }
 
 export default function SidebarSessionList({
@@ -290,6 +297,7 @@ export default function SidebarSessionList({
   hideNewTask = false,
   onNewChat,
   onSessionClick: onSessionClickProp,
+  approvals,
 }: SidebarSessionListProps = {}) {
   const { t } = useTranslation();
   const { message, modal } = useAppMessage();
@@ -415,7 +423,7 @@ export default function SidebarSessionList({
     switchingSessionId,
     editingSessionId,
     editValue,
-    handleSessionClick,
+    handleSessionClick: selectSession,
     handleEditStart,
     handleDelete,
     handleArchiveToggle,
@@ -428,6 +436,19 @@ export default function SidebarSessionList({
     currentSessionId,
     onSessionClick,
   });
+  const pendingRequests = useMemo(
+    () => sessionApprovalRequests(storeSessions, approvals, selectedAgent),
+    [storeSessions, approvals, selectedAgent],
+  );
+  const handleSessionClick = useCallback(
+    (sessionId: string) => {
+      const session = storeSessions.find((s) => s.id === sessionId);
+      const request = session && pendingRequests.get(session);
+      if (request && onSessionClickProp) onSessionClickProp(sessionId, request);
+      else selectSession(sessionId);
+    },
+    [storeSessions, pendingRequests, onSessionClickProp, selectSession],
+  );
 
   const confirmDeleteSession = useCallback(
     (sessionId: string) => {
@@ -859,6 +880,7 @@ export default function SidebarSessionList({
     () => ({
       flatRows,
       unseenSessionIds,
+      pendingRequests,
       currentSessionId,
       switchingSessionId,
       editingSessionId,
@@ -884,6 +906,7 @@ export default function SidebarSessionList({
     [
       flatRows,
       unseenSessionIds,
+      pendingRequests,
       currentSessionId,
       switchingSessionId,
       editingSessionId,

@@ -9,7 +9,7 @@
  * Reachable at /os (registered in App.tsx) — isolated from MainLayout so the
  * classic sidebar layout is untouched.
  */
-import { useMemo, useEffect, useState, useCallback } from "react";
+import { useMemo, useEffect, useState, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { App, Dropdown, Spin, type MenuProps } from "antd";
 import { Grid2X2, Image as ImageIcon, Trash2 } from "lucide-react";
@@ -45,6 +45,7 @@ import { shouldRevealDock, useEdgeReveal } from "./useEdgeReveal";
 import { useOsIcons, defaultIconPos } from "./osIconStore";
 import { useOsDock } from "./osDockStore";
 import { useIconDrag } from "./useIconDrag";
+import { guardDesktopSelection } from "./desktopSelection";
 import { arrangeApps } from "./iconArrangement";
 import Launcher from "./Launcher";
 import AppStore from "./AppStore";
@@ -77,6 +78,10 @@ function shouldPlayBoot(): boolean {
 }
 
 export default function DesktopOS() {
+  const desktopRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (desktopRef.current) return guardDesktopSelection(desktopRef.current);
+  }, []);
   const { styles, cx } = useOsStyles();
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
@@ -399,6 +404,7 @@ export default function DesktopOS() {
 
   return (
     <div
+      ref={desktopRef}
       className={styles.desktop}
       data-desktop-os
       style={{ background: wallpaperBackground(wallpaperId) }}

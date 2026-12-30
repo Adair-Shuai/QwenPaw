@@ -146,6 +146,7 @@ class _MergeSlot:
     fragments: list[str]
     carried: dict[str, Any]
     base_len: int
+    appended_len: int = 0
 
     def render(self) -> str:
         """Serialize the accumulated fragments into one SSE line."""
@@ -165,8 +166,7 @@ class _MergeSlot:
 
     def approx_len(self) -> int:
         """Estimate the rendered length in characters."""
-        extra = sum(map(len, self.fragments)) - len(self.fragments[0])
-        return self.base_len + extra
+        return self.base_len + self.appended_len
 
 
 _Slot = Union[_RawSlot, _MergeSlot]
@@ -333,7 +333,9 @@ def _extend(slot: _MergeSlot, sse: str) -> bool:
     path = _append_path(decoded)
     if path != slot.path:
         return False
-    slot.fragments.append(_read(decoded, path))
+    fragment = _read(decoded, path)
+    slot.fragments.append(fragment)
+    slot.appended_len += len(fragment)
     slot.carried = _carried(decoded)
     return True
 
@@ -457,6 +459,7 @@ class ReplayStore:
                 yield RECONNECT_REQUIRED_SSE
                 return
             yield from self._controls.values()
+            self._state.flush()
             yield self._encode(self._state.response)
             return
         for slot in self._slots.values():
@@ -465,6 +468,12 @@ class ReplayStore:
     @staticmethod
     def _encode(value: dict[str, Any]) -> str:
         return f"data: {json.dumps(value, ensure_ascii=False)}\n\n"
+
+    def _record_receipt(self, receipt: ReplayReceipt) -> None:
+        self._orders[receipt.message_id] = receipt.ordinal
+        if receipt.committed:
+            self._source = receipt
+            self._completed[receipt.message_id] = receipt.sequence
 
     def _append_state(
         self,
@@ -475,6 +484,8 @@ class ReplayStore:
         state = self._state
         assert state is not None
         kind = event.get("object")
+        if kind == "message" and event.get("type") == "heartbeat":
+            return
         if kind not in {"response", "message", "content"}:
             key = str(event.get("type") or len(self._controls))
             self._controls[key] = sse
@@ -486,17 +497,7 @@ class ReplayStore:
                     if (message.get("sequence_number") or 0)
                     > self._evicted_through
                 ]
-            previous = state.messages.get(str(event.get("msg_id") or ""))
-            content = (previous or {}).get("content") or []
-            merged_text = (
-                kind == "content"
-                and event.get("delta")
-                and event.get("type") == "text"
-                and bool(content)
-                and content[-1].get("delta")
-                and content[-1].get("type") == "text"
-            )
-            state.apply(event)
+            growth = state.apply(event)
             if kind == "response":
                 # Messages and deltas only mutate output. Serializing the
                 # unchanged metadata per token would hold the tracker lock.
@@ -510,46 +511,26 @@ class ReplayStore:
                 and event.get("sequence_number") == receipt.sequence
                 and receipt.message_id in state.messages
             ):
-                self._orders[receipt.message_id] = receipt.ordinal
-                if receipt.committed:
-                    self._source = receipt
-                    self._completed[receipt.message_id] = receipt.sequence
-            for message_id, message in state.messages.items():
+                self._record_receipt(receipt)
+            if kind == "response":
+                touched = state.messages
+            else:
+                target_id = event.get("msg_id" if kind == "content" else "id")
+                touched = (target_id,) if isinstance(target_id, str) else ()
+            for message_id in touched:
+                message = state.messages.get(message_id)
+                if message is None:
+                    continue
                 self._orders.setdefault(
                     message_id,
                     message.get("sequence_number") or 0,
                 )
-            touched = (
-                list(state.messages)
-                if kind == "response"
-                else [str(event.get("id") or event.get("msg_id") or "")]
-            )
-            for message_id in touched:
-                if message_id in state.messages:
-                    if merged_text and message_id in self._sizes:
-                        # Count only the JSON string growth of merged text.
-                        delta_size = (
-                            len(
-                                json.dumps(
-                                    event.get("text", ""),
-                                    ensure_ascii=False,
-                                ).encode("utf-8"),
-                            )
-                            - 2
-                        )
-                        self._sizes[message_id] = (
-                            self._sizes.get(
-                                message_id,
-                                0,
-                            )
-                            + delta_size
-                        )
-                        continue
+                if growth is None:
                     self._sizes[message_id] = len(
-                        self._encode(state.messages[message_id]).encode(
-                            "utf-8",
-                        ),
+                        self._encode(message).encode("utf-8"),
                     )
+                else:
+                    self._sizes[message_id] += growth
         self._trim_state()
 
     def _response_header(self) -> dict[str, Any]:
@@ -606,6 +587,7 @@ class ReplayStore:
         """Freeze the bounded replay state while the tracker lock is held."""
         if self._state is None or not self.has_evicted:
             return None
+        self._state.flush()
         header = self._response_header()
         messages = sorted(
             (self._orders[key], self._encode(value))

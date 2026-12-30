@@ -33,16 +33,31 @@ import {
 } from "./sessionThinkingWrites";
 import styles from "./thinking.module.less";
 import { SessionModelControlContext } from "./sessionModelControl";
+import { updateProjectPreferences } from "../session-settings/projectPreferences";
+
+function rememberModel(
+  projectKey: string | null,
+  view: ThinkingView,
+  value: ThinkingPreference,
+) {
+  if (!projectKey || !view.provider_id || !view.model) return;
+  updateProjectPreferences(projectKey, {
+    model: { provider_id: view.provider_id, model: view.model },
+    thinking: value.level === "inherit" ? undefined : value,
+  });
+}
 
 export function SessionThinking({
   agentId,
   sessionId,
   chatId,
+  projectKey = null,
   onDecisionConfiguredChange,
 }: {
   agentId: string;
   sessionId: string;
   chatId?: string | null;
+  projectKey?: string | null;
   onDecisionConfiguredChange?: (configured: boolean | undefined) => void;
 }) {
   const { t } = useTranslation();
@@ -64,7 +79,7 @@ export function SessionThinking({
   const scope = sessionThinkingScope(agentId, sessionId, chatId);
   const identityRef = useRef(identity);
   identityRef.current = identity;
-  const load = useCallback(async () => {
+  const load = useCallback(async (rememberFor?: string | null) => {
     const version = ++revision.current;
     setBusy(true);
     try {
@@ -80,6 +95,7 @@ export function SessionThinking({
       if (!chatId || readPendingModel(agentId, sessionId))
         next.value =
           readPendingThinking(agentId, sessionId, next.model_key) ?? next.value;
+      if (rememberFor) rememberModel(rememberFor, next, next.value);
       setPreview(undefined);
       setView(next);
       onDecisionConfiguredChange?.(next.decision_model_configured);
@@ -148,6 +164,7 @@ export function SessionThinking({
     const version = ++revision.current;
     if (!chatId) {
       setPendingThinking(agentId, sessionId, value, view.model_key);
+      rememberModel(projectKey, view, value);
       setView({ ...view, value, reason: null });
       setPreview(undefined);
       return;
@@ -162,6 +179,7 @@ export function SessionThinking({
           view.model_key,
         );
         setPendingThinking(agentId, sessionId, null, view.model_key);
+        rememberModel(projectKey, result, result.value);
         return result;
       });
       if (generation.current === owner && identityRef.current === identity) {
@@ -190,6 +208,7 @@ export function SessionThinking({
     setBusy(true);
     try {
       await resetSessionModel(agentId, { sessionId, chatId });
+      updateProjectPreferences(projectKey, { model: undefined, thinking: undefined });
       if (identityRef.current !== identity) return;
       setChoosing(false);
       await load();
@@ -269,7 +288,7 @@ export function SessionThinking({
                 chatId={chatId}
                 onSelected={() => {
                   setChoosing(false);
-                  void load();
+                  void load(projectKey);
                 }}
               />
             </>

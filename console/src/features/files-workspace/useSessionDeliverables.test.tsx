@@ -15,7 +15,8 @@ vi.mock("../../api/modules/turnFiles", () => ({
   turnFilesApi: api,
   TURN_FILES_UPDATED_EVENT: "qwenpaw:turn-files-updated",
 }));
-vi.mock("./turnFileTarget", () => ({
+vi.mock("./turnFileTarget", async (original) => ({
+  ...(await original<typeof import("./turnFileTarget")>()),
   turnFileTarget: (
     _scope: unknown,
     _turn: unknown,

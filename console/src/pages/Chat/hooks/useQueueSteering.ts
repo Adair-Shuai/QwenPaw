@@ -22,6 +22,14 @@ interface Options {
   isOwner: boolean;
 }
 
+function matchesSteeringReceipt(item: QueueItem, receipt: SteeringReceipt) {
+  return (
+    receipt.request_id === item.steering?.requestId &&
+    receipt.run_id === item.steering?.runId &&
+    receipt.text === item.text
+  );
+}
+
 /** An unresolved POST remains quarantined until its idempotent receipt resolves. */
 export function useQueueSteering(options: Options) {
   const { chatId, queueKey, agentId, enabled, isOwner } = options;
@@ -41,18 +49,22 @@ export function useQueueSteering(options: Options) {
   const retryAfter = useRef(new Map<string, number>());
 
   const acceptReceipt = useCallback(
-    (key: string, item: QueueItem, receipt: SteeringReceipt) => {
+    (
+      key: string,
+      item: QueueItem,
+      receipt: SteeringReceipt,
+      isConfirming = false,
+    ) => {
       const request = item.steering;
-      if (
-        !request ||
-        receipt.request_id !== request.requestId ||
-        receipt.run_id !== request.runId ||
-        receipt.text !== item.text
-      )
-        return;
+      if (!request || !matchesSteeringReceipt(item, receipt)) return;
       const store = useMessageQueueStore.getState();
       if (receipt.status === "pending") {
-        store.setSteeringError(key, item.id, request.requestId, undefined);
+        store.setSteeringError(
+          key,
+          item.id,
+          request.requestId,
+          isConfirming ? i18n.t("chat.queue.steerConfirming") : undefined,
+        );
       } else if (
         receipt.status === "applied" ||
         receipt.status === "returned"
@@ -142,6 +154,8 @@ export function useQueueSteering(options: Options) {
     const ctrl = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
+      const store = useMessageQueueStore.getState();
+      store.syncSteeringFromStorage(queueKey);
       let snapshot: ChatSteeringState | undefined;
       try {
         snapshot = await chatApi.getSteeringState(chatId, agentId, ctrl.signal);
@@ -163,28 +177,46 @@ export function useQueueSteering(options: Options) {
       if (ctrl.signal.aborted) return;
       // Only one queue owner retries uncertain requests; every tab may read
       // receipts. Always address the captured Agent/Chat, never the new route.
-      const items = useMessageQueueStore
-        .getState()
+      const items = store
         .getQueue(queueKey)
         .filter((item) => item.status === "steering" && item.steering);
       await Promise.all(
         items.map(async (item) => {
           const request = item.steering!;
+          const isActive =
+            snapshot?.supported === true &&
+            snapshot.active_run_id === request.runId;
+          const confirmDelivery = () =>
+            store.setSteeringError(
+              queueKey,
+              item.id,
+              request.requestId,
+              i18n.t("chat.queue.steerConfirming"),
+            );
           try {
             const known = snapshot?.receipts.find(
-              (r) => r.request_id === request.requestId,
+              (receipt) => matchesSteeringReceipt(item, receipt),
             );
-            const receipt =
-              known ??
-              (await chatApi.getSteeringReceipt(
-                chatId,
-                agentId,
-                request.requestId,
-                ctrl.signal,
-              ));
-            if (!ctrl.signal.aborted) acceptReceipt(queueKey, item, receipt);
+            if (known && (known.status !== "pending" || isActive)) {
+              acceptReceipt(queueKey, item, known);
+              return;
+            }
+            // A run snapshot may still list pending after the target run stops
+            // accepting input. Only the exact receipt can settle that claim.
+            if (!isActive) confirmDelivery();
+            const receipt = await chatApi.getSteeringReceipt(
+              chatId,
+              agentId,
+              request.requestId,
+              ctrl.signal,
+            );
+            if (ctrl.signal.aborted) return;
+            if (matchesSteeringReceipt(item, receipt))
+              acceptReceipt(queueKey, item, receipt, !isActive);
+            else confirmDelivery();
           } catch (error) {
             if (ctrl.signal.aborted) return;
+            confirmDelivery();
             // Missing receipt is not proof that the original request failed:
             // retry the identical id/run/text, so a late POST cannot duplicate it.
             if (
@@ -224,17 +256,41 @@ export function useQueueSteering(options: Options) {
     available.supported
       ? available.runId
       : null;
-  const steer = useCallback(
-    (item: QueueItem) => {
-      if (!activeRunId || !chatId || queueSteeringBlockReason(item, agentId))
-        return;
+  const claimAndSteer = useCallback(
+    async (
+      item: QueueItem,
+      draft?: {
+        signal: AbortSignal;
+        canClaim: () => boolean;
+        onClaimed: () => void;
+      },
+    ) => {
+      if (
+        !chatId ||
+        !isOwner ||
+        !enabled ||
+        queueSteeringBlockReason(item, agentId)
+      )
+        return false;
+      let runId = activeRunId;
+      if (draft && !runId) {
+        // The ordinary receipt watcher starts only once a queue exists.
+        const state = await chatApi
+          .getSteeringState(chatId, agentId, draft.signal)
+          .catch(() => null);
+        if (!state?.supported || draft.signal.aborted) return false;
+        runId = state.active_run_id;
+      }
+      if (!runId) return false;
       const expected = { chatId, agentId, queueKey };
       yieldQueueReadinessWaits(queueKey);
-      void withSendLock(
+      const claimed = await withSendLock(
         queueKey,
         () => {
           const now = current.current;
           if (
+            draft?.signal.aborted ||
+            (draft && !draft.canClaim()) ||
             !now.enabled ||
             !now.isOwner ||
             now.chatId !== expected.chatId ||
@@ -243,37 +299,51 @@ export function useQueueSteering(options: Options) {
           )
             return;
           const store = useMessageQueueStore.getState();
-          const fresh = store
-            .getQueue(queueKey)
-            .find((entry) => entry.id === item.id);
+          const fresh = draft
+            ? item
+            : store.getQueue(queueKey).find((entry) => entry.id === item.id);
           if (
             !fresh ||
             queueSteeringBlockReason(fresh, agentId) ||
-            !store.beginSteering(queueKey, item.id, activeRunId)
+            !store.beginSteering(queueKey, draft ? item : item.id, runId)
           )
             return;
-          return store.getQueue(queueKey).find((entry) => entry.id === item.id);
+          const row = store
+            .getQueue(queueKey)
+            .find((entry) => entry.id === item.id);
+          if (row) draft?.onClaimed();
+          return row;
         },
         { wait: true },
-      ).then(async (claimed) => {
-        // A slow POST must not hold the lock needed by the background
-        // receipt watcher after navigation. The persisted claim prevents
-        // normal re-sends, and identical steering retries are idempotent.
-        if (claimed) {
-          // Another tab may resolve the shared receipt before this tab polls
-          // it. Remember to refresh the original input on idle regardless.
-          if (current.current.queueKey === queueKey) {
-            setHistory((v) => ({ queueKey, revision: v.revision + 1 }));
-          }
-          await sendClaimed(queueKey, chatId, agentId, claimed);
+      );
+      // A slow POST must not hold the lock needed by the background
+      // receipt watcher after navigation. The persisted claim prevents
+      // normal re-sends, and identical steering retries are idempotent.
+      if (claimed) {
+        // Another tab may resolve the shared receipt before this tab polls
+        // it. Remember to refresh the original input on idle regardless.
+        if (current.current.queueKey === queueKey) {
+          setHistory((v) => ({ queueKey, revision: v.revision + 1 }));
         }
-      });
+        void sendClaimed(queueKey, chatId, agentId, claimed);
+      }
+      return Boolean(claimed);
     },
-    [activeRunId, chatId, queueKey, agentId, sendClaimed],
+    [activeRunId, chatId, queueKey, agentId, sendClaimed, enabled, isOwner],
+  );
+
+  // Queue row actions remain synchronous. The composer also needs the
+  // admission result so it can preserve a draft that was not claimed.
+  const steer = useCallback(
+    (item: QueueItem) => {
+      void claimAndSteer(item);
+    },
+    [claimAndSteer],
   );
 
   return {
     steer,
+    steerDraft: claimAndSteer,
     activeRunId,
     historyRevision: history.queueKey === queueKey ? history.revision : 0,
   };

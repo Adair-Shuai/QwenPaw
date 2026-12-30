@@ -116,6 +116,7 @@ from .office_tools import (  # noqa: E402
     office_move_element,
     office_swap_elements,
     office_view_document,
+    office_check_pagination,
     office_view_screenshot,
     office_get_text,
     office_get_stats,

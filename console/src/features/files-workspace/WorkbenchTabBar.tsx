@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dropdown, Tooltip } from "antd";
 import {
   ChevronDown,
@@ -15,6 +15,8 @@ import type { WorkbenchTab } from "./workbenchTabsStore";
 import type { WorkbenchMode } from "./types";
 import { useMinimaxStyle } from "../../utils/ugsciStylePreference";
 import { WorkbenchIcon } from "./WorkbenchExtensions";
+import { distinguishFileNames } from "./fileDisplayNames";
+import FilePathLabel from "./FilePathLabel";
 import styles from "./WorkbenchTabs.module.less";
 
 export function ContentIcon({ tab }: { tab: WorkbenchTab }) {
@@ -110,6 +112,24 @@ export default function WorkbenchTabBar({
   );
   const SplitIcon = verticalSplitOnly ? Rows2 : Columns2;
   const active = tabs.find((tab) => tab.id === activeId);
+  const filePrefixes = useMemo(
+    () =>
+      distinguishFileNames(
+        tabs.flatMap((tab) =>
+          tab.target && tab.kind === "files"
+            ? [
+                {
+                  id: tab.id,
+                  name: tab.title,
+                  path: tab.target.path,
+                  root: tab.target.root,
+                },
+              ]
+            : [],
+        ),
+      ),
+    [tabs],
+  );
   const filtered = tabs.filter((tab) =>
     `${tab.title} ${tab.target?.path ?? ""} ${tab.browser?.input ?? ""} ${
       tab.kind
@@ -151,13 +171,13 @@ export default function WorkbenchTabBar({
                         {
                           key: "split-right",
                           label: t("workbench.split.right"),
-                          disabled: tabs.length < 2,
+                          disabled: tabs.length < 2 || tab.kind === "side-chat",
                         },
                       ]),
                   {
                     key: "split-down",
                     label: t("workbench.split.down"),
-                    disabled: tabs.length < 2,
+                    disabled: tabs.length < 2 || tab.kind === "side-chat",
                   },
                 ],
                 onClick: ({ key }) => {
@@ -174,8 +194,12 @@ export default function WorkbenchTabBar({
                   if (element) elements.current.set(tab.id, element);
                   else elements.current.delete(tab.id);
                 }}
-                draggable
+                draggable={tab.kind !== "side-chat"}
                 onDragStart={(event) => {
+                  if (tab.kind === "side-chat") {
+                    event.preventDefault();
+                    return;
+                  }
                   event.dataTransfer.setData(
                     "application/x-qwenpaw-workbench-tab",
                     JSON.stringify({ scope: idPrefix, id: tab.id }),
@@ -228,7 +252,16 @@ export default function WorkbenchTabBar({
                 }}
               >
                 <ContentIcon tab={tab} />
-                <span className={styles.tabTitle}>{tab.title}</span>
+                <span className={styles.tabTitle}>
+                  {tab.kind === "files" ? (
+                    <FilePathLabel
+                      name={tab.title}
+                      prefix={filePrefixes.get(tab.id)}
+                    />
+                  ) : (
+                    tab.title
+                  )}
+                </span>
                 {minimax && !!indicators?.[tab.kind as WorkbenchMode] && (
                   <i
                     className={styles.tabBadge}
@@ -260,7 +293,9 @@ export default function WorkbenchTabBar({
                   tabIndex={
                     tab.id === activeId || (!activeId && index === 0) ? 0 : -1
                   }
-                  aria-label={`${closeLabel} ${tab.title}`}
+                  aria-label={`${closeLabel} ${filePrefixes.get(tab.id) ?? ""}${
+                    tab.title
+                  }`}
                   className={styles.closeTab}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -284,7 +319,12 @@ export default function WorkbenchTabBar({
             <button
               type="button"
               className={styles.iconButton}
-              disabled={tabs.length < 2 || !active || Boolean(secondaryId)}
+              disabled={
+                tabs.length < 2 ||
+                !active ||
+                active.kind === "side-chat" ||
+                Boolean(secondaryId)
+              }
               aria-label={splitLabel}
               onClick={() =>
                 active &&
@@ -379,7 +419,9 @@ export default function WorkbenchTabBar({
                 <button
                   type="button"
                   className={styles.iconButton}
-                  aria-label={`${closeLabel} ${tab.title}`}
+                  aria-label={`${closeLabel} ${filePrefixes.get(tab.id) ?? ""}${
+                    tab.title
+                  }`}
                   onClick={() => onClose(tab)}
                 >
                   <X size={14} />

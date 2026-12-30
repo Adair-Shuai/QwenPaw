@@ -1066,7 +1066,9 @@ def _stream(
 ):
     """Open the streaming generator against a stubbed ``_run_action``."""
     return dea._stream_action_responses(
-        service=_service(),
+        # A message turn requires an open session. The timeout path checks
+        # whether that session survived cancellation before offering resume.
+        service=_service(get_session=AsyncMock(return_value=_session())),
         chat_id="chat-1",
         action_name=action_name,
         runner_name=runner_name,
@@ -1489,6 +1491,50 @@ class TestRunStreamingAgentAction:
             ]
 
         assert texts == ["Error: bad input"]
+
+    @pytest.mark.parametrize(
+        "code, hint",
+        [(-32000, "Sign in"), (-32603, "without a verified cause")],
+    )
+    async def test_rpc_failure_points_to_original_runner(
+        self,
+        env,
+        code,
+        hint,
+    ):
+        from acp import RequestError
+        from qwenpaw.exceptions import ACPSessionError
+
+        error = RequestError(code, "private token", {"key": "private token"})
+        if code == -32603:
+            wrapped = ACPSessionError(str(error))
+            wrapped.__cause__ = error
+            error = wrapped
+        with patch.object(
+            dea,
+            "_stream_action_responses",
+            _fake_stream([], error),
+        ):
+            texts = [
+                _chunk_text(c)
+                async for c in dea._run_streaming_agent_action(
+                    action_name="message",
+                    runner_name="codex",
+                    message_text="hi",
+                    execution_cwd=Path("/tmp/work"),
+                    timeout_seconds=None,
+                )
+            ]
+        state = await dea._get_runner_state(
+            agent_id="agent-1",
+            chat_id="chat-1",
+            runner_name="codex",
+        )
+        assert state.status == "failed"
+        assert texts == [f"ACP execution error: {state.error}"]
+        for item in (str(code), hint, "agent-1", "codex", "Test connection"):
+            assert item in state.error
+        assert "private token" not in state.error
 
     async def test_unexpected_error_is_reported_as_execution_error(self, env):
         with patch.object(

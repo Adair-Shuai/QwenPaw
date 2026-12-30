@@ -2,7 +2,7 @@
 name: officecli-docx
 description: "Use this skill any time a .docx file is involved. QwenPaw wraps common operations as office_* tools; this skill provides the deep DOCX schema knowledge (elements, properties, styles, TOC, tracked changes) that complements the tools."
 metadata:
-  builtin_skill_version: "1.1"
+  builtin_skill_version: "1.3"
   qwenpaw:
     emoji: "📄"
 ---
@@ -441,11 +441,13 @@ Borders use the format `style;size;color;space`: `single;4;FF0000;1`. Hex colors
 
 ### Minimum cycle before "done"
 
+In QwenPaw, start with `office_view_document` in text or outline mode. Read `word_tables` and continue in tables mode at `table_start_row=next_row`. For a single edit, preview the locations with `office_replace_text(..., preview_only=True)` and write with `all_matches=False`. Inspect any unverified paths before retrying. After structural changes, run `office_validate_document` with representative `required_text` and inspect the reported part and path. For a repeating header flagged by the validator, use `<w:tblHeader/>` without an explicit value. Keep table and cell properties in schema order.
+
 1. `officecli view "$FILE" issues` — empty paras, missing alt text, formatting anomalies.
 2. `officecli view "$FILE" outline` — heading hierarchy (no H1 → H3 skips), TOC presence, section count.
-3. `officecli view "$FILE" text --max-lines 400` — typos, stray `\$`/`\t`/`\n` literals, placeholder tokens.
+3. `officecli view "$FILE" text --max-lines 400` — typos, stray `\$`/`\t`/`\n` literals, placeholder tokens. If tables show only row counts, read their cells with `office_query_elements(file_path, selector="tc")`.
 4. `officecli validate "$FILE"` — schema check (the Delivery Gate re-runs this on the closed, on-disk file).
-5. **Visual pass when the task depends on layout or requests screenshots.** Use `office_view_screenshot` for affected pages. For a contact sheet, run `officecli view "$FILE" screenshot --render html --grid auto -o /tmp/sheet.png`. Inspect pagination, blank pages, margins, and TOC or cover placement. Confirm fine details on the affected page at full resolution. Use native rendering only when exact Word pagination or layout is required. If the screenshot fails or you cannot inspect images, report which layout details remain unverified.
+5. **Pagination and visual checks.** Start with `office_check_pagination(file_path, markers=[...])` using actual headings and table labels. Check page boundaries, split tables and possible blank pages. Use `office_view_screenshot(file_path, page=1, render="html")` for affected pages. For a contact sheet, run `officecli view "$FILE" screenshot --render html --grid auto -o /tmp/sheet.png`. HTML cannot certify native Word pagination. Report unverified details if a check fails. Do not launch desktop apps as a fallback. Only use native rendering when the user explicitly requests it.
 6. If anything failed, fix, then **rerun the full cycle** — one fix commonly creates another problem.
 
 ### Delivery Gate (run before handing off — any failure = REJECT, do NOT deliver)

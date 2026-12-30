@@ -24,6 +24,7 @@ import {
   parseAssignmentDetails,
 } from "../readOrchestrationPrompt";
 import { useMinimaxStyle } from "../../../utils/ugsciStylePreference";
+import { useReferenceClick } from "../useReferenceClick";
 
 function AssignmentDetails({ details }: { details: string }) {
   const { t } = useTranslation();
@@ -57,13 +58,17 @@ export function FileReferenceButton({
 }) {
   const workspace = useWorkspaceQuotes();
   const path = source.target.path;
+  const { activate, ...pointer } = useReferenceClick(path);
   return (
     <button
       type="button"
       className={styles.label}
       title={path}
+      {...pointer}
       onClick={(event) =>
-        openQuoteSource(source, workspace?.scope, event.currentTarget)
+        activate(event, (trigger) =>
+          openQuoteSource(source, workspace?.scope, trigger),
+        )
       }
     >
       <FileText size={13} aria-hidden="true" />

@@ -3,7 +3,7 @@ name: docx
 description: "当用户需要创建、读取、编辑或处理 Word 文档（.docx 文件）或 Word 模板（.dotx 文件）时，使用此技能。触发场景包括提到“Word 文档”“word document”“.docx”“.dotx”，或要求生成带目录、标题、页码、信头等格式的专业文档；也包括从 .docx 或 .dotx 文件中提取或重组内容、在文档中插入或替换图片、在 Word 文件中查找替换、处理修订或批注，以及将内容转换为正式的 Word 文档。如果用户要求以 Word / .docx 文件形式交付“报告”“备忘录”“信函”“模板”等成果物，也应使用此技能。不要用于 PDF、电子表格、Google Docs，或与文档生成无关的一般编码任务。"
 license: Complete terms in LICENSE.txt
 metadata:
-  builtin_skill_version: "2.0"
+  builtin_skill_version: "2.1"
 ---
 
 <!-- Modified by QwenPaw. -->
@@ -21,7 +21,7 @@ metadata:
 - **LibreOffice** (`soffice`): `.doc` -> `.docx` 转换、修订接受和 PDF 导出
 - **pdftoppm** (poppler-utils): 文档转图片工作流
 - 如果 `pdftoppm` 不可用，Python 备用路径可能使用 `pdf2image`。
-- 在 Windows 上，依赖项必须已安装并在 `PATH` 中可用；如缺失，请报告依赖问题并停止（不要反复重试）。
+- 仅检查当前操作依赖的工具。后台分页检查不需要预装 LibreOffice。缺少依赖时说明受影响的步骤，避免反复重试。
 
 `.docx` 文件是 XML 文件的 ZIP 压缩包。按任务选择方法：
 
@@ -51,7 +51,11 @@ metadata:
 
 ## 验证输出
 
-写完 `.docx` 后，将其渲染成图片查看：
+先对已保存的文件调用 `office_check_pagination(file_path, markers=["经理意见", "报告正文"])`，把示例替换成文档中的实际短语。根据各页首尾、表格位置和标题所在页，检查审核表是否跨页、正文是否另起一页。长文档用 `start_page` 分段查看。按需用 `office_view_screenshot(file_path, page=1, render="html")` 复查相邻页，修改后再核验。
+
+后台 HTML 预览不能保证 Word 原生分页一致。不要自动启动 Word、Pages、AppleScript 或桌面截图。仅在用户明确要求原生渲染时，才使用 `render="native"`。无法验证时，说明具体原因和剩余范围。
+
+需要另一种无界面渲染结果且本机具备相应工具时，可导出 PDF 逐页检查。
 
 ```bash
 python scripts/office/soffice.py --headless --convert-to pdf output.docx

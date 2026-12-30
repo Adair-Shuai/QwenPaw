@@ -1,0 +1,25 @@
+.toolbar {
+  display: flex;
+  user-select: none;
+  margin: 0 0 0.75em;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border: 1px solid var(--app-border);
+    border-radius: 7px;
+    font: inherit;
+    font-size: var(--app-font-caption);
+    color: var(--app-info-text);
+    background: var(--app-surface);
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      border-color: currentColor;
+      background: var(--app-bg);
+    }
+  }
+}

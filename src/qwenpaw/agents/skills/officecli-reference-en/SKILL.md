@@ -2,7 +2,7 @@
 name: officecli-reference
 description: "OfficeCLI reference guide: L1(read)→L2(DOM edit)→L3(raw XML) strategy, command syntax, element types, property formats, and common pitfalls for .docx/.xlsx/.pptx. Load this skill when working with Office documents that need advanced operations beyond the basic office_* tools."
 metadata:
-  builtin_skill_version: "1.1"
+  builtin_skill_version: "1.3"
   qwenpaw:
     emoji: "📘"
 ---
@@ -22,10 +22,13 @@ metadata:
 > | `view text` | `office_view_document` with `mode="text"` | `office_get_text` for line ranges |
 > | `view stats` | | `office_get_stats` |
 > | `view html/outline/issues` | `office_view_document` | |
+> | Headless DOCX/DOCM page boundaries | `office_check_pagination` | |
 > | `view screenshot` | `office_view_screenshot` (HTML by default) | |
 > | `import` | | `office_import_data` |
 > | `refresh` | | `office_refresh_fields` |
-> | `validate` | `office_validate_document` | |
+> | `validate` | `office_validate_document` | Inspect overall status, formula and layout risks. Supply `required_text` to locate phrases and possible template markers. |
+> | Read Word tables | `office_view_document` with `mode="tables"` | Continue at `table_start_row=next_row` |
+> | Read Excel range | `office_view_document` with `mode="text"` | Set `cell_range="Budget!B2:D5"` |
 > | `merge` | `office_merge_template` | |
 > | `batch` | `office_batch_operations` | |
 > | `raw` | | `office_raw_get` |
@@ -139,7 +142,7 @@ officecli validate <file>             # Validate against OpenXML schema
 | `text` | Plain text extraction | `--start N --end N`, `--max-lines N` |
 | `annotated` | Text with formatting annotations | |
 | `html` | Static HTML snapshot — same renderer as `watch`, no server needed | `--browser`, `--page N` (docx), `--start N --end N` (pptx) |
-| `screenshot` / `svg` / `pdf` / `forms` | PNG via headless browser / SVG (pptx slide) / PDF via exporter plugin / form-fields JSON via format-handler plugin | `-o`, `--screenshot-width/-height`, pptx `--grid N` |
+| `screenshot` / `svg` / `pdf` / `forms` | PNG via headless browser / SVG (pptx slide) / PDF via exporter plugin / form-fields JSON via format-handler plugin | `--render html` for screenshots, `-o`, `--screenshot-width/-height`, pptx `--grid N` |
 
 Use `view html` for one-shot snapshots (CI artifacts, archival, diffing); use `watch` when you need live refresh or browser-side click-to-select.
 

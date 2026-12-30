@@ -8,6 +8,14 @@ import {
 import type { FileTarget } from "./types";
 import { mimeFromExtension } from "../../utils/mimeForPreview";
 
+export function isArchivedOutputFile(file: TurnFileEntry): boolean {
+  return (
+    file.after_available &&
+    (file.status === "created" || file.status === "modified") &&
+    /^output\//i.test(file.path.replace(/\\/g, "/"))
+  );
+}
+
 /** Archive identity is deliberately separate from the mutable workspace path. */
 export function turnFileTarget(
   scope: SessionFilesScope,

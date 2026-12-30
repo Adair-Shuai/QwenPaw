@@ -24,9 +24,15 @@ emit_ui_tree / emit_ui_patch
   → AgentScope SSE → SDK → ToolCard
   → response.append → GenUiInline → GenUiTreeView (Registry)
 
-HTML export walks the same tree via genUiHtmlRender + genUiModel
-(offline binder; live charts stay on the React SVG painter).
+Live read-only tables, line, bar and area charts → optional OpenUI v1 DataView
+Offline HTML / PDF and local chart fallback → genUiModel.paintChartElement
 ```
+
+The existing OpenUI plugin supplies its React components. GenUI passes typed
+data and keeps the form state, card identity and revision. Loading or removing
+OpenUI changes the data view inside a card. Older hosts, specialized tables
+and ordered pie slices keep the local renderer. Charts with missing readings
+show the supplied values in a table with gaps marked by an em dash.
 
 Snapshots are keyed by `session_id` + `ui_id`, persisted in SQLite WAL
 (`WORKING_DIR/state/genui.sqlite3`, in-memory under pytest), with a 1024-entry
@@ -67,7 +73,7 @@ LRU eviction. Deleting a chat session clears that session's rows.
 | `lib/genUiExport.ts` | HTML / PNG / PDF export entry |
 | `lib/genUiActionBus.ts` | Button action dispatch (`send_message` / `submit_form`) |
 | `lib/genUiMedia.ts` | Media URL helpers |
-| `components/GenUiRegistry.tsx` | Live tree renderer + Chart SVG |
+| `components/GenUiRegistry.tsx` | Live tree renderer and optional OpenUI data views |
 | `components/GenUiInline.tsx` | Inline renderer in `response.append` |
 | `components/GenUiToolCall.tsx` | ToolCard for emit calls |
 | `components/GenUiInteraction.tsx` | Form / field / button widgets |

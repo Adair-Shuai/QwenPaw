@@ -39,6 +39,13 @@ export interface BackgroundTask {
   /** Frozen when status becomes done/cancelled; used for stable duration display. */
   endTime: number | null;
   status: BackgroundTaskStatus;
+  /** A stop request leaves the task running until the coordinator confirms its outcome. */
+  stopState?: "requesting" | "stopping";
+  stopError?: string;
+  statusUnconfirmed?: boolean;
+  streamError?: string;
+  outputIncomplete?: boolean;
+  outputTruncated?: boolean;
   /** SSE incremental text (may be truncated). */
   liveOutput: string;
   /** Final result text after completion. */
@@ -62,6 +69,12 @@ interface BackgroundTasksState {
       Pick<
         BackgroundTask,
         | "status"
+        | "stopState"
+        | "stopError"
+        | "statusUnconfirmed"
+        | "streamError"
+        | "outputIncomplete"
+        | "outputTruncated"
         | "liveOutput"
         | "result"
         | "hintVisible"
@@ -98,11 +111,15 @@ interface BackgroundTasksState {
   ) => void;
 }
 
-const LIVE_OUTPUT_MAX = 80_000;
+export const LIVE_OUTPUT_MAX = 80_000;
 
-function truncateLive(text: string): string {
-  if (text.length <= LIVE_OUTPUT_MAX) return text;
-  return text.slice(text.length - LIVE_OUTPUT_MAX);
+function appendChunk(task: BackgroundTask, chunk: string): BackgroundTask {
+  const text = task.liveOutput + chunk;
+  return {
+    ...task,
+    liveOutput: text.slice(-LIVE_OUTPUT_MAX),
+    outputTruncated: task.outputTruncated || text.length > LIVE_OUTPUT_MAX,
+  };
 }
 
 export const useBackgroundTasksStore = create<BackgroundTasksState>((set) => ({
@@ -155,9 +172,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set) => ({
   appendLiveOutput: (toolCallId, chunk) =>
     set((state) => ({
       tasks: state.tasks.map((t) =>
-        t.toolCallId === toolCallId
-          ? { ...t, liveOutput: truncateLive(t.liveOutput + chunk) }
-          : t,
+        t.toolCallId === toolCallId ? appendChunk(t, chunk) : t,
       ),
     })),
 
@@ -206,7 +221,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set) => ({
     set((state) => ({
       tasks: state.tasks.map((t) =>
         t.sessionId === sessionId && t.toolCallId === toolCallId
-          ? { ...t, liveOutput: truncateLive(t.liveOutput + chunk) }
+          ? appendChunk(t, chunk)
           : t,
       ),
     })),

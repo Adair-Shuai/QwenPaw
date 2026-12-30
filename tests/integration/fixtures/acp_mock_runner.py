@@ -24,7 +24,12 @@ Environment variables (set by the test):
 - ``ACP_MOCK_PERMISSION_OPTIONS`` — JSON list of option ids (default
   ``["allow", "deny"]``)
 - ``ACP_MOCK_FAIL_INITIALIZE`` — when "1", reject initialize with error
+- ``ACP_MOCK_AUTH_REQUIRED`` — when "1", reject session creation
+- ``ACP_MOCK_FAIL_PROMPT`` — when "1", report an internal error after setup
+- ``ACP_MOCK_CANCEL`` — stall the second turn, then "ack" or "ignore" cancel
+- ``ACP_MOCK_STOP_REASON`` — termination reason sent after the reply
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -100,6 +105,9 @@ class _Runner:
         self.fail_initialize = (
             os.environ.get("ACP_MOCK_FAIL_INITIALIZE") == "1"
         )
+        self.cancel_mode = os.environ.get("ACP_MOCK_CANCEL")
+        self.turn = 0
+        self.blocked_id = None
         try:
             self.permission_options = json.loads(
                 os.environ.get(
@@ -111,6 +119,17 @@ class _Runner:
             self.permission_options = ["allow", "deny"]
         # Used to correlate permission response with our pending request.
         self._permission_future: asyncio.Future | None = None
+
+    @staticmethod
+    def _new_session(msg_id: Any, msg: dict[str, Any]) -> None:
+        expected_cwd = os.environ.get("ACP_MOCK_EXPECT_CWD")
+        if expected_cwd and msg["params"]["cwd"] != expected_cwd:
+            _emit(_err(msg_id, -32602, "Unexpected project directory"))
+            return
+        if os.environ.get("ACP_MOCK_AUTH_REQUIRED") == "1":
+            _emit(_err(msg_id, -32000, "Authentication required"))
+            return
+        _emit(_ok(msg_id, {"sessionId": _SESSION_ID}))
 
     async def handle(self, msg: dict[str, Any]) -> None:
         method = msg.get("method")
@@ -143,7 +162,7 @@ class _Runner:
                 ),
             )
         elif method == "session/new":
-            _emit(_ok(msg_id, {"sessionId": _SESSION_ID}))
+            self._new_session(msg_id, msg)
         elif method == "session/prompt":
             await self._handle_prompt(msg_id)
         elif method == "session/close":
@@ -151,12 +170,20 @@ class _Runner:
         elif method == "session/list":
             _emit(_ok(msg_id, {"sessions": []}))
         elif method == "session/cancel":
-            # Notification, no response.
-            pass
+            if self.cancel_mode == "ack" and self.blocked_id is not None:
+                _emit(_ok(self.blocked_id, {"stopReason": "cancelled"}))
+                self.blocked_id = None
         else:
             _emit(_err(msg_id, -32601, f"method not found: {method}"))
 
     async def _handle_prompt(self, msg_id: Any) -> None:
+        self.turn += 1
+        if self.turn == 2 and self.cancel_mode:
+            self.blocked_id = msg_id
+            return
+        if os.environ.get("ACP_MOCK_FAIL_PROMPT") == "1":
+            _emit(_err(msg_id, -32603, "Internal error"))
+            return
         if self.request_permission:
             self._permission_future = asyncio.get_event_loop().create_future()
             _emit(
@@ -214,17 +241,26 @@ class _Runner:
                 },
             ),
         )
-        _emit(_ok(msg_id, {"stopReason": "end_turn"}))
+        reason = os.environ.get("ACP_MOCK_STOP_REASON", "end_turn")
+        _emit(_ok(msg_id, {"stopReason": reason}))
 
 
 async def _main() -> int:
     runner = _Runner()
+    prompts = set()
     while True:
         msg = await _read_message()
         if msg is None:
             return 0
         try:
-            await runner.handle(msg)
+            if msg.get("method") == "session/prompt":
+                # Keep reading the reply to a permission request while the
+                # originating prompt waits for it.
+                task = asyncio.create_task(runner.handle(msg))
+                prompts.add(task)
+                task.add_done_callback(prompts.discard)
+            else:
+                await runner.handle(msg)
         except Exception as exc:  # noqa: BLE001
             sys.stderr.write(f"mock runner error: {exc}\n")
             sys.stderr.flush()

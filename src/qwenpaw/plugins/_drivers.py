@@ -183,12 +183,60 @@ def _cleanup_admission(plugin):
             activity.cleanup_tasks.discard(task)
 
 
-async def _environment(plugin, check):
+def _driver_environment(plugin_id, card):
     from ..envs import load_envs
 
+    configured = dict(load_envs())
+    if (
+        plugin_id != "qwenpaw-mcp"
+        or card.protocol != "mcp"
+        or card.config.get("transient")
+    ):
+        # A session-scoped server comes from an external ACP client.
+        return configured
+    # The MCP SDK builds a minimal stdio environment. Keep its source
+    # bindings authoritative and never pass through unrelated host values.
+    from .execution.bootstrap import NETWORK_PROXY_ENVIRONMENT
+    from ..utils.http import build_runner_proxy_env, is_valid_proxy_url
+
+    explicit = card.endpoint.get("env") or {}
+    if "public" in explicit or "secret_refs" in explicit:
+        explicit = {
+            **(explicit.get("public") or {}),
+            **(explicit.get("secret_refs") or {}),
+        }
+    if any(
+        key.upper() in NETWORK_PROXY_ENVIRONMENT
+        for key in (*configured, *explicit)
+    ):
+        return configured
+
+    import os
+
+    base = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() in NETWORK_PROXY_ENVIRONMENT
+    }
+    inherited, _ = build_runner_proxy_env(base, {})
+    for key in NETWORK_PROXY_ENVIRONMENT:
+        value = inherited.get(key)
+        # Proxy credentials are not part of the driver's saved environment.
+        if not value or "@" in value:
+            continue
+        if key.upper() == "NO_PROXY" or is_valid_proxy_url(value):
+            configured[key] = value
+    return configured
+
+
+async def _environment(plugin, check, card):
     with plugin._admission():
         await check()
-        environment = await run_sync_io(load_envs)
+        environment = await run_sync_io(
+            _driver_environment,
+            plugin.plugin_id,
+            card,
+        )
         await check()
         return _freeze(environment)
 
@@ -681,6 +729,7 @@ class SDKDriverHandler(DriverHandler):
                 _subprocess_environment=lambda: _environment(
                     plugin,
                     self.check,
+                    self.card,
                 ),
             )
             self.connection = self.descriptor.spec.create(
@@ -1027,7 +1076,7 @@ async def management_source(services, protocol, source_id):
                 descriptor.credential_locks,
                 _instance_id(workspace),
             ),
-            _subprocess_environment=lambda: _environment(plugin, check),
+            _subprocess_environment=lambda: _environment(plugin, check, card),
         )
         try:
             yield context

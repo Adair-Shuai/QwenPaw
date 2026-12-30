@@ -191,6 +191,7 @@ docs/
 !/docs/
 /docs/*
 !/docs/UNO.md
+!/docs/CHAT_PROJECT_WORKFLOWS_zh.md
 .local-review/
 docs/reviews/
 # Local QwenPaw runtime state. Runtime data belongs under ~/.qwenpaw and

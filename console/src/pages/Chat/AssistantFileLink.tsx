@@ -32,6 +32,7 @@ import InlineFileImage from "../../features/files-workspace/InlineFileImage";
 import { mimeFromExtension } from "../../utils/mimeForPreview";
 import { sourceUrl, WebSourceContext } from "./webSearchSources";
 import { ExternalMarkdownLink } from "../../components/Markdown/externalLinkComponents";
+import { useReferenceClick } from "./useReferenceClick";
 
 export const AssistantFileReferenceScope = createContext<FilePreviewScope>({});
 
@@ -41,6 +42,7 @@ export function AssistantFileLink(props: ComponentProps) {
   const { t } = useTranslation();
   const id = useId();
   let href = typeof props.href === "string" ? props.href : "";
+  const { activate, ...pointer } = useReferenceClick(href);
   const sources = useContext(WebSourceContext);
   const turnScope = useTurnFilesScope();
   const { message } = useAppMessage();
@@ -175,37 +177,40 @@ export function AssistantFileLink(props: ComponentProps) {
       data-file-reference={target.path}
       data-source-citation={citation?.kind}
       data-directory-reference={directory ? target.path : undefined}
+      {...pointer}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (download && turnScope) {
-          const owner = target.artifact?.sessionId;
-          void import("../../features/files-workspace/deliveryFileContent")
-            .then(({ downloadDeliveryContent }) =>
-              downloadDeliveryContent(
-                target,
-                owner ? { ...turnScope, sessionId: owner } : turnScope,
-              ),
-            )
-            .catch((error: unknown) => {
-              if (!(error instanceof DownloadCancelledError))
-                message.error(t("turnFiles.downloadFailed"));
-            });
-          return;
-        }
-        if (directory) {
-          window.dispatchEvent(
-            new CustomEvent("qwenpaw:reveal-file", {
-              detail: { ...scope, target },
-            }),
+        activate(event, (trigger) => {
+          if (download && turnScope) {
+            const owner = target.artifact?.sessionId;
+            void import("../../features/files-workspace/deliveryFileContent")
+              .then(({ downloadDeliveryContent }) =>
+                downloadDeliveryContent(
+                  target,
+                  owner ? { ...turnScope, sessionId: owner } : turnScope,
+                ),
+              )
+              .catch((error: unknown) => {
+                if (!(error instanceof DownloadCancelledError))
+                  message.error(t("turnFiles.downloadFailed"));
+              });
+            return;
+          }
+          if (directory) {
+            window.dispatchEvent(
+              new CustomEvent("qwenpaw:reveal-file", {
+                detail: { ...scope, target },
+              }),
+            );
+            return;
+          }
+          openFilePreview(
+            { ...target, ...(target.line && { preferredView: "text" }) },
+            trigger,
+            scope,
           );
-          return;
-        }
-        openFilePreview(
-          { ...target, ...(target.line && { preferredView: "text" }) },
-          event.currentTarget,
-          scope,
-        );
+        });
       }}
     >
       <Icon size={14} role="presentation" />

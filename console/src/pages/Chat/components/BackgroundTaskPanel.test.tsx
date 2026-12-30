@@ -10,8 +10,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const storeState = vi.hoisted(() => ({
   tasks: [] as Record<string, unknown>[],
-  removeTask: vi.fn(),
-  removeTasks: vi.fn(),
+  removeTasksForSession: vi.fn(),
 }));
 const mockCancel = vi.hoisted(() => vi.fn());
 const mockStopWatcher = vi.hoisted(() => vi.fn());
@@ -51,11 +50,10 @@ vi.mock("../../../stores/backgroundTasksStore", () => ({
 vi.mock("../../../hooks/useBackgroundTaskWatcher", () => ({
   cancelBackgroundTask: (sessionId: string, toolCallId: string) =>
     mockCancel(sessionId, toolCallId),
-  stopBackgroundTaskWatcher: (toolCallId: string) =>
-    mockStopWatcher(toolCallId),
+  stopBackgroundTaskWatcher: mockStopWatcher,
   startBackgroundTaskStream: (sessionId: string, toolCallId: string) =>
     mockStartStream(sessionId, toolCallId),
-  stopBackgroundTaskStream: (toolCallId: string) => mockStopStream(toolCallId),
+  stopBackgroundTaskStream: mockStopStream,
 }));
 
 vi.mock("antd", () => ({
@@ -78,8 +76,7 @@ const baseTask = (over: Record<string, unknown>) => ({
 
 beforeEach(() => {
   storeState.tasks = [];
-  storeState.removeTask.mockClear();
-  storeState.removeTasks.mockClear();
+  storeState.removeTasksForSession.mockClear();
   mockCancel.mockReset();
   mockStopWatcher.mockClear();
   mockStartStream.mockClear();
@@ -228,17 +225,20 @@ describe("BackgroundTaskPanel finished filter and statuses", () => {
     fireEvent.click(screen.getByText("Background tasks"));
     fireEvent.click(screen.getByLabelText("Show completed"));
     fireEvent.click(screen.getByText("Remove"));
-    expect(mockStopWatcher).toHaveBeenCalledWith("done-1");
-    expect(storeState.removeTask).toHaveBeenCalledWith("done-1");
+    expect(mockStopWatcher).toHaveBeenCalledWith("done-1", "sess-1");
+    expect(storeState.removeTasksForSession).toHaveBeenCalledWith(
+      storeState.tasks,
+    );
   });
 
-  it("cancels a running task on close", async () => {
+  it("requests a stop without announcing cancellation on acceptance", async () => {
     mockCancel.mockResolvedValue(undefined);
     storeState.tasks = [baseTask({ toolCallId: "run-1" })];
     render(<BackgroundTaskPanel sessionId="sess-1" />);
     fireEvent.click(screen.getByText("Background tasks"));
     fireEvent.click(screen.getByText("Cancel"));
-    await vi.waitFor(() => expect(mockMessage.info).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(mockMessage.info).not.toHaveBeenCalled();
     expect(mockCancel).toHaveBeenCalledWith("sess-1", "run-1");
   });
 
@@ -255,7 +255,7 @@ describe("BackgroundTaskPanel finished filter and statuses", () => {
 });
 
 describe("BackgroundTaskPanel batch actions", () => {
-  it("cancels all running tasks and reports completion", async () => {
+  it("requests cancellation for running tasks and reports acceptance", async () => {
     mockCancel.mockResolvedValue(undefined);
     storeState.tasks = [
       baseTask({ toolCallId: "r1" }),
@@ -277,9 +277,11 @@ describe("BackgroundTaskPanel batch actions", () => {
     render(<BackgroundTaskPanel sessionId="sess-1" />);
     fireEvent.click(screen.getByText("Background tasks"));
     fireEvent.click(screen.getByText("Clear completed"));
-    expect(mockStopWatcher).toHaveBeenCalledWith("f1");
-    expect(mockStopWatcher).toHaveBeenCalledWith("f2");
-    expect(storeState.removeTasks).toHaveBeenCalledWith(["f1", "f2"]);
+    expect(mockStopWatcher).toHaveBeenCalledWith("f1", "sess-1");
+    expect(mockStopWatcher).toHaveBeenCalledWith("f2", "sess-1");
+    expect(storeState.removeTasksForSession).toHaveBeenCalledWith(
+      storeState.tasks,
+    );
     expect(mockMessage.info).toHaveBeenCalled();
   });
 
@@ -306,7 +308,7 @@ describe("BackgroundTaskPanel output pane and embedded mode", () => {
     expect(mockStartStream).toHaveBeenCalledWith("sess-1", "lazy-1");
 
     fireEvent.click(row);
-    expect(mockStopStream).toHaveBeenCalledWith("lazy-1");
+    expect(mockStopStream).toHaveBeenCalledWith("lazy-1", "sess-1");
   });
 
   it("aborts the expanded output stream when the panel closes", () => {
@@ -318,7 +320,7 @@ describe("BackgroundTaskPanel output pane and embedded mode", () => {
     );
 
     fireEvent.click(screen.getByText("Background tasks"));
-    expect(mockStopStream).toHaveBeenCalledWith("lazy-1");
+    expect(mockStopStream).toHaveBeenCalledWith("lazy-1", "sess-1");
   });
 
   it("expanding a running task shows live output; collapsing hides it", () => {

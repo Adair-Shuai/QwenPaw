@@ -867,6 +867,20 @@ describe("messageQueueStore", () => {
         store.beginSteering(SESSION_ID, oldClaim.id, "run-b");
       }
       const canonical = store.getQueue(SESSION_ID);
+      const runState = store.getRunState(SESSION_ID);
+      // A different tab has persisted a newer outcome, but this mounted tab
+      // has not received its storage or BroadcastChannel event.
+      useMessageQueueStore.setState({
+        queues: { [SESSION_ID]: [oldClaim] },
+        runStates: { [SESSION_ID]: "running" },
+      });
+      store.syncSteeringFromStorage(SESSION_ID);
+      expect(useMessageQueueStore.getState().queues[SESSION_ID] ?? []).toEqual(
+        canonical,
+      );
+      expect(useMessageQueueStore.getState().runStates[SESSION_ID]).toBe(
+        runState,
+      );
       // Reopen the tab before either delayed snapshot is delivered; protection
       // must survive memory loss and application removing the queue key.
       resetStore();
@@ -891,15 +905,26 @@ describe("messageQueueStore", () => {
     const claimed = store.getQueue(SESSION_ID)[0];
     const requestId = claimed.steering!.requestId;
     store.resolveSteering(SESSION_ID, target.id, requestId, "applied");
-    useMessageQueueStore.setState({ queues: { [SESSION_ID]: [claimed] } });
+    const localDraft = {
+      ...target,
+      id: "local-draft",
+      text: "an unrelated draft still in memory",
+    };
+    useMessageQueueStore.setState({
+      queues: { [SESSION_ID]: [claimed, localDraft] },
+    });
     expect(
       store.resolveSteering(SESSION_ID, target.id, requestId, "returned"),
     ).toBe(false);
     expect(
       store.setSteeringError(SESSION_ID, target.id, requestId, "old timeout"),
     ).toBe(false);
+    expect(useMessageQueueStore.getState().queues[SESSION_ID]).toEqual([
+      localDraft,
+    ]);
     store.enqueue(SESSION_ID, { text: "genuinely new work" });
     expect(store.getQueue(SESSION_ID).map((item) => item.text)).toEqual([
+      localDraft.text,
       "genuinely new work",
     ]);
   });
@@ -951,6 +976,25 @@ describe("messageQueueStore", () => {
     resetStore();
     store.loadFromStorage(SESSION_ID);
     expect(store.getQueue(SESSION_ID)).toEqual([claimed]);
+
+    const getItem = vi.mocked(localStorage.getItem);
+    const originalGetItem = getItem.getMockImplementation()!;
+    getItem.mockImplementation(() => {
+      throw new DOMException("Storage is not accessible", "SecurityError");
+    });
+    try {
+      store.syncSteeringFromStorage(SESSION_ID);
+      expect(useMessageQueueStore.getState().queues[SESSION_ID]).toEqual([
+        claimed,
+      ]);
+    } finally {
+      getItem.mockImplementation(originalGetItem);
+    }
+    localStorage.clear();
+    store.syncSteeringFromStorage(SESSION_ID);
+    expect(useMessageQueueStore.getState().queues[SESSION_ID]).toEqual([
+      claimed,
+    ]);
   });
 
   it.each(["error", "paused"] as const)(

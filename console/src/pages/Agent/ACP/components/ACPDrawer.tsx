@@ -14,7 +14,8 @@ import {
   InputNumber,
 } from "@agentscope-ai/design";
 import { ChevronRight, Link as LinkOutlined } from "lucide-react";
-import type { FormInstance } from "antd";
+import { Segmented, type FormInstance } from "antd";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ACP_DEFAULT_STDIO_BUFFER_LIMIT_BYTES,
@@ -26,8 +27,10 @@ import styles from "./ACPDrawer.module.less";
 import { openExternalLink } from "../../../../utils/openExternalLink";
 
 import type { MCPReadiness } from "@/components/MCPFeatureStatus";
+import { ACPConnectionTest } from "./ACPConnectionTest";
 
 interface ACPDrawerProps {
+  agentId?: string | null;
   readiness?: MCPReadiness;
   surfaceId?: string;
   open: boolean;
@@ -42,7 +45,23 @@ interface ACPDrawerProps {
   onSubmit: (
     values: Record<string, unknown>,
   ) => boolean | void | Promise<boolean | void>;
-  onDelete?: () => void;
+  onDelete?: (discardPendingEdits: () => void) => void;
+}
+
+function validProxyUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      /^(https?|socks5h?):\/\/[^\s/\\?#]+\/?$/i.test(value) &&
+      !/:\/?$/.test(value) &&
+      value.indexOf("@") === value.lastIndexOf("@") &&
+      !!url.hostname &&
+      url.port !== "0" &&
+      (!url.pathname || url.pathname === "/")
+    );
+  } catch {
+    return false;
+  }
 }
 
 const TOOL_PARSE_MODE_OPTIONS: { value: ACPToolParseMode; label: string }[] = [
@@ -79,6 +98,7 @@ function findInvalidEnvLine(value: unknown): string | null {
 }
 
 export function ACPDrawer({
+  agentId,
   open,
   surfaceId,
   readiness = "ready",
@@ -96,7 +116,20 @@ export function ACPDrawer({
   const { t, i18n } = useTranslation();
   const focused = useCapabilityWorkspace();
   const Editor = focused ? CapabilityConfig : Drawer;
-  const { schedule, requestClose } = useAutoSave(async () => {
+  const [formRevision, setFormRevision] = useState(0);
+  const proxyMode = Form.useWatch("proxy_mode", form) ?? "inherit";
+  const transport = Form.useWatch("transport", form);
+  const remote = isCreateMode ? transport === "ssh" : !!initialValues?.ssh;
+  const enabled = Form.useWatch("enabled", form);
+  const runnerName = Form.useWatch("agentKey", form);
+  const command = Form.useWatch("command", form);
+  const args = Form.useWatch("argsText", form);
+  const legacyCodex =
+    activeKey === "codex" &&
+    initialValues?.args.length === 2 &&
+    command === "npx" &&
+    args === "-y\n@zed-industries/codex-acp";
+  const { schedule, requestClose, flush, discard } = useAutoSave(async () => {
     if (isCreateMode) return;
     const values = form.getFieldsValue(true);
     try {
@@ -106,6 +139,10 @@ export function ACPDrawer({
     }
     return await onSubmit(values);
   });
+  const onEdit = () => {
+    setFormRevision((revision) => revision + 1);
+    if (!isCreateMode) schedule();
+  };
 
   return (
     <Editor
@@ -131,7 +168,7 @@ export function ACPDrawer({
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <div>
               {canDelete ? (
-                <Button danger onClick={onDelete}>
+                <Button danger onClick={() => onDelete?.(discard)}>
                   {t("common.delete")}
                 </Button>
               ) : null}
@@ -160,7 +197,7 @@ export function ACPDrawer({
         layout="vertical"
         className={styles.form}
         initialValues={initialValues}
-        onValuesChange={isCreateMode ? undefined : schedule}
+        onValuesChange={onEdit}
         onFinish={onSubmit}
       >
         <Form.Item
@@ -192,6 +229,59 @@ export function ACPDrawer({
         </div>
 
         <Form.Item
+          name="transport"
+          label={t("acp.ssh.location")}
+          hidden={!isCreateMode}
+        >
+          <Segmented
+            options={[
+              { value: "local", label: t("acp.ssh.local") },
+              { value: "ssh", label: t("acp.ssh.remote") },
+            ]}
+          />
+        </Form.Item>
+        {remote && (
+          <>
+            <Form.Item
+              name="sshHost"
+              label={t("acp.ssh.host")}
+              extra={t("acp.ssh.hostHelp")}
+              rules={[
+                {
+                  required: true,
+                  pattern:
+                    /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9_][A-Za-z0-9_.-]*$/,
+                  message: t("acp.ssh.invalidHost"),
+                },
+              ]}
+            >
+              <Input
+                placeholder="dev@build"
+                maxLength={255}
+                autoComplete="off"
+              />
+            </Form.Item>
+            <Form.Item
+              name="sshCwd"
+              label={t("acp.ssh.cwd")}
+              extra={t("acp.ssh.cwdHelp")}
+              rules={[
+                {
+                  required: true,
+                  pattern: /^\/[^\r\n]*$/,
+                  message: t("acp.ssh.invalidCwd"),
+                },
+              ]}
+            >
+              <Input
+                placeholder="/srv/projects/demo"
+                maxLength={4096}
+                autoComplete="off"
+              />
+            </Form.Item>
+          </>
+        )}
+        <Form.Item
           name="command"
           label={t("acp.command")}
           rules={[{ required: true, message: t("acp.commandRequired") }]}
@@ -208,6 +298,23 @@ export function ACPDrawer({
         </Form.Item>
 
         <div className={styles.formTopActions}>
+          {legacyCodex && (
+            <div className={styles.upgrade}>
+              <span>{t("acp.adapterDeprecated")}</span>
+              <Button
+                size="small"
+                onClick={() => {
+                  form.setFieldValue(
+                    "argsText",
+                    "-y\n@agentclientprotocol/codex-acp",
+                  );
+                  onEdit();
+                }}
+              >
+                {t("acp.upgradeAdapter")}
+              </Button>
+            </div>
+          )}
           <Button
             type="text"
             size="small"
@@ -221,13 +328,70 @@ export function ACPDrawer({
           </Button>
         </div>
 
-        <div className={styles.switchRow}>
-          <span>{t("acp.trusted")}</span>
-          <Form.Item name="trusted" valuePropName="checked" noStyle>
-            <Switch aria-label={t("acp.trusted")} />
+        <Form.Item
+          name="proxy_mode"
+          hidden={remote}
+          label={t("acp.proxyMode")}
+          extra={t(
+            proxyMode === "inherit"
+              ? "acp.proxyInheritHelp"
+              : "acp.proxyOverrideHelp",
+          )}
+        >
+          <Segmented
+            options={[
+              { value: "inherit", label: t("acp.proxyInherit") },
+              { value: "disabled", label: t("network.modeDisabled") },
+              { value: "custom", label: t("network.modeCustom") },
+            ]}
+          />
+        </Form.Item>
+        {!remote && proxyMode === "custom" && (
+          <Form.Item
+            name="custom_proxy_url"
+            label={t("acp.proxyUrl")}
+            rules={[
+              {
+                validator: async (_, value) => {
+                  if (!validProxyUrl(String(value || "").trim())) {
+                    throw new Error(t("acp.check.error.invalid_proxy"));
+                  }
+                },
+              },
+            ]}
+          >
+            <Input.Password
+              autoComplete="off"
+              placeholder={t("network.proxyUrlPlaceholder")}
+            />
           </Form.Item>
-        </div>
-        <p className={styles.trustHint}>{t("acp.trustedHelp")}</p>
+        )}
+
+        {open && !isCreateMode && agentId && activeKey && (
+          <ACPConnectionTest
+            key={`${agentId}:${activeKey}`}
+            agentId={agentId}
+            runner={activeKey}
+            disabled={
+              !enabled || readiness !== "ready" || runnerName !== activeKey
+            }
+            form={form}
+            flush={flush}
+            formRevision={formRevision}
+          />
+        )}
+
+        {!remote && (
+          <>
+            <div className={styles.switchRow}>
+              <span>{t("acp.trusted")}</span>
+              <Form.Item name="trusted" valuePropName="checked" noStyle>
+                <Switch aria-label={t("acp.trusted")} />
+              </Form.Item>
+            </div>
+            <p className={styles.trustHint}>{t("acp.trustedHelp")}</p>
+          </>
+        )}
 
         <Collapse
           ghost
@@ -247,6 +411,7 @@ export function ACPDrawer({
                 <>
                   <Form.Item
                     name="envText"
+                    hidden={remote}
                     label={t("acp.env")}
                     tooltip={t("acp.envHelp")}
                     rules={[

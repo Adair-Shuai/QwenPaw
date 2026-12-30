@@ -25,6 +25,15 @@ import {
 import { useTranslation } from "react-i18next";
 import { getApiToken, isAuthStorageChange } from "../../../api/config";
 import type { AgentSummary } from "../../../api/types/agents";
+import type { ChatStatus } from "../../../api/types/chat";
+import {
+  sessionApprovalRequests,
+  type SessionApproval,
+} from "../../../hooks/sessionApprovalRequests";
+import {
+  hasUnseenCompletion,
+  useSessionAttentionStore,
+} from "../../../stores/sessionAttentionStore";
 import { resolveAgentStatus } from "../../../components/AgentStatusIndicator/status";
 import {
   createSearchRequestPool,
@@ -168,11 +177,15 @@ export interface ExpertChatEntry {
   pinned?: boolean;
   archived?: boolean;
   messageId?: string;
+  approvalId?: string;
+  status?: ChatStatus;
+  lastFinishedAt?: string | null;
 }
 
 interface Props {
   agents: AgentSummary[];
   sessions: ExpertChatEntry[];
+  approvals?: readonly SessionApproval[];
   currentAgentId: string;
   currentSessionId?: string | null;
   onOpenSession: (
@@ -235,6 +248,7 @@ function conversationKey(item: ExpertChatEntry) {
 export default function ExpertChatNavigation({
   agents,
   sessions,
+  approvals,
   currentAgentId,
   currentSessionId,
   onOpenSession,
@@ -314,6 +328,46 @@ export default function ExpertChatNavigation({
       ),
     [sessions],
   );
+  const seen = useSessionAttentionStore((state) => state.seenFinishedAt);
+  useEffect(() => {
+    const byAgent = new Map<string, ExpertChatEntry[]>();
+    for (const session of sessions) {
+      if (session.lastFinishedAt === undefined) continue;
+      const list = byAgent.get(session.agentId) ?? [];
+      list.push(session);
+      byAgent.set(session.agentId, list);
+    }
+    for (const [agent, list] of byAgent)
+      useSessionAttentionStore.getState().initializeSessions(agent, list);
+  }, [sessions]);
+  // A single expert row may represent many topics. Surface the most urgent
+  // one, preserving its exact owner and Chat ID instead of resuming a sibling.
+  const attention = useMemo(() => {
+    const requests = sessionApprovalRequests(sessions, approvals);
+    const byRow = new Map<
+      string,
+      { item: ExpertChatEntry; priority: number; approvalId?: string }
+    >();
+    for (const item of ordered) {
+      if (item.archived || (tab === "chats" && item.historyKind)) continue;
+      const approvalId = requests.get(item);
+      const priority = approvalId
+        ? 3
+        : item.status === "running"
+        ? 2
+        : hasUnseenCompletion(seen, item.agentId, item)
+        ? 1
+        : 0;
+      if (!priority) continue;
+      const key =
+        tab === "chats"
+          ? conversationKey(item)
+          : JSON.stringify([item.agentId, item.id]);
+      if ((byRow.get(key)?.priority ?? 0) < priority)
+        byRow.set(key, { item, priority, approvalId });
+    }
+    return byRow;
+  }, [sessions, ordered, approvals, tab, seen]);
   const rows = useMemo(() => {
     if (tab === "contacts") return [];
     if (tab === "history") return ordered;
@@ -850,6 +904,11 @@ export default function ExpertChatNavigation({
                       const stamp = item.updatedAt
                         ? Date.parse(item.updatedAt)
                         : NaN;
+                      const pending = attention.get(
+                        tab === "chats"
+                          ? conversationKey(item)
+                          : JSON.stringify([item.agentId, item.id]),
+                      );
                       return (
                         <Fragment key={JSON.stringify([item.agentId, item.id])}>
                           <div className={styles.conversationRow}>
@@ -860,7 +919,16 @@ export default function ExpertChatNavigation({
                               title={item.title}
                               onClick={() =>
                                 openRow(() =>
-                                  onOpenSession(item, tab === "chats"),
+                                  pending
+                                    ? onOpenSession(
+                                        pending.approvalId
+                                          ? {
+                                              ...pending.item,
+                                              approvalId: pending.approvalId,
+                                            }
+                                          : pending.item,
+                                      )
+                                    : onOpenSession(item, tab === "chats"),
                                 )
                               }
                             >
@@ -877,14 +945,29 @@ export default function ExpertChatNavigation({
                                   <strong>
                                     {tab === "history" ? item.title : owner}
                                   </strong>
-                                  {Number.isFinite(stamp) && (
-                                    <time
-                                      dateTime={item.updatedAt || undefined}
+                                  {pending ? (
+                                    <span
+                                      className={styles.sessionStatus}
+                                      data-priority={pending.priority}
                                     >
-                                      {stamp >= +today
-                                        ? clock.format(stamp)
-                                        : calendar.format(stamp)}
-                                    </time>
+                                      {t(
+                                        pending.approvalId
+                                          ? "chat.home.status.approval"
+                                          : pending.priority === 2
+                                          ? "chat.statusInProgress"
+                                          : "chat.statusUnseenResult",
+                                      )}
+                                    </span>
+                                  ) : (
+                                    Number.isFinite(stamp) && (
+                                      <time
+                                        dateTime={item.updatedAt || undefined}
+                                      >
+                                        {stamp >= +today
+                                          ? clock.format(stamp)
+                                          : calendar.format(stamp)}
+                                      </time>
+                                    )
                                   )}
                                 </span>
                                 {tab === "history" ? (

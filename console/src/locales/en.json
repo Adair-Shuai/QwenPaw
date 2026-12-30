@@ -40,7 +40,7 @@
     "title": "Network proxy",
     "parent": "Settings",
     "proxyModeTitle": "Proxy mode",
-    "proxyModeDesc": "Choose how the backend connects to external services.",
+    "proxyModeDesc": "System uses the backend’s startup proxy variables first, then checks for a manually configured system proxy.",
     "browserProxyAlertTitle": "Backend connections",
     "browserProxyAlertDesc": "Browser connections follow your browser settings.",
     "modeAuto": "System",
@@ -1277,6 +1277,95 @@
     "required": " (required)"
   },
   "acp": {
+    "ssh": {
+      "location": "Execution location",
+      "local": "Local",
+      "remote": "SSH host",
+      "host": "SSH destination",
+      "hostHelp": "Use a verified OpenSSH alias or user@host with non-interactive login on the backend. Set ports and keys in SSH config.",
+      "invalidHost": "Enter a hostname, alias or user@host.",
+      "cwd": "Remote project directory",
+      "cwdHelp": "Use an absolute path and a signed-in ACP adapter on the host. Commands run remotely. Local runner variables and proxies stay local. Permission requests require confirmation.",
+      "invalidCwd": "Enter a remote path starting with /.",
+      "task": "SSH task",
+      "return": "Return and reload connections",
+      "empty": "Add and enable an SSH connection first.",
+      "placeholder": "Check the test results in this project and explain any failures",
+      "scope": "Only the task text is sent. The remote agent can modify the project and may incur model charges. If it asks for permission, this run stops. Delegate in chat to review permissions.",
+      "reply": "Remote reply",
+      "run": "Run remotely",
+      "changed": "The integration changed or was disabled. Nothing was submitted. Refresh or edit the original integration and verify the host and directory.",
+      "busy": "This integration is busy. Nothing was submitted. Try again later.",
+      "permission": "The remote task stopped for permission. Delegate to the same integration in chat to review each request.",
+      "missing": "{{runner}} is unavailable. Check if it was removed, disabled or switched to local execution.",
+      "quote": "Quote in this chat",
+      "previous": "Previous destination",
+      "reloaded": "Settings reloaded. Verify the host and directory above before submitting.",
+      "uncertain": "Some or all operations may have run. Check the original remote machine to avoid repeating changes.",
+      "confirmRemote": "I checked the remote state and destination. It is safe to resubmit.",
+      "confirmTarget": "I verified the host and directory for this task.",
+      "restore": "Restore original task"
+    },
+    "proxyMode": "Proxy for this integration",
+    "proxyInherit": "Use global settings",
+    "proxyInheritHelp": "Proxy variables for this integration take precedence over global settings.",
+    "proxyOverrideHelp": "This mode overrides proxy addresses in the environment. Bypass rules still apply.",
+    "proxyUrl": "Proxy URL",
+    "adapterDeprecated": "The legacy Codex adapter is deprecated.",
+    "upgradeAdapter": "Switch to the new adapter",
+    "check": {
+      "start": "Test connection",
+      "retry": "Test again",
+      "scope": "Starts a separate {{runner}} session for {{agent}} and requests a model reply. Charges may apply.",
+      "saving": "Checking saved settings…",
+      "unsaved": "Settings were not saved. Check the fields and try again.",
+      "readError": "Could not read saved settings. Check the backend connection and try again.",
+      "changed": "The saved settings have changed. Reopen this integration to review them before testing.",
+      "running": "Waiting for a model reply…",
+      "interrupted": "No complete test result was received. Check the backend connection and try again.",
+      "edited": "Settings changed. Run the test again.",
+      "verified": "Saved settings verified",
+      "stage": {
+        "config": "Configuration check failed",
+        "launch": "Process failed to start",
+        "initialize": "Protocol handshake failed",
+        "session": "Session creation failed",
+        "prompt": "Model request failed",
+        "completed": "Model replied"
+      },
+      "source": {
+        "remote": "Remote environment",
+        "runner": "Integration proxy",
+        "environment": "Proxy from environment",
+        "system": "System proxy",
+        "custom": "Global custom proxy",
+        "direct": "Direct connection",
+        "unknown": "Proxy source unknown"
+      },
+      "error": {
+        "ssh_missing": "Install OpenSSH on the backend and retry.",
+        "ssh_directory": "The remote process exited with status 72. Check directory access.",
+        "ssh_command": "Check the remote executable, permissions and path.",
+        "ssh_handshake": "ACP handshake over SSH failed. Check host keys, unattended login and the remote adapter.",
+        "ssh_incomplete": "Remote turn ended early. Check the host before resubmitting.",
+        "ssh_unknown": "No valid receipt. Check whether the task ran before resubmitting.",
+        "disabled": "Enable this integration first.",
+        "mcp_unavailable": "Enable or repair MCP in Official plugins.",
+        "command_not_found": "Launch command not found. Check the command and runtime.",
+        "invalid_proxy": "Enter a valid HTTP, HTTPS or SOCKS5 proxy URL.",
+        "timeout": "Timed out. Check the proxy, network connection and service status.",
+        "auth_required": "Sign in to the external agent or check its credentials.",
+        "permission_required": "The test stopped at a permission request. Review it in a regular session.",
+        "empty_response": "The model returned no text. Check model availability.",
+        "protocol_mismatch": "The ACP versions are incompatible. Check the adapter version.",
+        "failed": "Check the command, arguments and runtime for this integration.",
+        "busy": "A test is already in progress for this integration. Try again later.",
+        "proxy_unreachable": "Proxy unreachable. Check the proxy service, address and port.",
+        "internal_error": "The session opened, but the runner returned an internal error (-32603). Check this runner’s proxy and model service, then retry.",
+        "unexpected_response": "The reply did not match the test. Check the model and integration settings.",
+        "codex_auth_required": "Sign in through the Codex CLI on the backend host, then test this integration again."
+      }
+    },
     "clientList": "ACP clients",
     "autoNodePath": "No override, detected at runtime",
     "configuredNodePath": "Configured Node path",
@@ -3845,6 +3934,7 @@
   "workbench": {
     "activities": "Workbench activities",
     "activity": {
+      "side-chat": "Side conversation",
       "files": "Files and preview",
       "interactions": "Task interactions",
       "browser": "Browser",
@@ -3905,6 +3995,8 @@
       "openView": "Open {{name}}"
     },
     "quotes": {
+      "askInSideChat": "Ask in side conversation",
+      "sideChatFailed": "Could not open the side conversation. Try again.",
       "ask": "Add to chat",
       "locate": "Locate source {{name}}",
       "source": "Locate"
@@ -4087,6 +4179,11 @@
     "artifactsCollapse": "Show fewer files"
   },
   "projectDirectory": {
+    "rememberSettings": "Remember chat settings for this project on this device",
+    "rememberHint": "New chats for this agent and these directories reuse your model, reasoning effort and strict approval. Other approval modes are marked in the menu. Remote tasks preselect the last successful SSH connection. Turning this off clears saved choices.",
+    "rememberFailed": "Could not save. Check your browser storage and try again.",
+    "rememberUnavailable": "The previous model is unavailable. Select a model below the message box.",
+    "lastApproval": "Last used in this project",
     "agentTitle": "Agent project directory",
     "agentDescription": "The Agent Files workspace uses this default directory.",
     "sessionTitle": "Session project directory",
@@ -4122,7 +4219,17 @@
     "openDirectory": "Open {{name}}",
     "volumeRootWarningTitle": "Volume root selected",
     "volumeRootWarningMessage": "{{path}} is a volume root. The sandbox cannot grant access here: its permission entry is inheritable and a volume root has no parent, so it would apply to the whole drive and can make it inaccessible. This session will run without the sandbox. Continue anyway?",
-    "workspaceUnknown": "The default workspace directory is not available yet. Try again in a moment."
+    "workspaceUnknown": "The default workspace directory is not available yet. Try again in a moment.",
+    "preferenceModel": "Model",
+    "preferenceCleared": "Project memory cleared. This chat is unchanged.",
+    "preferenceStatus": {
+      "applied": "Applied",
+      "inactive": "Not applied",
+      "checking": "Checking",
+      "saved": "Saved only",
+      "manual": "Select manually",
+      "ssh": "SSH tasks only"
+    }
   },
   "agentConfig": {
     "advancedRuntime": "Advanced runtime",
@@ -5097,6 +5204,24 @@
     "system": "System"
   },
   "chat": {
+    "tableExplorer": {
+      "open": "Explore table",
+      "view": "View",
+      "table": "Table",
+      "chart": "Bar chart",
+      "filter": "Filter by value",
+      "column": "Filter column",
+      "operator": "Comparison",
+      "threshold": "Threshold",
+      "absGreater": "Absolute value >",
+      "missing": "Missing",
+      "invalidThreshold": "Check the number and unit. Absolute thresholds must be nonnegative.",
+      "hidden": "Selected rows outside this filter: {{count}}",
+      "clearSelection": "Clear selection",
+      "selectAll": "Select all matching rows",
+      "export": "Export CSV",
+      "quote": "Quote selected rows"
+    },
     "replyMissingFromHistory": "The stream ended early. This reply is not in the saved history yet. Checking again automatically.",
     "replyCheckUnavailable": "This reply could not be checked. Checks will resume when the connection is available.",
     "checkThisReply": "Check this reply again",
@@ -5144,6 +5269,7 @@
     "chatHistoryTooltip": "Chat history",
     "olderHistoryLoadFailed": "Failed to load older messages",
     "messageNavigation": {
+      "viewTurn": "Jump to view this turn",
       "title": "Navigation ({{count}})",
       "locate": "Scroll directory to active user message",
       "userMessage": "User message",
@@ -5409,6 +5535,8 @@
       "collapse": "Collapse task panel"
     },
     "queue": {
+      "queueDraft": "Queue",
+      "correctDraft": "Guide current task",
       "quoteDraft": "Quote in composer",
       "turnTotal": "This turn",
       "turnEstimated": "Estimated this turn",
@@ -5567,6 +5695,10 @@
     },
     "editResend": {
       "action": "Edit and resend",
+      "rewind": "Rewind to composer",
+      "rewindSend": "Rewind and resend",
+      "rewindDescription": "A successful resend replaces this message and all later turns. Your draft is preserved. File changes are not undone.",
+      "finishEditing": "Send or cancel the current edit first.",
       "send": "Resend",
       "description": "Send as a new message. Original history is preserved.",
       "keepOriginal": "Keep original message",
@@ -5579,7 +5711,16 @@
       "unsupported": "This message contains content that cannot be fully preserved for editing.",
       "mentionMode": "Assignment mode for {{agent}}",
       "delegate": "Delegate directly",
-      "collaborate": "Collaborate"
+      "collaborate": "Collaborate",
+      "rewindOnly": "Only this turn will be replaced",
+      "rewindImpact": "{{total}} user messages and their replies will be replaced",
+      "rewindNext": "Next message",
+      "rewindCancel": "Back to draft",
+      "rewindIncomplete": "Rewind is unavailable because the message or its attachments cannot be fully restored.",
+      "rewindChecking": "Checking local attachments…",
+      "rewindMissing": "Attachment “{{file}}” is missing. Restore the file and check again.",
+      "rewindUnavailable": "Cannot read “{{file}}”. Check access or connectivity and try again.",
+      "rewindRecheck": "Check again"
     },
     "steer": {
       "unsupportedBackend": "This agent does not support corrections during a run. Your draft is preserved; wait for the task to finish.",
@@ -5603,7 +5744,18 @@
     },
     "outputTruncated": "The model reached its output limit. This answer is incomplete. Ask it to continue or increase the output limit.",
     "openingConversation": "Opening {{name}}…",
-    "openingConversationShort": "Opening…"
+    "openingConversationShort": "Opening…",
+    "replyList": {
+      "title": "Checklist",
+      "open": "Use as checklist",
+      "original": "View original",
+      "progress": "Completion progress",
+      "pending": "Show remaining",
+      "quote": "Quote remaining",
+      "reset": "Reset checks",
+      "done": "All done",
+      "unsaved": "Couldn’t save your progress. Changes may be lost on reload."
+    }
   },
   "security": {
     "parent": "Settings",
@@ -6869,6 +7021,19 @@
     "retry": "Retry"
   },
   "tool": {
+    "inspector": {
+      "title": "Run details",
+      "open": "Inspect this call",
+      "status": "Status",
+      "calling": "Running",
+      "done": "Completed",
+      "error": "Failed",
+      "elapsed": "Elapsed",
+      "seconds": "{{seconds}} s",
+      "outcome": "Outcome",
+      "unavailable": "Runtime details could not be loaded.",
+      "history": "Showing the call recorded in this conversation."
+    },
     "readFile": "Read {{file}}",
     "readFileDefault": "Read file",
     "writeFile": "Create {{file}}",
@@ -7032,6 +7197,7 @@
         "conflict": "Action rejected (tool state changed or limit reached).",
         "networkError": "Network error. Check your connection and try again.",
         "bgComplete": "Background tool complete: {{tool}}",
+        "bgFailed": "Background tool failed: {{tool}}",
         "bgCancelled": "Background tool cancelled: {{tool}}"
       },
       "hint": {
@@ -7049,7 +7215,18 @@
         "remove": "Remove",
         "cancelAll": "Cancel all",
         "clearAll": "Clear completed",
-        "cancelAllDone": "Cancelled all running tasks",
+        "requesting": "Requesting stop",
+        "stopping": "Stopping",
+        "failed": "Failed",
+        "stopSummary": "Stop requests accepted {{accepted}}, failed {{failed}}",
+        "stopFailed": "{{count}} stop requests failed",
+        "retryFailed": "Retry failed stops",
+        "retryStop": "Retry stop",
+        "statusUnconfirmed": "Checking task status again…",
+        "streamLost": "Live output disconnected",
+        "reconnect": "Reconnect output",
+        "outputIncomplete": "Output during the disconnection may be missing.",
+        "outputTruncated": "Only the last 80,000 characters are shown.",
         "clearAllDone": "Cleared completed tasks",
         "showFinished": "Show completed",
         "emptyRunning": "No running tasks",

@@ -8,8 +8,13 @@ export type AnswerFileReferenceSource = {
   scope: QuoteScope;
   target: FileTarget;
 };
+export type AnswerFilePassageSource = {
+  kind: "file";
+  scope: QuoteScope;
+  target: FileTarget;
+};
 export type AnswerQuoteSource =
-  | { kind: "file"; scope: QuoteScope; target: FileTarget }
+  | AnswerFilePassageSource
   | AnswerFileReferenceSource
   | { kind: "terminal"; scope: QuoteScope; terminalId: string; title: string };
 
@@ -82,13 +87,16 @@ function parseSource(value: unknown): AnswerQuoteSource | undefined {
     ].includes(target.source)
   )
     return undefined;
+  const root: unknown = target.root;
+  const outputArchive = root === "output";
   if (
-    target.root !== undefined &&
-    (typeof target.root !== "string" ||
+    root !== undefined &&
+    !outputArchive &&
+    (typeof root !== "string" ||
       !(
-        target.root === "project" ||
-        target.root === "workspace" ||
-        target.root.startsWith("project:")
+        root === "project" ||
+        root === "workspace" ||
+        root.startsWith("project:")
       ))
   )
     return undefined;
@@ -97,17 +105,46 @@ function parseSource(value: unknown): AnswerQuoteSource | undefined {
       return undefined;
   }
   let artifactUrl = target.artifactUrl;
+  const archived = target.artifact?.meta?.turnFileArchive === true;
+  if (
+    outputArchive &&
+    (target.source !== "artifact" ||
+      target.artifact?.source !== "tool_call" ||
+      typeof target.artifact?.id !== "string" ||
+      !archived ||
+      !artifactUrl)
+  )
+    return undefined;
   if (artifactUrl) {
     try {
       const url = new URL(artifactUrl, window.location.origin);
       if (!/^https?:$/.test(url.protocol)) return undefined;
-      if (source.kind === "file-reference") {
+      if (source.kind === "file-reference" || archived) {
         const api = new URL(getApiBaseUrl(), window.location.origin);
         if (
           ![window.location.origin, api.origin].includes(url.origin) ||
           !url.pathname.startsWith("/api/")
         )
           return undefined;
+        if (outputArchive) {
+          const { turnId, fileId, version } = target.artifact?.meta ?? {};
+          if (
+            typeof turnId !== "string" ||
+            !/^[a-f0-9]{32}$/.test(turnId) ||
+            typeof fileId !== "string" ||
+            !/^[a-f0-9]{32}$/.test(fileId) ||
+            (version !== "before" && version !== "after") ||
+            url.searchParams.get("version") !== version ||
+            !url.searchParams.get("session_id")
+          )
+            return undefined;
+          const filePath = `/workspace/turn-files/${turnId}/files/${fileId}`;
+          const agentPath = `/api/agents/${encodeURIComponent(
+            scope.agentId,
+          )}${filePath}`;
+          if (url.pathname !== agentPath && url.pathname !== `/api${filePath}`)
+            return undefined;
+        }
         // Persist the resource address without a machine's host or login token.
         for (const key of Array.from(url.searchParams.keys())) {
           if (!["version", "download", "session_id", "chat_id"].includes(key)) {
@@ -129,7 +166,8 @@ function parseSource(value: unknown): AnswerQuoteSource | undefined {
     target: {
       source: target.source,
       path: target.path,
-      root: target.root,
+      // The backend's output partition is addressed by the archive URL.
+      root: outputArchive ? undefined : target.root,
       line: target.line,
       endLine: target.endLine,
       column: target.column,
@@ -142,11 +180,12 @@ function parseSource(value: unknown): AnswerQuoteSource | undefined {
               source: "tool_call",
               mimeType: target.artifact.mimeType,
               binaryUrl: artifactUrl,
-              ...(source.kind === "file-reference" &&
-              target.artifact.meta?.turnFileArchive === true
+              ...(archived && target.artifact.meta
                 ? {
                     meta: {
                       turnFileArchive: true,
+                      turnId: target.artifact.meta.turnId,
+                      fileId: target.artifact.meta.fileId,
                       version: target.artifact.meta.version,
                       status: target.artifact.meta.status,
                     },
@@ -189,25 +228,33 @@ export function subscribeAnswerQuotes(listener: () => void) {
   };
 }
 
-function write(scope: string, quotes: AnswerQuote[]) {
-  drafts.set(scope, quotes);
+function write(scope: string, quotes: AnswerQuote[], requireStorage = false) {
   try {
     if (quotes.length)
       localStorage.setItem(storageKey(scope), JSON.stringify(quotes));
     else localStorage.removeItem(storageKey(scope));
   } catch {
+    if (requireStorage) return false;
     /* The live draft remains usable when browser storage is full. */
   }
+  drafts.set(scope, quotes);
   listeners.forEach((notify) => notify());
+  return true;
 }
 
 export function addAnswerQuote(
   scope: string,
   quote: Omit<AnswerQuote, "id">,
+  options?: { requireStorage?: boolean },
 ): boolean {
   const current = readAnswerQuotes(scope);
   const source = parseSource(quote.source);
-  if (quote.source?.kind === "file-reference" && !source) return false;
+  if (
+    (quote.source?.kind === "file-reference" ||
+      (options?.requireStorage && quote.source)) &&
+    !source
+  )
+    return false;
   if (
     current.some(
       (q) =>
@@ -216,23 +263,26 @@ export function addAnswerQuote(
         JSON.stringify(q.source) === JSON.stringify(source),
     )
   )
-    return true;
+    return options?.requireStorage ? write(scope, current, true) : true;
   if (
     !quote.text.trim() ||
     current.length >= 12 ||
     current.reduce((n, q) => n + q.text.length, quote.text.length) > 32000
   )
     return false;
-  write(scope, [
-    ...current,
-    {
-      messageId: quote.messageId,
-      text: quote.text,
-      source,
-      id: crypto.randomUUID(),
-    },
-  ]);
-  return true;
+  return write(
+    scope,
+    [
+      ...current,
+      {
+        messageId: quote.messageId,
+        text: quote.text,
+        source,
+        id: crypto.randomUUID(),
+      },
+    ],
+    options?.requireStorage,
+  );
 }
 
 /** Consume only the admitted snapshot, retaining selections added during awaits. */

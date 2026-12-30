@@ -29,6 +29,7 @@ import { useTurnFilesScope } from "../../features/files-workspace/TurnFilesScope
 import { prepareFileReferenceMarkdown } from "./fileReferenceMarkdown";
 import { preserveLiteralTildes } from "./literalTildeMarkdown";
 import { AssistantImage } from "./AssistantImage";
+import { ReplyList } from "./ReplyList";
 
 import {
   segmentMarkdown,
@@ -92,6 +93,8 @@ interface BlockContext {
   messageId: string;
   agentId: string;
   sessionId: string;
+  chatId?: string;
+  interactiveLists: boolean;
 }
 const CodeBlockContext = createContext<BlockContext | null>(null);
 
@@ -138,17 +141,41 @@ function AssistantCodeBlock(
 }
 
 // Keep the adapter type stable; portals also survive Markdown ancestor replacement.
+function AssistantTable(props: ComponentProps) {
+  const context = useContext(CodeBlockContext);
+  return (
+    <WindowedMarkdownTable
+      {...props}
+      source={context && !context.streaming ? context : undefined}
+    />
+  );
+}
+
+function AssistantList(props: ComponentProps) {
+  const context = useContext(CodeBlockContext);
+  return (
+    <ReplyList
+      {...props}
+      source={context?.interactiveLists ? context : undefined}
+    />
+  );
+}
+
 const assistantCodeComponents = {
+  ul: AssistantList,
+  ol: AssistantList,
   code: AssistantCodeBlock,
   a: AssistantFileLink,
   img: AssistantImage,
-  table: WindowedMarkdownTable,
+  table: AssistantTable,
   tbody: WindowedMarkdownTableBody,
 };
 const chatCodeComponents = {
+  ul: AssistantList,
+  ol: AssistantList,
   a: AssistantFileLink,
   img: AssistantImage,
-  table: WindowedMarkdownTable,
+  table: AssistantTable,
   tbody: WindowedMarkdownTableBody,
   code: (props: React.ComponentProps<typeof RenderableCodeBlock>) => (
     <RenderableCodeBlock {...props} virtualize />
@@ -158,18 +185,19 @@ const chatCodeComponents = {
 function AssistantMarkdownDocument({
   content,
   cursor,
-  isStreaming = cursor,
+  isStreaming,
   messageId,
+  interactiveLists,
 }: {
   content: string;
   cursor: boolean;
-  isStreaming?: boolean;
+  isStreaming: boolean;
   messageId: string;
+  interactiveLists: boolean;
 }) {
-  const deferredContent = useDeferredValue(content);
   const markdownContent = useMemo(
-    () => preserveLiteralTildes(prepareFileReferenceMarkdown(deferredContent)),
-    [deferredContent],
+    () => preserveLiteralTildes(prepareFileReferenceMarkdown(content)),
+    [content],
   );
   const baseFontSize = useEffectiveFontSize();
   const entries = useChatListSnapshot()["response.codeBlocks"];
@@ -205,32 +233,35 @@ function AssistantMarkdownDocument({
   const blockContext = useMemo(
     () => ({
       entries,
-      // Completion must not finalize a block against an older deferred delta.
-      streaming: isStreaming || deferredContent !== content,
+      streaming: isStreaming,
+      interactiveLists,
       messageId,
       agentId,
       sessionId,
+      chatId,
     }),
     [
       entries,
       isStreaming,
-      deferredContent,
-      content,
       messageId,
       agentId,
       sessionId,
+      chatId,
+      interactiveLists,
     ],
   );
   const extended = entries.length > 0;
   if (!extended) {
     return (
       <AssistantFileReferenceScope.Provider value={referenceScope}>
-        <Markdown
-          baseFontSize={baseFontSize}
-          components={chatCodeComponents}
-          content={markdownContent}
-          cursor={cursor}
-        />
+        <CodeBlockContext.Provider value={blockContext}>
+          <Markdown
+            baseFontSize={baseFontSize}
+            components={chatCodeComponents}
+            content={markdownContent}
+            cursor={cursor}
+          />
+        </CodeBlockContext.Provider>
       </AssistantFileReferenceScope.Provider>
     );
   }
@@ -259,16 +290,24 @@ export function AssistantMarkdown(props: {
   cursor: boolean;
   isStreaming?: boolean;
   messageId: string;
+  interactiveLists?: boolean;
 }) {
   const entries = useChatListSnapshot()["response.codeBlocks"];
+  // Defer segmentation as well as rendering so large replies do not lex the
+  // changing tail during urgent composer and scroll updates.
+  const content = useDeferredValue(props.content);
+  // Completion must not finalize a plugin block against an older delta.
+  const streaming =
+    (props.isStreaming ?? props.cursor) || content !== props.content;
+  const interactiveLists = !streaming && props.interactiveLists !== false;
   const previous = useRef<MarkdownSegments>();
   const segments = useMemo(() => {
     const next = entries.length
-      ? { source: props.content, chunks: [props.content], stableLength: 0 }
-      : segmentMarkdown(props.content, 32 * 1024, previous.current);
+      ? { source: content, chunks: [content], stableLength: 0 }
+      : segmentMarkdown(content, undefined, previous.current);
     previous.current = next;
     return next;
-  }, [props.content, entries]);
+  }, [content, entries]);
   const ids = useMemo(() => {
     let offset = 0;
     return segments.chunks.map((chunk) => {
@@ -281,15 +320,22 @@ export function AssistantMarkdown(props: {
     <MemoizedMarkdownDocument
       content={segments.chunks[index]}
       messageId={ids[index]}
+      interactiveLists={interactiveLists}
       cursor={index === ids.length - 1 && props.cursor}
-      isStreaming={
-        index === ids.length - 1 && (props.isStreaming ?? props.cursor)
-      }
+      isStreaming={index === ids.length - 1 && streaming}
     />
   );
   // Preserve plugin block identities and small-message layout exactly.
   if (segments.chunks.length === 1)
-    return <MemoizedMarkdownDocument {...props} />;
+    return (
+      <MemoizedMarkdownDocument
+        content={content}
+        cursor={props.cursor}
+        isStreaming={streaming}
+        messageId={props.messageId}
+        interactiveLists={interactiveLists}
+      />
+    );
   return (
     <MeasuredMessageWindow ids={ids} cacheKey={`${props.messageId}:markdown`}>
       {renderChunk}

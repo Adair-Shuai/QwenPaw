@@ -74,6 +74,7 @@ async function loadModule() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.resetModules();
+  mocks.cancel.mockResolvedValue({ status: "accepted" });
   mocks.resolveBackendSessionId.mockImplementation(
     (s?: string) => s ?? "sess-1",
   );
@@ -440,7 +441,15 @@ describe("cancelBackgroundTask", () => {
     expect(mocks.message.error).toHaveBeenCalledTimes(1);
   });
 
-  it("cancels the task and records live output as the result", async () => {
+  it("keeps observing an accepted stop through late output until interruption", async () => {
+    vi.useFakeTimers();
+    mocks.getInfo
+      .mockResolvedValueOnce({ status: "offloaded" })
+      .mockResolvedValue({ status: "completed", end_state: "interrupted" });
+    mocks.getOutput.mockResolvedValue({
+      is_closed: true,
+      final_state: "interrupted",
+    });
     const {
       registerBackgroundTask,
       cancelBackgroundTask,
@@ -457,18 +466,136 @@ describe("cancelBackgroundTask", () => {
     sub.handlers!.onChunk({ data: "partial" });
     await cancelBackgroundTask("s", "tc1");
     expect(mocks.cancel).toHaveBeenCalledWith("s", "tc1");
+    expect(useBackgroundTasksStore.getState().tasks[0]).toMatchObject({
+      stopState: "stopping",
+      status: "running",
+      endTime: null,
+    });
+    await cancelBackgroundTask("s", "tc1");
+    expect(mocks.cancel).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(mocks.getInfo).toHaveBeenCalledWith("s", "tc1");
+    expect(mocks.message.info).not.toHaveBeenCalled();
+    expect(sub.abort).not.toHaveBeenCalled();
+    sub.handlers!.onChunk({ data: " tail" });
+    await vi.advanceTimersByTimeAsync(3000);
     const task = useBackgroundTasksStore
       .getState()
       .tasks.find((t) => t.toolCallId === "tc1");
     expect(task?.status).toBe("cancelled");
-    expect(task?.result).toBe("partial");
+    expect(task?.result).toBe("partial tail");
+    expect(task?.stopState).toBeUndefined();
+    expect(task?.endTime).toBe(Date.now());
+    expect(sub.abort).toHaveBeenCalledTimes(1);
+    expect(mocks.message.info).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(mocks.getInfo).toHaveBeenCalledTimes(2);
   });
 
-  it("resumes the watcher when the cancel API fails", async () => {
+  it("does not infer a cancellation or success from missing output", async () => {
+    vi.useFakeTimers();
+    mocks.getInfo.mockResolvedValue(null);
+    mocks.getOutput
+      .mockRejectedValueOnce(Object.assign(new Error("gone"), { status: 404 }))
+      .mockResolvedValueOnce({ is_closed: true, final_state: null })
+      .mockResolvedValue({ is_closed: true, final_state: "error" });
+    const {
+      registerBackgroundTask,
+      cancelBackgroundTask,
+      useBackgroundTasksStore,
+    } = await loadModule();
+    registerBackgroundTask({
+      sessionId: "s",
+      toolCallId: "tc1",
+      toolName: "shell",
+    });
+    await cancelBackgroundTask("s", "tc1");
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(useBackgroundTasksStore.getState().tasks[0]).toMatchObject({
+      status: "running",
+      stopState: "stopping",
+      statusUnconfirmed: true,
+    });
+    expect(mocks.message.info).not.toHaveBeenCalled();
+    expect(mocks.message.success).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(useBackgroundTasksStore.getState().tasks[0].status).toBe("error");
+    expect(mocks.message.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains an observed interruption when the final result expires during retry", async () => {
+    vi.useFakeTimers();
+    const {
+      registerBackgroundTask,
+      cancelBackgroundTask,
+      useBackgroundTasksStore,
+    } = await loadModule();
+    const task = { sessionId: "s", toolCallId: "tc1", toolName: "shell" };
+    registerBackgroundTask(task);
+    await cancelBackgroundTask("s", "tc1");
+    mocks.getInfo
+      .mockResolvedValueOnce({ status: "completed", end_state: "interrupted" })
+      .mockResolvedValue(null);
+    mocks.getOutput
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockRejectedValueOnce(
+        Object.assign(new Error("expired"), { status: 404 }),
+      );
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(mocks.getOutput).toHaveBeenCalledTimes(2);
+    expect(useBackgroundTasksStore.getState().tasks[0].status).toBe(
+      "cancelled",
+    );
+    useBackgroundTasksStore.getState().removeTasksForSession([task]);
+    registerBackgroundTask(task);
+    expect(useBackgroundTasksStore.getState().tasks).toHaveLength(0);
+    expect(mocks.message.info).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the real final status when an older stop acknowledgement arrives late", async () => {
+    vi.useFakeTimers();
+    const {
+      registerBackgroundTask,
+      cancelBackgroundTask,
+      useBackgroundTasksStore,
+    } = await loadModule();
+    mocks.getInfo.mockResolvedValue({
+      status: "completed",
+      end_state: "success",
+    });
+    let accept!: () => void;
+    mocks.cancel.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    registerBackgroundTask({
+      sessionId: "s",
+      toolCallId: "tc1",
+      toolName: "shell",
+    });
+    const pending = cancelBackgroundTask("s", "tc1");
+    expect(useBackgroundTasksStore.getState().tasks[0].stopState).toBe(
+      "requesting",
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    accept();
+    await pending;
+    expect(useBackgroundTasksStore.getState().tasks[0].status).toBe("done");
+    expect(
+      useBackgroundTasksStore.getState().tasks[0].stopState,
+    ).toBeUndefined();
+    expect(mocks.message.success).toHaveBeenCalledTimes(1);
+    expect(mocks.message.info).not.toHaveBeenCalled();
+  });
+
+  it("keeps the watcher and its live output when the cancel API fails", async () => {
     const {
       registerBackgroundTask,
       cancelBackgroundTask,
       startBackgroundTaskStream,
+      useBackgroundTasksStore,
     } = await loadModule();
     const sub = makeSubscribe();
     mocks.cancel.mockRejectedValue(new Error("backend down"));
@@ -481,9 +608,14 @@ describe("cancelBackgroundTask", () => {
     await expect(cancelBackgroundTask("s", "tc1")).rejects.toThrow(
       "backend down",
     );
-    expect(sub.abort).toHaveBeenCalledTimes(1); // first watcher stopped
-    expect(mocks.subscribe).toHaveBeenCalledTimes(2); // resumed watcher
-    expect(mocks.message.error).toHaveBeenCalledTimes(1);
+    expect(sub.abort).not.toHaveBeenCalled();
+    expect(mocks.subscribe).toHaveBeenCalledTimes(1);
+    sub.handlers!.onChunk({ data: "alive" });
+    expect(useBackgroundTasksStore.getState().tasks[0]).toMatchObject({
+      status: "running",
+      stopError: "backend down",
+      liveOutput: "alive",
+    });
   });
 });
 

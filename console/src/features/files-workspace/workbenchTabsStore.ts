@@ -1,5 +1,11 @@
 import { create } from "zustand";
-import type { FileTarget, MemoryGraphRoot, WorkbenchMode } from "./types";
+import type {
+  FileTarget,
+  MemoryGraphRoot,
+  SideChatTarget,
+  TurnReviewTarget,
+  WorkbenchMode,
+} from "./types";
 import { fileTabTarget } from "./fileIdentity";
 import { isProjectRoot } from "./directorySources";
 
@@ -26,6 +32,8 @@ export interface WorkbenchTab {
   browser?: BrowserSession;
   browserRevision?: number;
   reviewState?: { offset: number; turnId: string };
+  reviewTarget?: TurnReviewTarget;
+  sideChatTarget?: SideChatTarget;
   terminalTarget?: { id: string; nonce: string };
 }
 
@@ -61,6 +69,14 @@ interface WorkbenchTabsState {
   migrateScope: (from: string, to: string) => void;
   removeScope: (scope: string) => void;
   clearProjectTabs: (scope: string) => void;
+}
+
+// Moving an iframe between pane parents reloads it. Keep side chats in
+// their original pane when a user activates the current secondary tab.
+function secondaryAfterSelection(current: WorkspaceTabs, id: string) {
+  if (id !== current.secondaryId) return current.secondaryId;
+  const active = current.tabs.find((tab) => tab.id === current.activeId);
+  return active?.kind === "side-chat" ? undefined : active?.id;
 }
 
 function withoutProjectContent(tab: WorkbenchTab): WorkbenchTab | undefined {
@@ -108,7 +124,7 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set) => ({
       if (
         !current ||
         current.tabs.length < 2 ||
-        !current.tabs.some((tab) => tab.id === id)
+        !current.tabs.some((tab) => tab.id === id && tab.kind !== "side-chat")
       )
         return state;
       const activeId =
@@ -150,6 +166,7 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set) => ({
       if (
         !current ||
         source?.kind !== "browser" ||
+        (current.secondaryId === id && tab.kind === "side-chat") ||
         source.browser?.pages.length ||
         source.browser?.input ||
         (current.activeId !== id && current.secondaryId !== id)
@@ -187,10 +204,9 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set) => ({
           ...state.scopes,
           [scope]: {
             ...current,
-            secondaryId:
-              focus && tab.id === current.secondaryId
-                ? current.activeId
-                : current.secondaryId,
+            secondaryId: focus
+              ? secondaryAfterSelection(current, tab.id)
+              : current.secondaryId,
             tabs: exists
               ? current.tabs.map((item) =>
                   item.id === tab.id ? { ...item, ...tab } : item,
@@ -212,10 +228,7 @@ export const useWorkbenchTabsStore = create<WorkbenchTabsState>((set) => ({
           [scope]: {
             ...current,
             activeId: id,
-            secondaryId:
-              id === current.secondaryId
-                ? current.activeId
-                : current.secondaryId,
+            secondaryId: secondaryAfterSelection(current, id),
           },
         },
       };

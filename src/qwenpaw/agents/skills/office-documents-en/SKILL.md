@@ -3,7 +3,7 @@ name: office-documents
 description: "Create, read, and modify Word/Excel/PowerPoint documents using officecli tools. Triggered when creating .docx/.xlsx/.pptx files, editing document content, taking document screenshots, validating format, or merging templates. Includes: creating presentations/reports/spreadsheets from scratch; modifying element properties in existing documents; screenshotting rendered output; validating document format correctness."
 license: Proprietary. LICENSE.txt has complete terms
 metadata:
-  builtin_skill_version: "1.1"
+  builtin_skill_version: "1.3"
   qwenpaw:
     emoji: "📄"
 ---
@@ -14,7 +14,7 @@ metadata:
 
 - **officecli**: AI-native Office processing tool supporting Word/Excel/PPT creation, modification, and high-fidelity rendering
 - Install: https://github.com/iOfficeAI/OfficeCLI/releases
-- If officecli is not installed, all office_* tools return a friendly error message
+- Read saved DOCX and DOCM body tables directly with `office_view_document(mode="tables")`. Other modes require OfficeCLI.
 
 ## Tool List
 
@@ -30,9 +30,11 @@ Prefer the enabled `office_*` functions for local Office files. If a function is
 | `office_get_element` | Get element details | No |
 | `office_query_elements` | Query elements (CSS selector) | No |
 | `office_remove_element` | Remove elements | Yes |
-| `office_view_document` | Read back text, cells, or structure (text/outline/html/issues/forms) | No |
+| `office_view_document` | Read back text, cells, or structure (text/outline/tables/html/issues/forms) | No |
+| `office_check_pagination` | Check Word page count, page boundaries, tables and heading locations in the background | No |
 | `office_view_screenshot` | Inspect visual layout using HTML rendering by default | No |
-| `office_validate_document` | Validate document format | No |
+| `office_validate_document` | Check structure, formulas, layout risks and optional phrases | No |
+| `office_replace_text` | Preview replacements or edit and verify each location | Yes |
 | `office_merge_template` | Merge data into templates | Yes |
 | `office_batch_operations` | Batch operations | Yes |
 
@@ -276,7 +278,14 @@ Paths use XPath-like syntax:
 
 ## Verify Content and Layout
 
-For routine verification, read back saved changes with `office_view_document` or `office_query_elements`, then check the structure with `office_validate_document`. Use `office_view_screenshot` when a screenshot is requested or when you need to check visual details such as pagination, overlap, or alignment. The default `render="html"` renders in the background. Set `render="native"` only when exact Word or PowerPoint layout is needed, since this mode uses the corresponding desktop app.
+1. Check the saved file with `office_validate_document(file_path, required_text=["Project title", "Approval"])`. Substitute actual phrases or omit the optional list. Supplying phrases checks individual paragraphs, cells or slide objects and flags likely unfilled template markers. Inspect `status` even if `ok=true`. Correct structural errors on `failed`, resolve risks on `review`, assess intentional formatting on `advisory` and report incomplete checks on `unverified`. Recheck the same file after edits.
+   - Word `text` and `outline` include `word_tables`. Continue with `office_view_document(file_path, mode="tables", table_start_row=next_row)` using the returned row number. For clipped cells use `office_query_elements(file_path, selector="tc")`.
+   - For Excel use `office_view_document(file_path, mode="text", cell_range="Budget!B2:D5")` to inspect a region. Review formula and cache risks under `issues` and error values under `cell_errors`. For slides inspect the reported overflowing and off-slide shapes.
+   - Use `office_replace_text(..., preview_only=True)` to check locations and counts. For a single occurrence set `all_matches=False`. Inspect any `unverified_paths` before retrying a saved edit.
+2. For DOCX or DOCM pagination, start with `office_check_pagination(file_path, markers=["Manager comments", "Report body"])`. Substitute actual phrases from the document. A result of `ok=true` means measurement completed. Compare it with the requirements. For a form on page 1, check that every relevant table has both `first_page` and `last_page` equal to 1. For a report starting on page 2, check that the heading's `at_start` includes 2. Review possible blank pages and overflow. Pass `next_page` as `start_page` to inspect later pages.
+3. For widths, alignment, overlap or requested screenshots, inspect affected and adjacent pages with `office_view_screenshot(file_path, page=1, render="html")`. Recheck the affected pages after editing.
+
+Name the renderer used. Background HTML cannot certify native Word pagination. If the check fails, report the cause and what remains unverified. Do not automatically launch Word or Pages, take desktop screenshots or use AppleScript. Only select `render="native"` when the user explicitly requests native Office rendering.
 
 Check for:
 - Overlapping elements
@@ -285,7 +294,7 @@ Check for:
 - Layout spacing
 - Leftover placeholder text
 
-If issues are found, use `office_set_properties` to fix, then screenshot again to confirm, repeating until satisfied.
+For layout issues, correct the properties with `office_set_properties` and recheck. Diagnose rendering errors before retrying.
 
 ## Related Skills
 

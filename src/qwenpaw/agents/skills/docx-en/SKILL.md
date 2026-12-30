@@ -3,7 +3,7 @@ name: docx
 description: "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files) or Word templates (.dotx files). Triggers include: any mention of 'Word doc', 'word document', '.docx', '.dotx', or requests to produce professional documents with formatting like tables of contents, headings, page numbers, or letterheads. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, performing find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a 'report', 'memo', 'letter', 'template', or similar deliverable as a Word or .docx file, use this skill. Do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks unrelated to document generation."
 license: Complete terms in LICENSE.txt
 metadata:
-  builtin_skill_version: "2.0"
+  builtin_skill_version: "2.1"
 ---
 
 <!-- Modified by QwenPaw. -->
@@ -21,7 +21,7 @@ metadata:
 - **LibreOffice** (`soffice`): `.doc` -> `.docx` conversion, tracked-changes acceptance, and PDF export
 - **pdftoppm** (poppler-utils): document-to-image workflows
 - If `pdftoppm` is unavailable, a Python fallback path may use `pdf2image`.
-- On Windows, dependencies must be installed and available in `PATH`; if missing, report the dependency issue and stop (do not keep retrying).
+- Check only the dependencies needed for the current operation. Background pagination works without LibreOffice. Report affected steps if a dependency is missing and avoid repeated retries.
 
 A `.docx` is a ZIP archive of XML files. Choose your approach by task:
 
@@ -51,7 +51,11 @@ A `.docx` is a ZIP archive of XML files. Choose your approach by task:
 
 ## Verify the output
 
-After writing a `.docx`, render it and look at it:
+Start with `office_check_pagination(file_path, markers=["Manager comments", "Report body"])` on the saved document. Substitute actual phrases from the document. Check page starts and ends, table locations and heading positions to confirm the form fits on one page and the body starts on the next. Use `start_page` to inspect later pages. Review adjacent pages with `office_view_screenshot(file_path, page=1, render="html")` as needed. Recheck after edits.
+
+Background HTML cannot certify native Word pagination. Do not automatically launch Word or Pages, use AppleScript or capture the desktop. Only select `render="native"` when the user explicitly requests native rendering. If verification fails, explain why and state what remains unverified.
+
+For a second headless check where the dependencies are available, export a PDF and review each page.
 
 ```bash
 python scripts/office/soffice.py --headless --convert-to pdf output.docx

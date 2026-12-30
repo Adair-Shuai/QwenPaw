@@ -13,6 +13,7 @@
  * Backends without the marker fall back to an idle-timeout flush.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import Builder from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/Response/Builder";
 import { wrapReplayFastForward } from "../replayFastForward";
 
 const encoder = new TextEncoder();
@@ -224,6 +225,64 @@ const payloads = (chunks: string[]) =>
 
 describe("materialized reconnect publication", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("applies a long durable message prefix in one batch and keeps its order", async () => {
+    const handleMessage = vi.spyOn(Builder.prototype, "handleMessage");
+    const source = makeSseResponse();
+    const reading = readAllChunks(
+      wrapReplayFastForward(source.response, "materialized"),
+    );
+    const messages = Array.from({ length: 1024 }, (_, i) => ({
+      ...answer,
+      id: `saved-${i}`,
+    }));
+    const terminal = { ...header, status: "completed" };
+    try {
+      source.push(frame({ ...header, output: [] }));
+      for (const message of messages) source.push(frame(message));
+      source.push(frame({ ...terminal, output: [] }) + MARKER);
+      source.close();
+      expect(payloads(await reading)).toEqual([
+        { ...terminal, output: messages },
+      ]);
+      expect(handleMessage).not.toHaveBeenCalled();
+    } finally {
+      handleMessage.mockRestore();
+    }
+  });
+
+  it("uses SDK merge semantics for a repeated message ID and later deltas", async () => {
+    const source = makeSseResponse();
+    const reading = readAllChunks(
+      wrapReplayFastForward(source.response, "materialized"),
+    );
+    const update = {
+      object: "message",
+      id: answer.id,
+      status: "in_progress",
+      content: [],
+    };
+    const delta = {
+      object: "content",
+      type: "text",
+      msg_id: answer.id,
+      delta: true,
+      text: "追加",
+    };
+    source.push(
+      [header, reasoning, answer, update, delta].map(frame).join("") + MARKER,
+    );
+    source.close();
+    expect(payloads(await reading)).toEqual([
+      {
+        ...header,
+        output: [
+          reasoning,
+          { ...answer, ...update, content: [...answer.content, delta] },
+        ],
+      },
+    ]);
+  });
 
   it("holds a slow prefix and publishes one response before the same-chunk live tail", async () => {
     vi.useFakeTimers();

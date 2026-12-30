@@ -1,5 +1,5 @@
-import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   hasUnseenCompletion,
   sessionAttentionKey,
@@ -23,9 +23,31 @@ function setVisible(visible: boolean) {
   });
 }
 
+function showReply(id = "s1", agent = "a1") {
+  const host = document.createElement("div");
+  host.dataset.globalSearchAgent = agent;
+  host.dataset.globalSearchChat = id;
+  host.innerHTML =
+    '<div><div data-final-reply><p data-quote-response="true">Answer</p></div></div>';
+  (host.firstChild as HTMLElement).dataset.readableSession = id;
+  document.body.append(host);
+  document.dispatchEvent(new Event("qwenpaw:chat-surface-change"));
+  return host;
+}
+
 beforeEach(() => {
   resetStore();
   setVisible(true);
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.stubGlobal("IntersectionObserver", undefined);
+});
+
+afterEach(() => {
+  document
+    .querySelectorAll("[data-global-search-chat]")
+    .forEach((host) => host.remove());
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("sessionAttentionKey", () => {
@@ -177,20 +199,16 @@ describe("useSessionAttention unseen set", () => {
     expect(result.current.size).toBe(1);
   });
 
-  it("never flags the session currently open in a visible tab", () => {
+  it("clears the open session after its response appears in a visible tab", async () => {
+    showReply();
     useSessionAttentionStore.setState({ seenFinishedAt: { "a1:s1": T0 } });
     const { result } = renderHook(() =>
       useSessionAttention("a1", sessions, "s1"),
     );
-    expect(result.current.has("s1")).toBe(false);
+    await waitFor(() => expect(result.current.has("s1")).toBe(false));
   });
 
-  it("never shows the open session as unseen on the very first render", () => {
-    // The mount effect marks the current session seen, so the FINAL state
-    // converges either way. What this pins is the first render frame: without
-    // the isVisibleCurrentSession exclusion the session you are already looking
-    // at would appear in the unseen set for one frame (a badge flash) before
-    // the effect settles. Capturing every render is the only way to observe it.
+  it("keeps the completion unread until the selected session actually renders its reply", async () => {
     useSessionAttentionStore.setState({ seenFinishedAt: { "a1:s1": T0 } });
     const list: AttentionSession[] = [{ id: "s1", lastFinishedAt: T1 }];
     const renders: Array<ReadonlySet<string>> = [];
@@ -199,9 +217,52 @@ describe("useSessionAttention unseen set", () => {
       renders.push(value);
       return value;
     });
-    expect(renders.length).toBeGreaterThan(1);
-    expect(renders[0].has("s1")).toBe(false);
-    expect(renders[renders.length - 1].has("s1")).toBe(false);
+    expect(renders[0].has("s1")).toBe(true);
+    showReply("s1", "other-agent");
+    showReply("other-session");
+    await act(
+      async () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    );
+    expect(useSessionAttentionStore.getState().seenFinishedAt["a1:s1"]).toBe(
+      T0,
+    );
+    showReply();
+    await waitFor(() =>
+      expect(renders[renders.length - 1].has("s1")).toBe(false),
+    );
+  });
+
+  it("waits for the latest history page and skips an already read response", async () => {
+    useSessionAttentionStore.setState({ seenFinishedAt: { "a1:s1": T0 } });
+    const host = showReply();
+    const reply = host.querySelector<HTMLElement>("[data-final-reply]")!;
+    const history = document.createElement("div");
+    reply.replaceWith(history);
+    history.append(reply);
+    history.dataset.historyMessageWindow = "true";
+    history.dataset.historySession = "s1";
+    history.dataset.historyNewer = "true";
+    reply.dataset.finalReply = String(Date.parse(T1) / 1000);
+    const { result } = renderHook(() =>
+      useSessionAttention("a1", sessions, "s1"),
+    );
+    const paint = () =>
+      act(
+        async () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve()),
+          ),
+      );
+    await paint();
+    expect(result.current.has("s1")).toBe(true);
+    history.dataset.historyNewer = "false";
+    reply.dataset.finalReply = String(Date.parse(T0) / 1000);
+    await paint();
+    await paint();
+    expect(result.current.has("s1")).toBe(true);
+    reply.dataset.finalReply = String(Date.parse(T1) / 1000 - 1);
+    await waitFor(() => expect(result.current.has("s1")).toBe(false));
   });
 
   it("flags the current session when the tab is hidden", () => {
@@ -213,7 +274,8 @@ describe("useSessionAttention unseen set", () => {
     expect(result.current.has("s1")).toBe(true);
   });
 
-  it("matches the current session by real id too", () => {
+  it("matches the current session by real id too", async () => {
+    showReply("real1");
     useSessionAttentionStore.setState({
       seenFinishedAt: { "a1:real1": T0 },
     });
@@ -223,7 +285,7 @@ describe("useSessionAttention unseen set", () => {
     const { result } = renderHook(() =>
       useSessionAttention("a1", list, "real1"),
     );
-    expect(result.current.has("local1")).toBe(false);
+    await waitFor(() => expect(result.current.has("local1")).toBe(false));
   });
 
   it("does not run markSeen while the tab is hidden, leaving the seen value stale", () => {
@@ -250,16 +312,20 @@ describe("useSessionAttention unseen set", () => {
     );
   });
 
-  it("marks the current session seen on mount when the tab is visible", () => {
+  it("marks the current session seen on mount when the tab is visible", async () => {
+    showReply();
     useSessionAttentionStore.setState({ seenFinishedAt: { "a1:s1": T0 } });
     const list: AttentionSession[] = [{ id: "s1", lastFinishedAt: T1 }];
     renderHook(() => useSessionAttention("a1", list, "s1"));
-    expect(useSessionAttentionStore.getState().seenFinishedAt["a1:s1"]).toBe(
-      T1,
+    await waitFor(() =>
+      expect(useSessionAttentionStore.getState().seenFinishedAt["a1:s1"]).toBe(
+        T1,
+      ),
     );
   });
 
-  it("marks the current session seen when the tab becomes visible", () => {
+  it("marks the current session seen when the tab becomes visible", async () => {
+    showReply();
     useSessionAttentionStore.setState({ seenFinishedAt: { "a1:s1": T0 } });
     setVisible(false);
     const list: AttentionSession[] = [{ id: "s1", lastFinishedAt: T1 }];
@@ -269,8 +335,10 @@ describe("useSessionAttention unseen set", () => {
     );
     setVisible(true);
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(useSessionAttentionStore.getState().seenFinishedAt["a1:s1"]).toBe(
-      T1,
+    await waitFor(() =>
+      expect(useSessionAttentionStore.getState().seenFinishedAt["a1:s1"]).toBe(
+        T1,
+      ),
     );
   });
 
@@ -291,6 +359,7 @@ describe("useSessionAttention unseen set", () => {
   });
 
   it("removes the visibilitychange listener on unmount", () => {
+    useSessionAttentionStore.setState({ seenFinishedAt: { "a1:s1": T0 } });
     const removeSpy = vi.spyOn(document, "removeEventListener");
     const list: AttentionSession[] = [{ id: "s1", lastFinishedAt: T1 }];
     const { unmount } = renderHook(() => useSessionAttention("a1", list, "s1"));

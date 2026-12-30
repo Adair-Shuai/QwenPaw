@@ -307,46 +307,22 @@ function parseSseDataLines(buffer: string): {
   rest: string;
 } {
   const events: string[] = [];
-  let rest = buffer;
+  let start = 0;
   for (;;) {
-    const sep = rest.indexOf("\n\n");
+    const sep = buffer.indexOf("\n\n", start);
     if (sep < 0) break;
-    const block = rest.slice(0, sep);
-    rest = rest.slice(sep + 2);
+    const block = buffer.slice(start, sep);
+    start = sep + 2;
     for (const line of block.split("\n")) {
       if (line.startsWith("data: ")) {
         events.push(line.slice(6));
       }
     }
   }
-  return { events, rest };
-}
-
-function snapshotFromSsePayload(raw: string): TurnUsageSnapshot | null {
-  // Fast path: skip the (second) JSON.parse for the vast majority of SSE
-  // events — only `type: "turn_usage"` payloads are relevant here.
-  if (!raw.includes("turn_usage")) return null;
-  try {
-    return parseTurnUsageSsePayload(JSON.parse(raw) as Record<string, unknown>);
-  } catch {
-    return null;
-  }
+  return { events, rest: buffer.slice(start) };
 }
 
 // ── Streaming Token Counter ──────────────────────────────────────────────────
-function isSuccessfulResponseTerminal(raw: string): boolean {
-  try {
-    const payload = JSON.parse(raw) as Record<string, unknown>;
-    return (
-      payload.object === "response" &&
-      payload.status === "completed" &&
-      !payload.error
-    );
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Lightweight pub/sub store for real-time streaming token estimation.
  *
@@ -528,6 +504,36 @@ export function wrapChatResponseUsageStream(
       : (store.setSnapshot(displayed), true);
     if (accepted) schedulePatchLastResponseCardUsage(chatRef, projected, turn);
   };
+  const observeFrames = () => {
+    const parsed = parseSseDataLines(buffer);
+    buffer = parsed.rest;
+    const received = performance.now();
+    const before = streamingTokenCount;
+    for (const raw of parsed.events) {
+      let payload: Record<string, unknown> | null;
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (!payload || typeof payload !== "object") continue;
+
+      completedSuccessfully ||=
+        payload.object === "response" &&
+        payload.status === "completed" &&
+        !payload.error;
+      const snapshot = parseTurnUsageSsePayload(payload);
+      if (snapshot) publishUsage(snapshot);
+
+      const text = extractTextFromSseEvent(payload);
+      if (text) {
+        lastText = received;
+        firstText ??= lastText;
+        streamingTokenCount += estimateTokensFromText(text);
+      }
+    }
+    return streamingTokenCount !== before;
+  };
 
   // Signal start of streaming
   _state = { estimatedTokens: 0, isStreaming: true };
@@ -538,58 +544,17 @@ export function wrapChatResponseUsageStream(
       transform(chunk, controller) {
         controller.enqueue(chunk);
         buffer += decoder.decode(chunk, { stream: true });
-        const parsed = parseSseDataLines(buffer);
-        buffer = parsed.rest;
-        const received = performance.now();
-        for (const raw of parsed.events) {
-          completedSuccessfully ||= isSuccessfulResponseTerminal(raw);
-          const snap = snapshotFromSsePayload(raw);
-          if (snap) {
-            publishUsage(snap);
-          }
-
-          // Estimate streaming tokens from text deltas
-          try {
-            const payload = JSON.parse(raw) as Record<string, unknown>;
-            const text = extractTextFromSseEvent(payload);
-            if (text) {
-              lastText = received;
-              firstText ??= lastText;
-              streamingTokenCount += estimateTokensFromText(text);
-              _state = {
-                estimatedTokens: streamingTokenCount,
-                isStreaming: true,
-              };
-              _notify();
-            }
-          } catch {
-            // Not valid JSON — skip
-          }
+        if (observeFrames()) {
+          _state = {
+            estimatedTokens: streamingTokenCount,
+            isStreaming: true,
+          };
+          _notify();
         }
       },
       flush() {
-        buffer += decoder.decode();
-        const parsed = parseSseDataLines(`${buffer}\n\n`);
-        const received = performance.now();
-        for (const raw of parsed.events) {
-          completedSuccessfully ||= isSuccessfulResponseTerminal(raw);
-          const snap = snapshotFromSsePayload(raw);
-          if (snap) {
-            publishUsage(snap);
-          }
-
-          try {
-            const payload = JSON.parse(raw) as Record<string, unknown>;
-            const text = extractTextFromSseEvent(payload);
-            if (text) {
-              lastText = received;
-              firstText ??= lastText;
-              streamingTokenCount += estimateTokensFromText(text);
-            }
-          } catch {
-            // skip
-          }
-        }
+        buffer += decoder.decode() + "\n\n";
+        observeFrames();
 
         // Signal end of streaming
         _state = {

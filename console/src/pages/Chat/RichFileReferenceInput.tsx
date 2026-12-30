@@ -49,6 +49,7 @@ import {
   type ParsedFileReference,
 } from "./fileReferenceFormatting";
 import { setTextareaValue } from "./utils";
+import { useReferenceClick } from "./useReferenceClick";
 import styles from "./RichFileReferenceInput.module.less";
 
 type TextAreaProps = ComponentProps<typeof Input.TextArea>;
@@ -232,6 +233,7 @@ function AtomicChip({
   onClick?: (trigger: HTMLButtonElement) => void;
   className?: string;
 }) {
+  const { activate, ...pointer } = useReferenceClick(title ?? label);
   return (
     <button
       type="button"
@@ -239,8 +241,13 @@ function AtomicChip({
       contentEditable={false}
       title={title}
       tabIndex={-1}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={(event) => onClick?.(event.currentTarget)}
+      {...pointer}
+      onMouseDown={(event) => {
+        if (!onClick) event.preventDefault();
+      }}
+      onClick={(event) => {
+        if (onClick) activate(event, onClick);
+      }}
     >
       <Icon size={14} aria-hidden="true" />
       <span>{label}</span>

@@ -12,6 +12,7 @@ import { Quote, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAppMessage } from "../../../hooks/useAppMessage";
 import {
+  type AnswerQuote,
   addAnswerQuote,
   consumeAnswerQuotes,
   readAnswerQuotes,
@@ -26,6 +27,7 @@ import {
   confirmExcerpt,
   type ExpertConclusionScope,
 } from "../expertConclusions";
+import { useReferenceClick } from "../useReferenceClick";
 import { FileReferenceButton } from "./AnswerQuoteRequest";
 import styles from "./AnswerQuoteComposer.module.less";
 
@@ -70,6 +72,35 @@ export function getAnswerSelection(
     text,
     range,
   };
+}
+
+function PassagePreview({ quote }: { quote: AnswerQuote }) {
+  const { t } = useTranslation();
+  const { activate, ...pointer } = useReferenceClick(quote.id);
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      trigger="click"
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setOpen(false);
+      }}
+      content={<div className={styles.preview}>{quote.text}</div>}
+    >
+      <button
+        type="button"
+        className={styles.label}
+        aria-label={t("chat.answerQuote.view", { text: quote.text })}
+        {...pointer}
+        onClick={(event) => activate(event, () => setOpen(!open))}
+      >
+        <Quote size={13} />
+        <span>
+          {quote.source?.kind === "file" ? quote.messageId : quote.text}
+        </span>
+      </button>
+    </Popover>
+  );
 }
 
 export function AnswerQuoteComposer({
@@ -130,42 +161,81 @@ export function AnswerQuoteComposer({
   useEffect(() => {
     setSelection(null);
     if (!enabled) return;
-    const update = () => {
+    let activeSelection: { messageId: string; text: string } | null = null;
+    const dismiss = () => {
+      activeSelection = null;
+      setSelection(null);
+    };
+    const update = (scrollTarget?: EventTarget | null) => {
+      const root = rootRef.current;
+      const nativeSelection = window.getSelection();
+      const selected = root && getAnswerSelection(root, nativeSelection);
+      if (
+        !selected ||
+        (scrollTarget &&
+          (selected.messageId !== activeSelection?.messageId ||
+            selected.text !== activeSelection?.text))
+      ) {
+        dismiss();
+        return;
+      }
+      const scrollContainer =
+        scrollTarget instanceof Element ? scrollTarget : null;
+      if (
+        scrollContainer &&
+        !scrollContainer.contains(nativeSelection?.anchorNode ?? null)
+      )
+        return;
+      const rect = selected.range.getBoundingClientRect();
+      const viewport = scrollContainer?.getBoundingClientRect();
+      const left = Math.max(rect.left, viewport?.left ?? 0, 0);
+      const right = Math.min(
+        rect.right,
+        viewport?.right ?? window.innerWidth,
+        window.innerWidth,
+      );
+      const top = Math.max(rect.top, viewport?.top ?? 0, 0);
+      const bottom = Math.min(
+        rect.bottom,
+        viewport?.bottom ?? window.innerHeight,
+        window.innerHeight,
+      );
+      if (scrollTarget && (left >= right || top >= bottom)) {
+        dismiss();
+        return;
+      }
+      activeSelection = selected;
+      setSelection({
+        ...selected,
+        scope,
+        x: Math.max(8, Math.min(left, window.innerWidth - 210)),
+        y: Math.max(
+          8,
+          top > 46 ? top - 42 : Math.min(bottom + 6, window.innerHeight - 48),
+        ),
+      });
+    };
+    const selectionChanged = () => {
       if (
         document.activeElement === buttonRef.current ||
         document.activeElement?.closest("[data-conclusion-toolbar]")
       )
         return;
-      const root = rootRef.current;
-      const selected = root && getAnswerSelection(root, window.getSelection());
-      if (!selected) {
-        setSelection(null);
-        return;
-      }
-      const rect = selected.range.getBoundingClientRect();
-      setSelection({
-        ...selected,
-        scope,
-        x: Math.max(8, Math.min(rect.left, window.innerWidth - 210)),
-        y: Math.max(
-          8,
-          rect.top > 46
-            ? rect.top - 42
-            : Math.min(rect.bottom + 6, window.innerHeight - 48),
-        ),
-      });
+      update();
     };
-    const dismiss = () => setSelection(null);
+    const scroll = (event: Event) => {
+      if (activeSelection) update(event.target);
+    };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") dismiss();
     };
-    document.addEventListener("selectionchange", update);
-    window.addEventListener("scroll", dismiss, true);
+    document.addEventListener("selectionchange", selectionChanged);
+    window.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", dismiss);
     document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("selectionchange", update);
-      window.removeEventListener("scroll", dismiss, true);
+      document.removeEventListener("selectionchange", selectionChanged);
+      window.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", dismiss);
       document.removeEventListener("keydown", escape);
     };
@@ -187,27 +257,7 @@ export function AnswerQuoteComposer({
                   <FileReferenceButton source={source} />
                 ) : (
                   <>
-                    <Popover
-                      trigger="click"
-                      content={
-                        <div className={styles.preview}>{quote.text}</div>
-                      }
-                    >
-                      <button
-                        type="button"
-                        className={styles.label}
-                        aria-label={t("chat.answerQuote.view", {
-                          text: quote.text,
-                        })}
-                      >
-                        <Quote size={13} />
-                        <span>
-                          {quote.source?.kind === "file"
-                            ? quote.messageId
-                            : quote.text}
-                        </span>
-                      </button>
-                    </Popover>
+                    <PassagePreview quote={quote} />
                     {source && (
                       <button
                         type="button"

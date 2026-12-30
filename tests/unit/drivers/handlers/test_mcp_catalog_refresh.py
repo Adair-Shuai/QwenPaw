@@ -43,6 +43,55 @@ def handler():
 REQUEST = SimpleNamespace(check_cancelled=lambda: None)
 
 
+def test_stdio_proxy_inheritance_respects_source_and_host_boundaries(
+    monkeypatch,
+):
+    from qwenpaw.plugins._drivers import _driver_environment
+    from qwenpaw.utils import http
+
+    card = SimpleNamespace(
+        protocol="mcp",
+        endpoint={"command": "example"},
+        config={},
+    )
+    configured = {"CONFIGURED": "yes"}
+    monkeypatch.setattr("qwenpaw.envs.load_envs", lambda: configured)
+    monkeypatch.setattr(http, "_network_config", None)
+    monkeypatch.setattr(http, "_original_proxy_env", {})
+    monkeypatch.setattr(
+        http,
+        "system_proxy_env",
+        lambda: {"HTTPS_PROXY": "http://127.0.0.1:7897"},
+    )
+    monkeypatch.setenv("HOST_ONLY", "private")
+    env = _driver_environment("qwenpaw-mcp", card)
+    assert env["HTTPS_PROXY"] == env["https_proxy"] == "http://127.0.0.1:7897"
+    assert "localhost" in env["NO_PROXY"]
+    assert env["CONFIGURED"] == "yes"
+    assert "HOST_ONLY" not in env
+    assert _driver_environment("another-plugin", card) == configured
+    card.endpoint["env"] = {"https_proxy": "http://explicit:8080"}
+    assert _driver_environment("qwenpaw-mcp", card) == configured
+    card.endpoint["env"] = {"public": {"NO_PROXY": "local.test"}}
+    assert _driver_environment("qwenpaw-mcp", card) == configured
+    card.endpoint.clear()
+    card.config["transient"] = True
+    assert _driver_environment("qwenpaw-mcp", card) == configured
+    card.config.clear()
+    monkeypatch.setattr(
+        http,
+        "_original_proxy_env",
+        {"HTTPS_PROXY": "http://private:password@corp:7897"},
+    )
+    assert "HTTPS_PROXY" not in _driver_environment("qwenpaw-mcp", card)
+    monkeypatch.setattr(
+        http,
+        "_original_proxy_env",
+        {"HTTPS_PROXY": "https://corp:7897/?token=secret"},
+    )
+    assert "HTTPS_PROXY" not in _driver_environment("qwenpaw-mcp", card)
+
+
 async def test_warm_catalog_returns_during_refresh_and_retains_after_failure():
     owner = handler()
     gate, started = asyncio.Event(), asyncio.Event()

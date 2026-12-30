@@ -86,6 +86,79 @@ function expectOpenAppName(name: string) {
   return frame;
 }
 
+describe("desktop text selection", () => {
+  function openNotes() {
+    window.QwenPaw.registerRoutes!("notes", [
+      {
+        path: "/apps/notes",
+        label: "Notes",
+        component: () => (
+          <article>
+            <p>Sample notes</p>
+            <textarea aria-label="Draft" defaultValue="Keep this" />
+          </article>
+        ),
+      },
+    ]);
+    desktop();
+    fireEvent.doubleClick(screen.getByTitle("Notes"));
+    return screen.findByText("Sample notes");
+  }
+
+  const start = (node: Node) =>
+    node.dispatchEvent(
+      new Event("selectstart", { bubbles: true, cancelable: true }),
+    );
+
+  it("prevents selection from window chrome and blank space without blocking text or editors", async () => {
+    const notes = await openNotes();
+    const frame = screen.getByRole("group", { name: "Notes" });
+    const title = within(frame).getByTitle("Notes");
+    const draft = within(frame).getByRole("textbox");
+    const selection = window.getSelection()!;
+    for (const area of [
+      title,
+      frame.lastElementChild!,
+      notes.parentElement!,
+      notes,
+    ]) {
+      selection.selectAllChildren(notes);
+      expect(fireEvent.mouseDown(area, { button: 0 })).toBe(true);
+      expect(start(area)).toBe(false);
+      expect(selection.isCollapsed).toBe(true);
+      fireEvent.mouseUp(area);
+    }
+    fireEvent.mouseDown(draft);
+    expect(start(draft)).toBe(true);
+    fireEvent.mouseUp(draft);
+    fireEvent.mouseDown(notes, { shiftKey: true });
+    expect(start(notes)).toBe(true);
+    fireEvent.mouseUp(notes);
+    fireEvent.mouseDown(notes);
+    fireEvent.pointerCancel(notes);
+    expect(start(notes)).toBe(true);
+  });
+
+  it("ignores a small slip on desktop text but preserves double clicks and drags that return", async () => {
+    const notes = await openNotes();
+    const text = notes.firstChild!;
+    const selection = window.getSelection()!;
+    function select(detail: number, drag = false) {
+      fireEvent.mouseDown(notes, { clientX: 20, detail });
+      expect(start(text)).toBe(true);
+      if (drag) fireEvent.mouseMove(notes, { clientX: 80 });
+      selection.setBaseAndExtent(text, 0, text, 1);
+      fireEvent.mouseUp(notes, { clientX: 22 });
+      return selection.toString();
+    }
+    expect(select(1)).toBe("");
+    expect(select(2)).toBe("S");
+    expect(select(1, true)).toBe("S");
+    fireEvent.mouseDown(document.querySelector("[data-desktop-os]")!);
+    expect(selection.isCollapsed).toBe(true);
+  });
+});
+
 describe("desktop application labels", () => {
   it("keeps the published document forms Chinese name across desktop surfaces without a sidebar menu", async () => {
     window.QwenPaw.host.fetch = vi.fn(async () => new Response("[]"));

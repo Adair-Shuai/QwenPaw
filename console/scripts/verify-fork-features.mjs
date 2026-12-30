@@ -113,6 +113,7 @@ requireCases("src/features/files-workspace/DeliveryFileActions.test.tsx", [
   "opens floating preview from the card and copies the exact image target",
 ]);
 requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "reuses paired tools and citations while assistant text streams",
   "retains the same step group and expansion key when history prepends reasoning",
   "retains an interrupted tool group after history prepends reasoning without a receipt",
   "verifies Chinese reply links in a single scoped batch only after streaming and downloads the real ZIP",
@@ -121,7 +122,15 @@ requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
   "never looks up a live file for ambiguous or truncated historical attempts",
   "reads archives only for visible history and keeps live and restored cards active",
   "opens only unique available archived reply files and never substitutes a mutable namesake",
+  "shows the archived workbook as a result card when the tool did not explicitly deliver it",
   "shows one file card only after a steered reply completes and restores it from history",
+]);
+requireCases("src/pages/Chat/tests/replayFastForward.test.ts", [
+  "applies a long durable message prefix in one batch and keeps its order",
+  "uses SDK merge semantics for a repeated message ID and later deltas",
+]);
+requireCases("src/pages/Chat/turnUsage.stream.test.ts", [
+  "publishes the token count once for a chunk containing many live deltas",
 ]);
 requireCases("src/features/files-workspace/TurnFileSummary.test.tsx", [
   "keeps file hints when multiple attempts share a historical client ID",
@@ -312,6 +321,8 @@ const suites = {
   ],
   sessionThinkingLifecycle: [
     "src/features/session-settings/sessionModel.test.ts",
+    "src/features/session-settings/projectPreferences.test.tsx",
+    "src/features/project-directory/RemoteTaskDialog.test.tsx",
     "src/features/thinking/SessionThinking.test.tsx",
     "src/features/thinking/SessionThinking.saving.test.tsx",
   ],
@@ -406,6 +417,8 @@ const suites = {
     "src/hooks/useAgentProcessTracking.test.tsx",
     "src/stores/backgroundTasksStore.test.ts",
     "src/hooks/useBackgroundTaskWatcher.test.ts",
+    "src/hooks/useSessionAttention.test.ts",
+    "src/pages/Chat/components/BackgroundTaskPanel.integration.test.tsx",
     "src/components/Chat/ToolCards/shared/ToolCardShell.test.tsx",
     "src/pages/Chat/chatRunLifecycle.test.ts",
     "src/pages/Chat/sdkHostIntegration.test.tsx",
@@ -449,6 +462,11 @@ const suites = {
     "src/plugins/calculationCards.test.tsx",
     "src/plugins/genui/__tests__/GenUiToolCall.test.tsx",
     "src/plugins/genui/__tests__/GenUiInline.test.tsx",
+    "src/plugins/genui/__tests__/genUiStore.redux.test.tsx",
+    "src/plugins/genui/__tests__/GenUiRegistry.test.tsx",
+    "src/plugins/genui/__tests__/genUiExport.test.ts",
+    "src/plugins/genui/__tests__/genUiHtmlRender.test.ts",
+    "src/plugins/genui/__tests__/genUiModel.test.ts",
     "src/plugins/simulationChat.test.tsx",
     "src/plugins/runCenterSimulation.test.tsx",
     "src/plugins/runCenterBundle.test.tsx",
@@ -515,6 +533,7 @@ const suites = {
     "src/plugins/domainEngines.test.tsx",
     "src/plugins/capabilitiesWorkspace.test.tsx",
     "src/pages/Agent/ACP/components/ACPDrawer.test.tsx",
+    "src/pages/Agent/ACP/connection.test.tsx",
     "src/pages/Agent/ACP/index.test.tsx",
     "src/pages/Control/CronJobs/components/columns.test.tsx",
     "src/pages/Control/CronJobs/components/JobDrawer.test.tsx",
@@ -639,6 +658,8 @@ for (const [file, titles] of [
   [
     "src/os/DesktopAppLabels.test.tsx",
     [
+      "prevents selection from window chrome and blank space without blocking text or editors",
+      "ignores a small slip on desktop text but preserves double clicks and drags that return",
       "keeps the published document forms Chinese name across desktop surfaces without a sidebar menu",
       "updates localized route names and launcher search without remounting an open app",
       "keeps live menu callback names and unnamed plugin fallbacks on the real desktop",
@@ -659,6 +680,8 @@ for (const [file, titles] of [
   [
     "src/plugins/openuiRunCenterIntegration.test.tsx",
     [
+      "explores the published OpenUI table in the reply and quotes a stable selection only to its own draft",
+      "renders updated GenUI rows with the published OpenUI components without creating a second program",
       "renders Run Center result panels through the published OpenUI runtime and preserves tab and DOM state across polling",
       "uses the real plugin cleanup to revoke OpenUI and keep Run Center results readable in the native layout",
     ],
@@ -679,6 +702,14 @@ for (const [file, titles] of [
     ],
   ],
   [
+    "../plugins/bundle/qwenpaw-openui/frontend/test/OpenUIBlock.test.tsx",
+    [
+      "offers all resolved rows to the host after streaming and keeps native pagination",
+      "shares the current local values after slider changes without submitting",
+      "keeps the original table on hosts without an explorer",
+    ],
+  ],
+  [
     "../plugins/bundle/qwenpaw-openui/frontend/test/TaskLayout.test.tsx",
     [
       "uses the real runtime and preserves host viewers across polling, tabs, layout, titles and filtering",
@@ -691,6 +722,12 @@ for (const [file, titles] of [
     "../plugins/bundle/qwenpaw-openui/frontend/test/bundle.test.tsx",
     [
       "ships the task-layout API using the real renderer and keeps panels alive through live updates",
+      "ships all rows as literal cells in the shared OpenUI scrollable table",
+      "renders official linear charts with hover, signed grouped bars and explicit stacking",
+      "preserves legend filters for value updates and clears them on series or legend changes",
+      "uses the precise fallback when OpenUI would erase or conflate measurements",
+      "falls back without claiming a data view for unsafe keys, missing values or unsupported charts",
+      "recovers a failed data view on replacement and leaves the fallback readable",
     ],
   ],
   [
@@ -1135,6 +1172,14 @@ requireCases("src/pages/Agent/MCP/components/MCPClientCard.test.tsx", [
 requireCases("src/pages/Agent/ACP/components/ACPDrawer.test.tsx", [
   "keeps an embedded runtime edit open on failure and flushes the original form on return",
 ]);
+requireCases("src/pages/Agent/ACP/connection.test.tsx", [
+  "pins the profile revision across autosaves and blocks a stale connection test",
+  "uses the reserved runner route and guards toggles and deletion with the latest revision",
+  "saves only this runner's proxy, verifies the saved revision and retries the failed model check once",
+  "prevents probes after invalid input, failed saves and mismatched readback",
+  "ignores stale results after edits and agent changes and never classifies arbitrary error text",
+  "upgrades the legacy Codex command only on request while preserving runner settings",
+]);
 // Native file behavior and fork panels must remain connected through the real host.
 requireCases("src/pages/Coding/TabbedEditor.test.tsx", [
   "autosaves only opted-in versioned Markdown after editing stops",
@@ -1254,6 +1299,8 @@ requireCases("src/features/files-workspace/FilesDrawer.test.tsx", [
   "keeps archived HTML resources in their original turn when opened in the browser",
   "restores per-style file widths without replacing the active editor or its unsaved draft",
   "switches a narrow workbench to an overlay and restores its split width",
+  "lets the docked workspace shrink from 420px and commits the release position",
+  "keeps the saved width on a click and recovers when pointer capture is unavailable",
   "discards an unfinished workspace resize after %s",
   "offers split directions that match the rendered panes at %i px",
   "clears closed file actions instead of falling back to the opening request",
@@ -1421,6 +1468,36 @@ requireCases("src/plugins/calculationCards.test.tsx", [
   "keeps edited inputs when a historical derivation is collapsed and reopened",
   "keeps progress compact and never calls a failed calculation verified",
 ]);
+requireCases("src/plugins/genui/__tests__/genUiStore.redux.test.tsx", [
+  "isolates same-id snapshots, patches and subscriptions by session",
+  "does not adopt an unrelated pending snapshot when a real chat opens",
+  "scopes the last selection to the mounted bubble and tracks missing rows in order",
+  "does not re-render when an unrelated ui_id changes",
+]);
+requireCases("src/plugins/genui/__tests__/GenUiInline.test.tsx", [
+  "keeps pending replies separate and hydrates their own real session",
+  "resets edited fields and export values when the same card opens in another session",
+  "does not suppress another session's patch when its same-id base is mounted",
+]);
+requireCases("src/plugins/genui/__tests__/GenUiRegistry.test.tsx", [
+  "refreshes untouched defaults and submits only surviving edits from the active form",
+  "adopts and releases OpenUI data views on mounted GenUI tables without duplicating actions",
+  "keeps editable and scrolling GenUI tables native and honors the OpenUI fallback",
+  "shares aligned GenUI chart series and live polynomial updates with OpenUI",
+  "shares read-only GenUI table values with the host explorer across updates",
+  "keeps legacy, editable and incomplete GenUI tables free of explorer controls",
+]);
+requireCases("src/plugins/genui/__tests__/genUiExport.test.ts", [
+  "widens only the exported OpenUI table and excludes its controls",
+]);
+requireCases("src/plugins/genui/__tests__/genUiHtmlRender.test.ts", [
+  "keeps missing readings distinct from zero in offline chart results",
+  "preserves stacked signed bars and area baselines in standalone HTML",
+  "embeds the shared chart functions so offline sliders can refresh the SVG",
+]);
+requireCases("src/plugins/genui/__tests__/genUiModel.test.ts", [
+  "resolves a polynomial from slider values and stays static without a generator",
+]);
 requireCases("src/plugins/genui/__tests__/GenUiToolCall.test.tsx", [
   "renders loading state for in_progress status",
   "renders success state with node count",
@@ -1496,6 +1573,7 @@ requireCases(
 );
 requireCases("src/features/files-workspace/TurnFileSummary.test.tsx", [
   "renders four deliveries before expanding and retains each immutable file scope",
+  "reveals the other changes when switching the comparison from a generated result",
   "previews and downloads the previous immutable version from the compact file menu",
   "keeps complete deliveries usable when an older host reports unrelated scan limits",
   "keeps missing before versions and scan failures visible beside complete deliveries",
@@ -1662,6 +1740,8 @@ requireCases("src/pages/Chat/components/ApprovalQueueOverlay.test.tsx", [
 
 requireCases("src/pages/Chat/hooks/useQueueSteering.test.tsx", [
   "steers explicitly without stopping and waits for adoption before removing the queued text",
+  "checks a stale pending receipt directly after its target run ends",
+  "keeps the message while a finished run's receipt is unavailable and returns it for retry",
   "quarantines an uncertain transport result and retries the identical request before receipt recovery",
   "preserves a refused run as a failed queue head without sending later messages",
   "restores an unresolved delivery after reload and adopts its receipt after the original run ends",
@@ -1929,6 +2009,7 @@ requireCases("src/pages/Chat/agentMentionSubmission.test.ts", [
 requireCases("src/pages/Chat/components/AnswerQuoteComposer.test.tsx", [
   "quotes rendered text and code independently while preserving draft and plugin inputs",
   "rejects non-answer, cross-message and interactive selections and dismisses stale menus",
+  "repositions a visible quote after scrolling and hides it when clipped",
   "renders stored quotes collapsed with the real SDK card and retains media and actions",
 ]);
 requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
@@ -2487,6 +2568,7 @@ requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
   "keeps the new visit guard after an A-B-A reconnect fails",
   "local run %s invalidates pending idle checks and only disconnect schedules reconciliation",
   "keeps a run that starts while external-run history is loading",
+  "blocks selection from conversation gaps while preserving message text and the composer",
   "resizes the mounted conversation, remembers its width and restores the selected layout",
   "keeps classic chat as default and opens real expert conversation history without replacing the active sender",
   "opens the last selected expert while other directories and contact creation are pending",
@@ -2534,6 +2616,7 @@ requireCases("src/features/project-directory/loadSessionProjectDirs.test.ts", [
 ]);
 requireCases("src/features/files-workspace/FilesDrawer.test.tsx", [
   "opens and closes the session workspace without rerendering the chat transcript",
+  "collapses the chat workspace only when closing a file leaves no other tabs",
 ]);
 requireCases("src/stores/agentStore.test.ts", [
   "reuses the startup directory for the selector and refreshes on explicit requests",
@@ -2627,6 +2710,136 @@ requireCases(unoRuntime, [
   "executes an explicit chat decision on the unique current offer without model access",
   "keeps short consent local when the subject changed or two offers still need a decision",
   "keeps a follow-up starter editable and shows only a completed background check",
+]);
+
+requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "starts history recall only in an empty sender and exits on editing even after undo",
+  "UGSci fork feature: the busy sender protects edits while checking a correction and keeps Enter queued",
+]);
+requireCases("src/pages/Chat/AssistantMarkdown.test.tsx", [
+  "allows selecting a file reference without previewing it on drag or double-click",
+]);
+requireCases("src/pages/Chat/HistoryMessageWindow.test.ts", [
+  "previews a question and its visible answer on focus without fetching history until activation",
+]);
+requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "acknowledges only the visible final answer after SDK hydration and a rapid session switch",
+]);
+requireCases("src/pages/Chat/components/ExpertChatNavigation.test.tsx", [
+  "opens the exact pending topic in a grouped expert row and rejects ambiguous runtime matches",
+]);
+requireCases("src/components/SessionItem/SessionItem.test.tsx", [
+  "shows a pending approval ahead of running and unread states without nesting another button",
+]);
+requireCases("src/hooks/useSessionAttention.test.ts", [
+  "keeps the completion unread until the selected session actually renders its reply",
+  "waits for the latest history page and skips an already read response",
+]);
+requireCases("src/layouts/SidebarSessionList.test.tsx", [
+  "routes a child approval to its unique owner row and keeps ordinary navigation unchanged",
+]);
+requireCases("src/hooks/useBackgroundTaskWatcher.test.ts", [
+  "keeps observing an accepted stop through late output until interruption",
+  "does not infer a cancellation or success from missing output",
+  "retains an observed interruption when the final result expires during retry",
+]);
+requireCases("src/pages/Chat/components/ChatSenderTabsPanel.test.tsx", [
+  "reports accepted and failed stop requests separately",
+]);
+requireCases(
+  "src/pages/Chat/components/BackgroundTaskPanel.integration.test.tsx",
+  [
+    "keeps accepted stops visible and retries only failed requests in this session",
+    "reconnects interrupted output without cancelling or replaying the task",
+    "keeps the shared output stream until the last panel closes",
+  ],
+);
+requireCases("src/features/files-workspace/FilesDrawer.test.tsx", [
+  "opens a side conversation from selected report text and seeds only the new draft",
+]);
+requireCases("src/features/files-workspace/TurnReviewPanel.test.tsx", [
+  "opens an exact archived change from chat and reuses its review tab for the next file",
+]);
+requireCases("src/features/files-workspace/TurnFileSummary.test.tsx", [
+  "disambiguates same-name archived deliverables with the shortest parent suffix",
+]);
+requireCases("src/components/Chat/ToolCards/shared/ToolCardShell.test.tsx", [
+  "opens the exact tool call record without expanding the chat step",
+]);
+
+requireCases(
+  "src/components/Workspace/renderers/__tests__/LightweightPdfViewer.test.tsx",
+  [
+    "restores the PDF page, fractional scroll and zoom after reopening",
+    "keeps the reading anchor through delayed page measurements and hidden tabs",
+    "keeps first-page zoom scoped by project and lets citations override the saved page",
+  ],
+);
+requireCases("src/pages/Chat/components/AnswerQuoteComposer.test.tsx", [
+  "keeps the quote preview closed on double-click and opens it on a single click",
+]);
+
+requireCases("src/pages/Chat/answerQuotes.test.ts", [
+  "persists archived passages for independent composers and reports storage failures",
+]);
+
+requireCases("src/features/files-workspace/workbenchTabsStore.test.ts", [
+  "keeps side chats out of secondary panes across splits, tab switches and reopening",
+]);
+requireCases("src/features/files-workspace/WorkbenchTabBar.test.tsx", [
+  "blocks side chat splitting and dragging while keeping keyboard tab navigation",
+]);
+requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "tracks embedded side chat navigation in memory without changing the main chat",
+  "persists chat navigation when a side panel link opens in a top-level tab",
+]);
+requireCases("src/pages/Chat/hooks/useCreateNewSession.test.tsx", [
+  "keeps the main chat when an embedded side chat starts a new session",
+]);
+
+requireCases("src/pages/Chat/requestEditSnapshot.test.ts", [
+  "rejects rewind when history replaced a corrupt image with a text warning",
+  "blocks partial history rewinds and restores wrapped mention modes only when the full message is available",
+]);
+requireCases("src/pages/Chat/chatHistoryRefresh.test.ts", [
+  "retires a rejected rewind only after a successful retry with the same unique receipt",
+]);
+requireCases("src/features/project-directory/RemoteTaskDialog.test.tsx", [
+  "keeps an expired SSH target blocked across edits and failed refreshes until its own revision is reviewed",
+  "requires a fresh remote check before resubmitting an uncertain SSH task after %s",
+  "quotes the SSH reply only into its originating draft without sending or linking a local resource",
+  "runs only the chosen SSH revision and preserves the task for a manual retry",
+  "refuses to substitute a different SSH project for a remembered destination",
+]);
+requireCases("src/pages/Agent/ACP/connection.test.tsx", [
+  "checks the saved SSH destination and blocks a probe after a host change",
+]);
+requireCases("src/features/session-settings/projectPreferences.test.tsx", [
+  "shows verified draft choices separately from manual approvals and SSH suggestions",
+  "rebinds saved choices on a same-device login change without copying permissions",
+  "restores project choices only to a fresh chat and carries them into the first turn",
+]);
+requireCases("src/pages/Chat/sdkHostIntegration.test.tsx", [
+  "submits the remembered model and reasoning with the actual new project chat",
+]);
+requireCases("src/pages/Chat/HostBubbles.render.test.tsx", [
+  "tracks completed reply checklists and quotes only outstanding work to the original draft",
+  "explores completed assistant tables and quotes only the chosen visible rows into the original draft",
+]);
+requireCases("src/pages/Chat/AssistantMarkdown.test.tsx", [
+  "keeps reply progress local to its list and restores original numbered steps on demand",
+  "charts compatible table columns alongside plugins and exports filtered rows as inert CSV",
+  "filters signed readings without mistaking gaps for zero or dropping the current sort",
+  "limits bulk selection to matching rows and never exports unselected rows when all picks are hidden",
+  "searches the unmounted tail of a history table while keeping its original row window",
+]);
+requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "UGSci fork feature: rewind previews only a complete uniquely matched history and restores the draft on cancel",
+  "UGSci fork feature: rewind checks only local attachments and waits for repair before resending",
+  "UGSci fork feature: rewind restores the selected turn in the composer and keeps its replacement in the original queue",
+]);
+requireCases("src/pages/Chat/components/ComposerKeyboard.integration.test.tsx", [
+  "rewinds in the SDK input without consuming the main draft on escape or keyboard resend",
 ]);
 
 if (!process.argv.includes("--check")) {

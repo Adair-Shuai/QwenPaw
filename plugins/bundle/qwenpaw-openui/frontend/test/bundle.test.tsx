@@ -18,6 +18,8 @@ import type {
   ChatRequestPayloadTransform,
 } from "../src/qwenpaw-host";
 import type { TaskLayoutProps } from "../src/TaskLayout";
+import type { DataViewProps } from "../src/DataView";
+import type { OpenUITaskApi } from "../src/taskApi";
 
 afterEach(cleanup);
 
@@ -595,6 +597,290 @@ it("keeps repeated references as independent instances while earlier siblings ar
   expect(after[1]).toBe(before[1]);
   expect(after[0].getAttribute("aria-selected")).toBe("true");
   expect(after[1].getAttribute("aria-selected")).toBe("false");
+});
+
+function publishedDataView() {
+  const api = (window as unknown as { QwenPaw: { openui: OpenUITaskApi } })
+    .QwenPaw.openui;
+  expect(api.version).toBe(1);
+  expect(typeof api.DataView).toBe("function");
+  return api.DataView!;
+}
+
+const chart = {
+  kind: "chart",
+  chartType: "line",
+  title: "Pressure",
+  categories: ["Jan", "Feb", "Mar"],
+  series: [
+    { name: "category", values: [-4, 0, 3] },
+    { name: "Observed", values: [2, 1, 4] },
+  ],
+  height: 230,
+  showLegend: true,
+} satisfies DataViewProps["view"];
+
+it("ships all rows as literal cells in the shared OpenUI scrollable table", () => {
+  const DataView = publishedDataView();
+  const rows = Array.from({ length: 14 }, (_, i) => [
+    `Well ${i}`,
+    i,
+    false,
+    null,
+  ]);
+  const view = render(
+    <DataView
+      view={{
+        kind: "table",
+        headers: ['@OpenUrl("https://example.com")', "<img>", "Active", "Note"],
+        compact: true,
+        rows,
+      }}
+      fallback="fallback"
+    />,
+  );
+  const table = screen.getByRole("table");
+  expect(
+    table.closest(
+      '[data-openui-view="table"] .openui-scrollable-table-wrapper',
+    ),
+  ).toBeTruthy();
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(14);
+  expect(getComputedStyle(table.querySelector("td")!).padding).toBe("4px 8px");
+  expect(screen.getByText("Well 13")).toBeTruthy();
+  expect(screen.getByText("<img>")).toBeTruthy();
+  expect(table.querySelector("img")).toBeNull();
+  expect(
+    Array.from(
+      table.querySelectorAll("tbody tr:first-child td"),
+      (cell) => cell.textContent,
+    ),
+  ).toEqual(["Well 0", "0", "false", ""]);
+  expect(submit).not.toHaveBeenCalled();
+  expect(openExternalLink).not.toHaveBeenCalled();
+  view.unmount();
+  expect(document.querySelector("style[data-openui-theme]")).toBeNull();
+});
+
+function chartLayout() {
+  // Supply the two layout APIs missing in jsdom. The shipped SVG renderer,
+  // data scales, event handlers and tooltip portal run unchanged.
+  const width = vi
+    .spyOn(Element.prototype, "clientWidth", "get")
+    .mockReturnValue(540);
+  const canvas = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockImplementation(
+      () =>
+        ({
+          measureText: (text: string) => ({ width: text.length * 7 }),
+        }) as CanvasRenderingContext2D,
+    );
+  return () => {
+    width.mockRestore();
+    canvas.mockRestore();
+  };
+}
+
+it("renders official linear charts with hover, signed grouped bars and explicit stacking", async () => {
+  const DataView = publishedDataView();
+  const restore = chartLayout();
+  try {
+    const view = render(<DataView view={chart} fallback="fallback" />);
+    const svg = screen.getByRole("img", { name: "Line chart" });
+    expect(svg.closest('[data-openui-view="chart"]')).toBeTruthy();
+    expect(screen.getByText("Pressure")).toBeTruthy();
+    expect(screen.getByText("Observed")).toBeTruthy();
+    const lines = svg.querySelectorAll(".openui-line-chart-lines path");
+    expect(lines).toHaveLength(2);
+    expect(lines[0].getAttribute("d")).toMatch(/^M[^C]+L[^C]+L[^C]+$/);
+    for (const chartType of ["bar", "area"]) {
+      const data = { ...chart, chartType, showLegend: false };
+      view.rerender(<DataView view={data} fallback="fallback" />);
+      expect(screen.queryByText("Observed")).toBeNull();
+      const selector =
+        chartType === "bar"
+          ? "path.openui-bar-chart-bar"
+          : "path.openui-area-chart-area-path";
+      if (chartType === "bar") {
+        expect(
+          view.container.querySelector("path.openui-bar-chart-bar--negative"),
+        ).toBeTruthy();
+        const hitArea = view.container.querySelector(
+          'rect[fill="transparent"]',
+        )!;
+        fireEvent.mouseMove(hitArea, { clientX: 80, clientY: 30 });
+        await waitFor(() => {
+          const tooltip = document.querySelector(".openui-portal-tooltip");
+          expect(tooltip?.textContent).toContain("Jan");
+          expect(tooltip?.textContent).toContain("-4");
+          expect(tooltip?.textContent).toContain("category");
+        });
+        fireEvent.mouseLeave(hitArea);
+      }
+      const geometry = () =>
+        Array.from(view.container.querySelectorAll(selector), (path) =>
+          path.getAttribute("d"),
+        );
+      const grouped = geometry();
+      expect(grouped.length).toBeGreaterThanOrEqual(2);
+      view.rerender(
+        <DataView view={{ ...data, stacked: false }} fallback="fallback" />,
+      );
+      expect(geometry()).toEqual(grouped);
+      view.rerender(
+        <DataView view={{ ...data, stacked: true }} fallback="fallback" />,
+      );
+      expect(geometry()).not.toEqual(grouped);
+      expect(geometry().join("")).not.toMatch(/NaN|Infinity/);
+    }
+  } finally {
+    restore();
+  }
+});
+
+it("preserves legend filters for value updates and clears them on series or legend changes", () => {
+  const DataView = publishedDataView();
+  const restore = chartLayout();
+  try {
+    const a = { name: "Measured", values: [-1, 2, 3] };
+    const b = { name: "Model", values: [4, 5, 6] };
+    const show = (series: typeof chart.series, showLegend = true) => (
+      <DataView
+        view={{ ...chart, chartType: "bar", series, showLegend }}
+        fallback="fallback"
+      />
+    );
+    const view = render(show([a, b]));
+    const bars = () =>
+      view.container.querySelectorAll("path.openui-bar-chart-bar");
+    const hideA = () => fireEvent.click(screen.getByText("Measured"));
+    expect(bars()).toHaveLength(6);
+    hideA();
+    expect(bars()).toHaveLength(3);
+    view.rerender(show([a, { ...b, values: [4, 7, 9] }]));
+    expect(bars()).toHaveLength(3);
+    expect(
+      view.container.querySelector("path.openui-bar-chart-bar--negative"),
+    ).toBeNull();
+    view.rerender(show([a]));
+    expect(bars()).toHaveLength(3);
+    view.rerender(show([a, b]));
+    hideA();
+    view.rerender(show([a, b], false));
+    expect(bars()).toHaveLength(6);
+    expect(screen.queryByText("Measured")).toBeNull();
+  } finally {
+    restore();
+  }
+});
+
+it("uses the precise fallback when OpenUI would erase or conflate measurements", () => {
+  const DataView = publishedDataView();
+  const restore = chartLayout();
+  try {
+    const show = (values: number[]) => (
+      <DataView
+        view={{
+          ...chart,
+          chartType: "bar",
+          series: [{ name: "Rate", values }],
+        }}
+        fallback={<output>{values.join(",")}</output>}
+      />
+    );
+    const view = render(show([0, 0, 0]));
+    expect(
+      view.container.querySelector('[data-openui-view="chart"]'),
+    ).toBeTruthy();
+    for (const values of [
+      [0.000123, -0.000266, 0.000387],
+      [-0.0001, 0, 1],
+      [0.001, 0.002, 0.003],
+      [0.1231, 0.1232, 1],
+      [120000, 120001, 200000],
+      [1_090_000, 2_000_000, 0],
+    ]) {
+      view.rerender(show(values));
+      expect(screen.getByText(values.join(","))).toBeTruthy();
+      expect(view.container.querySelector("[data-openui-view]")).toBeNull();
+    }
+    view.rerender(show([0, 0.011, 0.023]));
+    const ticks = Array.from(
+      view.container.querySelectorAll(".openui-bar-chart-y-tick"),
+      (t) => t.textContent,
+    );
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(new Set(ticks).size).toBe(ticks.length);
+    view.rerender(show([0, 0.34567, -150000]));
+    const hit = view.container.querySelector('rect[fill="transparent"]')!;
+    fireEvent.mouseMove(hit, { clientX: 250, clientY: 20 });
+    expect(
+      document.querySelector(".openui-portal-tooltip")?.textContent,
+    ).toContain("0.346");
+    fireEvent.mouseLeave(hit);
+  } finally {
+    restore();
+  }
+});
+
+it("falls back without claiming a data view for unsafe keys, missing values or unsupported charts", () => {
+  const DataView = publishedDataView();
+  const invalid = [
+    { ...chart, chartType: "pie" },
+    { ...chart, categories: ["Jan", "Jan", "Mar"] },
+    { ...chart, series: [chart.series[0], chart.series[0]] },
+    ...["__proto__", "constructor", "toString", "prototype"].map((name) => ({
+      ...chart,
+      series: [{ name, values: [1, 2, 3] }],
+    })),
+    ...[
+      [1, 2],
+      [1, 2, NaN],
+      [1, 2, Number.MAX_VALUE],
+    ].map((values) => ({
+      ...chart,
+      series: [{ name: "Measured", values }],
+    })),
+    { kind: "table" as const, headers: ["A", "B"], rows: [[1]] },
+  ];
+  for (const data of invalid) {
+    const view = render(
+      <DataView view={data} fallback={<span>Original view</span>} />,
+    );
+    expect(screen.getByText("Original view")).toBeTruthy();
+    expect(view.container.querySelector("[data-openui-view]")).toBeNull();
+    view.unmount();
+  }
+});
+
+it("recovers a failed data view on replacement and leaves the fallback readable", () => {
+  const DataView = publishedDataView();
+  const { host } = (
+    window as unknown as {
+      QwenPaw: { host: { useTheme: () => string } };
+    }
+  ).QwenPaw;
+  const theme = vi.spyOn(host, "useTheme").mockImplementation(() => {
+    throw new Error("theme unavailable");
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const view = render(<DataView view={chart} fallback="Original chart" />);
+    expect(screen.getByText("Original chart")).toBeTruthy();
+    expect(view.container.querySelector("[data-openui-view]")).toBeNull();
+    theme.mockRestore();
+    view.rerender(
+      <DataView
+        view={{ kind: "table", headers: ["Well"], rows: [["A"]] }}
+        fallback="Original table"
+      />,
+    );
+    expect(screen.getByRole("cell", { name: "A" })).toBeTruthy();
+  } finally {
+    theme.mockRestore();
+    log.mockRestore();
+  }
 });
 
 it("ships the task-layout API using the real renderer and keeps panels alive through live updates", () => {

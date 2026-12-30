@@ -15,12 +15,16 @@ const example = await readFile(
 );
 const inline = `## Inline Mode
 
-You are answering in QwenPaw Chat. Use interactive UI only when interaction improves the answer.
+In QwenPaw Chat, present each result once. Prefer Markdown for ordinary answers,
+read-only tables and checklists. Use openui-lang for new interactive views such
+as linked controls, calculators, charts and optional forms. Reuse a tool's
+existing result card for updates. Do not duplicate a pending input request.
 Ordinary Markdown, images, and complete openui-lang fenced blocks may alternate in one reply.
 Plain-text answers are welcome. Put only active UI in triple-backtick openui-lang fences.
 For code explanations/examples, use an outer four-backtick text fence so the example stays inert.
 Each UI fence is an independent, complete program with its own root and local state.
-Never reference another fence or an earlier reply. Never output patches; changes produce a NEW complete UI in the new reply.
+Inside an openui-lang fence, never reference other fences or earlier replies.
+To revise an OpenUI block, send a complete new block. Other tools may update their own cards.
 Keep reactive text and derived values inside the same UI block as their controls.
 UI renders progressively while the fence is still open. Write root first, then state,
 then referenced components in display order so useful content appears early.
@@ -29,13 +33,13 @@ Use $variables for local interactions. @Set and @Reset run locally without calli
 @ToAssistant must include the selected values in its message or explicit context argument.
 Local edits are not automatically visible to the assistant and reset when the page is refreshed.
 Only @ToAssistant and @OpenUrl (absolute HTTP(S) links) are supported host actions.
-No Query, Mutation, @Run, tool calls, script bundles, HTML, JavaScript, browser APIs or eval.
-The only executable language is openui-lang using the following registered component catalog.
+Inside OpenUI use only the registered components. No Query, Mutation, @Run,
+tool calls, script bundles, HTML, JavaScript, browser APIs or eval in these fences.
 `;
 let prompt = openuiLibrary.prompt({
   ...openuiPromptOptions,
   preamble:
-    "You are a helpful assistant. You may include interactive openui-lang UI inline in your Markdown replies when useful.",
+      "## OpenUI for inline interaction\nThe following syntax and validation rules apply only to openui-lang blocks.",
   inlineMode: true,
   bindings: true,
   toolCalls: false,

@@ -40,7 +40,10 @@ beforeEach(() => {
   openExternalLink.mockClear();
   mode = "light";
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete api.host.TableExplorerAction;
+});
 
 describe("official OpenUI runtime", () => {
   it("preserves the official component catalog and model instructions", () => {
@@ -48,6 +51,68 @@ describe("official OpenUI runtime", () => {
       openuiLibrary.toJSONSchema(),
     );
     expect(streamingLibrary.prompt()).toBe(openuiLibrary.prompt());
+  });
+
+  it("offers all resolved rows to the host after streaming and keeps native pagination", () => {
+    const wells = Array.from({ length: 12 }, (_, i) => `Well ${i + 1}`);
+    const rates = wells.map((_, i) => (i ? -i : null));
+    const table = `root = Table([names, Col("Rate", ${JSON.stringify(rates)})])
+names = Col("Well", ${JSON.stringify(wells)})`;
+    const action = vi.fn();
+    api.host.TableExplorerAction = (data) => {
+      action(data);
+      return <button>Explore</button>;
+    };
+    const view = render(<OpenUIBlock {...props} source={table} isStreaming />);
+    expect(screen.getByText("Well 1")).toBeTruthy();
+    expect(action).not.toHaveBeenCalled();
+    view.rerender(<OpenUIBlock {...props} source={table} />);
+    expect(screen.queryByText("Well 12")).toBeNull();
+    expect(screen.getByRole("button", { name: "Explore" })).toBeTruthy();
+    expect(action).toHaveBeenLastCalledWith({
+      headers: ["Well", "Rate"],
+      rows: wells.map((well, i) => [well, rates[i]]),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Well 12")).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("shares the current local values after slider changes without submitting", () => {
+    const table = `root = Stack([control, data])
+$rate = [5]
+control = Slider("rate", "continuous", 1, 10, 1, [5], "Rate", {}, $rate)
+data = Table([Col("Active", [true, false]), Col("Rate", [$rate[0], 0])])`;
+    api.host.TableExplorerAction = ({ rows }) => (
+      <button>{JSON.stringify(rows)}</button>
+    );
+    render(<OpenUIBlock {...props} source={table} />);
+    expect(screen.getByText("[[true,5],[false,0]]")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("slider"), { key: "ArrowRight" });
+    expect(screen.getByText("[[true,6],[false,0]]")).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the original table on hosts without an explorer", () => {
+    const table =
+      'root = Table([Col("Well", ["A", "B"]), Col("Rate", [1, 2])])';
+    render(<OpenUIBlock {...props} source={table} />);
+    expect(screen.getByRole("cell", { name: "A" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    'Col("Well", ["A", "B"])',
+    'Col("Well", ["A"]), Col("Rate", [1])',
+    'Col("Well", ["A", "B"]), Col("Rate", [1])',
+    'Col("Well", ["A", "B"]), Col("Select", ["x", "y"], "action")',
+    'Col("Well", ["A", "B"]), Col("Notes", [TextContent("ok"), "ok"])',
+  ])("leaves small, uneven or interactive tables untouched: %s", (columns) => {
+    const action = vi.fn(() => null);
+    api.host.TableExplorerAction = action;
+    render(<OpenUIBlock {...props} source={`root = Table([${columns}])`} />);
+    expect(screen.getByRole("cell", { name: "A" })).toBeTruthy();
+    expect(action).not.toHaveBeenCalled();
   });
 
   it("updates a real slider locally, retains state across updates, and submits current values once", async () => {

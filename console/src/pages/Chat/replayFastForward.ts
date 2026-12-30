@@ -6,7 +6,10 @@
  * live events after the boundary retain their original order.
  */
 import AgentScopeRuntimeResponseBuilder from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/Response/Builder";
-import { AgentScopeRuntimeRunStatus } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/types";
+import {
+  AgentScopeRuntimeRunStatus,
+  type IAgentScopeRuntimeMessage,
+} from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/types";
 
 /** Exact SSE event emitted by the backend at the end of a replay. */
 const REPLAY_END_EVENT = 'data: {"type": "replay_end"}';
@@ -70,6 +73,21 @@ export function wrapReplayFastForward(
         created_at: 0,
       })
     : undefined;
+  const replayMessages: IAgentScopeRuntimeMessage[] = [];
+  const replayMessageIds = new Set<string>();
+
+  const flushReplayMessages = () => {
+    if (replayMessages.length === 0) return;
+    // Durable replay starts with distinct, ordered message snapshots. Apply
+    // them together while output is empty, avoiding an Immer array copy and
+    // a search over preceding messages for each snapshot.
+    builder!.handleResponse({
+      ...builder!.data,
+      output: replayMessages.slice(),
+    });
+    replayMessages.length = 0;
+    replayMessageIds.clear();
+  };
 
   const observeEvents = (events: string[]) => {
     if (
@@ -100,6 +118,7 @@ export function wrapReplayFastForward(
         }
         if (payload.type === "replay_end") {
           buffering = false;
+          flushReplayMessages();
           if (sawRuntime) {
             controller.enqueue(
               encodeEvents([`data: ${JSON.stringify(builder!.data)}`]),
@@ -113,7 +132,18 @@ export function wrapReplayFastForward(
           ["response", "message", "content"].includes(payload.object) &&
           payload.type !== "heartbeat"
         ) {
-          builder!.handle(payload);
+          if (
+            payload.object === "message" &&
+            typeof payload.id === "string" &&
+            !builder!.data.output?.length &&
+            !replayMessageIds.has(payload.id)
+          ) {
+            replayMessages.push(payload);
+            replayMessageIds.add(payload.id);
+          } else {
+            flushReplayMessages();
+            builder!.handle(payload);
+          }
           sawRuntime = true;
         } else {
           // Usage/notices must retain their order, and resync must run even
@@ -210,6 +240,8 @@ export function wrapReplayFastForward(
         if (!cancelled) controller.error(err);
       } finally {
         builder = undefined;
+        replayMessages.length = 0;
+        replayMessageIds.clear();
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
       }

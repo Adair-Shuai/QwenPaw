@@ -1,0 +1,41 @@
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding-block: 2px;
+  font-size: var(--app-font-caption);
+
+  button,
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font: inherit;
+  }
+
+  button {
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--app-text-secondary);
+    cursor: pointer;
+    background: transparent;
+
+    &:first-child,
+    &:enabled:hover {
+      background: var(--app-accent-soft);
+      color: var(--app-accent-text);
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.55;
+    }
+  }
+
+  kbd {
+    font-size: 0.9em;
+  }
+}

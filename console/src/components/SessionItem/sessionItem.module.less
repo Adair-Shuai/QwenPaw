@@ -48,7 +48,7 @@
   &:hover {
     background: var(--app-fill-subtle);
 
-    .statusSlot {
+    .statusSlot:has(.idleDot) {
       opacity: 0;
     }
   }
@@ -67,7 +67,7 @@
   }
 
   &.dropdownOpen {
-    .statusSlot {
+    .statusSlot:has(.idleDot) {
       opacity: 0;
     }
   }
@@ -240,6 +240,13 @@
 }
 
 /* ── Status indicators ────────────────────────────────────────────────── */
+
+.pendingApproval {
+  order: 2;
+  flex: none;
+  color: var(--app-warning-text);
+  font-size: var(--app-font-caption-sm, 11px);
+}
 
 .statusSlot {
   flex-shrink: 0;

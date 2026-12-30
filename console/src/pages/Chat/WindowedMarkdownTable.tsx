@@ -2,6 +2,8 @@ import { Children, createContext, useContext, useMemo } from "react";
 import type { ComponentProps } from "@ant-design/x-markdown";
 import { ExpertGroupPresentation } from "../../utils/expertChatModePreference";
 import { MeasuredMessageWindow } from "./MeasuredMessageWindow";
+import type { TableSource } from "./TableExplorer";
+import { ExploreAction } from "./TableExplorerAction";
 
 const LargeTable = createContext({ large: false, columns: 1 });
 const TABLE_ROW_THRESHOLD = 200;
@@ -11,7 +13,8 @@ export function WindowedMarkdownTable({
   children,
   domNode,
   className,
-}: ComponentProps) {
+  source,
+}: ComponentProps & { source?: TableSource }) {
   const body =
     domNode && "children" in domNode
       ? domNode.children.find((node) => "name" in node && node.name === "tbody")
@@ -46,6 +49,12 @@ export function WindowedMarkdownTable({
     );
   const large = count > TABLE_ROW_THRESHOLD && !hasSpans;
   const canAdaptFileTable = !large && columns === 2 && !hasSpans;
+  const canExplore =
+    count >= 2 &&
+    columns >= 2 &&
+    !hasSpans &&
+    "children" in domNode &&
+    domNode.children.some((node) => "name" in node && node.name === "thead");
   const expertGroup = useContext(ExpertGroupPresentation);
   const table = (
     <table
@@ -85,6 +94,13 @@ export function WindowedMarkdownTable({
         </div>
       ) : (
         table
+      )}
+      {source && canExplore && (
+        <ExploreAction
+          key={source.messageId}
+          source={source}
+          input={{ domNode }}
+        />
       )}
     </LargeTable.Provider>
   );

@@ -87,6 +87,39 @@ describe("WorkbenchTabBar", () => {
       expect(within(other).queryByText("2")).toBeNull();
     });
 
+    it("blocks side chat splitting and dragging while keeping keyboard tab navigation", async () => {
+      const side: WorkbenchTab = {
+        id: "side-chat:child",
+        kind: "side-chat",
+        title: "Child",
+      };
+      const onSplit = vi.fn();
+      const onDragging = vi.fn();
+      const { onSelect } = renderBar({
+        tabs: [side, files],
+        activeId: side.id,
+        onSplit,
+        onDragging,
+      });
+      const tab = screen.getByRole("tab", { name: /Child/ });
+      expect(tab).toHaveAttribute("draggable", "false");
+      expect(fireEvent.dragStart(tab)).toBe(false);
+      expect(onDragging).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("button", { name: "workbench.split.right" }),
+      ).toBeDisabled();
+      fireEvent.keyDown(tab, { key: "ArrowRight" });
+      expect(onSelect).toHaveBeenCalledWith(files);
+      expect(screen.getByRole("tab", { name: /a\.csv/ })).toHaveFocus();
+      fireEvent.contextMenu(tab);
+      for (const name of ["workbench.split.right", "workbench.split.down"]) {
+        const item = await screen.findByRole("menuitem", { name });
+        expect(item).toHaveAttribute("aria-disabled", "true");
+        fireEvent.click(item);
+      }
+      expect(onSplit).not.toHaveBeenCalled();
+    });
+
     it("splits the active tab from the toolbar", () => {
       const onSplit = vi.fn();
       renderBar({ onSplit });

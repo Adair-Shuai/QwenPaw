@@ -19,11 +19,19 @@ export async function exportGenUiPng(
   // a wider copy outside the viewport without resizing the live conversation.
   let target = element;
   let staging: HTMLElement | undefined;
-  if (element.classList.contains("qwenpaw-calculation-card")) {
+  const openTable = '[data-openui-view="table"]';
+  if (
+    element.classList.contains("qwenpaw-calculation-card") ||
+    element.querySelector(openTable)
+  ) {
     let extra = 0;
-    element.querySelectorAll(".ant-table-content").forEach((table) => {
-      extra = Math.max(extra, table.scrollWidth - table.clientWidth);
-    });
+    element
+      .querySelectorAll(
+        `.ant-table-content, ${openTable} .openui-scrollable-table-scroll-container`,
+      )
+      .forEach((table) => {
+        extra = Math.max(extra, table.scrollWidth - table.clientWidth);
+      });
     if (extra > 0) {
       staging = document.createElement("div");
       Object.assign(staging.style, {
@@ -44,7 +52,8 @@ export async function exportGenUiPng(
       filter: (node: HTMLElement) =>
         !(
           node instanceof Element &&
-          node.hasAttribute("data-calculation-action")
+          (node.hasAttribute("data-calculation-action") ||
+            node.classList.contains("openui-scrollable-table-control"))
         ),
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       backgroundColor: "#ffffff",

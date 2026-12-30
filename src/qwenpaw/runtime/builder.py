@@ -189,12 +189,14 @@ class AgentBuilder:
         tools = self.apply_subagent_tool_whitelist(tools, request_context)
         coding = agent_config.coding_mode.enabled
         tools.sort(key=self._tool_name)
-        from .tool_discovery import DiscoveryToolkit, has_office_request
+        from .tool_discovery import DiscoveryToolkit, office_request_kind
 
+        office_kind = office_request_kind(getattr(ctx, "input_msgs", ()))
         make_toolkit = partial(
             DiscoveryToolkit,
             tools=tools,
-            prefer_office=has_office_request(getattr(ctx, "input_msgs", ())),
+            prefer_office=office_kind is not None,
+            prefer_word=office_kind == "word",
         )
         if coding:
             from ..modes.coding.code_mode import build_code_mode_toolkit

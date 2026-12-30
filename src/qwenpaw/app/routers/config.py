@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import asyncio
+import hashlib
 import sys
 import threading
 from contextlib import AsyncExitStack, suppress
@@ -18,7 +19,7 @@ from fastapi import (
     Query,
     Request,
 )
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ...agents.acp.core import ACPAgentConfig, ACPConfig
 from ...agents.acp.node_runtime import (
@@ -42,6 +43,7 @@ from ...config.config import (
     ThemeConfig,
 )
 from ...utils.io_utils import run_async_to_completion, run_sync_io
+from ...utils.http import is_valid_proxy_url
 from ...config.timezone import normalize_tz
 from ..channels.conflict import (
     get_channel_bot_identity,
@@ -238,6 +240,7 @@ _ALLOWED_ACP_TOOL_PARSE_MODES = {
 
 
 class ACPNodeRuntimeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     node_path: str = ""
 
 
@@ -929,23 +932,113 @@ async def put_channel(
     return saved_channels.model_dump(mode="json")[channel_name]
 
 
+def _validate_runner_proxy(runner: ACPAgentConfig) -> None:
+    if runner.proxy_mode == "custom" and not is_valid_proxy_url(
+        runner.custom_proxy_url,
+    ):
+        raise HTTPException(status_code=422, detail="invalid_proxy")
+
+
+def _config_revision(agent_id: str, acp_config: ACPConfig) -> str:
+    snapshot = f"{agent_id}\0{acp_config.model_dump_json()}"
+    return hashlib.sha256(snapshot.encode()).hexdigest()
+
+
+def _save_acp_config(
+    agent,
+    acp_config: ACPConfig,
+    if_match: str | None,
+) -> None:
+    """Reject outdated editors and refresh live sessions only after save."""
+    from ...agents.acp.service import get_acp_service
+    from ...config.config import save_agent_config
+
+    profile = agent.config
+    previous = profile.acp
+    if if_match is not None:
+        revision = _config_revision(agent.agent_id, previous or ACPConfig())
+        if if_match != f'"{revision}"':
+            raise HTTPException(
+                status_code=412,
+                detail="configuration_changed",
+            )
+    # save_agent_config checks the profile's source digest under its lock,
+    # including any intervening disk write since the check above.
+    profile.acp = acp_config
+    try:
+        save_agent_config(agent.agent_id, profile)
+    except Exception:
+        profile.acp = previous
+        raise
+    service = get_acp_service(agent.agent_id)
+    if service is not None:
+        service.refresh_config(acp_config)
+
+
+class ACPConfigView(ACPConfig):
+    config_revision: str | None = None
+
+
+class ACPAgentView(ACPAgentConfig):
+    revision: str | None = None
+    config_revision: str | None = None
+
+
+class ACPTestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(min_length=1, max_length=128)
+
+
+class SSHProjectRequest(ACPTestRequest):
+    agent_id: str = Field(min_length=1)
+    runner: str = Field(min_length=1)
+    task: str = Field(min_length=1, max_length=16000)
+
+
+def _runner_revision(
+    agent_id: str,
+    name: str,
+    config: ACPAgentConfig,
+) -> str:
+    snapshot = f"{agent_id}\0{name}\0{config.model_dump_json()}"
+    return hashlib.sha256(snapshot.encode()).hexdigest()
+
+
+async def _saved_runner(agent_id: str, name: str) -> ACPAgentConfig | None:
+    from ...config.config import load_agent_config
+
+    profile = await run_sync_io(load_agent_config, agent_id)
+    return (profile.acp or ACPConfig()).agents.get(name)
+
+
 @router.get(
     "/acp",
-    response_model=ACPConfig,
+    response_model=ACPConfigView,
+    response_model_exclude_none=True,
     summary="Get ACP config",
     description="Retrieve ACP configuration for current agent",
 )
-async def get_acp_config(request: Request) -> ACPConfig:
+async def get_acp_config(
+    request: Request,
+    with_revision: bool = False,
+) -> ACPConfig:
     """Return ACP config for the current agent."""
     from ..agent_context import get_agent_for_request
 
     agent = await get_agent_for_request(request)
-    return agent.config.acp or ACPConfig()
+    acp_config = agent.config.acp or ACPConfig()
+    if with_revision:
+        return ACPConfigView(
+            **acp_config.model_dump(),
+            config_revision=_config_revision(agent.agent_id, acp_config),
+        )
+    return acp_config
 
 
 @router.put(
     "/acp",
-    response_model=ACPConfig,
+    response_model=ACPConfigView,
+    response_model_exclude_none=True,
     summary="Update ACP config",
     description="Update ACP configuration for current agent",
 )
@@ -957,18 +1050,24 @@ async def put_acp_config(
     ),
 ) -> ACPConfig:
     """Update ACP config for the current agent."""
-    from ...config.config import save_agent_config
     from ..agent_context import get_agent_for_request
 
     agent = await get_agent_for_request(request)
-    agent.config.acp = acp_config
-    save_agent_config(agent.agent_id, agent.config)
+    for runner in acp_config.agents.values():
+        _validate_runner_proxy(runner)
+    if_match = request.headers.get("if-match")
+    _save_acp_config(agent, acp_config, if_match)
     if any(runner.enabled for runner in acp_config.agents.values()):
         from ..mcp.feature_gate import prepare_mcp_for_request
 
         await prepare_mcp_for_request(request, agent.agent_id)
     schedule_agent_reload(request, agent.agent_id)
-    return agent.config.acp
+    if if_match is not None:
+        return ACPConfigView(
+            **acp_config.model_dump(),
+            config_revision=_config_revision(agent.agent_id, acp_config),
+        )
+    return acp_config
 
 
 @router.get(
@@ -1016,8 +1115,14 @@ async def put_acp_node_runtime(
 
 
 @router.get(
+    "/acp/runners/{agent_name}",
+    response_model=ACPAgentView,
+    response_model_exclude_none=True,
+)
+@router.get(
     "/acp/{agent_name}",
-    response_model=ACPAgentConfig,
+    response_model=ACPAgentView,
+    response_model_exclude_none=True,
     summary="Get ACP agent config",
     description="Retrieve ACP configuration for a specific ACP agent",
 )
@@ -1028,24 +1133,131 @@ async def get_acp_agent_config(
         description="Name of the ACP agent to retrieve",
         min_length=1,
     ),
+    with_revision: bool = False,
 ) -> ACPAgentConfig:
     """Return config for one ACP agent."""
     from ..agent_context import get_agent_for_request
 
     agent = await get_agent_for_request(request)
-    acp_config = agent.config.acp or ACPConfig()
-    acp_agent = acp_config.agents.get(agent_name)
+    if with_revision:
+        acp_agent = await _saved_runner(agent.agent_id, agent_name)
+    else:
+        acp_agent = (agent.config.acp or ACPConfig()).agents.get(agent_name)
     if acp_agent is None:
         raise HTTPException(
             status_code=404,
             detail=f"ACP agent '{agent_name}' not found",
         )
+    if with_revision:
+        return ACPAgentView(
+            **acp_agent.model_dump(),
+            revision=_runner_revision(agent.agent_id, agent_name, acp_agent),
+        )
     return acp_agent
 
 
+@router.get("/acp/ssh/projects")
+async def ssh_projects(request: Request) -> dict:
+    """Return saved destinations without runner arguments or credentials."""
+    from ..agent_context import get_agent_for_request
+    from ...config.config import load_agent_config
+
+    agent = await get_agent_for_request(request)
+    owner = agent.agent_id
+    profile = await run_sync_io(load_agent_config, owner)
+    return {
+        "agent_id": owner,
+        "projects": [
+            {
+                "runner": name,
+                "host": item.ssh.host,
+                "cwd": item.ssh.cwd,
+                "revision": _runner_revision(owner, name, item),
+            }
+            for name, item in (profile.acp or ACPConfig()).agents.items()
+            if item.ssh and item.enabled
+        ],
+    }
+
+
+@router.post("/acp/ssh/task")
+async def run_ssh_task(request: Request, body: SSHProjectRequest) -> dict:
+    """Execute an explicitly submitted task only on the displayed project."""
+    from ...agents.acp.diagnostics import isolated_turn
+    from ..agent_context import get_agent_for_request
+
+    agent = await get_agent_for_request(request)
+    owner = agent.agent_id
+    runner = await _saved_runner(owner, body.runner)
+    if (
+        owner != body.agent_id
+        or not runner
+        or not runner.ssh
+        or not runner.enabled
+        or body.revision != _runner_revision(owner, body.runner, runner)
+    ):
+        return {
+            "agent_id": owner,
+            "runner": body.runner,
+            "code": "configuration_changed",
+            "ok": False,
+        }
+    if not body.task.strip():
+        raise HTTPException(status_code=422, detail="empty_task")
+    result, text = await isolated_turn(
+        owner,
+        body.runner,
+        runner,
+        agent.workspace_dir,
+        remote_task=body.task,
+    )
+    return {**result.model_dump(), "text": text}
+
+
+@router.post("/acp/{agent_name}/test")
+async def check_acp_agent(
+    request: Request,
+    agent_name: str,
+    body: ACPTestRequest,
+) -> dict:
+    """Only execute the selected workspace's saved, rechecked command."""
+    from ...agents.acp.diagnostics import ACPCheckResult, check_runner
+    from ..agent_context import get_agent_for_request
+
+    agent = await get_agent_for_request(request)
+    agent_id = agent.agent_id
+    runner = await _saved_runner(agent_id, agent_name)
+    changed = ACPCheckResult(
+        agent_id=agent_id,
+        runner=agent_name,
+        code="configuration_changed",
+    )
+    if runner is None or body.revision != _runner_revision(
+        agent_id,
+        agent_name,
+        runner,
+    ):
+        return changed.model_dump()
+    result = await check_runner(
+        agent_id,
+        agent_name,
+        runner,
+        agent.workspace_dir,
+    )
+    if await _saved_runner(agent_id, agent_name) != runner:
+        return changed.model_dump()
+    return result.model_dump()
+
+
+@router.put(
+    "/acp/runners/{agent_name}",
+    response_model=ACPAgentView,
+    response_model_exclude_none=True,
+)
 @router.put(
     "/acp/{agent_name}",
-    response_model=ACPAgentConfig,
+    response_model=ACPAgentView,
+    response_model_exclude_none=True,
     summary="Update ACP agent config",
     description="Update ACP configuration for a specific ACP agent",
 )
@@ -1062,9 +1274,9 @@ async def put_acp_agent_config(
     ),
 ) -> ACPAgentConfig:
     """Update config for one ACP agent."""
-    from ...config.config import save_agent_config
     from ..agent_context import get_agent_for_request
 
+    _validate_runner_proxy(acp_agent_config)
     if acp_agent_config.tool_parse_mode not in _ALLOWED_ACP_TOOL_PARSE_MODES:
         raise HTTPException(
             status_code=400,
@@ -1075,9 +1287,6 @@ async def put_acp_agent_config(
         )
 
     agent = await get_agent_for_request(request)
-    if agent.config.acp is None:
-        agent.config.acp = ACPConfig()
-
     agent_name = agent_name.strip()
     if not agent_name:
         raise HTTPException(
@@ -1085,14 +1294,21 @@ async def put_acp_agent_config(
             detail="ACP agent name cannot be empty",
         )
 
-    agent.config.acp.agents[agent_name] = acp_agent_config
-    save_agent_config(agent.agent_id, agent.config)
+    config = (agent.config.acp or ACPConfig()).model_copy(deep=True)
+    config.agents[agent_name] = acp_agent_config
+    if_match = request.headers.get("if-match")
+    _save_acp_config(agent, config, if_match)
     if acp_agent_config.enabled:
         from ..mcp.feature_gate import prepare_mcp_for_request
 
         await prepare_mcp_for_request(request, agent.agent_id)
     schedule_agent_reload(request, agent.agent_id)
-    return agent.config.acp.agents[agent_name]
+    if if_match is not None:
+        return ACPAgentView(
+            **acp_agent_config.model_dump(),
+            config_revision=_config_revision(agent.agent_id, config),
+        )
+    return acp_agent_config
 
 
 @router.get(
@@ -1856,24 +2072,15 @@ _network_write_lock = threading.Lock()
 
 @router.put("/network", response_model=NetworkConfig)
 async def put_network_config(body: NetworkConfig) -> NetworkConfig:
-    from urllib.parse import urlsplit
     from ...utils.http import apply_network_config
 
-    if body.proxy_mode == "custom":
-        try:
-            url = urlsplit(body.custom_proxy_url)
-            valid = (
-                url.scheme in {"http", "https", "socks5", "socks5h"}
-                and url.hostname
-                and url.port != 0
-            )
-        except ValueError:
-            valid = False
-        if not valid:
-            raise HTTPException(
-                status_code=422,
-                detail="Expected an HTTP(S) or SOCKS5 proxy URL",
-            )
+    if body.proxy_mode == "custom" and not is_valid_proxy_url(
+        body.custom_proxy_url,
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Expected an HTTP(S) or SOCKS5 proxy URL",
+        )
 
     def update(config):
         config.network = body

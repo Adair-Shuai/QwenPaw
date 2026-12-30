@@ -91,6 +91,7 @@ export interface HostExternals {
   getSelectedAgentId?: () => string;
   getCurrentSessionId?: () => string | null;
   openExternalLink?: (url: string) => void;
+  TableExplorerAction?: typeof import("../pages/Chat/TableExplorerAction").TableExplorerAction;
   fetch?: (path: string, init?: RequestInit) => Promise<Response>;
   /** Set the currently selected agent (updates Zustand store + persists). */
   setSelectedAgent?: (agentId: string) => void;

@@ -1,4 +1,5 @@
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -153,6 +154,46 @@ function renderNavigation(
 }
 
 describe("ExpertChatNavigation", () => {
+  it("opens the exact pending topic in a grouped expert row and rejects ambiguous runtime matches", async () => {
+    const latest = {
+      ...sessions[1],
+      sessionId: "latest",
+      status: "running" as const,
+    };
+    const earlier = {
+      ...latest,
+      id: "prior",
+      sessionId: "root",
+      updatedAt: "2026-11-01T12:00:00Z",
+    };
+    const request = {
+      owner_agent_id: "peer",
+      agent_id: "child",
+      root_session_id: "root",
+      request_id: "request-2",
+    };
+    const { onOpenSession } = renderNavigation({
+      sessions: [latest, earlier, { ...sessions[0], sessionId: "root" }],
+      approvals: [
+        { ...request, owner_agent_id: "other", request_id: "wrong" },
+        request,
+      ],
+    });
+    fireEvent.click(screen.getByText("chat.home.status.approval"));
+    await waitFor(() =>
+      expect(onOpenSession).toHaveBeenCalledWith({
+        ...earlier,
+        approvalId: "request-2",
+      }),
+    );
+    cleanup();
+    renderNavigation({
+      sessions: [latest, earlier, { ...earlier, id: "duplicate" }],
+      approvals: [request],
+    });
+    expect(screen.queryByText("chat.home.status.approval")).toBeNull();
+    expect(screen.getByText("chat.statusInProgress")).toBeVisible();
+  });
   it("defers previews per starting expert without blocking ready rows or reusing another account's preview", async () => {
     vi.stubGlobal(
       "IntersectionObserver",

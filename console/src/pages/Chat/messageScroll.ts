@@ -190,6 +190,35 @@ export function getMessageScroller(root: HTMLElement): HTMLElement | null {
   return root.querySelector<HTMLElement>(MESSAGE_SCROLL_SELECTOR);
 }
 
+export function preventMessageGapSelection(event: Event) {
+  const { target } = event;
+  if (!(target instanceof Element)) return;
+  const viewport = target.closest(MESSAGE_VIEWPORT_SELECTOR);
+  if (!viewport) return;
+
+  // The live list is column-reverse. Moving even a few pixels across the
+  // middle of a gap can select both adjacent messages in DOM order.
+  const row = target.closest(".qwenpaw-bubble");
+  const isGap = row
+    ? target === row || target.matches(".qwenpaw-bubble-content-wrapper")
+    : target.closest(".qwenpaw-bubble-list-scroll") ||
+      target.querySelector(":scope > .qwenpaw-bubble-list-scroll");
+  if (!isGap) return;
+
+  // Cancel only the start of a selection. A click in the gap should still
+  // dismiss a previous selection, and drags starting in text stay native.
+  event.preventDefault();
+  const selection = viewport.ownerDocument.getSelection();
+  if (
+    selection &&
+    !selection.isCollapsed &&
+    viewport.contains(selection.anchorNode) &&
+    viewport.contains(selection.focusNode)
+  ) {
+    selection.removeAllRanges();
+  }
+}
+
 export function focusMessageScrollerOnClick(event: MouseEvent<HTMLDivElement>) {
   const { target, currentTarget, defaultPrevented, detail } = event;
   if (defaultPrevented || detail !== 1 || !(target instanceof Element)) return;

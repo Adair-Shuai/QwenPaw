@@ -49,6 +49,11 @@ import {
   setPendingProjectDirectory,
 } from "../../features/project-directory/pendingProjectDirectory";
 import { listenForProjectDirectoryChanges } from "../../features/project-directory/projectDirectoryChangeEvent";
+import {
+  projectPreferenceKey,
+  updateProjectPreferences,
+} from "../../features/session-settings/projectPreferences";
+import { readPendingModel } from "../../features/session-settings/sessionModel";
 
 // ---------------------------------------------------------------------------
 // Hoisted mocks
@@ -283,12 +288,19 @@ vi.mock("@agentscope-ai/chat", async (importOriginal) => ({
   ),
 }));
 
-vi.mock("../../features/session-settings/sessionModel", () => ({
-  loadSessionModel: (...args: unknown[]) => mockGetActiveModels(...args),
-  readPendingModel: () => null,
-  migratePendingModel: vi.fn(),
-  withPendingModel: (body: unknown) => body,
-}));
+vi.mock("../../features/session-settings/sessionModel", async (original) => {
+  const actual = await original<
+    typeof import("../../features/session-settings/sessionModel")
+  >();
+  return {
+    loadSessionModel: (...args: unknown[]) => mockGetActiveModels(...args),
+    readPendingModel: actual.readPendingModel,
+    migratePendingModel: actual.migratePendingModel,
+    withPendingModel: actual.withPendingModel,
+    restoreProjectModel: actual.restoreProjectModel,
+    clearPendingModel: actual.clearPendingModel,
+  };
+});
 
 vi.mock("@/api/modules/provider", () => ({
   providerApi: {
@@ -3011,6 +3023,48 @@ describe("ChatPage coverage", () => {
       session_id: "shared-runtime",
       user_id: "user-a",
     });
+  });
+
+  it("submits the remembered model and reasoning with the actual new project chat", async () => {
+    const key = await projectPreferenceKey("default", ["/projects/custom"]);
+    const model = { provider_id: "provider", model: "custom" };
+    updateProjectPreferences(key, { model, thinking: { level: "high" } });
+    setPendingProjectDirectory("default", "new", [
+      { path: "/projects/custom", label: null },
+    ]);
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).includes("/chats/thinking-default?")
+        ? Response.json({
+            ...model,
+            model_key: "provider:custom",
+            control: { kind: "effort", efforts: ["low", "high"] },
+          })
+        : new Response(null, { status: 200 }),
+    );
+    try {
+      renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
+      await screen.findByTestId("chat-ui");
+      await waitFor(() =>
+        expect(readPendingModel("default", "new")).toEqual(model),
+      );
+      await act(async () => sessionApi.onSessionCreated?.("project-chat"));
+      await capturedOptions!.api.fetch({
+        session_id: "project-chat",
+        input: [{ role: "user", content: "Hello" }],
+      });
+      const sent = vi.mocked(fetch).mock.calls.find(
+        ([url, init]) =>
+          String(url).endsWith("/console/chat") && init?.method === "POST",
+      );
+      expect(JSON.parse(String(sent?.[1]?.body)).request_context).toMatchObject({
+        session_project_dirs: [{ path: "/projects/custom", label: null }],
+        session_model: model,
+        session_thinking: { level: "high" },
+      });
+    } finally {
+      if (key) localStorage.removeItem(key);
+      sessionStorage.clear();
+    }
   });
 
   it.each([true, false])(

@@ -476,6 +476,56 @@ describe("hydrateFromMessages", () => {
 // ─── Multiple trees don't overwrite (PLAN §9.2) ────────────────────────────
 
 describe("multiple trees isolation", () => {
+  it("isolates same-id snapshots, patches and subscriptions by session", () => {
+    const id = "ui_dom_fit";
+    function Card({ session }: { session: string }) {
+      const [snap] = useGenUiSnapshots(session, [id]);
+      return (
+        <output data-testid={session}>
+          {String(snap?.tree.root.props?.value ?? "")}
+        </output>
+      );
+    }
+    const { getByTestId } = render(
+      <>
+        <TestConsumer />
+        <Card session="s1" />
+        <Card session="s2" />
+      </>,
+    );
+    const patch = { ui_id: id, base_revision: 1, patches: [] };
+    const newTree = makeSnapshot("s2", id, 2, "B2").tree;
+    act(() => {
+      storeState!.setSnapshot(makeSnapshot("s1", id, 1, "A1"));
+      storeState!.applyPatch(patch, newTree, 2, "s2");
+    });
+    expect(getByTestId("s1").textContent).toBe("A1");
+    expect(getByTestId("s2").textContent).toBe("");
+    act(() => storeState!.hydrateFromMessages("s2", makeOutput(id, 1, "B1")));
+    expect(getByTestId("s2").textContent).toBe("B1");
+    act(() => storeState!.applyPatch(patch, newTree, 2, "s2"));
+    expect(getByTestId("s1").textContent).toBe("A1");
+    expect(getByTestId("s2").textContent).toBe("B2");
+    act(() => storeState!.clearSession("s2"));
+    expect(getByTestId("s2").textContent).toBe("");
+    expect(getByTestId("s1").textContent).toBe("A1");
+  });
+
+  it("does not adopt an unrelated pending snapshot when a real chat opens", () => {
+    renderProvider();
+    const id = "ui_dom_forecast";
+    act(() => {
+      storeState!.setSnapshot(
+        makeSnapshot("__current_chat__", id, 4, "pending"),
+      );
+      storeState!.setSnapshot(makeSnapshot("real", id, 1, "real output"));
+    });
+    expect(storeState!.getSnapshot("real", id)?.tree.root.props?.value).toBe(
+      "real output",
+    );
+    expect(storeState!.getSnapshot("__current_chat__", id)?.revision).toBe(4);
+  });
+
   it("multiple setSnapshot calls with different ui_ids don't overwrite", () => {
     renderProvider();
 
@@ -525,6 +575,29 @@ describe("multiple trees isolation", () => {
 // ─── per-ui_id subscription (F17) ───────────────────────────────────────────
 
 describe("useGenUiSnapshots", () => {
+  it("scopes the last selection to the mounted bubble and tracks missing rows in order", () => {
+    let result: GenUiSnapshot[] = [];
+    function Bubble() {
+      result = useGenUiSnapshots("s1", ["first", "second", "first"]);
+      return <output>{result.map((snap) => snap.uiId).join(",")}</output>;
+    }
+    renderProvider();
+    act(() => storeState!.setSnapshot(makeSnapshot("s1", "second", 1, "B")));
+    const view = render(<Bubble />);
+    expect(view.container.textContent).toBe("second");
+    const initial = result;
+    view.rerender(<Bubble />);
+    expect(result).toBe(initial);
+    view.unmount();
+    const next = render(<Bubble />);
+    expect(result).not.toBe(initial);
+    expect(result[0]).toBe(initial[0]);
+    act(() => storeState!.setSnapshot(makeSnapshot("s1", "first", 1, "A")));
+    expect(next.container.textContent).toBe("first,second");
+    act(() => storeState!.clearSession("s1"));
+    expect(next.container.textContent).toBe("");
+  });
+
   it("does not re-render when an unrelated ui_id changes", () => {
     let renders = 0;
     function Selector() {

@@ -80,6 +80,64 @@ describe("genUiHtmlRender", () => {
     expect(root.querySelector("[data-genui-href^='javascript']")).toBeNull();
   });
 
+  it("keeps missing readings distinct from zero in offline chart results", () => {
+    const root = renderExportTree(
+      {
+        nodeId: "missing",
+        kind: "Chart",
+        props: {
+          chart: "bar",
+          categories: ["A-01", "A-02", "A-03"],
+          series: [{ name: "Rate", values: [0, null, ""] }],
+        },
+      },
+      {},
+    );
+    expect(root.querySelector("svg")).toBeNull();
+    expect(
+      Array.from(root.querySelectorAll("tbody tr"), (row) => row.textContent),
+    ).toEqual(["A-010", "A-02—", "A-03—"]);
+  });
+
+  it("preserves stacked signed bars and area baselines in standalone HTML", () => {
+    const props = {
+      chart: "bar",
+      height: 200,
+      stacked: true,
+      categories: ["A", "B"],
+      series: [
+        { name: "One", values: [-5, 6] },
+        { name: "Two", values: [-5, 4] },
+      ],
+    };
+    const root = renderExportTree(
+      {
+        nodeId: "plots",
+        kind: "Stack",
+        children: [
+          { nodeId: "a", kind: "Chart", props },
+          { nodeId: "b", kind: "Chart", props: { ...props, chart: "area" } },
+        ],
+      },
+      {},
+    );
+    const bars = Array.from(root.querySelectorAll("rect"));
+    expect(bars.map((bar) => Number(bar.getAttribute("y")))).toEqual([
+      100, 52, 140, 20,
+    ]);
+    expect(bars[2].getAttribute("x")).toBe(bars[0].getAttribute("x"));
+    expect(bars[2].querySelector("title")?.textContent).toBe("A · Two -5");
+    const ticks = root.querySelectorAll("svg:first-of-type text");
+    expect(Array.from(ticks, (tick) => tick.textContent)).toEqual(
+      expect.arrayContaining(["-10", "0", "10"]),
+    );
+    const layers = root.querySelectorAll("polygon");
+    expect(layers).toHaveLength(2);
+    expect(layers[1].getAttribute("points")).toBe(
+      "30,180 620,20 620,52 30,140",
+    );
+  });
+
   it("embeds the shared chart functions so offline sliders can refresh the SVG", () => {
     const html = buildGenUiHtmlDocument(
       polyTree,

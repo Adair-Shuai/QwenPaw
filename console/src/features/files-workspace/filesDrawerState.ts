@@ -35,6 +35,10 @@ export function filesDrawerReducer(
         ...(event.interactionRequestId
           ? { interactionRequestId: event.interactionRequestId }
           : {}),
+        ...(event.reviewTarget ? { reviewTarget: event.reviewTarget } : {}),
+        ...(event.sideChatTarget
+          ? { sideChatTarget: event.sideChatTarget }
+          : {}),
       };
     case "SET_PRESENTATION":
       return state.kind === "closed" ||

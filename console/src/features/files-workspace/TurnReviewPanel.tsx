@@ -2,24 +2,133 @@ import { useEffect, useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   turnFilesApi,
+  turnFilesSessionId,
   TURN_FILES_UPDATED_EVENT,
   type SessionFilesScope,
   type TurnFileManifest,
 } from "../../api/modules/turnFiles";
 import { TurnFileDetails } from "./TurnFileSummary";
+import type { TurnReviewTarget } from "./types";
 import styles from "./WorkbenchTabs.module.less";
 
-export default function TurnReviewPanel({
+interface TurnReviewPanelProps {
+  scope: SessionFilesScope;
+  active: boolean;
+  reviewState?: { offset: number; turnId: string };
+  reviewTarget?: TurnReviewTarget;
+  onReviewStateChange?: (state: { offset: number; turnId: string }) => void;
+}
+
+export default function TurnReviewPanel(props: TurnReviewPanelProps) {
+  return props.reviewTarget ? (
+    <TargetedTurnReview
+      key={JSON.stringify([
+        props.scope.agentId,
+        props.scope.sessionId,
+        props.scope.chatId,
+        props.reviewTarget.turnId,
+      ])}
+      scope={props.scope}
+      active={props.active}
+      target={props.reviewTarget}
+    />
+  ) : (
+    <TurnReviewHistory {...props} />
+  );
+}
+
+function TargetedTurnReview({
+  scope,
+  active,
+  target,
+}: {
+  scope: SessionFilesScope;
+  active: boolean;
+  target: TurnReviewTarget;
+}) {
+  const { t } = useTranslation();
+  const { agentId, sessionId, chatId, projectDirOverride } = scope;
+  const { turnId } = target;
+  const [turn, setTurn] = useState<TurnFileManifest>();
+  const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!active || turn) return;
+    const requestScope: SessionFilesScope = {
+      kind: "session",
+      agentId,
+      sessionId,
+      chatId,
+      projectDirOverride,
+    };
+    let current = true;
+    setError(false);
+    void turnFilesApi
+      .get(requestScope, turnId)
+      .then((result) => {
+        if (!current) return;
+        if (
+          result.id !== turnId ||
+          result.agent_id !== agentId ||
+          result.session_id !== turnFilesSessionId(requestScope)
+        ) {
+          setError(true);
+          return;
+        }
+        setTurn(result);
+      })
+      .catch(() => {
+        if (current) setError(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [
+    active,
+    agentId,
+    sessionId,
+    chatId,
+    projectDirOverride,
+    turnId,
+    revision,
+    turn,
+  ]);
+  if (!active && !turn) return null;
+  return (
+    <section
+      className={styles.review}
+      aria-label={t("workbench.activity.review")}
+    >
+      {error ? (
+        <div role="alert">
+          {t("workbench.review.loadFailed")}{" "}
+          <button
+            type="button"
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            {t("turnFiles.retry")}
+          </button>
+        </div>
+      ) : turn ? (
+        <TurnFileDetails
+          scope={scope}
+          turn={turn}
+          review
+          reviewTarget={target}
+        />
+      ) : (
+        <p role="status">{t("common.loading")}</p>
+      )}
+    </section>
+  );
+}
+
+function TurnReviewHistory({
   scope,
   active,
   reviewState,
   onReviewStateChange,
-}: {
-  scope: SessionFilesScope;
-  active: boolean;
-  reviewState?: { offset: number; turnId: string };
-  onReviewStateChange?: (state: { offset: number; turnId: string }) => void;
-}) {
+}: TurnReviewPanelProps) {
   const { t } = useTranslation();
   const { agentId, sessionId, chatId } = scope;
   const archiveScope = useMemo(

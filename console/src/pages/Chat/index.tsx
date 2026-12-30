@@ -45,6 +45,8 @@ import { useChatRouteResolution } from "./hooks/useChatRouteResolution";
 import { prefetchChatHistory } from "./chatRoutePrefetch";
 import { useAdvisorDecisionAvailability } from "./hooks/useAdvisorDecisionAvailability";
 import { useQueueSteering } from "./hooks/useQueueSteering";
+import { isHistoryReplacement, queueSteeringBlockReason } from "./queueSteering";
+import { BusyDeliveryOptions } from "./components/BusyDeliveryOptions";
 import {
   StoppedRequestContext,
   useMessageEditResend,
@@ -66,6 +68,7 @@ import { AnswerQuoteComposer } from "./components/AnswerQuoteComposer";
 import { renderQuotedRequest } from "./components/AnswerQuoteRequest";
 import { recoverQueuedSteering } from "./queueSteeringRecovery";
 import { loadSessionModel } from "../../features/session-settings/sessionModel";
+import { useProjectSessionPreferences } from "../../features/session-settings/useProjectSessionPreferences";
 import {
   migratePendingSessionSettings,
   withPendingSessionSettings,
@@ -304,6 +307,7 @@ import {
 import { headerWorkspaceToggleEvent } from "../../features/files-workspace/filesDrawerState";
 import SessionProjectDirectory from "../../features/project-directory/SessionProjectDirectory";
 import { WorkspaceQuoteProvider } from "../../features/files-workspace/workspaceQuotes";
+import { useWorkspaceSideChat } from "../../features/files-workspace/useWorkspaceSideChat";
 import TerminalDock from "../../features/terminal/TerminalDock";
 import { useTerminalEnabled } from "../../features/terminal/useTerminalEnabled";
 import { migrateTerminalGroup } from "../../features/terminal/terminalIdentity";
@@ -345,6 +349,7 @@ import {
   isOldestLoadedMessageVisible,
   needsHistoryFill,
   preserveReverseMessageViewport,
+  preventMessageGapSelection,
   scrollMessageListToLatest,
   SCROLL_TO_LATEST_EVENT,
   scrollReverseMessageList,
@@ -426,6 +431,7 @@ import {
   buildChatPath,
   getSessionIdFromPath,
 } from "../../utils/sessionRoute";
+import { isEmbeddedSideChat } from "./embeddedSideChat";
 import { useUploadLimitStore } from "../../stores/uploadLimitStore";
 import ChatSenderTabsPanel from "./components/ChatSenderTabsPanel";
 import ChatWidthControls from "./components/ChatWidthControls";
@@ -451,6 +457,8 @@ import {
   isDraftQueueKey,
   recoverLegacyDraftQueue,
   type QueueItem,
+  type QueueItemInput,
+  nextQueueId,
   MAX_QUEUE_SIZE,
   STORAGE_PREFIX,
   findQueueItemSessionId,
@@ -1662,6 +1670,13 @@ export default function ChatPage() {
   const usesQwenPawBackend = requiresQwenPawModel(selectedAgentBackend);
   // An Advisor conversation runs two models, so its pill shows the pair.
   const advisorConversation = useIsAdvisorConversation();
+  const projectSettings = useProjectSessionPreferences(
+    selectedAgent,
+    queueSessionId,
+    queueKey,
+    usesQwenPawBackend && !advisorConversation && !isSessionTransition,
+    queueSessionId === "new" ? location.key : undefined,
+  );
   useAdvisorDecisionAvailability({
     active: usesQwenPawBackend && advisorConversation && !isSessionTransition,
     agentId: selectedAgent,
@@ -2060,10 +2075,7 @@ export default function ChatPage() {
           if (currentQueueId) {
             useMessageQueueStore.getState().remove(currentQueueId, item.id);
           }
-          const edit = item.requestContext?.qwenpaw_edit_resend as
-            | { keep_original?: boolean }
-            | undefined;
-          if (edit?.keep_original === false) {
+          if (isHistoryReplacement(item)) {
             setEditHistoryRefresh({
               queueKey,
             });
@@ -2405,7 +2417,11 @@ export default function ChatPage() {
     enabled: usesQwenPawBackend && !isSessionTransition,
     isOwner,
   });
-  const { steer: handleQueueSteer, activeRunId: steeringRunId } = queueSteering;
+  const {
+    steer: handleQueueSteer,
+    steerDraft,
+    activeRunId: steeringRunId,
+  } = queueSteering;
   const refreshedSteeringHistory = useRef(0);
   useEffect(() => {
     if (
@@ -3278,9 +3294,14 @@ export default function ChatPage() {
     backendChatId,
   );
 
-  const setLastChatId = useAgentStore((state) => state.setLastChatId);
+  const embeddedSideChat = isEmbeddedSideChat(location.search);
+  const setLastChatId = useAgentStore((state) =>
+    embeddedSideChat ? undefined : state.setLastChatId,
+  );
   const getLastChatId = useAgentStore((state) => state.getLastChatId);
-  const removeLastChatId = useAgentStore((state) => state.removeLastChatId);
+  const removeLastChatId = useAgentStore((state) =>
+    embeddedSideChat ? undefined : state.removeLastChatId,
+  );
   const setLastChatIdRef = useRef(setLastChatId);
   setLastChatIdRef.current = setLastChatId;
   const getLastChatIdRef = useRef(getLastChatId);
@@ -3787,6 +3808,11 @@ export default function ChatPage() {
     queueKey,
     agentId: selectedAgent,
     enabled: isChatActivePage && !isSessionTransition,
+    allowRewind: usesQwenPawBackend && MESSAGE_QUEUE_ENABLED,
+    rewindIndexSessionId:
+      chatLoading || showDetachedRunStop || hasQueueItems || contextAdmissionBusy
+        ? undefined
+        : queueSessionId,
     supportsAttachments,
     agents,
     displayName: (agent) => getAgentDisplayName(agent, t),
@@ -3799,44 +3825,28 @@ export default function ChatPage() {
     groupMembers:
       expertMode || expertMembers.length ? expertMembers : undefined,
   });
+  const { rewindEditor } = editResend;
+  const rewinding = Boolean(rewindEditor);
 
-  // Intercept Enter to enqueue:
-  //  - Ctrl/Meta+Enter: always enqueue (even when idle)
-  //  - Plain Enter while loading: enqueue (SDK blocks triggerSend when loading)
-  //  - Plain Enter while the queue subsystem is otherwise busy (queue not
-  //    empty / auto-send timer pending / an item is currently being sent):
-  //    enqueue, so we don't slip into a direct SDK send during the brief
-  //    idle window between two queued items.
-  useEffect(() => {
-    if (!MESSAGE_QUEUE_ENABLED) return;
-    const handleEnterEnqueue = (e: KeyboardEvent) => {
+  const deliverDraft = useCallback(
+    async (
+      textarea: HTMLTextAreaElement,
+      correction?: AbortSignal,
+      key?: KeyboardEvent,
+    ) => {
       if (
-        e.target instanceof Element &&
-        e.target.closest("[data-message-edit-resend], [data-queue-editor]")
-      )
-        return;
-      if (!isChatActive() || e.key !== "Enter" || e.shiftKey) return;
-      if (
+        !isChatActive() ||
+        isComposingRef.current ||
         expertInputPending ||
         !sdkSessionAdapter.isReady(chatIdRef.current) ||
         isSessionTransition
       )
         return;
-      const hasCtrl = e.ctrlKey || e.metaKey;
-      const queueBusy =
-        messageQueueRef.current.length > 0 || autoSendTimerRef.current !== null;
-      if (!hasCtrl && !chatLoadingRef.current && !queueBusy) return;
-      if (!hasCtrl && e.altKey) return;
-      if (isComposingRef.current || e.isComposing) return;
-      const textarea = hasCtrl
-        ? getActiveSenderTextarea()
-        : getSenderTextareaFromTarget(e.target);
-      if (!textarea) return;
       const val = textarea.value.trim();
       if (textarea.dataset.agentMentionActive === "true") return;
       if (!val && pendingFileListRef.current.length === 0) return;
-      e.preventDefault();
-      e.stopPropagation();
+      key?.preventDefault();
+      key?.stopPropagation();
       if (
         isAdmissionPending(queueVisitRef.current, {
           text: val,
@@ -3851,12 +3861,11 @@ export default function ChatPage() {
         return;
       }
       const queueText = prepareLoopModeMessage(val);
-      invalidateContextUndo();
       const submittedQuotes = readAnswerQuotes(quoteDraftKey);
       const enqueueIdentity = sessionApi.getSessionIdentity(
         queueSessionId === "new" ? "" : queueSessionId,
       );
-      useMessageQueueStore.getState().enqueue(queueKey, {
+      const input: QueueItemInput = {
         text: queueText,
         attachments:
           pendingFileListRef.current.length > 0
@@ -3880,7 +3889,46 @@ export default function ChatPage() {
           val,
         ),
         bizParams: buildSubmissionBizParams(enqueueIdentity),
-      });
+      };
+      if (correction) {
+        const item: QueueItem = {
+          ...input,
+          id: nextQueueId(),
+          clientMessageId: createClientMessageId(),
+          status: "pending",
+          createdAt: Date.now(),
+          retryCount: 0,
+        };
+        const blocked = queueSteeringBlockReason(item, selectedAgent);
+        if (blocked) {
+          message.warning(t(blocked));
+          return;
+        }
+        const visit = queueVisitRef.current;
+        const revision = runSyncRevisionRef.current;
+        const canClaim = () =>
+          textarea.isConnected &&
+          textarea.value.trim() === val &&
+          !pendingFileListRef.current.length &&
+          !readAnswerQuotes(quoteDraftKey).length &&
+          (Boolean(chatLoadingRef.current) || showDetachedRunStop) &&
+          visit === queueVisitRef.current &&
+          revision === runSyncRevisionRef.current &&
+          sessionSwitch.canSubmit();
+        const claimed = await steerDraft(item, {
+          signal: correction,
+          canClaim,
+          onClaimed: () => {
+            invalidateContextUndo();
+            setTextareaValue(textarea, "");
+          },
+        });
+        if (!claimed && !correction.aborted && visit === queueVisitRef.current)
+          message.warning(t("chat.queue.steerRejected"));
+        return;
+      }
+      invalidateContextUndo();
+      useMessageQueueStore.getState().enqueue(queueKey, input);
       consumeAnswerQuotes(quoteDraftKey, submittedQuotes);
       // Clear tracked attachments after enqueuing
       pendingFileListRef.current = [];
@@ -3889,26 +3937,59 @@ export default function ChatPage() {
       // any pending state updates (e.g. from setTextareaValue) before we
       // interact with the Attachments component's remove buttons.
       clearSenderAttachments();
+    },
+    [
+      steerDraft,
+      showDetachedRunStop,
+      isChatActive,
+      queueSessionId,
+      selectedAgent,
+      captureRequestContext,
+      expertInputPending,
+      queueKey,
+      sdkSessionAdapter,
+      isSessionTransition,
+      isAdmissionPending,
+      quoteDraftKey,
+      invalidateContextUndo,
+      isComposingRef,
+      message,
+      t,
+    ],
+  );
+
+  // Keep Enter's default queue behavior while running or between queued turns.
+  useEffect(() => {
+    if (!MESSAGE_QUEUE_ENABLED || rewinding) return;
+    const handleEnterEnqueue = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Enter" ||
+        event.shiftKey ||
+        event.isComposing ||
+        (event.target instanceof Element &&
+          event.target.closest(
+            "[data-message-edit-resend], [data-queue-editor], [data-busy-delivery]",
+          ))
+      )
+        return;
+      const force = event.ctrlKey || event.metaKey;
+      const busy =
+        messageQueueRef.current.length > 0 || autoSendTimerRef.current !== null;
+      if (
+        !force &&
+        ((!chatLoadingRef.current && !showDetachedRunStop && !busy) ||
+          event.altKey)
+      )
+        return;
+      const textarea = force
+        ? getActiveSenderTextarea()
+        : getSenderTextareaFromTarget(event.target);
+      if (textarea) void deliverDraft(textarea, undefined, event);
     };
     document.addEventListener("keydown", handleEnterEnqueue, true);
     return () =>
       document.removeEventListener("keydown", handleEnterEnqueue, true);
-  }, [
-    isChatActive,
-    queueSessionId,
-    selectedAgent,
-    captureRequestContext,
-    expertInputPending,
-    queueKey,
-    sdkSessionAdapter,
-    isSessionTransition,
-    isAdmissionPending,
-    quoteDraftKey,
-    invalidateContextUndo,
-    isComposingRef,
-    message,
-    t,
-  ]);
+  }, [deliverDraft, showDetachedRunStop, rewinding]);
 
   const handleQueueRemove = useCallback(
     (id: string) => {
@@ -4065,6 +4146,7 @@ export default function ChatPage() {
           signal.aborted ||
           !isOwnerRef.current ||
           !current ||
+          isHistoryReplacement(current) ||
           !["pending", "failed"].includes(current.status)
         )
           return false;
@@ -4435,10 +4517,12 @@ export default function ChatPage() {
   const selectedBackendRef = useRef(selectedAgentBackend);
   selectedBackendRef.current = selectedAgentBackend;
   useEffect(() => {
-    const buildCurrentSessionPath = (sessionId: string) =>
-      buildChatPath(sessionId);
-
-    const buildCurrentBasePath = () => CHAT_BASE_PATH;
+    const buildCurrentSessionPath = (sessionId?: string) => {
+      const path = sessionId ? buildChatPath(sessionId) : CHAT_BASE_PATH;
+      return isEmbeddedSideChat(locationRef.current.search)
+        ? path + "?sidePanel=1"
+        : path;
+    };
 
     const migrateSessionResources = (
       agentId: string,
@@ -4497,7 +4581,7 @@ export default function ChatPage() {
       // deleted conversation.
       const agentId = selectedAgentRef.current;
       if (getLastChatIdRef.current(agentId) === removedId) {
-        removeLastChatIdRef.current(agentId);
+        removeLastChatIdRef.current?.(agentId);
       }
       // Same for the in-memory re-mount fallback used when the URL has no
       // chatId (e.g. navigating back from /settings).
@@ -4621,7 +4705,7 @@ export default function ChatPage() {
         );
         navigateRef.current(
           {
-            pathname: buildCurrentSessionPath(resolvedTarget),
+            pathname: buildChatPath(resolvedTarget),
             search: locationRef.current.search,
           },
           { replace: true },
@@ -4662,9 +4746,9 @@ export default function ChatPage() {
       // real backend UUID is persisted by onSessionIdResolved after the first
       // message is sent.
       if (isLocalTimestampId(sessionId)) {
-        removeLastChatIdRef.current(selectedAgentRef.current);
+        removeLastChatIdRef.current?.(selectedAgentRef.current);
       } else {
-        setLastChatIdRef.current(selectedAgentRef.current, sessionId);
+        setLastChatIdRef.current?.(selectedAgentRef.current, sessionId);
         handoverComposerDraft(
           agentId,
           sessionId,
@@ -4672,9 +4756,7 @@ export default function ChatPage() {
         );
       }
       navigateRef.current(
-        isLocalTimestampId(sessionId)
-          ? buildCurrentBasePath()
-          : buildCurrentSessionPath(sessionId),
+        buildCurrentSessionPath(isLocalTimestampId(sessionId) ? undefined : sessionId),
         { replace: true },
       );
     };
@@ -4730,7 +4812,7 @@ export default function ChatPage() {
       // sessions and should not be restored later.
       const currentChatId = lastSessionIdRef.current;
       if (currentChatId && prevAgent && !isLocalTimestampId(currentChatId)) {
-        setLastChatId(prevAgent, currentChatId);
+        setLastChatId?.(prevAgent, currentChatId);
       }
 
       // Deep-link resolution carries an explicit target. Manual switches
@@ -4751,6 +4833,7 @@ export default function ChatPage() {
       sessionApi.lastActiveChatId = targetChatId ?? null;
       const sourceQuery = new URLSearchParams(locationRef.current.search);
       const nextQuery = new URLSearchParams();
+      if (embeddedSideChat) nextQuery.set("sidePanel", "1");
       if (targetChatId) {
         if (approvalRequestId) nextQuery.set("approval", approvalRequestId);
         const messageId = sourceQuery.get("searchMessage");
@@ -4791,6 +4874,7 @@ export default function ChatPage() {
     }
   }, [
     selectedAgent,
+    embeddedSideChat,
     setLastChatId,
     getLastChatId,
     agentSwitchTarget,
@@ -4910,8 +4994,10 @@ export default function ChatPage() {
             sessionApi.registerForkedChat(forked, owner);
             sessionApi.preferredChatId = forked.id;
             sessionApi.lastActiveChatId = forked.id;
-            setLastChatId(selectedAgent, forked.id);
-            navigate(buildChatPath(forked.id));
+            setLastChatId?.(selectedAgent, forked.id);
+            navigate(
+              buildChatPath(forked.id) + (embeddedSideChat ? "?sidePanel=1" : ""),
+            );
             message.success(t("chat.forkCreated"));
             void sessionApi
               .getSessionList()
@@ -4950,6 +5036,7 @@ export default function ChatPage() {
     },
     [
       backendChatId,
+      embeddedSideChat,
       message,
       navigate,
       selectedAgent,
@@ -5160,6 +5247,9 @@ export default function ChatPage() {
         data.clientRequestId || data.submission?.queueItemId,
         submissionVisit,
       );
+      if (owner && isHistoryReplacement({ requestContext: mentionContext })) {
+        owner.unacceptedRewind = true;
+      }
       if (owner && fallbackLocalChatId === chatIdRef.current) {
         // A rejected model gate still leaves a local pair to navigate to.
         historyMessageWindow.setReturnToLatest(fallbackLocalChatId, () =>
@@ -5368,6 +5458,9 @@ export default function ChatPage() {
       }
 
       const localIdToResolve = fallbackLocalChatId;
+      if (response.ok && owner?.unacceptedRewind) {
+        owner.unacceptedRewind = false;
+      }
       if (response.ok) submission?.onAccepted?.(data.chatSessionId);
       if (response.ok && projectSessionId) {
         setPendingThinking(requestSnapshot.agentId, projectSessionId, null);
@@ -6248,11 +6341,13 @@ export default function ChatPage() {
       loadOlderHistory(historyTarget);
     };
 
+    root.addEventListener("selectstart", preventMessageGapSelection);
     root.addEventListener("wheel", handleMessagesWheel, {
       capture: true,
       passive: false,
     });
     return () => {
+      root.removeEventListener("selectstart", preventMessageGapSelection);
       root.removeEventListener("wheel", handleMessagesWheel, true);
     };
   }, [loadOlderHistory]);
@@ -6377,6 +6472,17 @@ export default function ChatPage() {
               size: f.size,
             }));
       const mentionModesAtSubmission = { ...getAgentMentionModesSnapshot() };
+      const pendingProjectSettings = projectSettings?.pending.current;
+      if (queueSessionId === "new" && pendingProjectSettings) {
+        await pendingProjectSettings;
+        if (
+          queueVisitRef.current !== admissionVisit ||
+          submittedScope !== getSubmitScope() ||
+          !sessionSwitch.canSubmit(switchVersion) ||
+          projectSettings?.pending.current
+        )
+          return false;
+      }
       const requestContext = captureRequestContext(
         {
           ...data.context,
@@ -6964,6 +7070,19 @@ export default function ChatPage() {
               ].map((item) => item.value)}
             />
             <div ref={setApprovalContainer} data-execution-approvals />
+            {MESSAGE_QUEUE_ENABLED &&
+              !rewindEditor &&
+              (Boolean(chatLoading) || showDetachedRunStop) &&
+              !isSessionTransition &&
+              !expertInputPending && (
+                <BusyDeliveryOptions
+                  key={queueKey}
+                  canSteer={
+                    usesQwenPawBackend && Boolean(backendChatId) && isOwner
+                  }
+                  onDeliver={deliverDraft}
+                />
+              )}
             {showSenderBeforeUI && (
               <>
                 {isQueueOnlyTab && (
@@ -7014,8 +7133,9 @@ export default function ChatPage() {
               }
               scope={quoteDraftKey}
               rootRef={chatMessagesAreaRef}
-              enabled={!isSessionTransition && isChatActivePage}
+              enabled={!isSessionTransition && isChatActivePage && !rewindEditor}
             />
+            {rewindEditor}
           </>
         ),
         prefix: (
@@ -7025,6 +7145,7 @@ export default function ChatPage() {
                 <SessionProjectDirectory
                   compact
                   scope={sessionScope}
+                  rememberSession={projectSettings}
                   className={styles.senderProjectControl}
                 />
               </span>
@@ -7052,6 +7173,7 @@ export default function ChatPage() {
               <span data-composer-approval>
                 <ApprovalLevelToggle
                   sessionId={queueKey}
+                  projectKey={projectSettings?.projectKey}
                   compact
                   runningConfigApprovalLevel={runningConfigApprovalLevel}
                   decisionModelConfigured={decisionModelConfigured}
@@ -7106,6 +7228,7 @@ export default function ChatPage() {
                 ) : (
                   <SessionThinking
                     agentId={selectedAgent}
+                    projectKey={projectSettings?.projectKey}
                     sessionId={queueSessionId}
                     chatId={backendChatId}
                     onDecisionConfiguredChange={handleDecisionConfiguredChange}
@@ -7649,6 +7772,7 @@ export default function ChatPage() {
     copyResponse,
     renderEditAction,
     renderEditRequest,
+    rewindEditor,
     forkResponse,
     submitSteer,
     hasPendingSteer,
@@ -7670,6 +7794,7 @@ export default function ChatPage() {
     consoleSkills,
     loopAvailableModes,
     advisorConversation,
+    projectSettings,
     backendChatId,
     decisionModelConfigured,
     handleDecisionConfiguredChange,
@@ -7710,6 +7835,7 @@ export default function ChatPage() {
     handleSidebarSend,
     handleQueueSteer,
     steeringRunId,
+    deliverDraft,
     handleQueueClear,
     handleQueuePauseResume,
     handleQueueRetry,
@@ -7767,7 +7893,10 @@ export default function ChatPage() {
   // UGSci merge guard: navigation belongs to the route, not the SDK session.
   // Keep the selected tab, search field and scroll position during resolution.
   const expertNavigation = expertMode && isChatRoute && (
-    <ExpertChatNavigation {...expertWorkspace.navigationProps} />
+    <ExpertChatNavigation
+      {...expertWorkspace.navigationProps}
+      approvals={approvals}
+    />
   );
   const chatSurface = (
     <TerminalDock
@@ -8172,11 +8301,18 @@ export default function ChatPage() {
       </ChatFilesLayout>
     </TerminalDock>
   );
+  const askInSideChat = useWorkspaceSideChat(
+    sessionScope,
+    sessionApi.getSessionIdentity(queueSessionId).userId || DEFAULT_USER_ID,
+    !isSessionTransition && isChatActivePage &&
+      new URLSearchParams(location.search).get("sidePanel") !== "1",
+  );
   return (
     <WorkspaceQuoteProvider
       scope={sessionScope}
       draftKey={quoteDraftKey}
       enabled={!isSessionTransition && isChatActivePage}
+      askInSideChat={askInSideChat}
     >
       <ExpertGroupPresentation.Provider
         value={expertMode && expertMembers.length ? selectedAgent : undefined}

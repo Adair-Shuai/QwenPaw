@@ -18,7 +18,7 @@ import {
   Quote,
   PanelRightOpen,
 } from "lucide-react";
-import { queueSteeringBlockReason } from "../queueSteering";
+import { isHistoryReplacement, queueSteeringBlockReason } from "../queueSteering";
 import {
   type QueueItem,
   type QueueRunState,
@@ -279,6 +279,7 @@ export default function MessageQueuePanel({
       {/* Queue rows */}
       {items.map((item) => {
         const isSteering = item.status === "steering";
+        const replacesHistory = isHistoryReplacement(item);
         const locked = isSteering || item.status === "sending";
         const steerBlocked =
           queueSteeringBlockReason(item, steeringAgentId) ||
@@ -291,6 +292,16 @@ export default function MessageQueuePanel({
             : "var(--app-success-text)";
         const isHovered = hoveredId === item.id;
         const isEditing = editingId === item.id;
+        const quoteButton = onQuote && (
+          <IconButton
+            bordered={false}
+            size="small"
+            title={t("chat.queue.quoteDraft")}
+            aria-label={t("chat.queue.quoteDraft")}
+            icon={<Quote size={14} />}
+            onClick={() => onQuote(item)}
+          />
+        );
 
         return (
           <div
@@ -358,6 +369,14 @@ export default function MessageQueuePanel({
               </span>
             </Tooltip>
 
+            {replacesHistory && (
+              <span
+                title={t("chat.editResend.rewindDescription")}
+                style={{ color: "var(--app-warning-text)", flexShrink: 0 }}
+              >
+                {t("chat.editResend.rewindSend")}
+              </span>
+            )}
             {/* Content: editing or display */}
             {isEditing ? (
               <Input.TextArea
@@ -435,7 +454,7 @@ export default function MessageQueuePanel({
                   }}
                 >
                   {item.text}
-                  {item.errorMessage && (
+                  {item.errorMessage && !isSteering && (
                     <span
                       style={{
                         fontSize: 10,
@@ -558,8 +577,10 @@ export default function MessageQueuePanel({
                   </Tooltip>
                 ) : null}
 
-                {/* Owned steering input cannot be edited, deleted or sent again. */}
-                {!isSteering && (
+                {/* Awaiting adoption still allows copying a quote into the draft. */}
+                {isSteering ? (
+                  quoteButton
+                ) : (
                   <span
                     style={{
                       display: "inline-flex",
@@ -667,17 +688,8 @@ export default function MessageQueuePanel({
                         />
                       </Tooltip>
                     </span>
-                    {onQuote && (
-                      <IconButton
-                        bordered={false}
-                        size="small"
-                        title={t("chat.queue.quoteDraft")}
-                        aria-label={t("chat.queue.quoteDraft")}
-                        icon={<Quote size={14} />}
-                        onClick={() => onQuote(item)}
-                      />
-                    )}
-                    {onSideSend && (
+                    {quoteButton}
+                    {onSideSend && !replacesHistory && (
                       <IconButton
                         bordered={false}
                         size="small"

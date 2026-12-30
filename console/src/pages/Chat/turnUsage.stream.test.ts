@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Stream from "@agentscope-ai/chat/lib/Stream";
 import {
   schedulePatchLastResponseCardUsage,
+  subscribeStreamingTokens,
   wrapChatResponseUsageStream,
 } from "./turnUsage";
 import { useTurnUsageStore } from "./turnUsageStore";
@@ -113,6 +114,49 @@ function sseResponse(body: string, status = 200): Response {
 describe("wrapChatResponseUsageStream", () => {
   beforeEach(() => {
     useTurnUsageStore.getState().invalidateTurn();
+  });
+
+  it("publishes the token count once for a chunk containing many live deltas", async () => {
+    const { ref } = makeRef([]);
+    const onTokens = vi.fn();
+    const unsubscribe = subscribeStreamingTokens(onTokens);
+    const completed = vi.fn();
+    const deltas = Array.from({ length: 200 }, () => ({
+      object: "content",
+      type: "text",
+      delta: true,
+      text: "中",
+    }));
+    const body = [
+      ...deltas,
+      null,
+      { type: "turn_usage", usage: { total_tokens: 250 } },
+      { object: "response", status: "completed" },
+    ]
+      .map((event) => `data: ${JSON.stringify(event)}`)
+      .join("\n\n");
+    try {
+      onTokens.mockClear();
+      expect(
+        await wrapChatResponseUsageStream(
+          sseResponse(body),
+          ref,
+          undefined,
+          completed,
+        ).text(),
+      ).toBe(body);
+      expect(onTokens.mock.calls).toEqual([
+        [{ estimatedTokens: 0, isStreaming: true }],
+        [{ estimatedTokens: 200, isStreaming: true }],
+        [{ estimatedTokens: 200, isStreaming: false }],
+      ]);
+      expect(useTurnUsageStore.getState().snapshot?.usage?.total_tokens).toBe(
+        250,
+      );
+      expect(completed).toHaveBeenCalledOnce();
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("measures first text latency and token throughput only from observed live chunks", async () => {

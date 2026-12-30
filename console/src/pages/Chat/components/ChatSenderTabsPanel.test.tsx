@@ -57,6 +57,11 @@ vi.mock("react-i18next", async () => {
       t: (key: string, fallback?: unknown) => {
         if (typeof fallback === "string") return fallback;
         const v = dig(en, key);
+        if (typeof v === "string" && fallback && typeof fallback === "object") {
+          return v.replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+            String((fallback as Record<string, unknown>)[name]),
+          );
+        }
         return typeof v === "string" ? v : key;
       },
       i18n: { language: "en" },
@@ -70,7 +75,7 @@ vi.mock("../../../contexts/ThemeContext", () => ({
 
 vi.mock("../../../stores/backgroundTasksStore", () => ({
   useBackgroundTasksStore: (selector: (s: unknown) => unknown) =>
-    selector({ tasks: h.bgTasks, removeTasks: h.removeTasks }),
+    selector({ tasks: h.bgTasks, removeTasksForSession: h.removeTasks }),
   // The component scopes the store to one session; keep that scoping real so a
   // cross-session leak would fail these tests instead of being hidden.
   selectTasksForSession: (
@@ -90,8 +95,7 @@ vi.mock("../../../stores/messageQueueStore", () => ({
 vi.mock("../../../hooks/useBackgroundTaskWatcher", () => ({
   cancelBackgroundTask: (sessionId: string, toolCallId: string) =>
     h.cancelBackgroundTask(sessionId, toolCallId),
-  stopBackgroundTaskWatcher: (toolCallId: string) =>
-    h.stopBackgroundTaskWatcher(toolCallId),
+  stopBackgroundTaskWatcher: h.stopBackgroundTaskWatcher,
 }));
 
 // The shared icons stub (src/test/icons-mock.ts) does not export every name this
@@ -429,31 +433,42 @@ describe("ChatSenderTabsPanel cancel-all", () => {
     expect(h.cancelBackgroundTask).not.toHaveBeenCalled();
   });
 
-  it("cancels every running task of this session and reports the batch as done", async () => {
+  it("only requests stops for eligible running calls in this session", async () => {
     h.bgTasks = [
       task({ toolCallId: "a" }),
       task({ toolCallId: "b" }),
       task({ toolCallId: "c", status: "done", endTime: 1_700_000_001_000 }),
+      task({ toolCallId: "agent-task:local", kind: "agent" }),
+      task({ toolCallId: "d", stopState: "requesting" }),
+      task({ toolCallId: "e", stopState: "stopping" }),
+      task({ toolCallId: "f", sessionId: "other" }),
     ];
     h.cancelBackgroundTask.mockResolvedValue(undefined);
     renderPanel();
     fireEvent.click(screen.getByRole("button", { name: /Cancel all/ }));
     await waitFor(() => expect(h.message.info).toHaveBeenCalledTimes(1));
-    expect(h.message.info.mock.calls[0][0]).toBe("Cancelled all running tasks");
+    expect(h.message.info.mock.calls[0][0]).toBe(
+      "Stop requests accepted 2, failed 0",
+    );
     // Finished tasks must not be re-cancelled.
     expect(h.cancelBackgroundTask).toHaveBeenCalledTimes(2);
     expect(h.cancelBackgroundTask).toHaveBeenCalledWith(BG_SESSION, "a");
     expect(h.cancelBackgroundTask).toHaveBeenCalledWith(BG_SESSION, "b");
   });
 
-  it("still reports the batch as done when one cancellation rejects", async () => {
+  it("reports accepted and failed stop requests separately", async () => {
     h.bgTasks = [task({ toolCallId: "a" }), task({ toolCallId: "b" })];
     h.cancelBackgroundTask
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValueOnce(undefined);
     renderPanel();
     fireEvent.click(screen.getByRole("button", { name: /Cancel all/ }));
-    await waitFor(() => expect(h.message.info).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(h.message.error).toHaveBeenCalledWith(
+        "Stop requests accepted 1, failed 1",
+      ),
+    );
+    expect(h.message.info).not.toHaveBeenCalled();
     expect(h.cancelBackgroundTask).toHaveBeenCalledTimes(2);
   });
 
@@ -499,11 +514,14 @@ describe("ChatSenderTabsPanel clear-completed", () => {
     renderPanel();
     fireEvent.click(screen.getByRole("button", { name: /Clear completed/ }));
     expect(h.stopBackgroundTaskWatcher).toHaveBeenCalledTimes(2);
-    expect(h.stopBackgroundTaskWatcher).toHaveBeenCalledWith("b");
-    expect(h.stopBackgroundTaskWatcher).toHaveBeenCalledWith("c");
-    expect(h.stopBackgroundTaskWatcher).not.toHaveBeenCalledWith("a");
+    expect(h.stopBackgroundTaskWatcher).toHaveBeenCalledWith("b", BG_SESSION);
+    expect(h.stopBackgroundTaskWatcher).toHaveBeenCalledWith("c", BG_SESSION);
+    expect(h.stopBackgroundTaskWatcher).not.toHaveBeenCalledWith(
+      "a",
+      BG_SESSION,
+    );
     expect(h.removeTasks).toHaveBeenCalledTimes(1);
-    expect(h.removeTasks).toHaveBeenCalledWith(["b", "c"]);
+    expect(h.removeTasks).toHaveBeenCalledWith(h.bgTasks.slice(1));
     expect(h.message.info.mock.calls[0][0]).toBe("Cleared completed tasks");
   });
 

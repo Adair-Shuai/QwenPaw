@@ -47,9 +47,12 @@ it("builds the release entry at a filesystem path containing spaces and Unicode"
     expect(result.status, result.stderr).toBe(0);
     const dist = join(temp, "plugin/dist");
     expect(existsSync(join(dist, "index.js"))).toBe(true);
-    expect(readFileSync(join(dist, "system-prompt.txt"), "utf8")).toContain(
-      "Form(name, buttons, fields)",
-    );
+    const prompt = readFileSync(join(dist, "system-prompt.txt"), "utf8");
+    expect(prompt).toContain("Form(name, buttons, fields)");
+    expect(prompt).toContain("apply only to openui-lang blocks");
+    expect(prompt).toContain("Use openui-lang for new interactive views");
+    expect(prompt).toContain("Do not duplicate a pending input request");
+    expect(prompt).not.toContain("Never output patches");
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

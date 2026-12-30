@@ -44,9 +44,13 @@ export const ACPCard = React.memo(function ACPCard({
             : t("mcpFeature." + readiness)}
         </span>
       }
-      description={`${t("acp.command")}: ${
-        config.command || t("acp.notSet")
-      }\n${t("acp.args")}: ${config.args?.join(" ") || t("acp.notSet")}`}
+      description={
+        config.ssh
+          ? `SSH · ${config.ssh.host}\n${config.ssh.cwd}`
+          : `${t("acp.command")}: ${config.command || t("acp.notSet")}\n${t(
+              "acp.args",
+            )}: ${config.args?.join(" ") || t("acp.notSet")}`
+      }
       metadata={
         <>
           <span>{t(isBuiltin ? "acp.builtin" : "acp.custom")}</span>

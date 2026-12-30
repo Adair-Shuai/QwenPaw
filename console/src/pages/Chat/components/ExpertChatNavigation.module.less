@@ -393,6 +393,17 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.6;
 }
+.sessionStatus {
+  flex: none;
+  font-size: var(--app-font-caption-sm, 11px);
+  color: var(--app-success-text);
+  &[data-priority="2"] {
+    color: var(--app-info-text);
+  }
+  &[data-priority="3"] {
+    color: var(--app-warning-text);
+  }
+}
 .row small,
 .taskRow small {
   display: block;

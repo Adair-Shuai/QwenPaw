@@ -10,30 +10,81 @@ import shutil
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
+from urllib.parse import urlsplit
 
 import psutil
 
 from acp import PROTOCOL_VERSION, spawn_agent_process, text_block
 from acp.schema import ClientCapabilities, Implementation
+from acp.task import InMemoryMessageQueue, RpcTask
 
 from ...config.config import ACPAgentConfig, ACPConfig
+from ...utils.http import build_runner_proxy_env, is_loopback_host
+from ...utils.io_utils import run_sync_io
 from .client import ACPHostedClient
 from .core import (
     ACPConfigurationError,
+    ACPProtocolError,
     ACPSessionError,
 )
 from .node_runtime import build_acp_process_env
+from .ssh import SSHLaunchError, ssh_invocation
 
 MessageHandler = Callable[[dict[str, Any], bool], Awaitable[None]]
+
+
+class _RunnerQueue(InMemoryMessageQueue):
+    """The SDK stops its dispatcher before cancelling the stdio reader."""
+
+    _closing = False
+
+    async def close(self) -> None:
+        self._closing = True
+        await super().close()
+
+    async def publish(self, task: RpcTask) -> None:
+        # A runner can still flush notifications after session/close. There
+        # is no consumer for those packets once dispatcher shutdown starts.
+        if not self._closing:
+            await super().publish(task)
+
+
+@dataclass
+class ACPConnectionProgress:
+    stage: str = "config"
+    proxy_source: str = "unknown"
+    local_proxy: tuple[str, int] | None = None
+
+    def record_proxy(self, env: dict[str, str]) -> None:
+        """Retain only the loopback endpoint, never credentials or paths."""
+        if self.proxy_source == "direct":
+            return
+        try:
+            url = urlsplit(env.get("HTTPS_PROXY") or env.get("ALL_PROXY", ""))
+            if url.hostname and url.port and is_loopback_host(url.hostname):
+                self.local_proxy = (url.hostname, url.port)
+        except ValueError:
+            # Existing runners may use non-URL proxy variables.
+            return
+
+
+def _runner_environment(config: ACPAgentConfig) -> tuple[dict[str, str], str]:
+    env, source = build_runner_proxy_env(
+        dict(os.environ),
+        config.env,
+        mode=config.proxy_mode,
+        proxy_url=config.custom_proxy_url,
+    )
+    return build_acp_process_env(env), source
 
 
 def _kill_process_tree(pid: int) -> None:
     """Recursively kill a process and all its descendants (cross-platform)."""
     try:
         parent = psutil.Process(pid)
+        children = parent.children(recursive=True)
     except psutil.NoSuchProcess:
         return
-    children = parent.children(recursive=True)
     for child in children:
         try:
             child.kill()
@@ -73,6 +124,8 @@ class ACPService:
         self.agent_id = agent_id
         self._lock = asyncio.Lock()
         self._sessions: dict[tuple[str, str], _Conversation] = {}
+        self._opening: dict[tuple[str, str], asyncio.Task[_Conversation]] = {}
+        self._retiring: dict[asyncio.Task[None], _Conversation] = {}
 
     async def run_turn(
         self,
@@ -84,20 +137,26 @@ class ACPService:
         on_message: MessageHandler,
         restart: bool = False,
         require_existing: bool = False,
+        progress: ACPConnectionProgress | None = None,
     ) -> dict[str, Any]:
         from ...app.mcp.feature_gate import require_mcp_ready
 
         require_mcp_ready(self.agent_id)
         if restart:
+            if (chat_id, agent) in self._opening:
+                raise ACPSessionError(f"ACP runner '{agent}' is starting")
             await self.close_chat_session(chat_id=chat_id, agent=agent)
         conversation = await self._get_or_create_session(
             chat_id=chat_id,
             agent=agent,
             cwd=cwd,
             require_existing=require_existing,
+            progress=progress,
         )
         async with conversation.turn_lock:
             require_mcp_ready(self.agent_id)
+            if self._sessions.get((chat_id, agent)) is not conversation:
+                raise ACPSessionError("The original ACP session has closed")
             if conversation.client.pending_permission is not None:
                 raise ACPSessionError(
                     "Session "
@@ -113,9 +172,14 @@ class ACPService:
                     f"{conversation.acp_session_id} is already "
                     "processing a turn",
                 )
-            conversation.cwd = cwd or conversation.cwd
+            target = self._get_agent_config(agent).ssh
+            conversation.cwd = (
+                target.cwd if target else cwd or conversation.cwd
+            )
             conversation.client.update_cwd(conversation.cwd)
             conversation.client.start_prompt(on_message)
+            if progress is not None:
+                progress.stage = "prompt"
             conversation.prompt_task = asyncio.create_task(
                 conversation.conn.prompt(
                     session_id=conversation.acp_session_id,
@@ -133,14 +197,21 @@ class ACPService:
         acp_session_id: str,
         option_id: str,
         on_message: MessageHandler,
+        bound_session: _Conversation | None = None,
     ) -> dict[str, Any]:
         from ...app.mcp.feature_gate import require_mcp_ready
 
         require_mcp_ready(self.agent_id)
-        conversation = await self._find_session_by_acp_id(acp_session_id)
-        if conversation is None:
+        conversation = bound_session or await self._find_session_by_acp_id(
+            acp_session_id,
+        )
+        if (
+            conversation is None
+            or conversation.acp_session_id != acp_session_id
+        ):
             raise ACPSessionError(f"Session not found: {acp_session_id}")
-        if conversation.client.pending_permission is None:
+        permission = conversation.client.pending_permission
+        if permission is None:
             raise ACPSessionError(
                 f"Session {acp_session_id} has no pending permission request",
             )
@@ -149,6 +220,13 @@ class ACPService:
                 f"Session {acp_session_id} is not awaiting permission resume",
             )
         async with conversation.turn_lock:
+            require_mcp_ready(self.agent_id)
+            key = (conversation.chat_id, conversation.agent)
+            if (
+                self._sessions.get(key) is not conversation
+                or conversation.client.pending_permission is not permission
+            ):
+                raise ACPSessionError("The original ACP permission expired")
             conversation.client.resume_prompt(on_message)
             conversation.client.resolve_permission(option_id)
             await conversation.client.emit_permission_resolved()
@@ -159,9 +237,32 @@ class ACPService:
 
     async def close_chat_session(self, *, chat_id: str, agent: str) -> None:
         async with self._lock:
+            opening = self._opening.pop((chat_id, agent), None)
             conversation = self._sessions.pop((chat_id, agent), None)
+        if opening is not None:
+            opening.cancel()
+            await asyncio.gather(opening, return_exceptions=True)
         if conversation is not None:
             await self._close_conversation(conversation)
+
+    def refresh_config(self, config: ACPConfig) -> None:
+        """Keep unrelated runners bound when a saved profile is reloaded."""
+        previous = self.config
+        self.config = config
+        # Called synchronously on the service loop. Detach before scheduling
+        # cleanup so a new start cannot accidentally reuse a stale process.
+        for key, session in list(self._sessions.items()):
+            runner = key[1]
+            if previous.agents.get(runner) != config.agents.get(runner):
+                self._sessions.pop(key)
+                task = asyncio.create_task(self._retire_conversation(session))
+                self._retiring[task] = session
+                task.add_done_callback(self._retiring.pop)
+
+    async def _retire_conversation(self, session: _Conversation) -> None:
+        # Let a running turn finish before closing its transport.
+        async with session.turn_lock:
+            await self._close_conversation(session)
 
     async def close_all_sessions(
         self,
@@ -173,8 +274,22 @@ class ACPService:
                 return
             conversations = list(self._sessions.values())
             self._sessions.clear()
+            opening = list(self._opening.values())
+            self._opening.clear()
+            retiring = self._retiring.copy()
+        for task in opening:
+            task.cancel()
+        if opening:
+            await asyncio.gather(*opening, return_exceptions=True)
+        # Revoking MCP access or stopping the host must also interrupt a
+        # turn that was allowed to finish after a configuration change.
+        for session in retiring.values():
+            if session.prompt_task is not None:
+                session.prompt_task.cancel()
         for conversation in conversations:
             await self._close_conversation(conversation)
+        if retiring:
+            await asyncio.gather(*retiring, return_exceptions=True)
 
     async def get_session(
         self,
@@ -204,11 +319,14 @@ class ACPService:
             return False
         for _ in range(3):
             try:
-                await conversation.conn.cancel(
-                    session_id=conversation.acp_session_id,
+                await asyncio.wait_for(
+                    conversation.conn.cancel(
+                        session_id=conversation.acp_session_id,
+                    ),
+                    timeout=0.5,
                 )
             except Exception:
-                return False
+                break
             try:
                 await asyncio.wait_for(
                     asyncio.shield(prompt_task),
@@ -219,12 +337,27 @@ class ACPService:
                     break
                 continue
             except asyncio.CancelledError:
+                if not prompt_task.cancelled():
+                    raise
                 break
             except Exception:
                 break
             else:
                 break
-        return prompt_task.done()
+        if prompt_task.done():
+            return True
+        # The runner ignored cancel. A second prompt on this transport would
+        # remain blocked, so only close the session that owns this turn.
+        key = (chat_id, agent)
+        async with self._lock:
+            if (
+                self._sessions.get(key) is not conversation
+                or conversation.prompt_task is not prompt_task
+            ):
+                return False
+            del self._sessions[key]
+        await self._close_conversation(conversation)
+        return False
 
     async def _get_or_create_session(
         self,
@@ -233,6 +366,7 @@ class ACPService:
         agent: str,
         cwd: str,
         require_existing: bool,
+        progress: ACPConnectionProgress | None = None,
     ) -> _Conversation:
         agent_config = self._get_agent_config(agent)
         async with self._lock:
@@ -251,27 +385,59 @@ class ACPService:
                 "no bound ACP session found for runner "
                 f"'{agent}' in current chat",
             )
-        session_cwd = cwd or "."
-        conversation = await self._open_conversation(
-            chat_id=chat_id,
-            agent=agent,
-            cwd=session_cwd,
-            agent_config=agent_config,
+        # Reserve the slot before yielding to npx. Other chats and runners
+        # must still be able to start or close independently.
+        key = (chat_id, agent)
+        if key in self._opening or key in self._sessions:
+            raise ACPSessionError(f"ACP runner '{agent}' is already starting")
+        opening = asyncio.create_task(
+            self._open_conversation(
+                chat_id=chat_id,
+                agent=agent,
+                cwd=cwd or ".",
+                agent_config=agent_config,
+                progress=progress,
+            ),
         )
-
-        async with self._lock:
-            self._sessions[(chat_id, agent)] = conversation
-        return conversation
+        self._opening[key] = opening
+        try:
+            try:
+                conversation = await opening
+            except asyncio.CancelledError:
+                # Startup may finish in the same loop iteration in which
+                # the caller timed out, before the session was registered.
+                if not opening.cancelled() and opening.exception() is None:
+                    await self._close_conversation(opening.result())
+                raise
+            if (
+                self._opening.get(key) is opening
+                and self.config.agents.get(agent) == agent_config
+            ):
+                self._sessions[key] = conversation
+                return conversation
+            await self._close_conversation(conversation)
+            raise ACPSessionError(
+                f"Settings for '{agent}' changed during startup. Retry start.",
+            )
+        finally:
+            if self._opening.get(key) is opening:
+                del self._opening[key]
 
     async def _find_session_by_acp_id(
         self,
         acp_session_id: str,
     ) -> _Conversation | None:
         async with self._lock:
-            for session in self._sessions.values():
-                if session.acp_session_id == acp_session_id:
-                    return session
-        return None
+            matches = [
+                session
+                for session in self._sessions.values()
+                if session.acp_session_id == acp_session_id
+            ]
+        # Older callers may only provide the protocol ID. Never guess
+        # which process should receive a user's approval.
+        if len(matches) > 1:
+            raise ACPSessionError("Multiple runners share this ACP session ID")
+        return matches[0] if matches else None
 
     def _get_agent_config(self, agent: str) -> ACPAgentConfig:
         agent_config = self.config.agents.get(agent)
@@ -294,47 +460,93 @@ class ACPService:
         agent: str,
         cwd: str,
         agent_config: ACPAgentConfig,
+        progress: ACPConnectionProgress | None = None,
     ) -> _Conversation:
         from ...app.mcp.feature_gate import require_mcp_ready
 
         require_mcp_ready(self.agent_id)
+        target = agent_config.ssh
+        if target:
+            cwd = target.cwd
         client = ACPHostedClient(
             agent_name=agent,
             agent_config=agent_config,
             cwd=cwd,
         )
         exit_stack = AsyncExitStack()
+        progress = progress or ACPConnectionProgress()
         try:
-            process_env = build_acp_process_env(
-                {**os.environ, **agent_config.env},
-            )
+            progress.stage = "launch"
+            if target:
+                progress.proxy_source = "remote"
+                command, args, process_env = await run_sync_io(
+                    ssh_invocation,
+                    agent_config,
+                )
+            else:
+                process_env, progress.proxy_source = await run_sync_io(
+                    _runner_environment,
+                    agent_config,
+                )
+                progress.record_proxy(process_env)
+                command = _resolve_process_command(
+                    agent_config.command,
+                    process_env,
+                )
+                args = agent_config.args
             conn, process = await exit_stack.enter_async_context(
                 spawn_agent_process(
                     client,
-                    _resolve_process_command(
-                        agent_config.command,
-                        process_env,
-                    ),
-                    *agent_config.args,
-                    cwd=cwd,
+                    command,
+                    *args,
+                    cwd=None if target else cwd,
                     env=process_env,
+                    queue=_RunnerQueue(),
                     transport_kwargs={
                         "limit": agent_config.stdio_buffer_limit_bytes,
+                        # No consumer reads runner stderr. An undrained pipe
+                        # can block the runner, including during startup.
+                        "stderr": asyncio.subprocess.DEVNULL,
                     },
                 ),
             )
-            initialized = await conn.initialize(
-                protocol_version=PROTOCOL_VERSION,
-                capabilities=ClientCapabilities(),
-                client_info=Implementation(
-                    name="qwenpaw-acp-service",
-                    version="0.1.0",
-                ),
-            )
+
+            # Include npx descendants even if initialization is cancelled or
+            # times out before the session enters the registry.
+            def terminate_runner() -> None:
+                if process.returncode is None:
+                    _kill_process_tree(process.pid)
+
+            exit_stack.callback(terminate_runner)
+            progress.stage = "initialize"
+            try:
+                initialized = await conn.initialize(
+                    protocol_version=PROTOCOL_VERSION,
+                    client_capabilities=ClientCapabilities(),
+                    client_info=Implementation(
+                        name="qwenpaw-acp-service",
+                        version="0.1.0",
+                    ),
+                )
+            except Exception as exc:
+                if not target:
+                    raise
+                # EOF may be observed just before the child-exit callback.
+                try:
+                    status = await asyncio.wait_for(process.wait(), 0.5)
+                except TimeoutError as timeout:
+                    raise exc from timeout
+                code = {
+                    72: "ssh_directory",
+                    126: "ssh_command",
+                    127: "ssh_command",
+                }.get(status, "ssh_handshake")
+                raise SSHLaunchError(code) from exc
             if initialized.protocol_version != PROTOCOL_VERSION:
-                raise ACPSessionError(
+                raise ACPProtocolError(
                     f"Protocol mismatch: {initialized.protocol_version}",
                 )
+            progress.stage = "session"
             new_session = await conn.new_session(cwd=cwd)
             return _Conversation(
                 chat_id=chat_id,
@@ -347,7 +559,7 @@ class ACPService:
                 exit_stack=exit_stack,
                 turn_lock=asyncio.Lock(),
             )
-        except Exception:
+        except BaseException:
             await exit_stack.aclose()
             raise
 
@@ -387,7 +599,7 @@ class ACPService:
             except asyncio.CancelledError:
                 pass
             try:
-                await prompt_task
+                prompt_result = await prompt_task
             except Exception as exc:
                 conversation.prompt_task = None
                 await conversation.client.finish_prompt()
@@ -401,7 +613,11 @@ class ACPService:
                     "suspended_permission": pending_permission,
                     "event": finished_event,
                 }
-            return {"status": "completed", "event": finished_event}
+            return {
+                "status": "completed",
+                "event": finished_event,
+                "stop_reason": getattr(prompt_result, "stop_reason", None),
+            }
         finally:
             if not permission_task.done():
                 permission_task.cancel()
@@ -417,10 +633,10 @@ class ACPService:
                 and not conversation.prompt_task.done()
             ):
                 conversation.prompt_task.cancel()
-                try:
-                    await conversation.prompt_task
-                except Exception:
-                    pass
+                await asyncio.gather(
+                    conversation.prompt_task,
+                    return_exceptions=True,
+                )
             # Fix #4615: Handle orphan processes for ACP started via node
             # wrapper script.
             try:
@@ -433,10 +649,6 @@ class ACPService:
             except Exception:
                 pass
         finally:
-            # Fix #4615: Handle orphan processes for ACP executed directly
-            # by binary.
-            # Force kill the entire process tree to prevent resource leaks.
-            _kill_process_tree(conversation.process.pid)
             await conversation.exit_stack.aclose()
 
     @staticmethod
@@ -462,6 +674,9 @@ def get_acp_service(agent_id: str | None = None) -> ACPService | None:
 
 def init_acp_service(agent_id: str, config: ACPConfig) -> ACPService:
     previous_service = _acp_services.get(agent_id)
+    if previous_service is not None and previous_service.config != config:
+        previous_service.refresh_config(config)
+        return previous_service
     _acp_services[agent_id] = ACPService(config=config, agent_id=agent_id)
     if previous_service is not None:
         try:
@@ -512,12 +727,11 @@ def _shutdown_acp_services() -> None:
         pass
     try:
         loop = asyncio.new_event_loop()
-        loop.run_until_complete(
-            asyncio.gather(
-                *(service.close_all_sessions() for service in services),
-            ),
-        )
-        loop.close()
+        try:
+            for service in services:
+                loop.run_until_complete(service.close_all_sessions())
+        finally:
+            loop.close()
     except Exception:
         pass
 

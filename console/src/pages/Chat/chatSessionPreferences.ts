@@ -7,10 +7,16 @@ export function migrateChatSessionPreferences(
 ) {
   if (from === to) return;
   for (const prefix of ["approval_level-", `harness-approval-${backend}-`]) {
-    const value = localStorage.getItem(prefix + from);
+    const source =
+      prefix === "approval_level-" &&
+      from.startsWith("draft:") &&
+      sessionStorage.getItem(prefix + from) !== null
+        ? sessionStorage
+        : localStorage;
+    const value = source.getItem(prefix + from);
     if (value === null) continue;
-    if (localStorage.getItem(prefix + to) === null)
+    if (value && localStorage.getItem(prefix + to) === null)
       localStorage.setItem(prefix + to, value);
-    localStorage.removeItem(prefix + from);
+    source.removeItem(prefix + from);
   }
 }

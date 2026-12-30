@@ -294,6 +294,9 @@ const HostMessage = React.memo(function HostMessage({
                         }
                         messageId={contentId(index)}
                         content={stripScrollHeadlines(item.text)}
+                        interactiveLists={
+                          data.role === "assistant" && !fragment
+                        }
                         cursor={false}
                         isStreaming={false}
                       />
@@ -301,6 +304,11 @@ const HostMessage = React.memo(function HostMessage({
                       <AssistantMarkdown
                         messageId={contentId(index)}
                         content={item.text}
+                        interactiveLists={
+                          data.role === "assistant" &&
+                          (data.status ?? item.status) ===
+                            AgentScopeRuntimeRunStatus.Completed
+                        }
                         cursor={
                           item.status === AgentScopeRuntimeRunStatus.InProgress
                         }
@@ -375,7 +383,7 @@ const HostMessage = React.memo(function HostMessage({
   );
 });
 
-const HistoryResponseMessage = React.memo(function HistoryResponseMessage({
+const ResponseMessage = React.memo(function ResponseMessage({
   item,
 }: {
   item: IAgentScopeRuntimeMessage;
@@ -384,18 +392,8 @@ const HistoryResponseMessage = React.memo(function HistoryResponseMessage({
 });
 
 function renderResponseMessage(item: IAgentScopeRuntimeMessage) {
-  const metadata = (
-    item as IAgentScopeRuntimeMessage & {
-      metadata?: Record<string, unknown> | null;
-    }
-  ).metadata;
-  // Durable items are immutable. Keep the overlapping rows of a moving
-  // window from re-rendering expensive tool and reasoning components.
-  return metadata?.qwenpaw_history ? (
-    <HistoryResponseMessage key={responseMessageKey(item)} item={item} />
-  ) : (
-    renderResponseMessageContent(item)
-  );
+  // The SDK keeps unchanged messages by reference across live updates.
+  return <ResponseMessage key={responseMessageKey(item)} item={item} />;
 }
 
 function responseMessageKey(item: IAgentScopeRuntimeMessage) {
@@ -516,6 +514,41 @@ function ResponseFiles({ data }: { data: IAgentScopeRuntimeResponse }) {
   );
 }
 
+function useResponseMessages(output: IAgentScopeRuntimeMessage[]) {
+  const previous = useRef<{
+    output: IAgentScopeRuntimeMessage[];
+    messages: IAgentScopeRuntimeMessage[];
+    sources: ReturnType<typeof collectWebSources>;
+  }>();
+  return useMemo(() => {
+    const lastIndex = output.length - 1;
+    const last = output[lastIndex];
+    const prior = previous.current;
+    // A text update at the end cannot change tool pairing or citations.
+    // Keep the SDK's already-paired steps and the link context by reference.
+    if (
+      prior &&
+      (last?.type === AgentScopeRuntimeMessageType.MESSAGE ||
+        last?.type === AgentScopeRuntimeMessageType.REASONING) &&
+      prior.output.length === output.length &&
+      prior.output[lastIndex].type === last.type &&
+      prior.output.every(
+        (message, index) => index === lastIndex || message === output[index],
+      )
+    ) {
+      const messages = prior.messages.slice();
+      messages[messages.length - 1] = last;
+      return (previous.current = { output, messages, sources: prior.sources });
+    }
+    const messages = AgentScopeRuntimeResponseBuilder.mergeToolMessages(output);
+    return (previous.current = {
+      output,
+      messages,
+      sources: collectWebSources(messages),
+    });
+  }, [output]);
+}
+
 function DefaultHostResponseCard({
   data,
   messageId,
@@ -544,9 +577,8 @@ function DefaultHostResponseCard({
   const nick = useChatAnywhereOptions((options) => options.welcome?.nick);
   const nickNode =
     typeof nick === "string" || React.isValidElement(nick) ? nick : null;
-  const mergedMessages = useMemo(
-    () => AgentScopeRuntimeResponseBuilder.mergeToolMessages(data.output),
-    [data.output],
+  const { messages: mergedMessages, sources } = useResponseMessages(
+    data.output,
   );
   const canceledWithoutReply =
     data.status === "canceled" && !data.output?.length;
@@ -554,10 +586,6 @@ function DefaultHostResponseCard({
     subscribeChatDisplayPreference,
     getShowThinkingPreference,
     () => true,
-  );
-  const sources = useMemo(
-    () => collectWebSources(mergedMessages),
-    [mergedMessages],
   );
   const messages = useMemo(
     () => filterThinkingMessages(mergedMessages, showThinking),
@@ -1286,6 +1314,14 @@ export function HostResponseCard(props: {
           <div
             className={styles.responseCard}
             data-global-search-message={props.data.id || props.id}
+            data-final-reply={
+              props.isLast &&
+              AgentScopeRuntimeResponseBuilder.maybeDone(
+                data as unknown as IAgentScopeRuntimeResponse,
+              )
+                ? (data as { completed_at?: number }).completed_at ?? ""
+                : undefined
+            }
           >
             {!recovering ||
             (Array.isArray(data.output) && data.output.length > 0) ? (

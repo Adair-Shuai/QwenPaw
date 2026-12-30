@@ -15,6 +15,13 @@ Interact with QwenPaw's answers directly. OpenUI brings tables, charts, forms, a
 
 Components follow QwenPaw's light or dark theme, accent color, and font-size setting, including dropdowns and dialogs.
 
+UGSci cards can reuse the same OpenUI table, line, area and bar components.
+The optional `window.QwenPaw.openui.DataView` in API version 1 accepts a typed
+`view` and a React `fallback`. See `frontend/src/DataView.tsx` for the shapes.
+Listen for `qwenpaw:openui-task-layout-ready` to detect a runtime change.
+Consumers keep ownership of their data, actions, and exports. They pass values
+directly and need no additional copy of OpenUI or generated program.
+
 ## Install
 
 With QwenPaw running, install the `qwenpaw-openui-0.1.0.zip` package:

@@ -1,7 +1,7 @@
 import { MESSAGE_QUEUE_ENABLED } from "../chatFeatures";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { message, Tooltip } from "antd";
+import { Tooltip } from "antd";
 import {
   ChevronDown,
   ChevronUp,
@@ -17,10 +17,7 @@ import {
   selectTasksForSession,
   useBackgroundTasksStore,
 } from "../../../stores/backgroundTasksStore";
-import {
-  cancelBackgroundTask,
-  stopBackgroundTaskWatcher,
-} from "../../../hooks/useBackgroundTaskWatcher";
+import { useBackgroundTaskActions } from "./useBackgroundTaskActions";
 import {
   type QueueItem,
   useMessageQueueStore,
@@ -70,14 +67,12 @@ export default function ChatSenderTabsPanel({
 }: ChatSenderTabsPanelProps) {
   const { t } = useTranslation();
   const tasks = useBackgroundTasksStore((s) => s.tasks);
-  const removeTasks = useBackgroundTasksStore((s) => s.removeTasks);
   // Self-subscribe so queue/run-state updates don't invalidate ChatPage options.
   const queueItems =
     useMessageQueueStore((s) => s.queues[queueSessionId]) ?? EMPTY_QUEUE;
   const runState = useMessageQueueStore(
     (s) => s.runStates[queueSessionId] ?? "idle",
   );
-  const [batchBusy, setBatchBusy] = useState(false);
   const [showFinished, setShowFinished] = useState(false);
   const [collapsedOverride, setCollapsed] = useState<boolean>();
   const bodyId = useId();
@@ -86,20 +81,14 @@ export default function ChatSenderTabsPanel({
     () => selectTasksForSession(tasks, bgSessionId),
     [tasks, bgSessionId],
   );
-  const runningTasks = useMemo(
-    () => sessionTasks.filter((task) => task.status === "running"),
-    [sessionTasks],
-  );
-  const finishedTasks = useMemo(
-    () =>
-      sessionTasks.filter(
-        (task) =>
-          task.status === "done" ||
-          task.status === "cancelled" ||
-          task.status === "error",
-      ),
-    [sessionTasks],
-  );
+  const {
+    runningTasks,
+    finishedTasks,
+    batchBusy,
+    cancelDisabled,
+    handleCancelAll,
+    handleClearFinished,
+  } = useBackgroundTaskActions(sessionTasks);
 
   const hasBg = sessionTasks.length > 0;
   const hasQueue = MESSAGE_QUEUE_ENABLED && queueItems.length > 0;
@@ -125,34 +114,6 @@ export default function ChatSenderTabsPanel({
     if (activeTab === "bg" && !hasBg) setActiveTab("queue");
     if (activeTab === "queue" && !hasQueue) setActiveTab("bg");
   }, [activeTab, hasBg, hasQueue]);
-
-  const handleCancelAll = useCallback(async () => {
-    if (runningTasks.length === 0 || batchBusy) return;
-    setBatchBusy(true);
-    try {
-      await Promise.allSettled(
-        runningTasks.map((task) =>
-          cancelBackgroundTask(task.sessionId, task.toolCallId),
-        ),
-      );
-      message.info(
-        t("tool.control.bgQueue.cancelAllDone", "Cancelled all running tasks"),
-      );
-    } finally {
-      setBatchBusy(false);
-    }
-  }, [runningTasks, batchBusy, t]);
-
-  const handleClearFinished = useCallback(() => {
-    if (finishedTasks.length === 0 || batchBusy) return;
-    for (const task of finishedTasks) {
-      stopBackgroundTaskWatcher(task.toolCallId);
-    }
-    removeTasks(finishedTasks.map((task) => task.toolCallId));
-    message.info(
-      t("tool.control.bgQueue.clearAllDone", "Cleared completed tasks"),
-    );
-  }, [finishedTasks, batchBusy, removeTasks, t]);
 
   if (!hasBg && !hasQueue) return null;
 
@@ -287,12 +248,12 @@ export default function ChatSenderTabsPanel({
         </label>
         <button
           type="button"
-          disabled={batchBusy || !hasRunningBg}
+          disabled={cancelDisabled}
           onClick={() => void handleCancelAll()}
           style={{
             ...chipBtnStyle,
-            opacity: batchBusy || !hasRunningBg ? 0.45 : 1,
-            cursor: batchBusy || !hasRunningBg ? "not-allowed" : "pointer",
+            opacity: cancelDisabled ? 0.45 : 1,
+            cursor: cancelDisabled ? "not-allowed" : "pointer",
           }}
         >
           <SparkStopCircleLine

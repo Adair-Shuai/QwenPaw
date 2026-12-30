@@ -26,6 +26,59 @@
   }
 }
 
+.editor[data-composer-rewind] {
+  max-width: none;
+  max-height: 55dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--composer-radius, 14px);
+  background: var(--app-composer-bg, var(--app-surface));
+  border-color: var(--app-border);
+
+  .hint {
+    color: var(--app-text-secondary);
+  }
+}
+
+.rewindTitle {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--app-accent-text);
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.impact {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  padding-inline-start: 20px;
+  margin-bottom: 6px;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+
+  span {
+    flex: 1 1 160px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.attachmentError {
+  margin-top: 8px;
+  color: var(--app-error-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+
+  button {
+    margin-inline-start: 8px;
+  }
+}
+
 .footer {
   display: flex;
   flex-wrap: wrap;
@@ -51,6 +104,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

@@ -41,7 +41,12 @@ export default function TurnFileReviewHeader({
 }) {
   const { t } = useTranslation();
   const selector = useRef<HTMLButtonElement>(null);
-  const target = turnFileTarget(scope, turn, file);
+  const target = turnFileTarget(
+    scope,
+    turn,
+    file,
+    file.status === "deleted" ? "before" : "after",
+  );
   const available =
     file.status === "deleted" ? file.before_available : file.after_available;
   return (

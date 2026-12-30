@@ -45,6 +45,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
+import { buildApprovalNavigationPath } from "../notifications/approvalNavigation";
 import SidebarSessionList from "./SidebarSessionList";
 import DockableSidebar from "./DockableSidebar";
 import NavigationDock from "./NavigationDock";
@@ -705,8 +706,19 @@ export default function Sidebar({
 
   /** Preload the selected session while sidebar polling is paused. */
   const handleSidebarSessionClick = useCallback(
-    (sessionId: string) => {
+    (sessionId: string, approvalId?: string) => {
       const targetId = sessionApi.getEffectiveSessionId(sessionId);
+      if (approvalId) {
+        cancelSidebarSwitch();
+        navigate(
+          buildApprovalNavigationPath({
+            rootSessionId: targetId,
+            requestId: approvalId,
+            agentId: selectedAgent,
+          }),
+        );
+        return;
+      }
       const currentId = getSessionIdFromPath(location.pathname);
       if (
         currentId &&
@@ -776,7 +788,7 @@ export default function Sidebar({
           }
         });
     },
-    [navigate, location.pathname, cancelSidebarSwitch, t],
+    [navigate, location.pathname, cancelSidebarSwitch, selectedAgent, t],
   );
 
   const handleUpdateProfile = async (values: {
@@ -1343,13 +1355,14 @@ export default function Sidebar({
                     content={
                       <div className={styles.collapsedHistoryPanel}>
                         <SidebarSessionList
+                          approvals={approvals}
                           onNewChat={() => {
                             setHistoryPopoverOpen(false);
                             handleNewChat();
                           }}
-                          onSessionClick={(sessionId) => {
+                          onSessionClick={(sessionId, approvalId) => {
                             setHistoryPopoverOpen(false);
-                            handleSidebarSessionClick(sessionId);
+                            handleSidebarSessionClick(sessionId, approvalId);
                           }}
                         />
                       </div>
@@ -1576,6 +1589,7 @@ export default function Sidebar({
               ) : (
                 <div hidden={collapsed} className={styles.sessionArea}>
                   <SidebarSessionList
+                    approvals={approvals}
                     defaultSearchOpen
                     minimal={redesigned}
                     hideNewTask

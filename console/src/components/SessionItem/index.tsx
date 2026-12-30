@@ -41,6 +41,7 @@ export interface SessionItemProps {
   channelLabel?: string;
   chatStatus?: ChatStatus;
   generating?: boolean;
+  pendingApproval?: boolean;
   unseenResult?: boolean;
   archived?: boolean;
   pinned?: boolean;
@@ -75,6 +76,7 @@ const SessionItem: React.FC<SessionItemProps> = ({
   channelLabel,
   chatStatus,
   generating,
+  pendingApproval,
   unseenResult = false,
   archived,
   pinned = false,
@@ -104,10 +106,13 @@ const SessionItem: React.FC<SessionItemProps> = ({
   const [infoTimeReference, setInfoTimeReference] = useState(Date.now);
   const isComposingRef = useRef(false);
 
-  const inProgress = generating === true || chatStatus === "running";
-  const isIdle = !inProgress && !!chatStatus;
+  const inProgress =
+    !pendingApproval && (generating === true || chatStatus === "running");
+  const isIdle = !pendingApproval && !inProgress;
   const hasUnseenResult = isIdle && unseenResult;
-  const statusAriaLabel = inProgress
+  const statusAriaLabel = pendingApproval
+    ? t("chat.home.status.approval")
+    : inProgress
     ? t("chat.statusInProgress")
     : hasUnseenResult
     ? t("chat.statusUnseenResult", "New result")
@@ -340,13 +345,19 @@ const SessionItem: React.FC<SessionItemProps> = ({
       >
         {!editing && (
           <span
-            className={styles.statusSlot}
+            className={
+              pendingApproval ? styles.pendingApproval : styles.statusSlot
+            }
             role="img"
             aria-label={statusAriaLabel}
+            title={statusAriaLabel}
           >
+            {pendingApproval && statusAriaLabel}
             {inProgress && <span className={styles.runningDot} />}
             {hasUnseenResult && <span className={styles.unseenDot} />}
-            {isIdle && !hasUnseenResult && <span className={styles.idleDot} />}
+            {chatStatus && isIdle && !hasUnseenResult && (
+              <span className={styles.idleDot} />
+            )}
           </span>
         )}
 

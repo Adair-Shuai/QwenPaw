@@ -141,6 +141,157 @@ async def test_tools_create_write_and_reopen_real_documents(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("cli")
+async def test_headless_word_pagination_measures_saved_document(
+    tmp_path,
+    monkeypatch,
+):
+    """Exercise real CLI output, browser reflow and the agent tool."""
+    from docx import Document
+    from docx.shared import Cm
+
+    import qwenpaw.agents.tools.office_tools as office
+
+    monkeypatch.setattr(office, "_officecli_bin", lambda: str(BINARY))
+    path = tmp_path / "review.docx"
+    doc = Document()
+    doc.sections[0].header.paragraphs[0].text = "Repeated header"
+    doc.add_heading("Review form", level=1)
+    for label in ("Project overview", "Manager comments"):
+        table = doc.add_table(rows=1, cols=1)
+        table.cell(0, 0).text = label
+        doc.add_paragraph()
+    doc.add_page_break()
+    doc.add_heading("Report body", level=1)
+    table = doc.add_table(rows=65, cols=1)
+    for idx, row in enumerate(table.rows):
+        row.height = Cm(1)
+        row.cells[0].text = f"Evidence {idx + 1}"
+    doc.save(path)
+    original = path.read_bytes()
+    chunk = await office.office_check_pagination(
+        str(path),
+        markers=[
+            "Manager comments",
+            "Report body",
+            "Repeated header",
+            "Evidence 65",
+        ],
+    )
+    data = json.loads(chunk.content[0].text)
+    assert data["ok"], data
+    assert not data["native_word_verified"]
+    assert data["page_count"] >= 4
+    assert data["markers"][0]["pages"] == [1]
+    assert data["markers"][1]["at_start"] == [2]
+    assert data["markers"][2]["pages"] == []
+    assert data["markers"][3]["pages"] == [data["page_count"]]
+    first, second = data["pages"][0]["tables"]
+    assert first["width_mm"] == second["width_mm"] > 0
+    assert first["last_page"] == second["last_page"] == 1
+    assert any(
+        part["first_page"] < part["last_page"]
+        for page in data["pages"]
+        for part in page["tables"]
+    )
+    assert path.read_bytes() == original
+
+    # Reusing the path after a correction must not return the old page map.
+    corrected = Document()
+    corrected.add_paragraph("One page only")
+    corrected.save(path)
+    chunk = await office.office_check_pagination(str(path))
+    data = json.loads(chunk.content[0].text)
+    assert data["ok"] and data["page_count"] == 1, data
+    assert data["pages"][0]["first_text"] == "One page only"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("cli")
+async def test_word_review_reports_schema_and_verifies_table_edits(
+    tmp_path,
+    monkeypatch,
+):
+    from docx import Document
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    import qwenpaw.agents.tools.office_tools as office
+
+    monkeypatch.setattr(office, "_officecli_bin", lambda: str(BINARY))
+    monkeypatch.setenv("OFFICECLI_NO_AUTO_RESIDENT", "1")
+    target = tmp_path / "review-table.docx"
+    name = str(target)
+    doc = Document()
+    doc.add_paragraph("完成验收")
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "阶段"
+    table.cell(0, 1).text = "结论"
+    table.cell(1, 0).text = "测试"
+    table.cell(1, 1).text = "等待复核"
+    header = OxmlElement("w:tblHeader")
+    header.set(qn("w:val"), "1")
+    first_row = doc.element.body.xpath("./w:tbl/w:tr")[0]
+    first_row.get_or_add_trPr().append(header)
+    doc.save(target)
+
+    def unpack(chunk):
+        return json.loads(chunk.content[0].text)
+
+    broken = unpack(await office.office_validate_document(name))
+    assert not broken["ok"] and broken["status"] == "failed", broken
+    assert broken["error_code"] == "OFFICE_SCHEMA_INVALID"
+    assert any(
+        "tblHeader" in item["path"]
+        and item["part"] == "/word/document.xml"
+        and "w:val" in item["suggestion"]
+        for item in broken["diagnostics"]["items"]
+    )
+    del header.attrib[qn("w:val")]
+    doc.save(target)
+    original = target.read_bytes()
+    outline = unpack(
+        await office.office_view_document(name, "outline", table_max_rows=1),
+    )
+    assert outline["word_tables"]["next_row"] == 2
+    more = unpack(
+        await office.office_view_document(name, "tables", table_start_row=2),
+    )
+    assert more["tables"][0]["rows"][0]["cells"][1]["text"] == "等待复核"
+    preview = unpack(
+        await office.office_replace_text(
+            name,
+            "等待复核",
+            "完成验收",
+            preview_only=True,
+        ),
+    )
+    assert preview["change"]["occurrences"] == 1, preview
+    assert target.read_bytes() == original
+
+    edited = unpack(
+        await office.office_replace_text(
+            name,
+            "等待复核",
+            "完成验收",
+            all_matches=False,
+        ),
+    )
+    assert edited["ok"], edited
+    assert edited["verification"]["verified_count"] == 1
+    assert Document(target).tables[0].cell(1, 1).text == "完成验收"
+    final = unpack(
+        await office.office_validate_document(
+            name,
+            required_text=["完成验收"],
+        ),
+    )
+    assert final["ok"] and final["diagnostics"]["status"] == "passed", final
+    assert final["content"]["status"] == "passed", final
+    assert len(final["content"]["matches"][0]["paths"]) == 2
+
+
+@pytest.mark.asyncio
 async def test_csv_locale_import_persists_numbers(cli, tmp_path, monkeypatch):
     import qwenpaw.agents.tools.office_tools as office
 
@@ -276,3 +427,140 @@ async def test_word_form_inspection_uses_real_engine(
     assert result["ok"], result
     assert "company" in json.dumps(result).lower()
     assert "Initial company" in json.dumps(result)
+
+
+@pytest.mark.asyncio
+async def test_excel_review_and_range_use_real_engine(
+    cli,
+    tmp_path,
+    monkeypatch,
+):
+    import qwenpaw.agents.tools.office_tools as office
+
+    monkeypatch.setattr(office, "_officecli_bin", lambda: str(BINARY))
+    source = tmp_path / "blank.xlsx"
+    cli("create", source)
+    cli("close", source)
+    # Set the cached formula error and a standalone error explicitly. B4
+    # contains the same literal text as D4 but has a different Excel type.
+    sheet = """<worksheet
+        xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <sheetData>
+        <row r="1">
+          <c r="B1" t="inlineStr"><is><t>AboveRange</t></is></c>
+        </row>
+        <row r="2">
+          <c r="B2" t="inlineStr"><is><t>已知关键词</t></is></c>
+          <c r="E2" t="inlineStr"><is><t>RightOfRange</t></is></c>
+        </row>
+        <row r="3">
+          <c r="C3" t="e"><f>1/0</f><v>#DIV/0!</v></c>
+        </row>
+        <row r="4">
+          <c r="B4" t="inlineStr"><is><t>#REF!</t></is></c>
+          <c r="D4" t="e"><v>#REF!</v></c>
+        </row>
+        <row r="5">
+          <c r="D5" t="inlineStr"><is><t>LastIncluded</t></is></c>
+        </row>
+      </sheetData>
+    </worksheet>"""
+    path = tmp_path / "review.xlsx"
+    with zipfile.ZipFile(source) as base, zipfile.ZipFile(path, "w") as out:
+        for name in base.namelist():
+            data = base.read(name)
+            if name == "xl/workbook.xml":
+                data = data.replace(b"Sheet1", b"Budget")
+            elif name == "xl/worksheets/sheet1.xml":
+                data = sheet.encode("utf-8")
+            out.writestr(name, data)
+
+    saved = path.read_bytes()
+    chunk = await office.office_validate_document(
+        str(path),
+        required_text=["已知关键词"],
+    )
+    report = json.loads(chunk.content[0].text)
+    assert report["ok"] and report["status"] == "review", report
+    assert report["diagnostics"]["status"] == "passed"
+    assert report["issues"]["status"] == "review"
+    assert any(
+        item["path"] == "Budget!C3" and item["level"] == "review"
+        for item in report["issues"]["items"]
+    ), report["issues"]
+    assert report["cell_errors"]["status"] == "review"
+    assert {
+        (item["path"], item["message"])
+        for item in report["cell_errors"]["items"]
+    } == {("/Budget/C3", "#DIV/0!"), ("/Budget/D4", "#REF!")}
+    assert report["content"]["status"] == "passed"
+    assert report["content"]["matches"] == [
+        {"text": "已知关键词", "paths": ["/Budget/B2"]},
+    ]
+
+    chunk = await office.office_view_document(
+        str(path),
+        "text",
+        cell_range="Budget!B2:D5",
+    )
+    result = json.loads(chunk.content[0].text)
+    assert result["ok"], result
+    text = json.dumps(result["data"], ensure_ascii=False)
+    assert "已知关键词" in text and "LastIncluded" in text
+    assert "AboveRange" not in text and "RightOfRange" not in text
+    assert path.read_bytes() == saved
+
+
+@pytest.mark.asyncio
+async def test_powerpoint_review_locates_shape_with_real_engine(
+    cli,
+    tmp_path,
+    monkeypatch,
+):
+    import qwenpaw.agents.tools.office_tools as office
+
+    monkeypatch.setattr(office, "_officecli_bin", lambda: str(BINARY))
+    path = tmp_path / "review.pptx"
+    cli("create", path)
+    cli("add", path, "/", "--type", "slide", "--prop", "layout=blank")
+    # Cross the right edge even if the host has a different default font.
+    cli(
+        "add",
+        path,
+        "/slide[1]",
+        "--type",
+        "shape",
+        "--prop",
+        "text=已知关键词 {{项目单位}}",
+        "--prop",
+        "x=32cm",
+        "--prop",
+        "y=2cm",
+        "--prop",
+        "width=8cm",
+        "--prop",
+        "height=2cm",
+    )
+    cli("save", path)
+    cli("close", path)
+    saved = path.read_bytes()
+    chunk = await office.office_validate_document(
+        str(path),
+        required_text=["已知关键词"],
+    )
+    report = json.loads(chunk.content[0].text)
+    assert report["ok"] and report["status"] == "review", report
+    assert report["diagnostics"]["status"] == "passed"
+    assert report["issues"]["status"] == "review", report["issues"]
+    content = report["content"]
+    assert content["status"] == "review"
+    (placeholder,) = content["placeholders"]
+    assert placeholder["marker"] == "{{项目单位}}"
+    shape = placeholder["path"]
+    assert shape.startswith("/slide[1]/shape[")
+    assert content["matches"] == [{"text": "已知关键词", "paths": [shape]}]
+    assert any(
+        item["path"] == shape and item["level"] == "review"
+        for item in report["issues"]["items"]
+    ), report["issues"]
+    assert path.read_bytes() == saved

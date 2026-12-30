@@ -26,6 +26,19 @@ const PdfRenderer: React.FC<RendererContext> = ({
   const isWorkspaceUrl =
     baseUrl.includes("/workspace/binary-files/") ||
     baseUrl.includes("/workspace/file-download");
+  const readingKey = JSON.stringify([
+    artifact.agentId,
+    artifact.sessionId,
+    artifact.chatId,
+    artifact.projectDirOverride,
+    artifact.projectRoot,
+    artifact.workspaceRoot,
+    artifact.workspacePath,
+    artifact.id,
+    artifact.meta?.version,
+    artifact.meta?.turnId,
+    artifact.meta?.fileId,
+  ]);
   const requestHeaders = useMemo(
     () =>
       isWorkspaceUrl
@@ -109,6 +122,8 @@ const PdfRenderer: React.FC<RendererContext> = ({
 
       {baseUrl ? (
         <LightweightPdfViewer
+          key={readingKey}
+          readingKey={readingKey}
           url={baseUrl}
           headers={requestHeaders}
           fileSize={artifact.size}

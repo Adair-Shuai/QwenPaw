@@ -59,6 +59,7 @@ describe("RouteDocumentTitle", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -101,7 +102,7 @@ describe("RouteDocumentTitle", () => {
     expect(document.title).toBe("Project plan · UGSci");
   });
 
-  it("keeps completion in the favicon until the current tab becomes visible", () => {
+  it("keeps completion in the favicon until the current tab becomes visible", async () => {
     const initial = {
       id: "local-a",
       realId: "chat-a",
@@ -112,7 +113,19 @@ describe("RouteDocumentTitle", () => {
     const completed = { ...initial, lastFinishedAt: "2026-11-09T10:00:00Z" };
     const originalFavicon = getFaviconHref();
     useSessionListStore.setState({ sessions: [initial] });
-    render(<RouteDocumentTitle title="Chat" sessionId="chat-a" />);
+    const agentId = useAgentStore.getState().selectedAgent;
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    render(
+      <div data-global-search-agent={agentId} data-global-search-chat="chat-a">
+        <RouteDocumentTitle title="Chat" sessionId="chat-a" />
+        <div data-readable-session="chat-a">
+          <div data-final-reply="">
+            <p data-quote-response="true">Project plan</p>
+          </div>
+        </div>
+      </div>,
+    );
 
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     act(() => {
@@ -133,8 +146,7 @@ describe("RouteDocumentTitle", () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     expect(document.title).toBe("Project plan · UGSci");
-    expect(getFaviconHref()).toBe(originalFavicon);
-    const agentId = useAgentStore.getState().selectedAgent;
+    await waitFor(() => expect(getFaviconHref()).toBe(originalFavicon));
     expect(
       useSessionAttentionStore.getState().seenFinishedAt[`${agentId}:chat-a`],
     ).toBe("2026-11-09T10:00:00Z");

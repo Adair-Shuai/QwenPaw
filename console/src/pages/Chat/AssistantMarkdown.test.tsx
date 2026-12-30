@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ConfigProvider } from "antd";
 import {
   act,
   cleanup,
@@ -43,6 +44,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   chatExtensions.__resetForTests();
+});
+
+it("keeps reply progress local to its list and restores original numbered steps on demand", async () => {
+  const text =
+    "3. Review data\n4. Update model\n\nNext\n\n- [ ] Review data\n- [ ] Update model";
+  const card = (content = text) => (
+    <AssistantMarkdown content={content} cursor={false} messageId="plan" />
+  );
+  const first = render(card());
+  expect(first.container.querySelector("ol")).toHaveAttribute("start", "3");
+  expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "chat.replyList.open" }));
+  const boxes = screen.getAllByRole("checkbox", { name: "Review data" });
+  await waitFor(() => expect(boxes[0]).toBeEnabled());
+  fireEvent.click(boxes[0]);
+  expect(boxes[0]).toBeChecked();
+  expect(boxes[1]).not.toBeChecked();
+  fireEvent.click(
+    screen.getByRole("button", { name: "chat.replyList.original" }),
+  );
+  expect(first.container.querySelector("ol")).toHaveAttribute("start", "3");
+  first.unmount();
+  const remount = render(card());
+  await waitFor(() =>
+    expect(screen.getAllByRole("progressbar")).toHaveLength(2),
+  );
+  expect(
+    screen.getAllByRole("checkbox", { name: "Review data" })[0],
+  ).toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "chat.replyList.reset" }));
+  expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(4);
+  remount.rerender(
+    card("- Ordinary\n- List\n\n- Mixed\n- [ ] Item\n  - Child"),
+  );
+  await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
+  expect(screen.getByText("Child")).toBeVisible();
 });
 
 describe("assistant code block plugins", () => {
@@ -697,6 +734,47 @@ describe("assistant code block plugins", () => {
       }
     },
   );
+
+  it("allows selecting a file reference without previewing it on drag or double-click", () => {
+    const open = vi.fn();
+    window.addEventListener("qwenpaw:open-file-preview", open);
+    vi.useFakeTimers();
+    try {
+      render(
+        <AssistantMarkdown
+          messageId="selection-reference"
+          cursor={false}
+          content="[proposal](documents/proposal.pdf)"
+        />,
+      );
+      const link = screen.getByRole("link", { name: "proposal" });
+      const selection = window.getSelection()!;
+      selection.selectAllChildren(link);
+      fireEvent.pointerDown(link);
+      selection.removeAllRanges();
+      fireEvent.click(link, { detail: 1 });
+      vi.advanceTimersByTime(500);
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.pointerDown(link, { clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(link, { clientX: 70, clientY: 11 });
+      fireEvent.click(link, { detail: 1 });
+      vi.advanceTimersByTime(500);
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.click(link, { detail: 1 });
+      fireEvent.click(link, { detail: 2 });
+      vi.advanceTimersByTime(500);
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.click(link, { detail: 1 });
+      vi.advanceTimersByTime(500);
+      expect(open).toHaveBeenCalledOnce();
+      fireEvent.keyDown(link, { key: "Enter" });
+      expect(open).toHaveBeenCalledTimes(2);
+    } finally {
+      window.getSelection()?.removeAllRanges();
+      window.removeEventListener("qwenpaw:open-file-preview", open);
+      vi.useRealTimers();
+    }
+  });
 
   it("opens an inline original-document citation in its owning chat and leaves web links separate", () => {
     const open = vi.fn();
@@ -1393,4 +1471,227 @@ describe("segmented Markdown rendering", () => {
     expect(screen.getByRole("heading", { name: "Section 0" })).toBe(heading);
     expect(view.container.textContent).toContain("Tail continues");
   });
+});
+
+function TableFixture({ children }: React.PropsWithChildren) {
+  return (
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      {children}
+    </ConfigProvider>
+  );
+}
+
+it("charts compatible table columns alongside plugins and exports filtered rows as inert CSV", async () => {
+  const { default: i18n, i18nReady } = await import("../../i18n");
+  await i18nReady;
+  await i18n.changeLanguage("en");
+  chatExtensions.addCodeBlock("test", "custom-ui", () => <span>Card</span>);
+  const url = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:export");
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  render(
+    <AssistantMarkdown
+      messageId="result"
+      cursor={false}
+      content={[
+        "| @well | Ratio | Rate | Mixed |",
+        "| --- | --- | --- | --- |",
+        "| =SUM(1,2) | -25% | 0 | 1 MPa |",
+        "| **B** | 75% | 1,500 | 2 kPa |",
+      ].join("\n")}
+    />,
+    { wrapper: TableFixture },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Explore table" }));
+  const modal = await screen.findByRole(
+    "dialog",
+    { name: "Explore table" },
+    { timeout: 5000 },
+  );
+  const dialog = within(modal);
+  fireEvent.click(dialog.getByText("Bar chart"));
+  expect(modal.querySelector('[data-negative="true"]')).toHaveStyle({
+    left: "0%",
+    width: "25%",
+  });
+  expect(modal.querySelector('[data-negative="false"]')).toHaveStyle({
+    left: "25%",
+    width: "75%",
+  });
+  expect(dialog.getAllByRole("option").map((node) => node.textContent)).toEqual(
+    ["Ratio", "Rate"],
+  );
+  fireEvent.change(dialog.getByRole("combobox"), { target: { value: "2" } });
+  await waitFor(() => expect(dialog.getByText("1,500")).toBeVisible());
+  expect(modal.querySelector('[data-negative="false"]')).toHaveStyle({
+    width: "0%",
+  });
+  fireEvent.change(dialog.getByRole("searchbox"), { target: { value: "sum" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Export CSV (1)" }));
+  expect(click).toHaveBeenCalledTimes(1);
+  const blob = url.mock.calls[0][0] as Blob;
+  const csv = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsText(blob);
+  });
+  expect(csv).toBe(
+    '"\'@well","Ratio","Rate","Mixed"\r\n"\'=SUM(1,2)","-25%","0","1 MPa"',
+  );
+});
+
+it("filters signed readings without mistaking gaps for zero or dropping the current sort", async () => {
+  const { default: i18n, i18nReady } = await import("../../i18n");
+  await i18nReady;
+  await i18n.changeLanguage("en");
+  render(
+    <AssistantMarkdown
+      messageId="measurements"
+      cursor={false}
+      content={[
+        "| Well | Rate | Error | Mixed |",
+        "| --- | --- | --- | --- |",
+        "| A | 111 | 20% | 1 MPa |",
+        "| B | 122 | — | 2 kPa |",
+        "| C | 133 | −32% | — |",
+        "| D | 144 | +26% | 4 MPa |",
+        "| E | 155 | 0% | 5 MPa |",
+        "| F | 166 | | 6 MPa |",
+      ].join("\n")}
+    />,
+    { wrapper: TableFixture },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Explore table" }));
+  const modal = await screen.findByRole(
+    "dialog",
+    { name: "Explore table" },
+    { timeout: 5000 },
+  );
+  const dialog = within(modal);
+  const order = () =>
+    Array.from(
+      modal.querySelectorAll("tbody td:nth-child(2)"),
+      (cell) => cell.textContent,
+    );
+  fireEvent.click(dialog.getByRole("button", { name: "Error" }));
+  expect(order()).toEqual(["C", "E", "A", "D", "B", "F"]);
+  fireEvent.click(dialog.getByRole("button", { name: "Error" }));
+  fireEvent.click(dialog.getByText("Bar chart"));
+  expect(order()).toEqual(["D", "A", "E", "C", "B", "F"]);
+  expect(dialog.getAllByRole("option").map((node) => node.textContent)).toEqual(
+    ["Rate", "Error"],
+  );
+  expect(dialog.getByRole("combobox")).toHaveValue("2");
+  expect(modal.querySelectorAll("[data-negative]")).toHaveLength(4);
+  await waitFor(() => expect(dialog.getByText("0%")).toBeVisible());
+  fireEvent.click(dialog.getByRole("button", { name: "Filter by value" }));
+  const comparison = dialog.getByRole("combobox", { name: "Comparison" });
+  const threshold = dialog.getByRole("textbox", { name: "Threshold" });
+  fireEvent.change(comparison, { target: { value: "abs" } });
+  fireEvent.change(threshold, { target: { value: "20" } });
+  expect(order()).toEqual(["D", "C"]);
+  fireEvent.click(dialog.getByText("Table", { exact: true }));
+  expect(order()).toEqual(["D", "C"]);
+  fireEvent.change(threshold, { target: { value: "20 kPa" } });
+  expect(dialog.getByRole("button", { name: "Export CSV (0)" })).toBeDisabled();
+  expect(threshold).toHaveAttribute("aria-invalid", "true");
+  fireEvent.change(comparison, { target: { value: "missing" } });
+  expect(order()).toEqual(["B", "F"]);
+  fireEvent.click(dialog.getByRole("button", { name: "Clear" }));
+  fireEvent.click(dialog.getByText("Bar chart"));
+  expect(dialog.getByRole("combobox")).toHaveValue("2");
+  expect(order()).toEqual(["D", "A", "E", "C", "B", "F"]);
+});
+
+it("limits bulk selection to matching rows and never exports unselected rows when all picks are hidden", async () => {
+  const { default: i18n, i18nReady } = await import("../../i18n");
+  await i18nReady;
+  await i18n.changeLanguage("en");
+  render(
+    <AssistantMarkdown
+      messageId="many-wells"
+      cursor={false}
+      content={
+        "| Well | Group |\n| --- | --- |\n" +
+        Array.from(
+          { length: 61 },
+          (_, i) => `| W${i} | ${i === 0 ? "first" : "others"} |`,
+        ).join("\n")
+      }
+    />,
+    { wrapper: TableFixture },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Explore table" }));
+  const dialog = within(
+    await screen.findByRole(
+      "dialog",
+      { name: "Explore table" },
+      { timeout: 5000 },
+    ),
+  );
+  const selectAll = dialog.getByRole("checkbox", {
+    name: "Select all matching rows",
+  });
+  const search = dialog.getByRole("searchbox");
+  fireEvent.click(dialog.getByRole("checkbox", { name: "W0" }));
+  fireEvent.change(search, { target: { value: "others" } });
+  await waitFor(() =>
+    expect(
+      dialog.getByText("Selected rows outside this filter: 1"),
+    ).toBeVisible(),
+  );
+  expect(dialog.getByRole("button", { name: "Export CSV (0)" })).toBeDisabled();
+  fireEvent.click(selectAll);
+  expect(dialog.getByRole("button", { name: "Export CSV (60)" })).toBeEnabled();
+  fireEvent.change(search, { target: { value: "" } });
+  expect(dialog.getByRole("checkbox", { name: "W0" })).toBeChecked();
+  expect(dialog.getByRole("button", { name: "Export CSV (61)" })).toBeEnabled();
+  fireEvent.change(search, { target: { value: "others" } });
+  fireEvent.click(selectAll);
+  fireEvent.change(search, { target: { value: "" } });
+  expect(dialog.getByRole("button", { name: "Export CSV (1)" })).toBeEnabled();
+  expect(dialog.getByRole("checkbox", { name: "W0" })).toBeChecked();
+});
+
+it("searches the unmounted tail of a history table while keeping its original row window", async () => {
+  const { default: i18n, i18nReady } = await import("../../i18n");
+  await i18nReady;
+  await i18n.changeLanguage("en");
+  const content =
+    "| Name | Value |\n| --- | --- |\n" +
+    Array.from(
+      { length: 260 },
+      (_, i) => "| Area " + i + " | " + i + " |",
+    ).join("\n");
+  const view = render(
+    <div data-history-message-window="true">
+      <AssistantMarkdown
+        messageId="large-data"
+        content={content}
+        cursor={false}
+      />
+    </div>,
+    { wrapper: TableFixture },
+  );
+  expect(view.container.querySelectorAll("tr[data-window-row]")).toHaveLength(
+    32,
+  );
+  expect(screen.queryByText("Area 259")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Explore table" }));
+  const dialog = within(
+    await screen.findByRole(
+      "dialog",
+      { name: "Explore table" },
+      { timeout: 5000 },
+    ),
+  );
+  fireEvent.change(dialog.getByRole("searchbox"), {
+    target: { value: "Area 259" },
+  });
+  await waitFor(() => expect(dialog.getByText("Area 259")).toBeVisible());
+  expect(view.container.querySelectorAll("tr[data-window-row]")).toHaveLength(
+    32,
+  );
 });

@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import type { FileTarget } from "../../features/files-workspace/types";
 import {
   ANSWER_QUOTES_KEY,
   addAnswerQuote,
@@ -6,6 +7,7 @@ import {
   consumeAnswerQuotes,
   restoreAnswerQuote,
   formatAnswerQuotes,
+  parseAnswerQuotes,
   applyAnswerQuotePayload,
   quotesFromMessage,
   withoutAnswerQuoteContent,
@@ -15,6 +17,98 @@ import { getRequestEditSnapshot } from "./requestEditSnapshot";
 import { queueSteeringBlockReason } from "./queueSteering";
 
 describe("answer quote submission", () => {
+  it("persists archived passages for independent composers and reports storage failures", () => {
+    const draft = crypto.randomUUID();
+    const turnId = "1".repeat(32);
+    const fileId = "2".repeat(32);
+    const archive = `/api/agents/agent/workspace/turn-files/${turnId}/files/${fileId}`;
+    const quote = {
+      messageId: "output/report.md:3 (after snapshot turn-1)",
+      text: "Preserved selection",
+      source: {
+        kind: "file" as const,
+        scope: {
+          kind: "session" as const,
+          agentId: "agent",
+          sessionId: "source-session",
+        },
+        target: {
+          source: "artifact" as const,
+          // Backend archive roots include its internal output partition.
+          root: "output" as unknown as FileTarget["root"],
+          path: "report.md",
+          line: 3,
+          artifactUrl: `${archive}?session_id=source-session&version=after&token=fixture`,
+          artifact: {
+            id: "report",
+            title: "report.md",
+            mimeType: "text/markdown",
+            source: "tool_call" as const,
+            meta: {
+              turnFileArchive: true,
+              version: "after",
+              fileId,
+              turnId,
+            },
+          },
+        },
+      },
+    };
+    const setItem = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage is full", "QuotaExceededError");
+    });
+    try {
+      expect(addAnswerQuote(draft, quote, { requireStorage: true })).toBe(
+        false,
+      );
+      expect(readAnswerQuotes(draft)).toEqual([]);
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(addAnswerQuote(draft, quote, { requireStorage: true })).toBe(true);
+    const stored = localStorage.getItem(draft + "_answer_quotes")!;
+    expect(stored).not.toContain("token=");
+    expect(parseAnswerQuotes(JSON.parse(stored))[0].source).toMatchObject({
+      target: {
+        artifactUrl: `${archive}?session_id=source-session&version=after`,
+        artifact: { meta: { turnId, fileId, version: "after" } },
+      },
+    });
+    expect(formatAnswerQuotes(readAnswerQuotes(draft))).toContain(
+      "[output/report.md:3 (after snapshot turn-1)]\n> Preserved selection",
+    );
+
+    const reference = {
+      ...quote,
+      source: { ...quote.source, kind: "file-reference" as const },
+    };
+    expect(addAnswerQuote(draft, reference)).toBe(true);
+    const invalidTargets = [
+      { ...reference.source.target, source: "workspace" as const },
+      { ...reference.source.target, artifact: undefined },
+      { ...reference.source.target, artifactUrl: "/api/workspace/file" },
+      {
+        ...reference.source.target,
+        artifactUrl: `${archive.replace(
+          fileId,
+          "3".repeat(32),
+        )}?session_id=source-session&version=after`,
+      },
+      {
+        ...reference.source.target,
+        artifactUrl: `https://unrelated.invalid${archive}?session_id=source-session&version=after`,
+      },
+    ];
+    for (const target of invalidTargets) {
+      expect(
+        addAnswerQuote(draft, {
+          ...reference,
+          source: { ...reference.source, target },
+        }),
+      ).toBe(false);
+    }
+  });
+
   it("isolates persistent quote drafts and consumes only the admitted selection", () => {
     const scope = crypto.randomUUID();
     addAnswerQuote(scope, { messageId: "m1", text: "first" });

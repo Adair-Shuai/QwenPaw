@@ -15,9 +15,20 @@ import {
   House,
   LoaderCircle,
   RotateCw,
+  Server,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   chatProjectDirectoryApi,
@@ -37,6 +48,14 @@ import type {
 import styles from "./SessionProjectDirectory.module.less";
 import InlineHelp from "../../components/InlineHelp";
 import { setPendingProjectDirectory } from "./pendingProjectDirectory";
+import {
+  readProjectPreferences,
+  updateProjectPreferences,
+  watchProjectPreferences,
+} from "../session-settings/projectPreferences";
+import { readPendingModel } from "../session-settings/sessionModel";
+import { readPendingThinking } from "../session-settings/pendingThinking";
+import type { useProjectSessionPreferences } from "../session-settings/useProjectSessionPreferences";
 import { loadSessionProjectDirs } from "./loadSessionProjectDirs";
 import { useOverlayVisibility } from "@/contexts/OverlayVisibilityContext";
 import {
@@ -50,6 +69,158 @@ import {
 
 /** Mirrors the server's MAX_PROJECT_DIRS: the whole list is capped at 10. */
 const MAX_PROJECT_DIRS = 10;
+
+const RemoteTaskDialog = lazy(() => import("./RemoteTaskDialog"));
+
+type ProjectSettings = ReturnType<typeof useProjectSessionPreferences>;
+
+/** Only values actually attached to the new draft can be marked applied.
+ * A cross-tab update may change saved choices without changing this draft. */
+function useMemorySummary(
+  settings: ProjectSettings,
+  agentId: string,
+  sessionId: string,
+) {
+  const { t } = useTranslation();
+  const key = settings?.projectKey;
+  const [revision, refresh] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (key) return watchProjectPreferences(key, refresh);
+  }, [key]);
+  return useMemo(() => {
+    if (!key || !settings) return null;
+    void revision;
+    const saved = readProjectPreferences(key);
+    const { model, thinking, approval, remoteRunner } = saved;
+    const fresh = sessionId === "new";
+    const current =
+      fresh && model ? readPendingModel(agentId, sessionId) : null;
+    const applied =
+      !!current &&
+      !!model &&
+      current.provider_id === model.provider_id &&
+      current.model === model.model;
+    const effort =
+      applied && model
+        ? readPendingThinking(
+            agentId,
+            sessionId,
+            `${model.provider_id}:${model.model}`,
+          )
+        : null;
+    const checking = fresh && !current && settings.checking;
+    const unavailable = fresh && !!model && !current && settings.unavailable;
+    const status = (active: boolean) =>
+      !fresh ? "saved" : active ? "applied" : "inactive";
+    const rows: { label: string; value: string; state: string }[] = [];
+    if (model)
+      rows.push({
+        label: t("projectDirectory.preferenceModel"),
+        value: `${model.provider_id} / ${model.model}`,
+        state: checking ? "checking" : status(applied),
+      });
+    if (thinking)
+      rows.push({
+        label: t("thinkingControl.title"),
+        value:
+          thinking.level === "budget"
+            ? `${thinking.budget_tokens} tokens`
+            : t(`thinkingControl.${thinking.level}`),
+        state: checking
+          ? "checking"
+          : status(
+              !!effort &&
+                effort.level === thinking.level &&
+                (effort.budget_tokens ?? null) ===
+                  (thinking.budget_tokens ?? null),
+            ),
+      });
+    if (approval)
+      rows.push({
+        label: t("agentConfig.toolExecutionLevelTitle"),
+        value: t(
+          `agentConfig.toolExecutionLevel.${approval.toLowerCase()}`,
+          approval,
+        ),
+        state:
+          approval !== "STRICT"
+            ? "manual"
+            : status(
+                fresh &&
+                  sessionStorage.getItem(
+                    `approval_level-${settings.approvalKey}`,
+                  ) === "STRICT",
+              ),
+      });
+    if (remoteRunner)
+      rows.push({
+        label: t("acp.ssh.task"),
+        value: remoteRunner,
+        state: "ssh",
+      });
+    return {
+      disabled: !!saved.disabled,
+      unavailable,
+      rows: rows.map((row) => ({
+        ...row,
+        hint: t(`projectDirectory.preferenceStatus.${row.state}`),
+      })),
+    };
+  }, [settings, key, revision, agentId, sessionId, t]);
+}
+
+type MemorySummary = NonNullable<ReturnType<typeof useMemorySummary>>;
+
+function ProjectMemorySwitch({
+  projectKey,
+  summary,
+}: {
+  projectKey: string;
+  summary: MemorySummary;
+}) {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className={styles.projectMemory}>
+      <Checkbox
+        checked={!summary.disabled}
+        onChange={({ target: { checked } }) => {
+          const saved = updateProjectPreferences(projectKey, {
+            disabled: !checked,
+          });
+          setFailed(!saved);
+        }}
+      >
+        {t("projectDirectory.rememberSettings")}
+      </Checkbox>
+      <InlineHelp subject={t("projectDirectory.rememberSettings")}>
+        {t("projectDirectory.rememberHint")}
+      </InlineHelp>
+      {failed && (
+        <small role="alert">{t("projectDirectory.rememberFailed")}</small>
+      )}
+      {summary.disabled && (
+        <span role="status">{t("projectDirectory.preferenceCleared")}</span>
+      )}
+      {summary.rows.length > 0 && (
+        <dl className={styles.preferenceList} aria-live="polite">
+          {summary.rows.map(({ label, value, state, hint }) => (
+            <div key={label} data-preference-state={state}>
+              <dt>{label}</dt>
+              <dd>
+                <strong title={value}>{value}</strong>
+                <small>{hint}</small>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {summary.unavailable && (
+        <small role="alert">{t("projectDirectory.rememberUnavailable")}</small>
+      )}
+    </div>
+  );
+}
 
 /** Last path segment, for the short display name of a directory. */
 function basenameOf(path: string): string {
@@ -119,6 +290,7 @@ function mergeDirectoryEdits(
 
 interface SessionProjectDirectoryProps {
   scope: FilesWorkspaceScope;
+  rememberSession?: ProjectSettings;
   /** Edit the Agent default list instead of its legacy single-path view. */
   multiAgentDefault?: boolean;
   /** Render the editor directly in its parent instead of in an overlay. */
@@ -148,6 +320,7 @@ interface SessionProjectDirectoryProps {
 
 export default function SessionProjectDirectory({
   scope,
+  rememberSession,
   multiAgentDefault = false,
   inline = false,
   compact = false,
@@ -162,11 +335,19 @@ export default function SessionProjectDirectory({
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const selectedAgent = scope.agentId;
+  const projectKey = rememberSession?.projectKey ?? null;
+  const onDirectories = rememberSession?.onDirectories;
   const chatId = scope.kind === "session" ? scope.chatId : undefined;
   const sessionId = scope.kind === "session" ? scope.sessionId : "";
+  const memory = useMemorySummary(rememberSession, selectedAgent, sessionId);
+  const memoryDescription = memory?.rows
+    .map(({ label, value, hint }) => `${label} · ${value} · ${hint}`)
+    .join("\n");
   const isAgentScope = scope.kind === "agent";
   const isListScope = !isAgentScope || multiAgentDefault;
   const scopeKey = filesWorkspaceScopeKey(scope);
+  const [remoteScope, setRemoteScope] = useState<string | null>(null);
+  useEffect(() => setRemoteScope(null), [scopeKey]);
   const refreshSeq = useRef(0);
   const [info, setInfo] = useState<EffectiveProjectDirectory | null>(null);
   const [loadState, setLoadState] = useState<
@@ -181,6 +362,23 @@ export default function SessionProjectDirectory({
   // Every internal close (Apply, Restore default, dismiss) goes through
   // `setOpen`, so a controlled parent hears about all of them.
   const open = inline ? true : controlledOpen ?? uncontrolledOpen;
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [panelLimit, setPanelLimit] = useState<number>();
+  const fitToAnchor = open && !!rememberSession && !inline && !isMobile;
+  useLayoutEffect(() => {
+    const button = anchor.current;
+    if (!fitToAnchor || !button) return;
+    // The composer can be centered before the first turn. Leave room for
+    // the popover padding, arrow and viewport edge on the larger side.
+    const measure = () => {
+      const rect = button.getBoundingClientRect();
+      const room = Math.max(rect.top, window.innerHeight - rect.bottom);
+      setPanelLimit(Math.max(120, Math.min(640, Math.floor(room) - 64)));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [fitToAnchor, scopeKey]);
   const setOpen = useCallback(
     (next: boolean) => {
       if (controlledOpen === undefined) setUncontrolledOpen(next);
@@ -280,6 +478,7 @@ export default function SessionProjectDirectory({
           : null;
       setDirs(merged);
       setAppliedDirs(next);
+      onDirectories?.(next);
       setInfo({
         project_dir: primary?.path ?? "",
         source: snapshot.source,
@@ -289,7 +488,7 @@ export default function SessionProjectDirectory({
       // `draft` is the pending-add preview on session scope, so it is left
       // alone here: adopting a saved list must not repopulate it.
     },
-    [],
+    [onDirectories],
   );
 
   const refresh = useCallback(
@@ -922,6 +1121,7 @@ export default function SessionProjectDirectory({
 
   const editor = (
     <div
+      style={fitToAnchor ? { maxHeight: panelLimit } : undefined}
       className={`${styles.panel} ${
         isListScope ? styles.panelWithList : ""
       }`.trim()}
@@ -974,6 +1174,18 @@ export default function SessionProjectDirectory({
               {dirs.length}
             </span>
           )}
+          {rememberSession && (
+            <Button
+              size="small"
+              icon={<Server size={14} />}
+              onClick={() => {
+                handleOpenChange(false);
+                setRemoteScope(scopeKey);
+              }}
+            >
+              {t("acp.ssh.task")}
+            </Button>
+          )}
           {isMobile && (
             <Button
               type="text"
@@ -985,6 +1197,18 @@ export default function SessionProjectDirectory({
           )}
         </div>
       )}
+
+      {projectKey &&
+        memory &&
+        open &&
+        sameBindings(appliedDirs, dirs) &&
+        !pendingPath && (
+          <ProjectMemorySwitch
+            key={projectKey}
+            projectKey={projectKey}
+            summary={memory}
+          />
+        )}
 
       {/* Agent scope keeps the single-path field; session scope shows the
           bound list here instead — it *is* the session's directory set. The
@@ -1408,6 +1632,7 @@ export default function SessionProjectDirectory({
 
   const triggerButton = (
     <button
+      ref={anchor}
       type="button"
       className={`${styles.trigger} ${
         info && !info.exists ? styles.triggerError : ""
@@ -1415,6 +1640,8 @@ export default function SessionProjectDirectory({
         showFullPath ? styles.triggerFullPath : ""
       } ${className ?? ""}`}
       aria-expanded={open}
+      aria-description={memoryDescription || undefined}
+      data-project-memory={memoryDescription ? "saved" : undefined}
       title={loadFailed ? t("common.retry") : undefined}
       aria-label={t(
         isAgentScope
@@ -1465,7 +1692,21 @@ export default function SessionProjectDirectory({
   const trigger = isMobile ? (
     triggerButton
   ) : (
-    <Tooltip title={info?.project_dir}>{triggerButton}</Tooltip>
+    <Tooltip
+      title={
+        open ? null : memoryDescription ? (
+          <span className={styles.preferenceTooltip}>
+            {info?.project_dir}
+            {"\n"}
+            {memoryDescription}
+          </span>
+        ) : (
+          info?.project_dir
+        )
+      }
+    >
+      {triggerButton}
+    </Tooltip>
   );
 
   if (inline) {
@@ -1498,9 +1739,20 @@ export default function SessionProjectDirectory({
     </OsDrawer>
   );
 
+  const remoteDialog = rememberSession && remoteScope === scopeKey && (
+    <Suspense fallback={null}>
+      <RemoteTaskDialog
+        agentId={selectedAgent}
+        projectKey={projectKey}
+        onClose={() => setRemoteScope(null)}
+      />
+    </Suspense>
+  );
+
   if (isMobile) {
     return (
       <>
+        {remoteDialog}
         {!hideTrigger && trigger}
         {mobileDrawer}
       </>
@@ -1526,15 +1778,18 @@ export default function SessionProjectDirectory({
   }
 
   return (
-    <Popover
-      content={panel}
-      trigger="click"
-      open={open}
-      onOpenChange={handleOpenChange}
-      placement={isAgentScope ? "rightTop" : "topRight"}
-      classNames={{ root: styles.desktopPopover }}
-    >
-      {trigger}
-    </Popover>
+    <>
+      {remoteDialog}
+      <Popover
+        content={panel}
+        trigger="click"
+        open={open}
+        onOpenChange={handleOpenChange}
+        placement={isAgentScope ? "rightTop" : "topRight"}
+        classNames={{ root: styles.desktopPopover }}
+      >
+        {trigger}
+      </Popover>
+    </>
   );
 }

@@ -59,7 +59,7 @@ describe("acpApi", () => {
     vi.mocked(request).mockResolvedValue(config);
 
     await acpApi.getACPConfig("agent-new");
-    expect(request).toHaveBeenLastCalledWith("/config/acp", {
+    expect(request).toHaveBeenLastCalledWith("/config/acp?with_revision=true", {
       headers: { "X-Agent-Id": "agent-new" },
     });
 

@@ -83,6 +83,28 @@ def test_child_session_unchanged(openui):
 
 
 @pytest.mark.asyncio
+async def test_interactive_catalog_keeps_saved_card_updates_request_local(
+    openui,
+):
+    from qwenpaw.plugins_bundle.ugsci.genui.prompt import get_prompt_text
+
+    # The installed plugins can be enabled independently. A later request
+    # without the inline renderer must still be able to update a saved card.
+    guide = get_prompt_text()
+    ctx = context(capabilities={"openui": "v1"})
+    combined = await openui(ctx, None).on_system_prompt(None, guide)
+    assert combined.count("OpenUI test catalog") == 1
+    assert "prefer it for new interactive views" in combined
+    assert "emit_ui_patch" in combined
+    assert "ui_id" in combined
+    assert "Without that catalog" in guide
+    assert openui(context(), None) is None
+    ctx.request.request_context["_spawn_subagent"] = True
+    assert openui(ctx, None) is None
+    assert get_prompt_text() == guide
+
+
+@pytest.mark.asyncio
 async def test_prompt_is_per_request_idempotent_and_preserves_original(openui):
     ctx = context(capabilities={"openui": "v1"})
     for agent_id in ["first", "second"]:

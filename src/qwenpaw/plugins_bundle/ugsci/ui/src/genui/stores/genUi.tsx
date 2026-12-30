@@ -31,35 +31,33 @@ const subscribe = (listener: () => void) => {
 };
 const getSnapshots = () => snapshots;
 
-const pickCache = new Map<string, GenUiSnapshot[]>();
-
-function snapshotsFor(
-  sessionId: string,
-  uiIds: readonly string[],
-): GenUiSnapshot[] {
-  const picked: GenUiSnapshot[] = [];
-  for (const uiId of uiIds) {
-    if (!uiId) continue;
-    const snap =
-      snapshots[genUiSnapshotKey(sessionId, uiId)] ||
-      Object.values(snapshots).find((item) => item.uiId === uiId);
-    if (snap) picked.push(snap);
-  }
-  const ident = `${sessionId}::${uiIds.join("\0")}`;
-  const prev = pickCache.get(ident);
-  if (
-    prev &&
-    prev.length === picked.length &&
-    prev.every((item, index) => item === picked[index])
-  ) {
-    return prev;
-  }
-  pickCache.set(ident, picked);
-  return picked;
+// A global selector cache would keep evicted trees alive after their bubbles
+// unmount. Keep one result per mounted subscriber and reuse it across updates
+// to unrelated cards without serializing keys on every store notification.
+function makeSelector(sessionId: string, ids: readonly string[]) {
+  const keys = Array.from(new Set(ids.filter(Boolean)), (id) =>
+    genUiSnapshotKey(sessionId, id),
+  );
+  let previous: GenUiSnapshot[] = [];
+  return () => {
+    let index = 0;
+    for (const key of keys) {
+      const snap = snapshots[key];
+      if (!snap) continue;
+      if (previous[index] !== snap) {
+        previous = keys.map((id) => snapshots[id]).filter(Boolean);
+        return previous;
+      }
+      index++;
+    }
+    if (index < previous.length) previous = previous.slice(0, index);
+    return previous;
+  };
 }
 
 export function genUiSnapshotKey(sessionId: string, uiId: string): string {
-  return `${sessionId}::${uiId}`;
+  // The session namespace may itself contain colons (e.g. app sessions).
+  return `${encodeURIComponent(sessionId)}::${uiId}`;
 }
 
 function coerceGenUiEnvelope(parsed: any): GenUiTreeResult | null {
@@ -224,15 +222,33 @@ export function extractGenUiResults(output: unknown): GenUiTreeResult[] {
 
 function setSnapshot(snapshot: GenUiSnapshot): void {
   const key = genUiSnapshotKey(snapshot.sessionId, snapshot.uiId);
-  const matching = Object.entries(snapshots)
-    .filter(([, value]) => value.uiId === snapshot.uiId)
-    .sort(([, a], [, b]) => b.revision - a.revision);
-  const existing = snapshots[key] || matching[0]?.[1];
+  // Domain IDs describe an operation, not a globally unique card.
+  const existing = snapshots[key];
   if (existing && snapshot.revision < existing.revision) return;
   const next = { ...snapshots };
-  // ui_id values are server-generated and globally unique. Re-key fallback
-  // snapshots when the real session id becomes available.
-  for (const [oldKey] of matching) if (oldKey !== key) delete next[oldKey];
+  // Old hosts may replay the same provisional result under its real identity.
+  // Retire the matching copy only. Never import its revision, tree or metadata.
+  const provisionalKey = genUiSnapshotKey("__current_chat__", snapshot.uiId);
+  const pending = snapshots[provisionalKey];
+  if (
+    key !== provisionalKey &&
+    pending &&
+    pending.revision === snapshot.revision &&
+    pending.sourceToolCallId === snapshot.sourceToolCallId &&
+    pending.messageId === snapshot.messageId &&
+    JSON.stringify(pending.tree) === JSON.stringify(snapshot.tree)
+  ) {
+    delete next[provisionalKey];
+  }
+  if (
+    existing?.calculationBaseRevision !== undefined &&
+    snapshot.calculationBaseRevision === existing.revision
+  ) {
+    snapshot = {
+      ...snapshot,
+      calculationBaseRevision: existing.calculationBaseRevision,
+    };
+  }
   next[key] =
     existing && snapshot.revision === existing.revision
       ? { ...existing, ...snapshot, tree: existing.tree }
@@ -274,34 +290,20 @@ const actions = {
     explicitSessionId?: string,
   ) {
     const host = (window as any).QwenPaw?.host;
-    const sessionId = explicitSessionId || host?.getCurrentSessionId?.() || "";
+    const sessionId = explicitSessionId ?? host?.getCurrentSessionId?.();
+    if (!sessionId) return;
     const key = genUiSnapshotKey(sessionId, payload.ui_id);
-    const existing =
-      snapshots[key] ||
-      Object.values(snapshots).find((item) => item.uiId === payload.ui_id);
+    const existing = snapshots[key];
     if (!existing || revision <= existing.revision) return;
-    const next = Object.fromEntries(
-      Object.entries(snapshots).filter(
-        ([, item]) => item.uiId !== payload.ui_id,
-      ),
-    );
-    snapshots = {
-      ...next,
-      [key]: {
-        ...existing,
-        sessionId,
-        tree,
-        revision,
-        ...(payload.ui_id.startsWith("ui_dom_")
-          ? {
-              calculationBaseRevision:
-                existing.calculationBaseRevision ?? payload.base_revision,
-            }
-          : {}),
-        updatedAt: Date.now(),
-      },
-    };
-    emit();
+    setSnapshot({
+      ...existing,
+      tree,
+      revision,
+      ...(payload.ui_id.startsWith("ui_dom_")
+        ? { calculationBaseRevision: payload.base_revision }
+        : {}),
+      updatedAt: Date.now(),
+    });
   },
   getSnapshot: (sessionId: string, uiId: string) =>
     snapshots[genUiSnapshotKey(sessionId, uiId)],
@@ -311,9 +313,6 @@ const actions = {
         ([, value]) => value.sessionId !== sessionId,
       ),
     );
-    for (const key of [...pickCache.keys()]) {
-      if (key.startsWith(`${sessionId}::`)) pickCache.delete(key);
-    }
     emit();
   },
   hydrateFromMessages: hydrateGenUiFromMessages,
@@ -333,13 +332,12 @@ export function useGenUiSnapshots(
 ): GenUiSnapshot[] {
   const React = (window as any).QwenPaw?.host?.React as ReactFn | undefined;
   if (!React) throw new Error("useGenUiSnapshots: host React not available");
-  const key = uiIds.join("\0");
-  const ids = key === "" ? [] : key.split("\0");
-  return React.useSyncExternalStore(
-    subscribe,
-    () => snapshotsFor(sessionId, ids),
-    () => snapshotsFor(sessionId, ids),
+  const idList = JSON.stringify(uiIds);
+  const read = React.useMemo(
+    () => makeSelector(sessionId, JSON.parse(idList)),
+    [sessionId, idList],
   );
+  return React.useSyncExternalStore(subscribe, read, read);
 }
 
 export function clearSession(sessionId: string): void {
@@ -359,6 +357,5 @@ export function useGenUiStore(): GenUiStoreState {
 
 export function resetGenUiStore(): void {
   snapshots = {};
-  pickCache.clear();
   emit();
 }

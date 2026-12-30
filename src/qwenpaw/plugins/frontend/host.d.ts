@@ -376,6 +376,12 @@ export interface QwenPawHostNamespace {
   selectAgent(agentId: string): Promise<void>;
   getCurrentSessionId(): string | null;
   openExternalLink(url: string): void;
+  /** Below a read-only table in an assistant reply. Supply all rows, including
+   * those outside the visible page. The host owns the reply and draft scope. */
+  TableExplorerAction?: React.ComponentType<{
+    headers: string[];
+    rows: (string | number | boolean | null)[][];
+  }>;
 
   /** Auth-aware fetch. Automatically injects `Authorization` and `X-Agent-Id`. */
   fetch(path: string, init?: RequestInit): Promise<Response>;

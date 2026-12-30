@@ -43,6 +43,7 @@ import {
   MAX_QUEUE_SIZE,
   useMessageQueueStore,
 } from "@/stores/messageQueueStore";
+import { useAgentStore } from "@/stores/agentStore";
 import { useBackgroundTasksStore } from "@/stores/backgroundTasksStore";
 import { useCodingTabsStore } from "@/stores/codingTabsStore";
 import ChatPage from "./index";
@@ -75,7 +76,11 @@ import {
 } from "@/utils/chatLayoutPreference";
 import { ChatRunLifecycle } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Execution/runLifecycle";
 import sessionApi from "./sessionApi";
-import { addAnswerQuote, readAnswerQuotes } from "./answerQuotes";
+import {
+  addAnswerQuote,
+  applyAnswerQuotePayload,
+  readAnswerQuotes,
+} from "./answerQuotes";
 import { getSenderTextareaFromTarget } from "./utils";
 import { stopBackgroundQueue } from "./backgroundQueueRegistry";
 import { chatExtensions } from "@/plugins/registry/chatExtensions";
@@ -1074,6 +1079,65 @@ describe("ChatPage coverage", () => {
     stopBackgroundQueue();
     chatExtensions.__resetForTests();
     vi.clearAllMocks();
+  });
+
+  it("tracks embedded side chat navigation in memory without changing the main chat", async () => {
+    const { default: actual } = await vi.importActual<typeof import("./sessionApi")>(
+      "./sessionApi",
+    );
+    const track = vi.mocked(sessionApi.trackNavigatedSession);
+    track.mockImplementation(actual.trackNavigatedSession.bind(sessionApi));
+    const agents = useAgentStore.getState();
+    const remembered = vi.mocked(agents.getLastChatId);
+    remembered.mockReturnValue("main");
+    vi.stubGlobal("parent", { location: window.location });
+    function Route() {
+      const { pathname, search } = useLocation();
+      return <output data-testid="child-route">{pathname + search}</output>;
+    }
+    try {
+      renderWithProviders(
+        <>
+          <ChatPage />
+          <Route />
+        </>,
+        { initialEntries: ["/chat/child?sidePanel=1"] },
+      );
+      await screen.findByTestId("chat-ui");
+      expect(sessionApi.lastActiveChatId).toBe("child");
+      const temp = "1788939244396-ik9wz42";
+      act(() => sessionApi.onSessionCreated?.(temp));
+      expect(sessionApi.lastActiveChatId).toBe(temp);
+      expect(screen.getByTestId("child-route")).toHaveTextContent(
+        "/chat?sidePanel=1",
+      );
+      act(() => sessionApi.onSessionIdResolved?.(temp, "child-id"));
+      expect(sessionApi.lastActiveChatId).toBe("child-id");
+      expect(screen.getByTestId("child-route")).toHaveTextContent(
+        "/chat/child-id?sidePanel=1",
+      );
+      act(() => sessionApi.onSessionCreated?.("next-child"));
+      expect(sessionApi.lastActiveChatId).toBe("next-child");
+      act(() => sessionApi.onSessionRemoved?.("main"));
+      expect(agents.setLastChatId).not.toHaveBeenCalled();
+      expect(agents.removeLastChatId).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      remembered.mockReset();
+      track.mockReset();
+    }
+  });
+
+  it("persists chat navigation when a side panel link opens in a top-level tab", async () => {
+    renderWithProviders(<ChatPage />, {
+      initialEntries: ["/chat/regular?sidePanel=1"],
+    });
+    await screen.findByTestId("chat-ui");
+    expect(sessionApi.trackNavigatedSession).toHaveBeenCalledWith(
+      "regular",
+      useAgentStore.getState().setLastChatId,
+      "default",
+    );
   });
 
   it("preserves the expert sidebar and its filter while a newer click supersedes a pending session switch", async () => {
@@ -2255,6 +2319,40 @@ describe("ChatPage coverage", () => {
       act(() => expertChatModePreference.set("classic"));
       vi.mocked(chatApi.listChats).mockReset().mockResolvedValue([]);
     }
+  });
+
+  it("blocks selection from conversation gaps while preserving message text and the composer", async () => {
+    mockRenderSender.mockReturnValue(true);
+    renderWithProviders(<ChatPage />, { initialEntries: ["/chat"] });
+    const sender = await screen.findByTestId("mention-sender");
+    const viewport = document.createElement("div");
+    viewport.className = "qwenpaw-chat-anywhere-message-list";
+    viewport.innerHTML = `
+      <div class="qwenpaw-bubble-list-wrapper">
+        <div class="qwenpaw-bubble-list-scroll">
+          <div class="qwenpaw-bubble">
+            <div class="qwenpaw-bubble-content-wrapper"><p>Answer</p></div>
+          </div>
+        </div>
+      </div>`;
+    screen.getByTestId("chat-ui").append(viewport);
+    const start = (node: Node) =>
+      node.dispatchEvent(
+        new Event("selectstart", { bubbles: true, cancelable: true }),
+      );
+    const answer = screen.getByText("Answer");
+    const selection = window.getSelection()!;
+    expect(start(answer)).toBe(true);
+    expect(start(answer.firstChild!)).toBe(true);
+    selection.selectAllChildren(answer);
+    expect(start(sender)).toBe(true);
+    expect(selection.toString()).toBe("Answer");
+    expect(start(answer.parentElement!)).toBe(false);
+    expect(selection.isCollapsed).toBe(true);
+    expect(start(viewport.querySelector(".qwenpaw-bubble-list-scroll")!)).toBe(
+      false,
+    );
+    expect(start(viewport.firstElementChild!)).toBe(false);
   });
 
   it("resizes the mounted conversation, remembers its width and restores the selected layout", async () => {
@@ -5269,6 +5367,225 @@ describe("ChatPage coverage", () => {
     });
   });
 
+  it("UGSci fork feature: rewind restores the selected turn in the composer and keeps its replacement in the original queue", async () => {
+    const chatId = "ed170000-0000-4000-8000-000000000010";
+    const store = useMessageQueueStore.getState();
+    store.setRunState(chatId, "paused");
+    const quotes = [{ id: "q", messageId: "source", text: "Sample B07" }];
+    const request = (id?: string) =>
+      applyAnswerQuotePayload(
+        {
+          input: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "Review the original" },
+                { type: "file", file_url: "/files/b07.csv", file_name: "b07.csv" },
+              ],
+              metadata: { original_id: id },
+            },
+          ],
+        },
+        quotes,
+      );
+    mockHistoryRequests.mockReturnValue([
+      request(),
+      request("two"),
+      request("three"),
+    ]);
+    mockRenderSender.mockReturnValue(true);
+    renderWithProviders(<ChatPage />, { initialEntries: [`/chat/${chatId}`] });
+    const composer = await screen.findByTestId("mention-sender");
+    const draftKey = getDraftStorageKey("default", chatId);
+    fireEvent.input(composer, { target: { value: "Separate draft" } });
+    localStorage.setItem(draftKey, "Separate draft");
+    act(() => {
+      addAnswerQuote(draftKey, { messageId: "draft", text: "Draft only" });
+    });
+    const rewind = { name: i18n.t("chat.editResend.rewind") };
+    expect(
+      within(screen.getByTestId("historical-user-0")).queryByRole(
+        "button",
+        rewind,
+      ),
+    ).toBeNull();
+    const selected = screen.getByTestId("historical-user-1");
+    fireEvent.click(within(selected).getByRole("button", rewind));
+    const editor = await screen.findByRole("group", rewind);
+    expect(editor).toHaveAttribute("data-composer-rewind");
+    expect(selected).not.toContainElement(editor);
+    expect(screen.getByTestId("historical-user-text-1")).toBeVisible();
+    const input = within(editor).getByRole("textbox");
+    expect(input).toHaveValue("Review the original");
+    expect(within(editor).getByText("b07.csv")).toBeVisible();
+    expect(editor).toHaveTextContent(i18n.t("chat.editResend.rewindDescription"));
+    expect(store.getQueue(chatId)).toEqual([]);
+    fireEvent.change(input, { target: { value: "Review the revision" } });
+    const submit = within(editor).getByRole("button", {
+      name: i18n.t("chat.editResend.rewindSend"),
+    });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    expect(store.getQueue(chatId)).toHaveLength(1);
+    expect(store.getQueue(chatId)[0]).toMatchObject({
+      text: "Review the revision",
+      attachments: [{ url: "/files/b07.csv", name: "b07.csv" }],
+      requestContext: {
+        qwenpaw_answer_quotes: quotes,
+        qwenpaw_edit_resend: {
+          keep_original: false,
+          target: { message_id: "two" },
+        },
+      },
+    });
+    const row = (await screen.findByText("Review the revision")).closest(
+      "[draggable]",
+    ) as HTMLElement;
+    expect(row).toHaveTextContent(i18n.t("chat.editResend.rewindSend"));
+    expect(
+      within(row).queryByRole("button", {
+        name: i18n.t("chat.queue.sidebarSend"),
+      }),
+    ).toBeNull();
+    expect(editor).not.toBeInTheDocument();
+    expect(screen.getByTestId("mention-sender")).toBe(composer);
+    expect(composer).toHaveValue("Separate draft");
+    expect(localStorage.getItem(draftKey)).toBe("Separate draft");
+    expect(readAnswerQuotes(draftKey)).toMatchObject([{ text: "Draft only" }]);
+    expect(mockRuntimeSubmit).not.toHaveBeenCalled();
+    expect(sessionApi.refreshSession).not.toHaveBeenCalled();
+  });
+
+  it("UGSci fork feature: rewind previews only a complete uniquely matched history and restores the draft on cancel", async () => {
+    const chatId = "ed170000-0000-4000-8000-000000000011";
+    const load = vi.mocked(sessionApi.loadUserMessageIndexPage);
+    load.mockClear();
+    mockRenderSender.mockReturnValue(true);
+    mockHistoryRequests.mockReturnValue([
+      {
+        input: [
+          {
+            role: "user",
+            metadata: { qwenpaw_client_message_id: "receipt" },
+            content: [{ type: "text", text: "Same prompt" }],
+          },
+        ],
+      },
+    ]);
+    renderWithProviders(<ChatPage />, { initialEntries: [`/chat/${chatId}`] });
+    const composer = await screen.findByTestId("mention-sender");
+    fireEvent.input(composer, { target: { value: "Unsent work" } });
+    const rewind = { name: i18n.t("chat.editResend.rewind") };
+    const trigger = () =>
+      within(screen.getByTestId("historical-user-0")).getByRole(
+        "button",
+        rewind,
+      );
+    const items = ["Same prompt", "Same prompt", "Follow-up detail"].map(
+      (preview, index) => ({
+        messageId: String(index),
+        anchor: String(index),
+        createdAt: "2026-01-01",
+        clientMessageId: index === 1 ? "receipt" : undefined,
+        preview,
+      }),
+    );
+    // The navigation rail independently loads the index after first paint.
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    load.mockClear();
+    load.mockResolvedValueOnce({ items, total: 3 });
+    fireEvent.click(trigger());
+    const editor = await screen.findByRole("group", rewind);
+    expect(await within(editor).findByText("Follow-up detail")).toBeVisible();
+    expect(editor).toHaveTextContent(
+      i18n.t("chat.editResend.rewindImpact", { total: 2 }),
+    );
+    const input = within(editor).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "Modified" } });
+    expect(load).toHaveBeenCalledOnce();
+    const cancel = { name: i18n.t("chat.editResend.rewindCancel") };
+    fireEvent.click(within(editor).getByRole("button", cancel));
+    expect(composer).toHaveValue("Unsent work");
+    for (const page of [
+      { items, total: 20, before: "more" },
+      { items: [{ ...items[0], clientMessageId: "receipt" }, ...items.slice(1)], total: 3 },
+    ]) {
+      load.mockResolvedValueOnce(page);
+      fireEvent.click(trigger());
+      const reopened = await screen.findByRole("group", rewind);
+      expect(reopened).not.toHaveTextContent("Follow-up detail");
+      expect(reopened).toHaveTextContent(i18n.t("chat.editResend.rewindDescription"));
+      fireEvent.click(within(reopened).getByRole("button", cancel));
+    }
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(useMessageQueueStore.getState().getQueue(chatId)).toEqual([]);
+  });
+
+  it("UGSci fork feature: rewind checks only local attachments and waits for repair before resending", async () => {
+    const chatId = "ed170000-0000-4000-8000-000000000012";
+    const store = useMessageQueueStore.getState();
+    store.setRunState(chatId, "paused");
+    mockRenderSender.mockReturnValue(true);
+    const local = "http://localhost:3000/files/preview/core.csv";
+    const remote = "https://example.org/files/preview/remote.csv";
+    mockHistoryRequests.mockReturnValue([
+      {
+        input: [
+          {
+            role: "user",
+            metadata: { original_id: "core" },
+            content: [
+              { type: "text", text: "Review core" },
+              { type: "file", file_url: remote },
+              { type: "file", file_url: local + "?token=stale" },
+            ],
+          },
+        ],
+      },
+    ]);
+    renderWithProviders(<ChatPage />, { initialEntries: [`/chat/${chatId}`] });
+    await screen.findByTestId("mention-sender");
+    const transport = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      const rewind = { name: i18n.t("chat.editResend.rewind") };
+      fireEvent.click(within(screen.getByTestId("historical-user-0")).getByRole("button", rewind));
+      const editor = await screen.findByRole("group", rewind);
+      const alert = await within(editor).findByRole("alert");
+      expect(alert).toHaveTextContent(
+        i18n.t("chat.editResend.rewindMissing", { file: "core.csv" }),
+      );
+      expect(editor).not.toHaveTextContent("stale");
+      expect(transport).toHaveBeenCalledOnce();
+      expect(transport).toHaveBeenCalledWith(local, expect.objectContaining({
+        method: "HEAD",
+        redirect: "error",
+        headers: expect.objectContaining({ "X-Chat-Id": chatId }),
+      }));
+      const send = within(editor).getByRole("button", {
+        name: i18n.t("chat.editResend.rewindSend"),
+      });
+      expect(send).toBeDisabled();
+      const input = within(editor).getByRole("textbox");
+      fireEvent.change(input, { target: { value: "Edited" } });
+      fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+      expect(store.getQueue(chatId)).toEqual([]);
+      fireEvent.click(within(alert).getByRole("button"));
+      await waitFor(() => expect(send).toBeEnabled());
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(input).toHaveValue("Edited");
+      expect(store.getQueue(chatId)).toEqual([]);
+      fireEvent.click(send);
+      expect(store.getQueue(chatId)[0]).toMatchObject({
+        text: "Edited",
+        attachments: [{ url: remote }, { url: local + "?token=stale" }],
+      });
+    } finally {
+      transport.mockRestore();
+    }
+  });
+
   it("UGSci fork feature: historical edit resend preserves the composer draft and attachments in a fresh queued turn", async () => {
     const chatId = "ed170000-0000-4000-8000-000000000001";
     const draft = "Keep my unrelated composer draft";
@@ -7588,9 +7905,48 @@ describe("ChatPage coverage", () => {
       status: "steering",
       text: "Check data quality first",
     });
-    expect(
-      await screen.findByText(i18n.t("chat.queue.steerPending")),
-    ).toBeVisible();
+    const pendingStatus = await screen.findByText(
+      i18n.t("chat.queue.steerPending"),
+    );
+    expect(pendingStatus).toBeVisible();
+    const row = pendingStatus.closest<HTMLElement>("[draggable]")!;
+    const queue = useMessageQueueStore.getState().getQueue(chatId);
+    fireEvent.click(
+      within(row).getByRole("button", { name: i18n.t("chat.queue.quoteDraft") }),
+    );
+    expect(document.querySelector("[data-answer-quotes]")).toHaveTextContent(
+      "Check data quality first",
+    );
+    expect(useMessageQueueStore.getState().getQueue(chatId)).toEqual(queue);
+    expect(mockSteer).toHaveBeenCalledTimes(1);
+    for (const action of [
+      "edit",
+      "delete",
+      "steer",
+      "sidebarSend",
+      "interruptAndSend",
+    ]) {
+      expect(
+        within(row).queryByRole("button", {
+          name: i18n.t(`chat.queue.${action}`),
+        }),
+      ).not.toBeInTheDocument();
+    }
+    await act(async () => {
+      await capturedOptions!.sender.beforeSubmit({
+        query: "Explain the result when ready",
+      });
+    });
+    expect(useMessageQueueStore.getState().getQueue(chatId)).toMatchObject([
+      { id: queue[0].id, status: "steering" },
+      {
+        text: "Explain the result when ready",
+        status: "pending",
+        requestContext: {
+          qwenpaw_answer_quotes: [{ text: "Check data quality first" }],
+        },
+      },
+    ]);
     expect(mockCancelExecution).not.toHaveBeenCalled();
     expect(mockRuntimeSubmit).not.toHaveBeenCalled();
     const { chatApi } = await import("../../api/modules/chat");
@@ -8849,6 +9205,83 @@ describe("ChatPage coverage", () => {
     });
     expect(result).toBe(false);
     expect(readAnswerQuotes(scope)[0].text).toBe("retain on rejection");
+    act(() => useMessageQueueStore.getState().clear(chatId));
+  });
+
+  it("UGSci fork feature: the busy sender protects edits while checking a correction and keeps Enter queued", async () => {
+    const chatId = "15222222-2222-4222-8222-222222222223";
+    const actual = await vi.importActual<typeof import("./utils")>("./utils");
+    const utilities = await import("./utils");
+    mockRenderSender.mockReturnValue(true);
+    mockGetLoading.mockReturnValue(true);
+    mockGetChatStatus.mockResolvedValue({ status: "running" });
+    const active = { supported: true, active_run_id: "current", receipts: [] };
+    let unlock!: (value: typeof active) => void;
+    mockGetSteeringState.mockResolvedValue(active).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          unlock = resolve;
+        }),
+    );
+    mockSteer.mockImplementation(async (_chat, _agent, input) => ({
+      request_id: input.request_id,
+      run_id: input.expected_run_id,
+      text: input.text,
+      status: "pending",
+    }));
+    renderWithProviders(<ChatPage />, { initialEntries: [`/chat/${chatId}`] });
+    const sender = await screen.findByTestId("mention-sender");
+    const correction = await screen.findByRole("button", {
+      name: i18n.t("chat.queue.correctDraft"),
+    });
+    const queue = () => useMessageQueueStore.getState().getQueue(chatId);
+    fireEvent.input(sender, { target: { value: "/help" } });
+    fireEvent.click(correction);
+    expect(mockGetSteeringState).not.toHaveBeenCalled();
+    expect(sender).toHaveValue("/help");
+    fireEvent.input(sender, { target: { value: "old correction" } });
+    fireEvent.click(correction);
+    await waitFor(() => expect(mockGetSteeringState).toHaveBeenCalledTimes(1));
+    fireEvent.input(sender, { target: { value: "keep these edits" } });
+    await act(async () => unlock(active));
+    expect(sender).toHaveValue("keep these edits");
+    expect(mockSteer).not.toHaveBeenCalled();
+    expect(queue()).toEqual([]);
+    vi.mocked(utilities.setTextareaValue).mockImplementationOnce(
+      actual.setTextareaValue,
+    );
+    fireEvent.click(correction);
+    await waitFor(() => expect(mockSteer).toHaveBeenCalledTimes(1));
+    expect(mockSteer.mock.calls[0][2]).toMatchObject({
+      text: "keep these edits",
+      expected_run_id: "current",
+    });
+    expect(sender).toHaveValue("");
+    expect(queue().map((row) => row.status)).toEqual(["steering"]);
+    vi.mocked(utilities.setTextareaValue).mockImplementationOnce(
+      actual.setTextareaValue,
+    );
+    fireEvent.input(sender, { target: { value: "next task" } });
+    fireEvent.keyDown(sender, { key: "Enter" });
+    expect(queue()[1]).toMatchObject({ text: "next task", status: "pending" });
+    expect(sender).toHaveValue("");
+    vi.mocked(utilities.setTextareaValue).mockImplementationOnce(
+      actual.setTextareaValue,
+    );
+    fireEvent.input(sender, { target: { value: "one more task" } });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `${i18n.t("chat.queue.queueDraft")} Enter`,
+      }),
+    );
+    expect(queue()[2]).toMatchObject({
+      text: "one more task",
+      status: "pending",
+    });
+    expect(sender).toHaveValue("");
+    expect(mockSteer).toHaveBeenCalledTimes(1);
+    expect(mockCancelExecution).not.toHaveBeenCalled();
+    expect(mockRuntimeSubmit).not.toHaveBeenCalled();
     act(() => useMessageQueueStore.getState().clear(chatId));
   });
 
@@ -10449,10 +10882,15 @@ describe("ChatPage coverage", () => {
     sender.append(input);
     root.append(sender);
     vi.mocked(getSenderTextareaFromTarget).mockReturnValue(input);
-    input.value = "draft";
     input.focus();
     mockGetMessages.mockReturnValue([]);
     vi.mocked(sessionApi.loadUserMessageIndexPage).mockClear();
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+    });
+    expect(input.value).toBe("");
+    expect(sessionApi.loadUserMessageIndexPage).toHaveBeenCalledOnce();
+    input.value = "draft";
     const key = new KeyboardEvent("keydown", {
       key: "ArrowUp",
       bubbles: true,
@@ -10477,6 +10915,49 @@ describe("ChatPage coverage", () => {
     expect(multiline.defaultPrevented).toBe(false);
     expect(input.value).toBe("first\nsecond");
     expect(sessionApi.loadUserMessageIndexPage).toHaveBeenCalledOnce();
+  });
+
+  it("starts history recall only in an empty sender and exits on editing even after undo", async () => {
+    mockRenderSender.mockReturnValue(true);
+    const actual = await vi.importActual<typeof import("./utils")>("./utils");
+    const utilities = await import("./utils");
+    vi.mocked(utilities.setTextareaValue).mockImplementationOnce(
+      actual.setTextareaValue,
+    );
+    renderWithProviders(<ChatPage />, {
+      initialEntries: ["/chat/test-session"],
+    });
+    const input = (await screen.findByTestId(
+      "mention-sender",
+    )) as HTMLTextAreaElement;
+    input.focus();
+    mockGetMessages.mockReturnValue(
+      ["earlier", "latest"].map((text) => ({
+        role: "user",
+        id: text,
+        cards: [{ data: { input: [{ content: [{ type: "text", text }] }] } }],
+      })),
+    );
+    const load = vi.mocked(sessionApi.loadUserMessageIndexPage);
+    load.mockClear();
+    fireEvent.input(input, { target: { value: "unsent" } });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(load).not.toHaveBeenCalled();
+    expect(input).toHaveValue("unsent");
+    fireEvent.input(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    await waitFor(() => expect(input).toHaveValue("latest"));
+    input.setSelectionRange(1, 1);
+    expect(fireEvent.keyDown(input, { key: "ArrowUp" })).toBe(true);
+    fireEvent.input(input, { target: { value: "edited" } });
+    fireEvent.input(input, {
+      target: { value: "latest" },
+      inputType: "historyUndo",
+    });
+    expect(fireEvent.keyDown(input, { key: "ArrowDown" })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: "ArrowUp" })).toBe(true);
+    expect(input).toHaveValue("latest");
+    expect(load).toHaveBeenCalledOnce();
   });
 
   // ── Trigger rate limit banner via responseParser ───────────────────────

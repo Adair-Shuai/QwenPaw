@@ -32,13 +32,41 @@ type SelectStubProps = ChildrenProps & {
 interface FixtureNamespace {
   host: {
     React: typeof React;
+    TableExplorerAction?: React.ComponentType<{
+      headers: string[];
+      rows: (string | number | boolean | null)[][];
+    }>;
     antd: Record<string, unknown> & { Divider: React.FC<ChildrenProps> };
   };
   chat?: { sendMessage: (text: string) => boolean };
   genui?: { config: { allow_actions: string[] } };
+  openui?: {
+    version: number;
+    DataView?: React.ComponentType<{
+      view: unknown;
+      fallback: React.ReactNode;
+    }>;
+  };
 }
 // This fixture intentionally provides just the host surfaces used by GenUI.
 const fixtureWindow = window as unknown as { QwenPaw: FixtureNamespace };
+
+function tableNode(headers: string[], rows: unknown[][]): GenUiNode {
+  return {
+    nodeId: "results",
+    kind: "Table",
+    props: { headers },
+    children: rows.map((row, i) => ({
+      nodeId: `row-${i}`,
+      kind: "TableRow",
+      children: row.map((value, j) => ({
+        nodeId: `cell-${i}-${j}`,
+        kind: "TableCell",
+        props: { value },
+      })),
+    })),
+  };
+}
 
 // Set up window.QwenPaw.host with React and minimal antd stubs
 beforeEach(() => {
@@ -153,6 +181,62 @@ beforeEach(() => {
 });
 
 describe("GenUiTreeView — Interaction", () => {
+  it("refreshes untouched defaults and submits only surviving edits from the active form", () => {
+    const sendMessage = vi.fn(() => true);
+    const onValuesChange = vi.fn();
+    fixtureWindow.QwenPaw.chat = { sendMessage };
+    const input = (name: string, value: string): GenUiNode => ({
+      nodeId: name,
+      kind: "Input",
+      props: { name, label: name, value },
+    });
+    const card = (revision: number) => {
+      const node: GenUiNode = {
+        nodeId: "tree",
+        kind: "Stack",
+        children: [
+          {
+            nodeId: "report",
+            kind: "Form",
+            props: { submitLabel: "确认报告" },
+            children: [
+              input("well", "A-" + revision),
+              input("stage", "v" + revision),
+              ...(revision === 2 ? [] : [input("note", "draft")]),
+            ],
+          },
+          {
+            nodeId: "archive",
+            kind: "Form",
+            children: [input("folder", "private")],
+          },
+        ],
+      };
+      return (
+        <GenUiInteractionProvider node={node} onValuesChange={onValuesChange}>
+          <GenUiTreeView node={node} />
+        </GenUiInteractionProvider>
+      );
+    };
+    const { getByLabelText, getByText, rerender } = render(card(1));
+    fireEvent.change(getByLabelText("well"), { target: { value: "B-1" } });
+    fireEvent.change(getByLabelText("note"), { target: { value: "old" } });
+    rerender(card(2));
+    expect(getByLabelText("well")).toHaveValue("B-1");
+    expect(getByLabelText("stage")).toHaveValue("v2");
+    expect(onValuesChange).toHaveBeenLastCalledWith({
+      well: "B-1",
+      stage: "v2",
+      folder: "private",
+    });
+    fireEvent.click(getByText("确认报告"));
+    expect(sendMessage).toHaveBeenCalledWith(
+      "提交表单 report\nwell: B-1\nstage: v2",
+    );
+    rerender(card(3));
+    expect(getByLabelText("note")).toHaveValue("draft");
+  });
+
   it("keeps a standalone input editable", () => {
     const node: GenUiNode = {
       nodeId: "name",
@@ -611,6 +695,143 @@ describe("GenUiTreeView — Known Nodes", () => {
     expect(container.textContent).toContain("Debug Info");
     expect(container.textContent).toContain("key");
     expect(container.textContent).toContain("value");
+  });
+});
+
+describe("GenUiTreeView — optional OpenUI data views", () => {
+  const DataView = ({ view }: { view: unknown }) => (
+    <output data-testid="openui">{JSON.stringify(view)}</output>
+  );
+  const publish = (plugin?: FixtureNamespace["openui"]) => {
+    if (plugin) fixtureWindow.QwenPaw.openui = plugin;
+    else delete fixtureWindow.QwenPaw.openui;
+    fireEvent(window, new Event("qwenpaw:openui-task-layout-ready"));
+  };
+  const headers = ["井号", "误差"];
+  const rows = [
+    ["A", 0],
+    ["B", -1],
+  ];
+  const table = (props = {}, data = rows) => (
+    <GenUiTreeView
+      node={{ ...tableNode(headers, data), props: { headers, ...props } }}
+    />
+  );
+
+  it("adopts and releases OpenUI data views on mounted GenUI tables without duplicating actions", () => {
+    fixtureWindow.QwenPaw.host.TableExplorerAction = () => (
+      <button>Explore</button>
+    );
+    const { getByRole, getByTestId, queryByRole, rerender } = render(
+      table({ compact: true }),
+    );
+    const current = () => JSON.parse(getByTestId("openui").textContent!);
+    expect(getByRole("table").textContent).toContain("B-1");
+    publish({ version: 1, DataView });
+    expect(current()).toMatchObject({
+      kind: "table",
+      headers,
+      rows,
+      compact: true,
+    });
+    expect(queryByRole("table")).toBeNull();
+    expect(getByRole("button").textContent).toBe("Explore");
+    const updated = [rows[0], ["B", 7]];
+    rerender(table({}, updated));
+    expect(current().rows).toEqual(updated);
+    for (const older of [{ version: 1 }, { version: 2, DataView }, undefined]) {
+      publish(older);
+      expect(getByRole("table").textContent).toContain("B7");
+      expect(getByRole("button").textContent).toBe("Explore");
+      publish({ version: 1, DataView });
+      expect(current().rows).toEqual(updated);
+    }
+  });
+
+  it("keeps editable and scrolling GenUI tables native and honors the OpenUI fallback", () => {
+    fixtureWindow.QwenPaw.host.TableExplorerAction = () => (
+      <button>Explore</button>
+    );
+    publish({ version: 1, DataView });
+    const { getByRole, queryByRole, rerender } = render(
+      table({ editable: true }),
+    );
+    expect(getByRole("table").textContent).toContain("B-1");
+    expect(queryByRole("button")).toBeNull();
+    rerender(table({ scrollColumns: true }));
+    expect(getByRole("table").textContent).toContain("B-1");
+    expect(getByRole("button").textContent).toBe("Explore");
+    rerender(table());
+    expect(queryByRole("table")).toBeNull();
+    publish({
+      version: 1,
+      DataView: ({ fallback }) => <section>{fallback}</section>,
+    });
+    expect(getByRole("table").closest("section")).toBeTruthy();
+    expect(getByRole("button").textContent).toBe("Explore");
+  });
+
+  it("shares aligned GenUI chart series and live polynomial updates with OpenUI", () => {
+    const chart = (props: Record<string, unknown>): GenUiNode => ({
+      kind: "Chart",
+      nodeId: "curve",
+      props,
+    });
+    const props = {
+      title: "误差",
+      categories: ["A", "B"],
+      height: 240,
+      showLegend: false,
+      series: [{ name: "本轮", values: [0, -3] }],
+    };
+    publish({ version: 1, DataView });
+    const { container, queryByTestId, getByTestId, getByRole, rerender } =
+      render(
+        <GenUiTreeView
+          node={chart({
+            ...props,
+            series: [...props.series, { name: "上轮", values: [2] }],
+          })}
+        />,
+      );
+    const current = () => JSON.parse(getByTestId("openui").textContent!);
+    expect(queryByTestId("openui")).toBeNull();
+    expect(getByRole("table").textContent).toContain("B-3—");
+    for (const chartType of ["line", "bar", "area"]) {
+      rerender(<GenUiTreeView node={chart({ ...props, chart: chartType })} />);
+      expect(current()).toMatchObject({ ...props, kind: "chart", chartType });
+    }
+    const node: GenUiNode = {
+      kind: "Stack",
+      nodeId: "root",
+      children: [
+        { nodeId: "a", kind: "Slider", props: { name: "a", value: 2 } },
+        chart({
+          generator: {
+            type: "polynomial",
+            coefficients: ["a", "b"],
+            xMin: 0,
+            xMax: 10,
+            samples: 11,
+          },
+        }),
+      ],
+    };
+    rerender(
+      <GenUiInteractionProvider node={node}>
+        <GenUiTreeView node={node} />
+      </GenUiInteractionProvider>,
+    );
+    expect(current().categories).toHaveLength(11);
+    expect(current().series[0].values[10]).toBe(20);
+    const slider = getByRole("slider");
+    fireEvent.change(slider, { target: { value: "3" } });
+    expect(current().series[0].values[10]).toBe(30);
+    publish();
+    expect(getByRole("slider")).toBe(slider);
+    expect(container.querySelector("polyline")).toBeTruthy();
+    publish({ version: 1, DataView });
+    expect(current().series[0].values[10]).toBe(30);
   });
 });
 
@@ -1091,6 +1312,65 @@ describe("GenUiTreeView — Edge Cases", () => {
       }),
     );
     expect(container.textContent).not.toContain("sparkles");
+  });
+
+  it("shares read-only GenUI table values with the host explorer across updates", () => {
+    const onExplore = vi.fn();
+    fixtureWindow.QwenPaw.host.TableExplorerAction = ({ headers, rows }) => (
+      <button onClick={() => onExplore(headers, rows)}>Explore</button>
+    );
+    const headers = ["井号", "误差", "达标"];
+    const rows = [
+      ["A", 0, true],
+      ["B", null, false],
+    ];
+    const { getByRole, rerender } = render(
+      <GenUiTreeView node={tableNode(headers, rows)} />,
+    );
+    const table = getByRole("table");
+    expect(table.textContent).toContain("A0true");
+    fireEvent.click(getByRole("button", { name: "Explore" }));
+    expect(onExplore).toHaveBeenCalledWith(headers, rows);
+    const nextRows = [rows[0], ["B", -0.14, false]];
+    rerender(<GenUiTreeView node={tableNode(headers, nextRows)} />);
+    expect(getByRole("table")).toBe(table);
+    expect(table.textContent).toContain("B-0.14false");
+    fireEvent.click(getByRole("button", { name: "Explore" }));
+    expect(onExplore).toHaveBeenLastCalledWith(headers, nextRows);
+  });
+
+  it("keeps legacy, editable and incomplete GenUI tables free of explorer controls", () => {
+    const headers = ["井号", "误差"];
+    const rows = [
+      ["A", 0],
+      ["B", 1],
+    ];
+    const { getByRole, queryByRole, rerender } = render(
+      <GenUiTreeView node={tableNode(headers, rows)} />,
+    );
+    expect(getByRole("table").textContent).toContain("B1");
+    expect(queryByRole("button")).toBeNull();
+    fixtureWindow.QwenPaw.host.TableExplorerAction = () => (
+      <button>Explore</button>
+    );
+    for (const node of [
+      { ...tableNode(headers, rows), props: { headers, editable: true } },
+      tableNode(headers, [rows[0]]),
+      tableNode(["井号"], [["A"], ["B"]]),
+      tableNode(headers, [rows[0], ["B"]]),
+      tableNode(headers, [rows[0], ["B", { value: 1 }]]),
+      tableNode(
+        ["变量", "值", "单位", "来源"],
+        [
+          ["p", 1, "Pa", "input"],
+          ["t", 2, "s", "derived"],
+        ],
+      ),
+    ]) {
+      rerender(<GenUiTreeView node={node} />);
+      expect(getByRole("table")).toBeTruthy();
+      expect(queryByRole("button")).toBeNull();
+    }
   });
 
   it("preserves zero and false table cell values", () => {

@@ -3,7 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { useChatAnywhereSessionsState } from "@agentscope-ai/chat";
 import { CHAT_BASE_PATH } from "../../../utils/sessionRoute";
 import { useAgentStore } from "../../../stores/agentStore";
+import { getQueueKey } from "../../../stores/messageQueueStore";
 import sessionApi from "../sessionApi";
+import { isEmbeddedSideChat } from "../embeddedSideChat";
 import { rotatePendingComposer } from "../chatInputDraft";
 import { clearPendingModel } from "../../../features/session-settings/sessionModel";
 import { dispatchSessionModelChanged } from "../../../features/session-settings/sessionModelEvents";
@@ -28,9 +30,14 @@ export function useCreateNewSession(): (view?: ChatDraftView) => Promise<void> {
       const agents = useAgentStore.getState();
       clearPendingModel(agents.selectedAgent, "new");
       clearPendingThinking(agents.selectedAgent, "new");
-      agents.removeLastChatId(agents.selectedAgent);
+      sessionStorage.removeItem(`approval_level-${getQueueKey(agents.selectedAgent)}`);
+      const embedded = isEmbeddedSideChat();
+      if (!embedded) agents.removeLastChatId(agents.selectedAgent);
       setCurrentSessionId(undefined);
-      navigate(CHAT_BASE_PATH, { replace: true, state: { draftView: view } });
+      navigate(CHAT_BASE_PATH + (embedded ? "?sidePanel=1" : ""), {
+        replace: true,
+        state: { draftView: view },
+      });
       dispatchSessionModelChanged({
         agentId: agents.selectedAgent,
         sessionId: "new",

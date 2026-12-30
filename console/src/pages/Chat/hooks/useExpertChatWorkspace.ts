@@ -46,6 +46,7 @@ import {
 import type { AgentMentionModesSnapshot } from "../components/agentMentionModes";
 import { extractLeadingCommandName } from "../components/skillSuggestions";
 import type { ExpertChatEntry } from "../components/ExpertChatNavigation";
+import { isEmbeddedSideChat } from "../embeddedSideChat";
 import { readOrchestrationPrompt } from "../readOrchestrationPrompt";
 
 function expertRequestStatus(error: unknown) {
@@ -144,6 +145,7 @@ export function useExpertChatWorkspace(
   // the old composer and its approvals inert during that render as well.
   const [navigating, startNavigation] = useTransition();
   const { search, state, key: locationKey } = useLocation();
+  const embeddedSideChat = isEmbeddedSideChat(search);
   const reading = useRef<{
     id: string;
     agent: string;
@@ -221,7 +223,10 @@ export function useExpertChatWorkspace(
           if (localStorage.getItem(draft.storageKey)) {
             handoverDraftToSession(draft.owner, chat.id, draft.storageKey);
             const store = useAgentStore.getState();
-            if (store.getLastChatId(draft.owner) === previousChat)
+            if (
+              !embeddedSideChat &&
+              store.getLastChatId(draft.owner) === previousChat
+            )
               store.setLastChatId(draft.owner, chat.id);
           }
           document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT));
@@ -236,7 +241,7 @@ export function useExpertChatWorkspace(
         });
       return pending;
     };
-  }, [draft, createError]);
+  }, [draft, createError, embeddedSideChat]);
   useEffect(() => {
     if (!draft || !allocateTopic) return;
     return () => {
@@ -379,6 +384,8 @@ export function useExpertChatWorkspace(
         channel: chat.channel,
         userId: chat.user_id,
         sessionId: chat.session_id,
+        status: chat.status,
+        lastFinishedAt: chat.last_finished_at ?? null,
         parentSessionId: chat.parent_session_id,
         rootSessionId: chat.root_session_id,
         id: chat.id,
@@ -587,10 +594,12 @@ export function useExpertChatWorkspace(
       entry.id === chatId &&
       entry.agentId === selectedAgent &&
       !entry.messageId &&
+      !entry.approvalId &&
       !new URLSearchParams(search).has("searchMessage")
     )
       return;
     const params = new URLSearchParams({ agent: entry.agentId });
+    if (embeddedSideChat) params.set("sidePanel", "1");
     if (
       import.meta.env.DEV &&
       new URLSearchParams(search).get("previewLayout") === "experts"
@@ -598,6 +607,7 @@ export function useExpertChatWorkspace(
       params.set("previewLayout", "experts");
     }
     if (entry.messageId) params.set("searchMessage", entry.messageId);
+    if (entry.approvalId) params.set("approval", entry.approvalId);
     if (
       reading.current?.id !== entry.id ||
       reading.current.agent !== entry.agentId
@@ -769,6 +779,7 @@ export function useExpertChatWorkspace(
       ++selection.current;
       rotatePendingComposer(entry.agentId);
       const params = new URLSearchParams({ agent: entry.agentId });
+      if (embeddedSideChat) params.set("sidePanel", "1");
       if (
         import.meta.env.DEV &&
         new URLSearchParams(search).get("previewLayout") === "experts"

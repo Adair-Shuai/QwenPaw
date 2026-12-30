@@ -11,9 +11,16 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
+from collections.abc import Mapping
 from typing import Any, Optional
 from urllib.parse import urlparse
 from urllib.request import proxy_bypass_environment
+
+from .system_proxy import (
+    is_valid_proxy_url,
+    normalize_bypass_entry,
+    system_proxy_env,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,122 +53,173 @@ def probe_host_for_bind_host(host: str) -> str:
 # Process-local configuration last supplied to ``apply_network_config()``.
 _network_config: Any = None
 
-# [PROXY-BYPASS] Bug1 fix: Snapshot of the *original* proxy-related env
-# vars captured before the first call to ``apply_network_config()``.
-# We need these so we can restore them when the user switches back to
-# ``auto`` mode after having been in ``custom`` or ``disabled`` mode.
-# Without this, switching custom→auto would leak the old proxy URL.
-_PROXY_ENV_KEYS = (
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "ALL_PROXY",
-    "all_proxy",
-)
+# Keep startup settings separate from the values exported by the app. This
+# lets a newly launched runner re-read the desktop after a proxy is toggled.
+_PROXY_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+_HTTPS_ROUTES = {"HTTPS_PROXY", "ALL_PROXY"}
+_PROXY_ENV_KEYS = (*_PROXY_NAMES, *(name.lower() for name in _PROXY_NAMES))
+_ROUTE_NAMES = (*_PROXY_NAMES, "WS_PROXY", "WSS_PROXY", "SOCKS_PROXY")
+_MANAGED_NAMES = (*_ROUTE_NAMES, "NO_PROXY")
 _original_proxy_env: dict[str, str] | None = None
 
 
-def _snapshot_original_env() -> None:
-    """Capture the original proxy env vars on first call.
-
-    Subsequent calls are no-ops so the snapshot always reflects the
-    state *before* QwenPaw touched anything.
-    """
-    global _original_proxy_env
-    if _original_proxy_env is not None:
-        return
-    _original_proxy_env = {}
-    for key in (*_PROXY_ENV_KEYS, "NO_PROXY", "no_proxy"):
-        val = os.environ.get(key)
-        if val is not None:
-            _original_proxy_env[key] = val
+def _proxy_values(env: Mapping[str, str]) -> dict[str, str]:
+    """Prefer lowercase proxy variables, as urllib does."""
+    return {
+        key.upper(): env.get(key.lower(), value)
+        for key, value in env.items()
+        if key.upper() in _ROUTE_NAMES
+    }
 
 
-def _restore_original_proxy_env() -> None:
-    """Restore proxy env vars to their pre-QwenPaw state.
-
-    Keys that were absent originally are deleted; keys that were
-    present are restored to their original value.
-    """
-    if _original_proxy_env is None:
-        return
-    for key in _PROXY_ENV_KEYS:
-        if key in _original_proxy_env:
-            os.environ[key] = _original_proxy_env[key]
-        else:
-            os.environ.pop(key, None)
+def _bypass_hosts(env: Mapping[str, str]) -> set[str]:
+    return {
+        host.strip()
+        for name, value in env.items()
+        if name.upper() == "NO_PROXY"
+        for host in value.split(",")
+        if host.strip()
+    }
 
 
-def _clear_proxy_env() -> None:
-    """Remove all proxy env vars so httpx/requests connect directly."""
-    for key in _PROXY_ENV_KEYS:
-        os.environ.pop(key, None)
+def _auto_proxy_env(
+    original: Mapping[str, str],
+    overrides: Mapping[str, str],
+    bypass: set[str],
+) -> tuple[dict[str, str], str]:
+    """Fill missing routes and merge the corresponding desktop bypasses."""
+    proxies = {
+        key: value
+        for key, value in _proxy_values(original).items()
+        if value.strip()
+    }
+    # An HTTP-only override cannot route HTTPS model requests. Keep it and
+    # look for a desktop HTTPS proxy unless a catch-all already covers it.
+    explicit = proxies.keys() | overrides.keys()
+    if _HTTPS_ROUTES.intersection(explicit) or "*" in bypass:
+        return proxies, "environment"
+    native = system_proxy_env()
+    missing = {
+        key: value
+        for key, value in _proxy_values(native).items()
+        if key not in explicit
+    }
+    if not missing:
+        return proxies, "environment"
+    bypass.update(_bypass_hosts(native))
+    return {**proxies, **missing}, "system"
 
 
-def _set_proxy_env(proxy_url: str) -> None:
-    """Set all four proxy env vars to *proxy_url*."""
-    for key in _PROXY_ENV_KEYS:
-        os.environ[key] = proxy_url
+def _resolve_proxy_env(
+    original: Mapping[str, str],
+    cfg: Any,
+    runner_env: Mapping[str, str],
+    mode: str,
+    proxy_url: str,
+) -> tuple[dict[str, str], str]:
+    bypass = {"localhost", "127.0.0.1", "::1"}
+    bypass.update(getattr(cfg, "no_proxy_hosts", []) or [])
+    bypass.update(_bypass_hosts(original))
+    bypass.update(_bypass_hosts(runner_env))
+    bypass = {normalize_bypass_entry(host) for host in bypass if host.strip()}
+    overrides = _proxy_values(runner_env)
+    if mode == "inherit":
+        mode = getattr(cfg, "proxy_mode", "auto")
+        proxy_url = (getattr(cfg, "custom_proxy_url", "") or "").strip()
+        source = "custom"
+    else:
+        source = "runner"
+        overrides = {}
+
+    proxies = {}
+    if mode == "auto":
+        proxies, source = _auto_proxy_env(original, overrides, bypass)
+    elif mode == "custom" and proxy_url:
+        proxies = dict.fromkeys(_PROXY_NAMES, proxy_url)
+
+    if overrides:
+        if "ALL_PROXY" in overrides:
+            # HTTP(S)_PROXY would otherwise take precedence in many clients.
+            proxies.clear()
+        elif "HTTPS_PROXY" in overrides:
+            # Inherited WebSocket routes would outrank this runner's HTTPS
+            # route. Restore any explicit runner WS(S) overrides below.
+            for name in ("WS_PROXY", "WSS_PROXY", "SOCKS_PROXY"):
+                proxies.pop(name, None)
+        # Connection diagnostics describe the HTTPS route when a runner
+        # supplies only an HTTP override and uses a different HTTPS proxy.
+        runner_https = _HTTPS_ROUTES.intersection(overrides)
+        if runner_https or _HTTPS_ROUTES.isdisjoint(proxies):
+            source = "runner"
+        proxies.update(overrides)
+    if "*" in bypass:
+        proxies.clear()
+    if not any(proxies.values()):
+        source = "direct"
+        if mode == "disabled":
+            # A client may retry desktop discovery when *_PROXY is absent.
+            # Also cover inherited direct mode, unless the runner explicitly
+            # selected its own proxy.
+            bypass = {"*"}
+    # A standalone * works even with clients that check for literal equality.
+    proxies["NO_PROXY"] = "*" if "*" in bypass else ",".join(sorted(bypass))
+    return {**proxies, **{k.lower(): v for k, v in proxies.items()}}, source
+
+
+def build_runner_proxy_env(
+    base_env: dict[str, str],
+    runner_env: dict[str, str],
+    *,
+    mode: str = "inherit",
+    proxy_url: str = "",
+) -> tuple[dict[str, str], str]:
+    """Build one child environment and a credential-free proxy source."""
+    if mode == "custom" and not is_valid_proxy_url(proxy_url):
+        raise ValueError("Invalid runner proxy URL")
+    startup = _original_proxy_env
+    proxy_vars, source = _resolve_proxy_env(
+        base_env if startup is None else startup,
+        _network_config,
+        runner_env,
+        mode,
+        proxy_url,
+    )
+    result = {
+        key: value
+        for key, value in {**base_env, **runner_env}.items()
+        if key.upper() not in _MANAGED_NAMES
+    }
+    result.update(proxy_vars)
+    return result, source
 
 
 def apply_network_config(cfg: Any) -> None:
-    """Cache the network config and patch process-level env vars.
+    """Apply the saved network policy to the host and future child processes.
 
-    Also patches ``os.environ`` so that libraries which read
-    ``HTTP_PROXY`` / ``HTTPS_PROXY`` / ``NO_PROXY`` directly
-    (e.g. ``httpx`` with ``trust_env=True``) honour the user's
-    choice.
-
-    Modes:
-    - ``auto``: restore original system proxy env vars.
-    - ``disabled``: clear all proxy env vars.
-    - ``custom``: override with ``custom_proxy_url`` (or clear if empty).
+    Auto prefers explicit proxy variables supplied at startup. Otherwise,
+    query the desktop directly even when loopback bypasses are already set.
     """
-    global _network_config
+    global _original_proxy_env, _network_config
+    if _original_proxy_env is None:
+        _original_proxy_env = {
+            key: value
+            for key, value in os.environ.items()
+            if key.upper() in _MANAGED_NAMES
+        }
+
+    resolved, source = _resolve_proxy_env(
+        _original_proxy_env,
+        cfg,
+        {},
+        "inherit",
+        "",
+    )
+    for key in list(os.environ):
+        if key.upper() in _MANAGED_NAMES and key not in resolved:
+            os.environ.pop(key, None)
+    os.environ.update(resolved)
     _network_config = cfg
-
-    _snapshot_original_env()
-
-    mode = getattr(cfg, "proxy_mode", "auto")
-
-    if mode == "disabled":
-        _clear_proxy_env()
-    elif mode == "custom":
-        proxy_url = (getattr(cfg, "custom_proxy_url", "") or "").strip()
-        if proxy_url:
-            _set_proxy_env(proxy_url)
-        else:
-            # [PROXY-BYPASS] Bug3 fix: Empty URL in custom mode → behave
-            # as "disabled" so the user doesn't silently fall through to
-            # system proxy.
-            _clear_proxy_env()
-    else:
-        # auto: restore original system proxy env vars.
-        _restore_original_proxy_env()
-    # Always ensure NO_PROXY includes the configured no_proxy_hosts
-    # plus loopback addresses.
-    no_proxy_hosts = list(getattr(cfg, "no_proxy_hosts", []) or [])
-    for lb in ("localhost", "127.0.0.1", "::1"):
-        if lb not in no_proxy_hosts:
-            no_proxy_hosts.append(lb)
-    # Merge with original NO_PROXY (if any) rather than overwriting,
-    # so user-configured system NO_PROXY entries are preserved.
-    original = _original_proxy_env or {}
-    original_no_proxy = original.get("no_proxy", original.get("NO_PROXY", ""))
-    all_hosts = set(
-        h.strip() for h in original_no_proxy.split(",") if h.strip()
-    )
-    all_hosts.update(no_proxy_hosts)
-    no_proxy_str = ",".join(sorted(all_hosts))
-    os.environ["NO_PROXY"] = no_proxy_str
-    os.environ["no_proxy"] = no_proxy_str
-
-    logger.info(
-        "Network config applied: mode=%s, NO_PROXY=%s",
-        mode,
-        no_proxy_str,
-    )
+    logger.info("Network config applied: proxy_source=%s", source)
 
 
 def is_loopback_host(host: str) -> bool:
@@ -186,26 +244,52 @@ def trust_env_for_url(url: str) -> bool:
     When the network config is set to ``disabled``, returns ``False``
     for *all* URLs so that httpx never uses a proxy.
     """
-    if _network_config is not None:
-        mode = getattr(_network_config, "proxy_mode", "auto")
-        if mode == "disabled":
-            return False
-        # custom with empty URL also behaves as disabled.
-        if mode == "custom":
-            proxy_url = (
-                getattr(_network_config, "custom_proxy_url", "") or ""
-            ).strip()
-            if not proxy_url:
-                return False
-    return not is_loopback_url(url)
+    if _network_config is None:
+        return not is_loopback_url(url)
+    mode = getattr(_network_config, "proxy_mode", "auto")
+    if mode == "disabled":
+        return False
+    if (
+        mode == "custom"
+        and not (
+            getattr(_network_config, "custom_proxy_url", "") or ""
+        ).strip()
+    ):
+        return False
+    return not _bypasses_proxy(url)
+
+
+def _bypass_rules() -> list[str]:
+    rules = os.environ.get("no_proxy", os.environ.get("NO_PROXY", ""))
+    return [rule.strip().lower() for rule in rules.split(",") if rule.strip()]
 
 
 def _bypasses_proxy(url: str) -> bool:
-    host = urlparse(url).hostname or ""
-    return is_loopback_host(host) or proxy_bypass_environment(
-        host,
-        {"no": os.environ.get("no_proxy", os.environ.get("NO_PROXY", ""))},
-    )
+    origin = urlparse(url)
+    host = origin.hostname or ""
+    if is_loopback_host(host):
+        return True
+    port = origin.port or {"http": 80, "https": 443}.get(origin.scheme)
+    authority = f"[{host}]" if ":" in host else host
+    if port is not None:
+        authority = f"{authority}:{port}"
+    for rule in _bypass_rules():
+        if rule.startswith((".", "*.")):
+            # A wildcard applies to subdomains only, never to the apex.
+            suffix = rule.removeprefix("*")
+            if host.endswith(suffix) or authority.endswith(suffix):
+                return True
+        elif "/" in rule:
+            # Match literal addresses only. Resolving hostnames here could
+            # leak a DNS query outside the proxy.
+            try:
+                if ipaddress.ip_address(host) in ipaddress.ip_network(rule):
+                    return True
+            except ValueError:
+                continue
+        elif rule == host or proxy_bypass_environment(authority, {"no": rule}):
+            return True
+    return False
 
 
 def resolve_proxy_for_url(url: str) -> Optional[str]:
@@ -253,7 +337,15 @@ def should_use_custom_http_client() -> bool:
             getattr(_network_config, "custom_proxy_url", "") or ""
         ).strip()
         return bool(proxy_url)
-    return False
+    # HTTPX treats a CIDR as an exact address and strips default ports
+    # from target URLs. Evaluate these rules before creating the SDK client.
+    if not any(os.environ.get(key) for key in _PROXY_ENV_KEYS):
+        return False
+    return any(
+        ("/" in rule and "://" not in rule)
+        or (rule.endswith((":80", ":443")) and rule.count(":") == 1)
+        for rule in _bypass_rules()
+    )
 
 
 def build_httpx_proxy_kwargs(base_url: str) -> dict:
@@ -263,9 +355,8 @@ def build_httpx_proxy_kwargs(base_url: str) -> dict:
     Returns a dict with ``trust_env`` and optionally ``proxy`` keys
     suitable for spreading into ``httpx.AsyncClient(**kwargs)``.
 
-    Note: an empty dict means "don't override anything — let the SDK
-    create its default client".  This happens in ``auto`` mode where
-    we want httpx to read system env vars normally.
+    In auto mode HTTPX normally reads the environment. Bypassed
+    destinations instead get a direct client.
     """
     if _network_config is None:
         # No config loaded yet — preserve historical behaviour.
@@ -282,5 +373,4 @@ def build_httpx_proxy_kwargs(base_url: str) -> dict:
             return {"proxy": proxy_url, "trust_env": False}
         # Empty URL or loopback target → direct connection.
         return {"trust_env": False}
-    # auto: let httpx read env vars, but still bypass for loopback.
-    return {"trust_env": not is_loopback_url(base_url)}
+    return {"trust_env": not _bypasses_proxy(base_url)}

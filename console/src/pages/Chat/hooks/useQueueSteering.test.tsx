@@ -294,6 +294,87 @@ describe("useQueueSteering with the actual queue panel and store", () => {
     expect(postCalls()).toHaveLength(1);
   });
 
+  it("checks a stale pending receipt directly after its target run ends", async () => {
+    const original = enqueue();
+    const later = enqueue("Leave the remaining queue in place");
+    const store = useMessageQueueStore.getState();
+    store.beginSteering("chat-a", original.id, "run-a");
+    store.setRunState("chat-a", "paused");
+    const claimed = store.getQueue("chat-a")[0];
+    const pending = receiptFor(claimed, "pending");
+    let activeRunId: string | null = "run-a";
+    transport((path) => {
+      if (path === "/chats/chat-a/steering")
+        return state([pending], activeRunId, Boolean(activeRunId));
+      if (path === `/chats/chat-a/steering/${pending.request_id}`)
+        return receiptFor(claimed, "applied");
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    render(<Harness {...initialOptions} />);
+    await flush();
+    expect(screen.getByRole("status")).toHaveTextContent("Awaiting adoption");
+    expect(store.getQueue("chat-a")).toEqual([claimed, later]);
+
+    activeRunId = null;
+    await advance();
+    expect(store.getQueue("chat-a")).toEqual([later]);
+    expect(store.getRunState("chat-a")).toBe("paused");
+    expect(screen.queryByText(original.text)).not.toBeInTheDocument();
+    expect(postCalls()).toHaveLength(0);
+  });
+
+  it("keeps the message while a finished run's receipt is unavailable and returns it for retry", async () => {
+    const original = enqueue();
+    const later = enqueue("Keep this following task queued");
+    const store = useMessageQueueStore.getState();
+    store.beginSteering("chat-a", original.id, "run-a");
+    const claimed = store.getQueue("chat-a")[0];
+    const pending = receiptFor(claimed, "pending");
+    let receiptAvailable = false;
+    transport((path) => {
+      if (path === "/chats/chat-a/steering") return state([pending], null, false);
+      if (path === `/chats/chat-a/steering/${pending.request_id}`) {
+        if (!receiptAvailable) throw new ApiError(503, "Receipt unavailable");
+        return receiptFor(claimed, "returned");
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    render(<Harness {...initialOptions} />);
+    await flush();
+    expect(screen.getByRole("status")).toHaveTextContent("Confirming delivery");
+    expect(store.getQueue("chat-a")[0]).toMatchObject({
+      id: original.id,
+      text: original.text,
+      status: "steering",
+      steering: claimed.steering,
+    });
+    expect(
+      screen.queryByRole("button", { name: "Retry" }),
+    ).not.toBeInTheDocument();
+    expect(postCalls()).toHaveLength(0);
+
+    receiptAvailable = true;
+    await advance();
+    expect(store.getQueue("chat-a")).toMatchObject([
+      {
+        id: original.id,
+        text: original.text,
+        status: "failed",
+        errorMessage: i18n.t("chat.queue.steerReturned"),
+      },
+      {
+        id: later.id,
+        text: later.text,
+        status: "pending",
+        clientMessageId: later.clientMessageId,
+        backendSessionId: later.backendSessionId,
+      },
+    ]);
+    expect(store.getRunState("chat-a")).toBe("error");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(postCalls()).toHaveLength(0);
+  });
+
   it("quarantines an uncertain transport result and retries the identical request before receipt recovery", async () => {
     const original = enqueue();
     let receipts: SteeringReceipt[] = [];
@@ -539,7 +620,11 @@ describe("background steering receipt recovery", () => {
     expect(vi.mocked(request).mock.calls).toEqual([
       [
         `/chats/chat-a/steering/${claimed.steering!.requestId}`,
-        { headers: { "X-Agent-Id": "agent-a" }, signal: controller.signal },
+        {
+          headers: { "X-Agent-Id": "agent-a" },
+          cache: "no-store",
+          signal: controller.signal,
+        },
       ],
     ]);
     expect(postCalls()).toHaveLength(0);

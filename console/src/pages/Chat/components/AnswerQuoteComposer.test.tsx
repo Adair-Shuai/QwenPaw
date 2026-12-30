@@ -56,7 +56,11 @@ function Fixture({
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div ref={ref}>
-      <section data-answer-quote-source="m1:0" data-global-search-message="m1">
+      <section
+        data-answer-quote-source="m1:0"
+        data-global-search-message="m1"
+        data-testid="message-scroller"
+      >
         <p>First answer passage</p>
         <pre>
           <code>print(42)</code>
@@ -99,12 +103,16 @@ function tree(scope: string, enabled = true) {
     </I18nextProvider>
   );
 }
-function select(node: Node, end = node) {
+function select(
+  node: Node,
+  end = node,
+  measure = () => new DOMRect(40, 80, 120, 20),
+) {
   const range = document.createRange();
   range.selectNodeContents(node);
   if (end !== node) range.setEndAfter(end);
   Object.defineProperty(range, "getBoundingClientRect", {
-    value: () => ({ left: 40, top: 80, bottom: 100 }),
+    value: measure,
   });
   act(() => {
     const selection = window.getSelection()!;
@@ -178,6 +186,70 @@ describe("compact answer quote composer", () => {
     select(screen.getByText("print(42)"));
     fireEvent.keyDown(document, { key: "q", altKey: true, shiftKey: true });
     expect(readAnswerQuotes(scope)).toHaveLength(1);
+  });
+
+  it("repositions a visible quote after scrolling and hides it when clipped", () => {
+    render(tree(crypto.randomUUID()));
+    const passage = screen.getByText("First answer passage");
+    const scroller = screen.getByTestId("message-scroller");
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(20, 60, 300, 140),
+    );
+    let top = 80;
+    const selectPassage = () =>
+      select(passage, passage, () => new DOMRect(40, top, 120, 20));
+
+    selectPassage();
+    expect(
+      screen.getByRole("button", { name: "Quote" }).parentElement,
+    ).toHaveStyle({ top: "38px" });
+    top = 120;
+    fireEvent.scroll(scroller);
+    expect(window.getSelection()?.toString()).toBe("First answer passage");
+    expect(
+      screen.getByRole("button", { name: "Quote" }).parentElement,
+    ).toHaveStyle({ top: "78px" });
+
+    top = 205;
+    fireEvent.scroll(scroller);
+    expect(
+      screen.queryByRole("button", { name: "Quote" }),
+    ).not.toBeInTheDocument();
+
+    top = 80;
+    selectPassage();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.scroll(scroller);
+    expect(
+      screen.queryByRole("button", { name: "Quote" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the quote preview closed on double-click and opens it on a single click", async () => {
+    render(tree(crypto.randomUUID()));
+    select(screen.getByText("First answer passage"));
+    fireEvent.click(screen.getByRole("button", { name: "Quote" }));
+    const label = screen.getByRole("button", {
+      name: "View quote: First answer passage",
+    });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(label, { detail: 1 });
+      fireEvent.click(label, { detail: 2 });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+      fireEvent.click(label, { detail: 1 });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "First answer passage",
+    );
   });
 
   it("quotes rendered text and code independently while preserving draft and plugin inputs", async () => {

@@ -24,6 +24,10 @@ import {
   type ToolExecutionLevel,
 } from "../../../utils/approval";
 import { useIsMobile } from "../../../hooks/useIsMobile";
+import {
+  readProjectPreferences,
+  updateProjectPreferences,
+} from "@/features/session-settings/projectPreferences";
 import { OsDrawer } from "../../../os/OsOverlay";
 import drawerStyles from "./ApprovalToggle.module.less";
 
@@ -48,6 +52,7 @@ function storageKey(chatId: string): string {
 interface ApprovalLevelToggleProps {
   /** Agent-scoped draft key or canonical Chat UUID. */
   sessionId: string;
+  projectKey?: string | null;
   /** Default level from GET /workspace/running-config */
   runningConfigApprovalLevel: ToolExecutionLevel;
   /** Undefined while the decision model configuration is loading. */
@@ -60,6 +65,7 @@ interface ApprovalLevelToggleProps {
 
 const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
   sessionId,
+  projectKey,
   runningConfigApprovalLevel,
   decisionModelConfigured,
   onChange,
@@ -78,15 +84,23 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
   );
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const projectDraft =
+    projectKey !== undefined && sessionId.startsWith("draft:");
+  const levelStorage = projectDraft ? sessionStorage : localStorage;
 
   useEffect(() => {
-    const saved = localStorage.getItem(storageKey(sessionId));
+    const saved = levelStorage.getItem(storageKey(sessionId));
     if (saved && LEVELS.includes(saved as ToolExecutionLevel)) {
       setSessionLevel(saved as ToolExecutionLevel);
     } else {
       setSessionLevel(null);
     }
-  }, [sessionId]);
+  }, [sessionId, projectKey, levelStorage]);
+
+  const lastApproval =
+    open && projectDraft
+      ? readProjectPreferences(projectKey).approval
+      : undefined;
 
   const requestedLevel = sessionLevel ?? runningConfigApprovalLevel;
   const effectiveLevel =
@@ -108,10 +122,11 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
       if (level === "JEV" && decisionModelConfigured !== true) return;
       setSessionLevel(level);
       setOpen(false);
-      localStorage.setItem(storageKey(sessionId), level);
+      levelStorage.setItem(storageKey(sessionId), level);
+      updateProjectPreferences(projectKey ?? null, { approval: level });
       onChangeRef.current?.(level);
     },
-    [decisionModelConfigured, sessionId],
+    [decisionModelConfigured, sessionId, projectKey, levelStorage],
   );
 
   const menuItems: MenuProps["items"] = useMemo(() => {
@@ -140,7 +155,11 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
               aria-disabled={unavailable}
               style={{ opacity: unavailable ? 0.45 : 1 }}
             >
-              <div>{name}</div>
+              <div>
+                {name}
+                {lastApproval === lv &&
+                  ` · ${t("projectDirectory.lastApproval")}`}
+              </div>
               {desc && (
                 <div style={{ fontSize: 12, color: "#999", marginTop: 2 }}>
                   {desc}
@@ -161,7 +180,7 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
     }
 
     return items;
-  }, [decisionModelConfigured, handleSelect, t]);
+  }, [decisionModelConfigured, handleSelect, lastApproval, t]);
 
   const levelName = t(
     `agentConfig.toolExecutionLevel.${effectiveLevel.toLowerCase()}`,
@@ -270,7 +289,11 @@ const ApprovalLevelToggle: React.FC<ApprovalLevelToggleProps> = ({
                       {levelMeta.icon}
                     </span>
                     <span className={drawerStyles.optionCopy}>
-                      <strong>{name}</strong>
+                      <strong>
+                        {name}
+                        {lastApproval === level &&
+                          ` · ${t("projectDirectory.lastApproval")}`}
+                      </strong>
                       {description && <small>{description}</small>}
                       {unavailable && (
                         <small>

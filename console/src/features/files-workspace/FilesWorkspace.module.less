@@ -11,16 +11,27 @@
   box-sizing: border-box;
   position: relative;
   flex: 0 0 auto;
-  min-width: 420px;
+  min-width: 300px;
   height: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  // The transparent resize target straddles the border. Clip only the content.
+  overflow: visible;
   color: var(--files-ink);
   background: var(--files-bg);
   border-left: 1px solid var(--files-line);
   box-shadow: none;
   z-index: 20;
+}
+
+.drawerBody {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: inherit;
 }
 
 .workspaceToggle {
@@ -56,7 +67,7 @@
 }
 
 .drawerWorkspace {
-  width: var(--app-workspace-width, 75%);
+  width: max(420px, var(--app-workspace-width, 75%));
 }
 
 .drawerDirect {
@@ -173,28 +184,23 @@
 .resizeHandle {
   position: absolute;
   top: 0;
-  left: 0;
+  // The positioning origin is inside the 1px border. Add 4px on each side.
+  left: -5px;
   bottom: 0;
-  width: 8px;
+  width: 9px;
   cursor: col-resize;
   touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
   z-index: 40;
+  outline: none;
 
-  &::after {
+  &:focus-visible::after {
     content: "";
     position: absolute;
-    top: 42%;
-    left: 3px;
+    inset-block: 0;
+    left: 4px;
     width: 2px;
-    height: 48px;
-    border-radius: 2px;
-    background: transparent;
-    transition: background 160ms;
-  }
-
-  [data-workbench-resizing] > &::after,
-  &:hover::after,
-  &:focus-visible::after {
     background: var(--files-accent);
   }
 }
@@ -2649,11 +2655,6 @@
   .drawerContent {
     container-type: inline-size;
     container-name: files-workspace;
-  }
-  @media (min-width: 1025px) {
-    .drawerPreview {
-      min-width: 300px;
-    }
   }
   .drawerHeader {
     background: var(--app-surface);

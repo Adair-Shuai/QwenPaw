@@ -236,6 +236,57 @@ describe("preserveLiveBubbleIds", () => {
 });
 
 describe("live turn handoff", () => {
+  it("retires a rejected rewind only after a successful retry with the same unique receipt", async () => {
+    const { captureLiveTurn, reconcileHistorySnapshot } = await import(
+      "./chatHistoryRefresh"
+    );
+    const visit = {};
+    const attempt = (id: string, rejected: boolean) => {
+      const input = user(id, "rewind-receipt");
+      const reply: Bubble = {
+        ...assistant(id + "-response"),
+        msgStatus: "generating",
+        cards: [],
+      };
+      const owner = captureLiveTurn(
+        [input, reply],
+        input.cards![0].data.input[0],
+        "rewind-receipt",
+        visit,
+      )!;
+      owner.unacceptedRewind = rejected;
+      reply.msgStatus = rejected ? "error" : "finished";
+      return [input, reply];
+    };
+    const failed = attempt("http-503", true);
+    const retried = attempt("manual", false);
+    const previous = [...failed, ...retried];
+    const stored = (status: string): Bubble => ({
+      ...assistant("saved-reply"),
+      msgStatus: "finished",
+      cards: [{ code: "AgentScopeRuntimeResponseCard", data: { status } }],
+    });
+    const saved = user("saved", "rewind-receipt", true);
+    const completed = [saved, stored("completed")];
+    for (const snapshot of [
+      [],
+      [saved, stored("failed")],
+      [user("other", "different", true), stored("completed")],
+      [...completed, user("duplicate", "rewind-receipt", true)],
+    ]) {
+      expect(reconcileHistorySnapshot(previous, snapshot)).toContain(failed[1]);
+    }
+    expect(reconcileHistorySnapshot(previous, completed, false)).toContain(
+      failed[1],
+    );
+    const refreshed = reconcileHistorySnapshot(previous, completed);
+    expect(refreshed.map((message) => message.id)).toEqual([
+      "manual",
+      "manual-response",
+    ]);
+    expect(refreshed[1].cards).toEqual(completed[1].cards);
+  });
+
   it("captures the SDK input by object identity and survives terminal patches", async () => {
     const sdk = await import(
       "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Chat/submission"

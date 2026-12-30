@@ -33,8 +33,7 @@ import { parseErrorDetail } from "../../../utils/error";
 import { ACPCard } from "./components/ACPCard";
 import { ACPDrawer } from "./components/ACPDrawer";
 import {
-  parseArgsText,
-  parseEnvText,
+  readACPForm,
   stringifyArgs,
   stringifyEnv,
 } from "./components/acpFormValues";
@@ -63,6 +62,11 @@ const NODE_RUNTIME_REASON_KEYS: Record<string, string> = {
 
 function isBuiltinACPAgent(key: string): boolean {
   return BUILTIN_ACP_ORDER.includes(key as (typeof BUILTIN_ACP_ORDER)[number]);
+}
+
+function isConfigConflict(error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 409 || status === 412;
 }
 
 type FilterType = "all" | "builtin" | "custom";
@@ -147,9 +151,14 @@ type ACPMutationOwner = {
 export interface ACPPageProps {
   /** Render inside a plugin-owned page without route breadcrumbs. */
   embedded?: boolean;
+  sshProject?: {
+    agentId: string;
+    runner?: string;
+    onReturn: (runner?: string) => void;
+  };
 }
 
-function ACPPage({ embedded = false }: ACPPageProps = {}) {
+function ACPPage({ embedded = false, sshProject }: ACPPageProps = {}) {
   const { t } = useTranslation();
   const { message } = useAppMessage();
   const { selectedAgent } = useAgentStore();
@@ -180,6 +189,9 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
   const [form] = Form.useForm<Record<string, unknown>>();
   const requestSequence = useRef(0);
   const nodeRequestSequence = useRef(0);
+  // A serialized autosave may start before React commits the previous save.
+  const editRevision = useRef<string>();
+  const reloadAfterClose = useRef(false);
 
   const fetchACP = useCallback(async (requestedAgent: string) => {
     const requestId = ++requestSequence.current;
@@ -191,6 +203,8 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
     setLoadError(false);
     setLoadedConfig(null);
     setLoadedConfigOwner(null);
+    editRevision.current = undefined;
+    reloadAfterClose.current = false;
     setPageAgent(requestedAgent);
     setAgents({});
     setNodeRuntime(null);
@@ -424,6 +438,7 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
 
   const handleCardClick = (key: string) => {
     if (!getWritableOwner()) return;
+    editRevision.current = loadedConfig?.config_revision;
     setDrawerSurface(`${surfacePrefix}:${key}`);
     const config = agents[key];
     setIsCreateMode(false);
@@ -432,9 +447,15 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
     form.resetFields();
     form.setFieldsValue({
       ...config,
+      ssh: config?.ssh ?? undefined,
       agentKey: key,
+      transport: config?.ssh ? "ssh" : "local",
+      sshHost: config?.ssh?.host,
+      sshCwd: config?.ssh?.cwd,
       argsText: stringifyArgs(config?.args),
       envText: stringifyEnv(config?.env),
+      proxy_mode: config?.proxy_mode ?? "inherit",
+      custom_proxy_url: config?.custom_proxy_url ?? "",
       stdio_buffer_limit_bytes:
         config?.stdio_buffer_limit_bytes ??
         ACP_DEFAULT_STDIO_BUFFER_LIMIT_BYTES,
@@ -450,23 +471,55 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
     form.resetFields();
     form.setFieldsValue({
       agentKey: "",
+      transport: sshProject ? "ssh" : "local",
       enabled: readiness === "ready",
       command: "",
       argsText: "",
       envText: "",
+      proxy_mode: "inherit",
+      custom_proxy_url: "",
       trusted: true,
       tool_parse_mode: "call_title",
       stdio_buffer_limit_bytes: ACP_DEFAULT_STDIO_BUFFER_LIMIT_BYTES,
     });
   };
 
+  const openedProject = useRef(false);
+  useEffect(() => {
+    if (
+      openedProject.current ||
+      !sshProject ||
+      sshProject.agentId !== selectedAgent ||
+      readiness !== "ready" ||
+      loading ||
+      loadError ||
+      loadedConfigOwner !== selectedAgent ||
+      !getWritableOwner()
+    )
+      return;
+    openedProject.current = true;
+    if (sshProject.runner && agents[sshProject.runner]?.ssh) {
+      handleCardClick(sshProject.runner);
+    } else if (!sshProject.runner) {
+      handleCreateClick();
+    }
+  });
+
   const handleClose = () => {
     setDrawerOpen(false);
+    if (sshProject) {
+      sshProject.onReturn(activeKey ?? undefined);
+      return;
+    }
+    if (reloadAfterClose.current) {
+      void fetchACP(useAgentStore.getState().selectedAgent);
+    }
   };
 
   const handleSubmit = async (values: Record<string, unknown>) => {
     const ownerAgent = getWritableOwner();
     if (!loadedConfig || !ownerAgent) return false;
+    if (!isCreateMode && (!activeKey || !agents[activeKey])) return false;
     const targetKey = String(values.agentKey || activeKey || "").trim();
     if (!targetKey) return false;
     const existingConfig: Partial<ACPAgentConfig> =
@@ -479,22 +532,10 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
 
     const updatedConfig: ACPAgentConfig = {
       ...existingConfig,
-      enabled:
-        readiness === "ready"
-          ? Boolean(values.enabled)
-          : Boolean(existingConfig.enabled),
-      command: String(values.command || ""),
-      args: parseArgsText(values.argsText),
-      env: parseEnvText(values.envText),
-      trusted: Boolean(values.trusted),
-      tool_parse_mode: (values.tool_parse_mode ||
-        "call_title") as ACPAgentConfig["tool_parse_mode"],
-      stdio_buffer_limit_bytes: Number(
-        values.stdio_buffer_limit_bytes ??
-          existingConfig.stdio_buffer_limit_bytes ??
-          ACP_DEFAULT_STDIO_BUFFER_LIMIT_BYTES,
-      ),
+      ...readACPForm({ ...existingConfig, ...values }),
     };
+    if (readiness !== "ready")
+      updatedConfig.enabled = Boolean(existingConfig.enabled);
 
     setSaving(true);
     try {
@@ -510,18 +551,25 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
           ownerAgent.agentId,
         );
         if (!ownerIsCurrent(ownerAgent)) return false;
+        editRevision.current =
+          savedConfig?.config_revision ?? editRevision.current;
         setLoadedConfig(savedConfig || nextConfig);
       } else {
-        await api.updateACPAgentConfig(
+        const savedAgent = await api.updateACPAgentConfig(
           targetKey,
           updatedConfig,
           ownerAgent.agentId,
+          editRevision.current,
         );
         if (!ownerIsCurrent(ownerAgent)) return false;
+        editRevision.current =
+          savedAgent?.config_revision ?? editRevision.current;
         setLoadedConfig((current) =>
           current
             ? {
                 ...current,
+                config_revision:
+                  savedAgent?.config_revision ?? current.config_revision,
                 agents: {
                   ...current.agents,
                   [targetKey]: updatedConfig,
@@ -538,21 +586,27 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
       });
       if (isCreateMode) {
         setDrawerOpen(false);
+        if (updatedConfig.ssh) sshProject?.onReturn(targetKey);
         message.success(t("acp.createSuccess"));
       } else {
         setActiveKey(targetKey);
       }
     } catch (error) {
       if (!ownerIsCurrent(ownerAgent)) return false;
-      console.error("❌ Failed to update ACP config:", error);
-      if (!isCreateMode) throw error;
+      if (isConfigConflict(error)) {
+        reloadAfterClose.current = true;
+        message.error(t("acp.check.changed"));
+        return false;
+      }
+      // Validation responses can contain proxy URLs or environment values.
+      if (!isCreateMode) throw new Error(t("acp.configFailed"));
       message.error(t("acp.configFailed"));
     } finally {
       if (ownerIsCurrent(ownerAgent)) setSaving(false);
     }
   };
 
-  const handleDelete = () => {
+  const handleDelete = (discardPendingEdits: () => void) => {
     const ownerAgent = getWritableOwner();
     if (
       !loadedConfig ||
@@ -583,15 +637,20 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
             ownerAgent.agentId,
           );
           if (!ownerIsCurrent(ownerAgent)) return;
+          discardPendingEdits();
           setLoadedConfig(savedConfig || nextConfig);
           await fetchACP(ownerAgent.agentId);
           handleClose();
           message.success(t("acp.deleteSuccess"));
         } catch (error) {
           if (!ownerIsCurrent(ownerAgent)) return;
-          console.error("❌ Failed to delete ACP config:", error);
+          if (isConfigConflict(error)) {
+            reloadAfterClose.current = true;
+            message.error(t("acp.check.changed"));
+            return;
+          }
           message.error(t("acp.deleteFailed"));
-          throw error;
+          throw new Error(t("acp.deleteFailed"));
         }
       },
     });
@@ -662,6 +721,11 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
         refreshKey={loadedConfig}
         onReadinessChange={setReadiness}
       />
+      {sshProject && (
+        <Button onClick={() => sshProject.onReturn()}>
+          {t("acp.ssh.return")}
+        </Button>
+      )}
       {embedded ? (
         <div className={stylesACP.embeddedHeader}>
           <div className={stylesACP.embeddedHeading}>
@@ -735,21 +799,36 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
                     const ownerAgent = getWritableOwner();
                     if (!ownerAgent) return;
                     try {
-                      await api.updateACPAgentConfig(
+                      const updated = { ...config, enabled: !config.enabled };
+                      const saved = await api.updateACPAgentConfig(
                         key,
-                        {
-                          ...config,
-                          enabled: !config.enabled,
-                        },
+                        updated,
                         ownerAgent.agentId,
+                        loadedConfig?.config_revision,
                       );
                       if (!ownerIsCurrent(ownerAgent)) return;
+                      setLoadedConfig((current) =>
+                        current
+                          ? {
+                              ...current,
+                              config_revision:
+                                saved?.config_revision ??
+                                current.config_revision,
+                              agents: { ...current.agents, [key]: updated },
+                            }
+                          : current,
+                      );
                       setAgents((current) => ({
                         ...current,
-                        [key]: { ...current[key], enabled: !config.enabled },
+                        [key]: updated,
                       }));
-                    } catch {
+                    } catch (error) {
                       if (!ownerIsCurrent(ownerAgent)) return;
+                      if (isConfigConflict(error)) {
+                        message.error(t("acp.check.changed"));
+                        void fetchACP(ownerAgent.agentId);
+                        return;
+                      }
                       message.error(t("acp.configFailed"));
                     }
                   }}
@@ -772,6 +851,8 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
         )}
       </div>
       <ACPDrawer
+        key={selectedAgent}
+        agentId={loadedConfigOwner}
         readiness={readiness}
         surfaceId={drawerSurface}
         open={drawerOpen}
@@ -812,7 +893,7 @@ function ACPPage({ embedded = false }: ACPPageProps = {}) {
   );
 }
 
-export default function ACPWorkspace(props: { embedded?: boolean } = {}) {
+export default function ACPWorkspace(props: ACPPageProps = {}) {
   return (
     <CapabilityWorkspace enabled={!!props.embedded}>
       <ACPPage {...props} />

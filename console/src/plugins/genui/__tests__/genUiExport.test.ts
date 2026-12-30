@@ -20,6 +20,40 @@ describe("genUiExport", () => {
     expect(click).toHaveBeenCalled();
   });
 
+  it("widens only the exported OpenUI table and excludes its controls", async () => {
+    const element = document.createElement("div");
+    element.innerHTML = `<div data-openui-view="table">
+      <div class="openui-scrollable-table-scroll-container"><table></table></div>
+      <button class="openui-scrollable-table-control"></button>
+      <header data-calculation-action="table-explorer"></header>
+    </div>`;
+    const scroll = element.querySelector(
+      ".openui-scrollable-table-scroll-container",
+    )!;
+    Object.defineProperty(element, "offsetWidth", { value: 400 });
+    Object.defineProperties(scroll, {
+      scrollWidth: { value: 720 },
+      clientWidth: { value: 380 },
+    });
+    const toPng = vi
+      .spyOn(htmlToImage, "toPng")
+      .mockImplementation(async (copy, options) => {
+        expect(copy).not.toBe(element);
+        expect(copy.parentElement?.style.width).toBe("742px");
+        const { filter } = options as { filter: (node: HTMLElement) => boolean };
+        expect(filter(copy.querySelector("button")!)).toBe(false);
+        expect(filter(copy.querySelector("header")!)).toBe(false);
+        expect(filter(copy.querySelector("table")!)).toBe(true);
+        throw new Error("rasterizer unavailable");
+      });
+    await expect(exportGenUiPng(element, "wells")).rejects.toThrow(
+      "rasterizer unavailable",
+    );
+    expect(toPng.mock.calls[0][0].isConnected).toBe(false);
+    expect(element.querySelector("button")).toBeTruthy();
+    expect(element.style.width).toBe("");
+  });
+
   it("prints PDF from the HTML export document with blob images inlined", async () => {
     const write = vi.fn();
     const popup = {

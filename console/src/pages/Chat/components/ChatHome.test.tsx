@@ -7,7 +7,7 @@ import { useSessionListStore } from "@/stores/sessionListStore";
 const context = vi.hoisted(() => ({
   approvals: [] as Pick<
     import("@/api/modules/console").PendingApproval,
-    "owner_agent_id" | "agent_id" | "root_session_id"
+    "owner_agent_id" | "agent_id" | "root_session_id" | "request_id"
   >[],
 }));
 vi.mock("@/contexts/ApprovalContext", () => ({
@@ -17,7 +17,8 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 function Location() {
-  return <output data-testid="location">{useLocation().pathname}</output>;
+  const { pathname, search } = useLocation();
+  return <output data-testid="location">{pathname + search}</output>;
 }
 beforeEach(() => {
   context.approvals = [];
@@ -70,6 +71,7 @@ describe("ChatHome", () => {
         owner_agent_id: "agent",
         agent_id: "child",
         root_session_id: "backend-session",
+        request_id: "approval-1",
       },
     ];
     render(
@@ -83,6 +85,10 @@ describe("ChatHome", () => {
     expect(screen.queryByText("Older work")).toBeNull();
     expect(screen.queryByText("Archived")).toBeNull();
     expect(screen.queryByText("Child")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Pending work/ }));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/chat/pending?approval=approval-1&agent=agent",
+    );
     fireEvent.click(screen.getByRole("button", { name: /Running work/ }));
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/chat/real-running",

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button, Checkbox, Input, Select, Tag, Tooltip } from "antd";
-import { SquarePen } from "lucide-react";
+import { SquarePen, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAppMessage } from "../../../hooks/useAppMessage";
 import type { AgentSummary } from "../../../api/types/agents";
@@ -31,6 +31,8 @@ import { withExpertGroupDispatch } from "../agentMentionSubmission";
 import styles from "../components/MessageEditResend.module.less";
 import { ANSWER_QUOTES_KEY } from "../answerQuotes";
 import { AnswerQuoteSummary } from "../components/AnswerQuoteRequest";
+import { useRewindImpact } from "../components/RewindImpact";
+import { attachmentLabel, useRewindAttachments } from "./useRewindAttachments";
 
 export const StoppedRequestContext = createContext<
   ((request: unknown) => ReactNode) | null
@@ -41,6 +43,8 @@ interface Options {
   queueKey: string;
   agentId: string;
   enabled: boolean;
+  allowRewind?: boolean;
+  rewindIndexSessionId?: string;
   supportsAttachments: boolean;
   agents: AgentSummary[];
   groupMembers?: readonly string[];
@@ -96,6 +100,7 @@ interface Draft {
   text: string;
   modes: Record<string, "delegate" | "collaborate">;
   keepOriginal: boolean;
+  rewind: boolean;
   target?: RequestEditTarget;
 }
 
@@ -140,7 +145,13 @@ export function useMessageEditResend(options: Options) {
       // A refreshed card with the same durable identity mounts in this commit.
       // A vanished legacy object must never move its editor to another row.
       queueMicrotask(() => {
-        if (!present.has(key) && draftRef.current?.requestKey === key) {
+        // A bottom composer with a durable target can outlive a virtualized
+        // history row. The server validates the target again at execution.
+        if (
+          !present.has(key) &&
+          draftRef.current?.requestKey === key &&
+          !draftRef.current.rewind
+        ) {
           activeEdit.current = null;
           setDraft(null);
           setError(undefined);
@@ -159,9 +170,20 @@ export function useMessageEditResend(options: Options) {
   }, [visit, options.enabled]);
 
   const open = useCallback(
-    (data: unknown, button: HTMLElement, keepOriginal = false) => {
+    (
+      data: unknown,
+      button: HTMLElement,
+      intent: "edit" | "resend" | "rewind" = "edit",
+    ) => {
       const now = current.current;
       if (now.visit !== visit || !now.enabled || !now.isReady()) return;
+      const rewind = intent === "rewind";
+      const target = getRequestEditTarget(data);
+      if (rewind && (!now.allowRewind || !target)) return;
+      if (draftRef.current && (draftRef.current.rewind || rewind)) {
+        message.info(t("chat.editResend.finishEditing"));
+        return;
+      }
       const snapshot = getRequestEditSnapshot(data);
       if (snapshot?.legacyGroupTarget && now.groupMembers?.length)
         snapshot.retryAgentId = snapshot.legacyGroupTarget;
@@ -188,15 +210,16 @@ export function useMessageEditResend(options: Options) {
         identity: { ...identity },
         snapshot,
         text: snapshot.text,
-        keepOriginal,
-        target: getRequestEditTarget(data),
+        keepOriginal: intent === "resend",
+        rewind,
+        target,
         // Never inherit the unrelated composer/global mention preferences.
         modes: { ...snapshot.mentionModes },
       };
       setDraft(nextDraft);
       return nextDraft;
     },
-    [visit, resolveRequestKey],
+    [visit, resolveRequestKey, message, t],
   );
 
   const cancel = () => {
@@ -209,12 +232,27 @@ export function useMessageEditResend(options: Options) {
     });
   };
 
+  const activeDraft = options.enabled && draft?.visit === visit ? draft : null;
+  const rewinding = Boolean(activeDraft?.rewind);
+  const rewindImpact = useRewindImpact(
+    options.rewindIndexSessionId,
+    rewinding ? activeDraft?.target : undefined,
+  );
+  const attachments = useRewindAttachments(
+    activeDraft?.rewind ? activeDraft.snapshot.attachments : undefined,
+    activeDraft?.agentId,
+    activeDraft?.identity.chatId,
+  );
+  const attachmentsBlocked = attachments.pending || Boolean(attachments.failed);
+
   const submitDraft = (draft: Draft | null) => {
     if (!draft || admitted.current || activeEdit.current !== draft.token)
       return;
+    if (draft.rewind && attachmentsBlocked) return;
     const now = current.current;
     if (
       !now.enabled ||
+      (draft.rewind && !now.allowRewind) ||
       !now.isReady() ||
       now.visit !== draft.visit ||
       now.queueKey !== draft.queueKey ||
@@ -307,7 +345,6 @@ export function useMessageEditResend(options: Options) {
   };
 
   const send = () => submitDraft(draft);
-  const activeDraft = options.enabled && draft?.visit === visit ? draft : null;
   const mentioned =
     activeDraft && !activeDraft.snapshot.retryAgentId
       ? extractAgentMentions(
@@ -324,37 +361,76 @@ export function useMessageEditResend(options: Options) {
         !snapshot ||
         snapshot.unsupported ||
         (snapshot.attachments.length > 0 && !options.supportsAttachments);
+      const canRewind = options.allowRewind && getRequestEditTarget(data);
       return (
-        <Tooltip
-          title={t(
-            unsupported
-              ? "chat.editResend.unsupported"
-              : "chat.editResend.action",
+        <>
+          <Tooltip
+            title={t(
+              unsupported
+                ? "chat.editResend.unsupported"
+                : "chat.editResend.action",
+            )}
+          >
+            <span>
+              <Button
+                type="text"
+                size="small"
+                aria-label={t("chat.editResend.action")}
+                disabled={!options.enabled || unsupported}
+                icon={<SquarePen size={16} />}
+                onClick={(event) => open(data, event.currentTarget)}
+              />
+            </span>
+          </Tooltip>
+          {canRewind && (
+            <Tooltip
+              title={t(
+                unsupported
+                  ? "chat.editResend.rewindIncomplete"
+                  : "chat.editResend.rewind",
+              )}
+            >
+              <span>
+                <Button
+                  type="text"
+                  size="small"
+                  aria-label={t("chat.editResend.rewind")}
+                  disabled={!options.enabled || unsupported}
+                  icon={<Undo2 size={16} />}
+                  onClick={(event) => open(data, event.currentTarget, "rewind")}
+                />
+              </span>
+            </Tooltip>
           )}
-        >
-          <span>
-            <Button
-              type="text"
-              size="small"
-              aria-label={t("chat.editResend.action")}
-              disabled={!options.enabled || unsupported}
-              icon={<SquarePen size={16} />}
-              onClick={(event) => open(data, event.currentTarget)}
-            />
-          </span>
-        </Tooltip>
+        </>
       );
     },
-    [open, options.enabled, options.supportsAttachments, t],
+    [
+      open,
+      options.allowRewind,
+      options.enabled,
+      options.supportsAttachments,
+      t,
+    ],
   );
 
   const editor = (
     <div
       data-message-edit-resend
+      data-composer-rewind={rewinding || undefined}
       role="group"
-      aria-label={t("chat.editResend.action")}
+      aria-label={t(
+        rewinding ? "chat.editResend.rewind" : "chat.editResend.action",
+      )}
       className={styles.editor}
     >
+      {rewinding && (
+        <div className={styles.rewindTitle}>
+          <Undo2 size={15} />
+          {t("chat.editResend.rewind")}
+        </div>
+      )}
+      {rewindImpact}
       <AnswerQuoteSummary quotes={activeDraft?.snapshot.answerQuotes ?? []} />
       {activeDraft?.snapshot.retryAgentId && (
         <Tag>
@@ -369,23 +445,20 @@ export function useMessageEditResend(options: Options) {
         variant="borderless"
         autoFocus
         value={activeDraft?.text ?? ""}
-        autoSize={{ minRows: 4, maxRows: 20 }}
+        autoSize={{ minRows: rewinding ? 3 : 4, maxRows: rewinding ? 8 : 20 }}
         onChange={(event) => {
           setDraft((value) => value && { ...value, text: event.target.value });
           setError(undefined);
         }}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
             cancel();
             return;
           }
-          if (
-            event.key === "Enter" &&
-            (event.ctrlKey || event.metaKey) &&
-            !event.nativeEvent.isComposing
-          ) {
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
             event.stopPropagation();
             send();
@@ -407,9 +480,27 @@ export function useMessageEditResend(options: Options) {
                 verticalAlign: "bottom",
               }}
             >
-              {file.name || file.url}
+              {attachmentLabel(file, index)}
             </Tag>
           ))}
+        </div>
+      )}
+      {attachments.pending && (
+        <span className={styles.hint} role="status">
+          {t("chat.editResend.rewindChecking")}
+        </span>
+      )}
+      {attachments.failed && (
+        <div role="alert" className={styles.attachmentError}>
+          {t(
+            attachments.missing
+              ? "chat.editResend.rewindMissing"
+              : "chat.editResend.rewindUnavailable",
+            { file: attachments.failed },
+          )}
+          <Button size="small" onClick={attachments.retry}>
+            {t("chat.editResend.rewindRecheck")}
+          </Button>
         </div>
       )}
       {mentioned.map((id) => {
@@ -463,38 +554,47 @@ export function useMessageEditResend(options: Options) {
 
       <div className={styles.footer}>
         <div className={styles.historyOption}>
-          <Checkbox
-            checked={activeDraft?.keepOriginal ?? false}
-            onChange={(event) => {
-              setDraft(
-                (value) =>
-                  value && { ...value, keepOriginal: event.target.checked },
-              );
-              setError(undefined);
-            }}
-          >
-            {t("chat.editResend.keepOriginal")}
-          </Checkbox>
+          {!rewinding && (
+            <Checkbox
+              checked={activeDraft?.keepOriginal ?? false}
+              onChange={(event) => {
+                setDraft(
+                  (value) =>
+                    value && { ...value, keepOriginal: event.target.checked },
+                );
+                setError(undefined);
+              }}
+            >
+              {t("chat.editResend.keepOriginal")}
+            </Checkbox>
+          )}
           <span className={styles.hint}>
             {t(
-              activeDraft?.keepOriginal
+              rewinding
+                ? "chat.editResend.rewindDescription"
+                : activeDraft?.keepOriginal
                 ? "chat.editResend.description"
                 : "chat.editResend.replaceDescription",
             )}
           </span>
         </div>
         <div className={styles.actions}>
-          <Button onClick={cancel}>{t("common.cancel")}</Button>
+          <Button onClick={cancel}>
+            {t(rewinding ? "chat.editResend.rewindCancel" : "common.cancel")}
+          </Button>
           <Button
             type="primary"
             onClick={send}
             disabled={
               !activeDraft ||
+              attachmentsBlocked ||
               (!activeDraft.text.trim() &&
                 !activeDraft.snapshot.attachments.length)
             }
           >
-            {t("chat.editResend.send")}
+            {t(
+              rewinding ? "chat.editResend.rewindSend" : "chat.editResend.send",
+            )}
           </Button>
         </div>
       </div>
@@ -512,7 +612,7 @@ export function useMessageEditResend(options: Options) {
     return (
       <InlineRequestFrame
         requestKey={key}
-        editing={activeDraft?.requestKey === key}
+        editing={!rewinding && activeDraft?.requestKey === key}
         original={fallback()}
         editor={editor}
         register={register}
@@ -525,6 +625,7 @@ export function useMessageEditResend(options: Options) {
     if (
       !snapshot ||
       snapshot.unsupported ||
+      rewinding ||
       !options.enabled ||
       (snapshot.attachments.length && !options.supportsAttachments)
     )
@@ -549,7 +650,7 @@ export function useMessageEditResend(options: Options) {
                 .some((item) => item.id === queued.itemId)
             )
               return;
-            const next = open(request, event.currentTarget, true);
+            const next = open(request, event.currentTarget, "resend");
             const itemId = next && submitDraft(next);
             if (itemId) queuedRetry.current = { key, itemId };
           }}
@@ -558,12 +659,17 @@ export function useMessageEditResend(options: Options) {
         </Button>
         <Button
           size="small"
-          onClick={(event) => open(request, event.currentTarget, true)}
+          onClick={(event) => open(request, event.currentTarget, "resend")}
         >
           {t("chat.editResend.action")}
         </Button>
       </>
     );
   };
-  return { renderAction, renderRequest, renderStoppedActions };
+  return {
+    renderAction,
+    renderRequest,
+    renderStoppedActions,
+    rewindEditor: rewinding ? editor : undefined,
+  };
 }

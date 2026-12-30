@@ -2,7 +2,7 @@
 name: officecli-pptx
 description: "Use this skill any time a .pptx file is involved. QwenPaw wraps common operations as office_* tools; this skill provides the deep PPTX schema knowledge (slides, shapes, charts, tables, animations, transitions) that complements the tools."
 metadata:
-  builtin_skill_version: "1.1"
+  builtin_skill_version: "1.3"
   qwenpaw:
     emoji: "📄"
 ---
@@ -82,6 +82,7 @@ Title must be **≥ 2× body size** (36pt over 20pt works; 28pt over 20pt looks 
 Before declaring done, the per-slide render (see QA) MUST satisfy:
 
 - **No placeholder tokens rendered as content.** `{{name}}`, `$fy$24`, `<TODO>`, `lorem`, `xxxx`, empty `()`/`[]` in chart titles never appear.
+- In QwenPaw, run `office_validate_document` with key titles in `required_text`. Check `content` for missing phrases and unfilled fields. Review the slide and shape paths in `issues` even when schema validation passes. Recheck affected slides after edits.
 - **No overflow off-edge, no clipped text in shapes.** `view issues` flags both (`shape_off_slide` + a text-fit hint). To fix a clip: grow the box or shorten the value — never trim content to fit.
 - **Cover carries its orienting elements.** Title + subtitle + presenter/client + date + a brand band or key-takeaway strap — a title-only cover reads as a stub. Generous whitespace around them is still right; rich ≠ crowded.
 - **Contrast.** `view issues` auto-flags the common case — opaque dark text on a shape's own dark fill (`low_contrast`). It can't see the rest: icon / chart-series fills, scheme/inherited colors, or text over a *separate* background shape. So on any fill with brightness < 30% (`1E2761`, `36454F`, deep forest / berry / cherry), still confirm every body run, card body, chart series, and icon is `FFFFFF` or brightness > 80% — mid-gray (`6B7B8D` ≈ 44%) reads on a laptop and vanishes on projection. Spot-check via `view html` after the dark-fill pass.
@@ -530,13 +531,13 @@ Each gate is **run a command, judge its output** — the officecli commands are 
 
 Pick **one** path:
 
-**Screenshots for visual layout checks** — when the task depends on slide layout or requests screenshots, use `office_view_screenshot` on the affected slides. For a CLI-only workflow, use `officecli view "<file>" screenshot --render html --page 1 -o slide1.png`. Use native rendering only when exact PowerPoint layout is required. If rendering fails, use the fallback below.
+**Screenshots for visual layout checks** — when the task depends on slide layout or requests screenshots, use `office_view_screenshot` on the affected slides. For a CLI-only workflow, use `officecli view "<file>" screenshot --render html --page 1 -o slide1.png`. Use native rendering only when the user explicitly requests native PowerPoint output. If rendering fails, use the fallback below.
 
 **Judge every PNG against the checklist, adversarially** — "assume problems exist; finding none means you didn't look hard enough." Report one `slide N: <issue>` line per problem, or `PASS`. This step is required however you run it. **If** your harness can spawn a subagent, delegate the judging to a *fresh, independent* one — the agent that built the deck is biased toward "looks fine", a separate pair of eyes is more critical — handing it the screenshots + this checklist and the same adversarial framing. No subagent? Do exactly the same yourself.
 
 **Fallback — HTML-text** (no vision, or screenshot failed): read `view "$FILE" html` as text. DOM cannot prove **dark-on-dark / fine overlap / arrowheads / gap-margin metrics / column alignment** — flag these as "not visually verified" rather than PASS.
 
-**Optional `--grid N`** — only on user request for layout-rhythm, or when `view outline` shows anomalous layout distribution: `officecli view "<file>" screenshot --grid 3 -o grid.png`.
+**Optional `--grid N`** — only on user request for layout-rhythm, or when `view outline` shows anomalous layout distribution: `officecli view "<file>" screenshot --render html --grid 3 -o grid.png`.
 
 **Per-slide checklist (assume issues exist):**
 

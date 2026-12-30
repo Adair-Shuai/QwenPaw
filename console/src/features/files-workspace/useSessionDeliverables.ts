@@ -12,7 +12,7 @@ import {
   fileRequestMatchesScope,
   type FilePreviewScope,
 } from "./openFilePreview";
-import { turnFileTarget } from "./turnFileTarget";
+import { isArchivedOutputFile, turnFileTarget } from "./turnFileTarget";
 
 interface DeliverablesState {
   key: string;
@@ -94,11 +94,10 @@ export function useSessionDeliverables(
           turn.files
             .filter(
               (file) =>
-                (file.delivered ||
-                  ((file.status === "created" || file.status === "modified") &&
-                    /^output\//i.test(file.path.replace(/\\/g, "/")))) &&
-                file.after_available &&
-                file.status !== "deleted",
+                isArchivedOutputFile(file) ||
+                (file.delivered &&
+                  file.after_available &&
+                  file.status !== "deleted"),
             )
             .map((file) => turnFileTarget(requestScope, turn, file)),
         );

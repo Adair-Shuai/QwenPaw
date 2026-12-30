@@ -6,8 +6,46 @@
 }
 .formTopActions {
   display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
   justify-content: flex-end;
   margin-bottom: 16px;
+}
+.upgrade,
+.testHeader {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+  line-height: 1.6;
+}
+.upgrade {
+  margin-inline-end: auto;
+}
+.test {
+  margin-bottom: 20px;
+}
+.testHeader > span {
+  flex: 1 1 195px;
+  overflow-wrap: anywhere;
+}
+.testStatus {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--app-border-subtle);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  &[data-state="error"] {
+    border-color: var(--app-error, #d34a43);
+  }
+  &[data-state="success"] {
+    border-color: var(--app-success, #29956a);
+  }
 }
 .docs {
   font-size: 12px;

@@ -34,6 +34,9 @@
   padding: 7px 0 2px;
   color: var(--app-text-secondary);
 }
+.summary[data-single-result]:not(:has(.diff)) {
+  width: min(100%, 480px);
+}
 .heading {
   flex: 1;
   min-width: 0;
@@ -76,6 +79,9 @@
   list-style: none;
   padding: 0;
   margin: 0;
+  &[data-single-result] {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .file {
   position: relative;
@@ -93,6 +99,21 @@
   padding: 0 10px;
   height: auto;
   min-height: max(60px, calc(60px * var(--app-font-scale)));
+}
+.downloadFile {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text-secondary);
+  &:hover:not(:disabled) {
+    background: var(--app-fill-subtle);
+    color: var(--app-text);
+  }
 }
 .previewButton {
   display: flex;
@@ -137,32 +158,21 @@
 .imageError {
   display: flex;
   align-items: center;
-  position: absolute;
-  z-index: 1;
-  left: 60px;
-  bottom: 8px;
-  max-width: calc(100% - 120px);
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: 6px;
+  margin: 0 10px 8px 60px;
   color: var(--app-warning-text);
   font-size: var(--app-font-caption-sm, 11px);
   > span {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
   button {
     flex-shrink: 0;
-    padding: 0 0 0 4px;
+    padding: 0;
     border: 0;
     background: transparent;
     text-decoration: underline;
   }
-}
-.file:has(.imageError) .fileMeta {
-  visibility: hidden;
 }
 .relatedPages {
   display: flex;
@@ -509,6 +519,12 @@
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation: none;
+  }
+}
+@media (pointer: coarse) {
+  .downloadFile {
+    flex-basis: 44px;
+    height: 44px;
   }
 }
 @container (max-width: 620px) {

@@ -5,6 +5,7 @@
 ## 修复与适配
 
 - 桌面构建不再查询 latest 失败后静默退回旧版本。所有平台使用 `scripts/pack-tauri/officecli-release.json` 的同一审核版本，核对官方 SHA-256，并执行二进制 `--version`。命中本地版本标记也不能跳过校验；新引擎验证成功后才替换旧文件。
+- 升级后用真实引擎检查 Word 表格续读、重复表头属性错误、原位置替换及同路径复查。即使首次保存把段落序号转换为稳定 ID，也必须按原位置验证内容。Excel 核验公式与错误单元格，区分同名文本。PPT 核验越界对象和模板残留。保存后的结构、风险、关键文字和分页分别核实，检查失败不启动桌面程序。
 - CSV 导入增加 `delimiter`、`decimal`，导入后通过现有保存及读回流程核实写入；Word 表单内容控件可用 `office_view_document(mode="forms")` 查询。现有工具保留原接口，新增参数可选。
 - 合并和批处理使用独立临时文件，避免并发调用覆盖同名 JSON；成功、失败和序列化异常均清理临时文件。
 - 工作区默认 Office 渲染器提供“文档阅读／打印版式”。保留 OfficeCLI 完整 HTML、批注和脚本沙箱；打印提供翻页、缩放，失败时提示并退回阅读，仍可切换重试。
@@ -13,10 +14,12 @@
 
 ## 固定验证入口
 
+运行真实分页回归需要本机 Chrome、Edge 或 Playwright Chromium。可通过 `python -m playwright install chromium` 准备无界面浏览器。该用例使用合成审核表和长表，验证分页完成信号、正文标题、跨页表格、重复页眉和源文件未改写，并在同路径改成单页后重新核对页数。无需启动桌面 Word。
+
 ```powershell
 python scripts/pack-tauri/stage_officecli.py --dest console/src-tauri/binaries/officecli
 python -m pytest tests/system/test_officecli_engine.py -q
-python -m pytest tests/unit/agents/tools/test_office_tools.py tests/unit/routers/test_workspace_office.py -q
+python -m pytest tests/unit/agents/tools/test_office_tools.py tests/unit/agents/tools/test_office_tables.py tests/unit/agents/tools/test_office_diagnostics.py tests/unit/agents/tools/test_office_content.py tests/unit/agents/tools/test_office_review.py tests/unit/agents/tools/test_office_pagination.py tests/unit/routers/test_workspace_office.py -q
 python scripts/verify_update_regressions.py
 cd console
 npm run test:fork-features

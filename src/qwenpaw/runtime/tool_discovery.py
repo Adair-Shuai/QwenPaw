@@ -51,24 +51,52 @@ _OFFICE_TOOLS = (
     "office_batch_operations",
     "office_replace_text",
 )
+_PAGINATION_TOOL = "office_check_pagination"
+_PAGINATION_TERMS = (
+    "分页",
+    "跨页",
+    "换页",
+    "另起一页",
+    "另起新页",
+    "同一页",
+    "一页内",
+    "空白页",
+    "页数",
+)
+_WORD_REQUEST = re.compile(
+    r"(?<![a-z0-9])(?:word|doc[xm])(?![a-z0-9])",
+    re.IGNORECASE,
+)
 _OFFICE_REQUEST = re.compile(
-    r"(?<![a-z0-9])(?:officecli|word|excel|powerpoint|ppt|"
-    r"doc[xm]|xls[xm]|ppt[xm])(?![a-z0-9])"
+    r"(?<![a-z0-9])(?:excel|powerpoint|ppt|xls[xm]|ppt[xm])(?![a-z0-9])"
     r"|幻灯片|演示文稿|电子表格",
     re.IGNORECASE,
 )
 _OFFICE_ATTACHMENT = re.compile(
-    r"\.(?:doc[xm]|xls[xm]|ppt[xm])(?:$|[?#])",
+    r"\.(doc[xm]|xls[xm]|ppt[xm]|pdf)(?:$|[?#])",
     re.IGNORECASE,
 )
 _OFFICE_INSTRUCTIONS = (
     "For local Office files, prefer the enabled office_* functions. "
     "Discover additional office_* tools by exact name before using the shell. "
     "For routine verification, read back saved content with "
-    "office_view_document (text mode) or office_query_elements and check "
-    "structure with office_validate_document. For visual layout checks, use "
-    "office_view_screenshot. Request native rendering only when exact "
-    "Office layout is needed."
+    "office_view_document (text mode, cell_range for Excel). Run "
+    "office_validate_document with required_text for key phrases. Inspect "
+    "status even when ok=true. Resolve or report review findings including "
+    "formula and slide overflow risks. Recheck the same file after edits. "
+    "For additional visuals use "
+    "office_view_screenshot with render='html'. Never fall back to desktop "
+    "apps, AppleScript or screen capture. Use native rendering only on "
+    "explicit user request. Report any layout checks left unverified."
+)
+_WORD_INSTRUCTIONS = (
+    "Check saved DOCX/DOCM pagination first with office_check_pagination, "
+    "using actual headings or table labels as markers. Compare at_start and "
+    "each table's first_page and last_page to the requested breaks. Recheck "
+    "after edits. HTML cannot certify native Word pagination. Read "
+    "word_tables in text or outline mode. Continue in tables mode with "
+    "table_start_row=next_row. For clipped cells use office_query_elements "
+    "with selector='tc'. For a single replacement use all_matches=false."
 )
 _ALIASES = (
     (("金山", "kdocs"), "kdocs"),
@@ -106,7 +134,8 @@ _ALIASES = (
     (("名称", "文件名"), "name filename title"),
     (("正文", "全文", "内容"), "content"),
     (("校验", "验证", "检查", "核验", "校核"), "validate"),
-    (("截图", "截屏", "版式", "排版", "分页"), "screenshot layout"),
+    (("截图", "截屏", "版式", "排版"), "screenshot layout"),
+    (_PAGINATION_TERMS, "pagination"),
     (("空白", "blank", "empty"), "blank empty"),
     (("区域", "选区", "矩形", "range"), "range"),
     (("单位",), "unit units"),
@@ -161,7 +190,8 @@ _OPERATIONS = (
     ("cancel", ("cancel", "取消")),
     ("share", ("share", "sharing", "分享", "共享")),
     ("validate", ("validate", "校验", "验证", "检查", "核验", "校核")),
-    ("screenshot", ("screenshot", "截图", "截屏", "版式", "排版", "分页")),
+    ("screenshot", ("screenshot", "截图", "截屏", "版式", "排版")),
+    ("pagination", ("pagination",)),
 )
 _NEGATED_OPERATION = re.compile(
     r"(?:不要|请勿|禁止|无需|不必|\bdo not\s+|\bdon't\s+)\s*(?:"
@@ -234,24 +264,43 @@ _INSTRUCTIONS = (
 )
 
 
-def has_office_request(messages) -> bool:
-    """Use the current user text or attachment to prioritize Office tools."""
+def office_request_kind(messages) -> str | None:
+    """Reserve pagination space only for Word or a document layout request."""
     message = next(
         (msg for msg in reversed(messages) if msg.role == "user"),
         None,
     )
     if message is None:
-        return False
-    if _OFFICE_REQUEST.search(message.get_text_content() or ""):
-        return True
-    return any(
-        _OFFICE_ATTACHMENT.search(block.name or "")
-        or _OFFICE_ATTACHMENT.search(
-            str(getattr(block.source, "url", None) or ""),
-        )
-        for block in message.content
+        return None
+    text = message.get_text_content() or ""
+    if _WORD_REQUEST.search(text):
+        return "word"
+    formats = {
+        match[1].lower()
+        for block in message.content or ()
         if isinstance(block, DataBlock)
-    )
+        for name in (block.name, getattr(block.source, "url", None))
+        if (match := _OFFICE_ATTACHMENT.search(str(name or "")))
+    }
+    if formats & {"docx", "docm"}:
+        return "word"
+    if _OFFICE_REQUEST.search(text) or formats - {"pdf"}:
+        return "office"
+    # "分页" also occurs in PDF, web UI and database requests.
+    cli = re.search(r"(?<![a-z0-9])officecli(?![a-z0-9])", text, re.I)
+    if (
+        "pdf" not in formats
+        and "pdf" not in text.lower()
+        and (cli or re.search(r"审核表|审批表|报告|签字栏|正文|文档", text))
+        and any(term in text for term in _PAGINATION_TERMS)
+    ):
+        return "word"
+    return "office" if cli else None
+
+
+def has_office_request(messages) -> bool:
+    """Keep the boolean probe for callers without format preferences."""
+    return office_request_kind(messages) is not None
 
 
 def _tokens(text: str) -> Counter[str]:
@@ -323,9 +372,11 @@ class DiscoveryToolkit(Toolkit):
         tools: list,
         skills_or_loaders=(),
         prefer_office: bool = False,
+        prefer_word: bool = False,
     ) -> None:
         super().__init__(tools=tools, skills_or_loaders=skills_or_loaders)
-        self._prefer_office = prefer_office
+        self._prefer_office = prefer_office or prefer_word
+        self._prefer_word = prefer_word
         self._search = SearchTools(self)
         # Avoid replacing an integration's own tool with the same name.
         names = {tool.name for tool in tools}
@@ -402,6 +453,9 @@ class DiscoveryToolkit(Toolkit):
         used = 2 + self._schema(available[self._search.name])[1]
         # Include the SDK's actual skill/compression names, which vary by SDK.
         core = (self.builtin_skill_viewer.tool.name,) + _CORE_TOOLS
+        if self._prefer_word:
+            # Long shell schemas can otherwise consume the first-turn budget.
+            core = (_PAGINATION_TOOL, *core)
         for name in dict.fromkeys(core):
             if name not in available or name in base:
                 continue
@@ -440,6 +494,10 @@ class DiscoveryToolkit(Toolkit):
     async def get_skill_instructions(self, activated_groups=None):
         instructions = await super().get_skill_instructions(activated_groups)
         available = await self._get_available_tools(activated_groups)
+        if self._prefer_word and _PAGINATION_TOOL in available:
+            instructions = "\n\n".join(
+                filter(None, (_WORD_INSTRUCTIONS, instructions)),
+            )
         if self._prefer_office and any(
             name in available for name in _OFFICE_TOOLS
         ):
@@ -613,6 +671,13 @@ class DiscoveryToolkit(Toolkit):
         positive_query = _NEGATED_OPERATION.sub("", query)
         terms = _expanded_tokens(positive_query)
         requested_operations = _operations(positive_query)
+        # "不要跨页" describes a layout constraint, even with a negation.
+        if "pagination" in terms:
+            requested_operations.add("pagination")
+        # In "检查分页" or "验证截图", the object names the check.
+        # A generic validation verb must not favor schema validation.
+        if requested_operations & {"pagination", "screenshot"}:
+            requested_operations.discard("validate")
         requested_resources = _resources(query)
         raw_terms = _tokens(query)
         scores = []

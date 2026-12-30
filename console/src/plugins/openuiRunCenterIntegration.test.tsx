@@ -1,6 +1,7 @@
 const currentCodeBlocks = () =>
   chatExtensions.getListSnapshot()["response.codeBlocks"];
 import React from "react";
+import { ConfigProvider } from "antd";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -23,9 +24,23 @@ import {
   vi,
 } from "vitest";
 import { installHostExternals } from "./hostExternals";
+import { loadHostUiDependencies } from "./hostUiDependencies";
 import { installHostSdk } from "./hostSdk/install";
 import { removePluginRuntime } from "./pluginRuntimeCleanup";
 import { chatExtensions } from "./registry/chatExtensions";
+import { AssistantMarkdown } from "../pages/Chat/AssistantMarkdown";
+import { ResponseExpansionId } from "../components/Chat/expansionState";
+import { ToolCallTurnEndedContext } from "../components/Chat/ToolCards/shared/ToolCallTurnContext";
+import { TurnFilesScopeProvider } from "../features/files-workspace/TurnFilesScope";
+import { WorkspaceQuoteProvider } from "../features/files-workspace/workspaceQuotes";
+import { readAnswerQuotes } from "../pages/Chat/answerQuotes";
+import { GenUiTreeView } from "@genui-src/components/GenUiRegistry";
+
+// The design alias in Vitest omits the provider read by the SDK Markdown view.
+vi.mock("@agentscope-ai/design", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ConfigProvider: (await import("antd")).ConfigProvider,
+}));
 
 type ViewProps = {
   run: Record<string, unknown>;
@@ -88,6 +103,7 @@ describe("published OpenUI and Run Center integration", () => {
     // Use the actual host registries, SDK, shared React, theme and locale hooks.
     installHostExternals();
     installHostSdk();
+    await loadHostUiDependencies();
     runtime = window.QwenPaw as Runtime;
     runtime.host.fetch = fetchHost;
     // @ts-expect-error The generated release module intentionally has no source declarations.
@@ -169,6 +185,105 @@ describe("published OpenUI and Run Center integration", () => {
     const headers = new Headers(fetchHost.mock.calls[0][1]?.headers);
     expect(headers.get("X-Agent-Id")).toBe(scope.agentId);
     expect(headers.get("X-Chat-Id")).toBe(scope.chatId);
+  });
+
+  it("explores the published OpenUI table in the reply and quotes a stable selection only to its own draft", async () => {
+    const { default: i18n, i18nReady } = await import("../i18n");
+    await i18nReady;
+    await i18n.changeLanguage("en");
+    const owner = { ...scope, kind: "session" as const, sessionId: "table" };
+    const reply = (ended: boolean, value: number, chatId = scope.chatId) => (
+      <WorkspaceQuoteProvider
+        scope={{ ...owner, chatId }}
+        draftKey={chatId}
+        enabled
+      >
+        <TurnFilesScopeProvider value={owner}>
+          <ResponseExpansionId.Provider value="reply">
+            <ToolCallTurnEndedContext.Provider value={ended}>
+              <AssistantMarkdown
+                cursor={false}
+                messageId="reply-text"
+                content={[
+                  "```openui-lang",
+                  "root = Stack([data])",
+                  `data = Table([Col("Well", ["A", "B"]), Col("Rate", [-2, ${value}])])`,
+                  "```",
+                ].join("\n")}
+              />
+            </ToolCallTurnEndedContext.Provider>
+          </ResponseExpansionId.Provider>
+        </TurnFilesScopeProvider>
+      </WorkspaceQuoteProvider>
+    );
+    const view = render(reply(false, 5), {
+      wrapper: ({ children }) => (
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          {children}
+        </ConfigProvider>
+      ),
+    });
+    await screen.findByRole("cell", { name: "B" });
+    expect(screen.queryByRole("button", { name: "Explore table" })).toBeNull();
+    view.rerender(reply(true, 5));
+    const open = async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Explore table" }),
+      );
+      const dialog = await screen.findByRole("dialog", {}, { timeout: 5000 });
+      await waitFor(() => expect(dialog).toBeVisible());
+      return within(dialog);
+    };
+    const table = await open();
+    fireEvent.click(table.getByRole("checkbox", { name: "B" }));
+    view.rerender(reply(true, 9));
+    await within(view.container).findByRole("cell", { name: "9" });
+    fireEvent.click(table.getByRole("button", { name: /Quote selected rows/ }));
+    expect(readAnswerQuotes(scope.chatId)).toMatchObject([
+      { messageId: "reply", text: "Well\tRate\nB\t5" },
+    ]);
+    const updated = await open();
+    expect(updated.getByRole("cell", { name: "9" })).toBeVisible();
+    view.rerender(reply(true, 9, "other-chat"));
+    expect(
+      updated.queryByRole("button", { name: /Quote selected rows/ }),
+    ).toBeNull();
+    expect(readAnswerQuotes("other-chat")).toEqual([]);
+  }, 45_000);
+
+  it("renders updated GenUI rows with the published OpenUI components without creating a second program", () => {
+    const result = (rate: number) => (
+      <GenUiTreeView
+        node={{
+          nodeId: "results",
+          kind: "Table",
+          props: { headers: ["Well", "Rate"] },
+          children: [
+            ["A", rate],
+            ["B", 0],
+          ].map((row, i) => ({
+            nodeId: String(i),
+            kind: "TableRow",
+            children: row.map((value, j) => ({
+              nodeId: String(i) + "-" + j,
+              kind: "TableCell",
+              props: { value },
+            })),
+          })),
+        }}
+      />
+    );
+    const { container, rerender } = render(result(4));
+    const table = screen.getByRole("table");
+    expect(table.closest('[data-openui-view="table"]')).toBeTruthy();
+    expect(table.closest(".openui-scrollable-table-wrapper")).toBeTruthy();
+    expect(within(table).getByText("4")).toBeVisible();
+    rerender(result(-7));
+    expect(screen.getByRole("table")).toBe(table);
+    expect(within(table).getByText("-7")).toBeVisible();
+    expect(within(table).getByText("0")).toBeVisible();
+    expect(container.querySelector("[data-openui-block]")).toBeNull();
+    expect(fetchHost).not.toHaveBeenCalled();
   });
 
   it("uses the real plugin cleanup to revoke OpenUI and keep Run Center results readable in the native layout", async () => {

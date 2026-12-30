@@ -78,6 +78,7 @@ function Fixture({
     queueKey,
     agentId: "keyboard-agent",
     enabled: true,
+    allowRewind: true,
     supportsAttachments: true,
     agents: [],
     displayName: (agent) => agent.name,
@@ -97,6 +98,7 @@ function Fixture({
             ...defaultConfig.sender,
             attachments: undefined,
             placeholder: "Main composer",
+            beforeUI: editing.rewindEditor,
             beforeSubmit,
             components: { input: LongTextPasteInput },
           },
@@ -173,6 +175,52 @@ afterEach(() => {
 });
 
 describe("composer keyboard integration with the installed SDK", () => {
+  it("rewinds in the SDK input without consuming the main draft on escape or keyboard resend", async () => {
+    const { composer, beforeSubmit, submit } = setup();
+    const store = useMessageQueueStore.getState();
+    fireEvent.change(composer, { target: { value: "保留主输入" } });
+    const label = { name: i18n.t("chat.editResend.rewind") };
+    const trigger = screen.getByRole("button", label);
+    fireEvent.click(trigger);
+    const group = await screen.findByRole("group", label);
+    expect(group.parentElement).toContainElement(composer);
+    const editor = within(group).getByRole("textbox");
+    expect(editor).toHaveValue("原始问题");
+    expect(editor).toHaveFocus();
+    fireEvent.change(editor, { target: { value: "编辑中的中文" } });
+    fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true, keyCode: 229 });
+    fireEvent.keyDown(editor, { key: "Escape", isComposing: true });
+    expect(editor).toHaveValue("编辑中的中文");
+    fireEvent.keyDown(editor, { key: "Escape" });
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(group).not.toBeInTheDocument();
+    expect(composer).toHaveValue("保留主输入");
+    expect(store.getQueue(queueKey)).toEqual([]);
+    fireEvent.click(trigger);
+    const next = within(await screen.findByRole("group", label)).getByRole(
+      "textbox",
+    );
+    expect(next).toHaveValue("原始问题");
+    fireEvent.change(next, { target: { value: "重发的问题" } });
+    fireEvent.keyDown(next, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(next).not.toBeInTheDocument());
+    expect(store.getQueue(queueKey)).toMatchObject([
+      {
+        text: "重发的问题",
+        requestContext: {
+          qwenpaw_edit_resend: {
+            keep_original: false,
+            target: { client_message_id: "historical-keyboard" },
+          },
+        },
+      },
+    ]);
+    expect(screen.getByPlaceholderText("Main composer")).toBe(composer);
+    expect(composer).toHaveValue("保留主输入");
+    expect(beforeSubmit).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("never admits or submits a composing Chinese Enter and submits the committed text on the next Enter", async () => {
     const { composer, beforeSubmit, submit } = setup();
     fireEvent.change(composer, { target: { value: "组合中的中文" } });

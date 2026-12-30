@@ -22,6 +22,7 @@ const mockDeleteConfirmation = vi.hoisted(() => vi.fn());
 const mockActiveOwner = vi.hoisted(() => ({ generation: 1 }));
 const mockChatGroups = vi.hoisted(() => vi.fn());
 const mockCollapsedGroups = vi.hoisted(() => vi.fn());
+const storedSessions = vi.hoisted(() => ({ sessions: [] as unknown[] }));
 const mockSelectedAgent = vi.hoisted(() => ({ current: "agent-1" }));
 /** Captures the latest virtual-list props so tests can assert row heights. */
 const mockListProps = vi.hoisted(() => ({
@@ -217,7 +218,7 @@ vi.mock("../stores/agentStore", () => ({
 
 vi.mock("../stores/sessionListStore", () => ({
   useSessionListStore: (selector?: (s: { sessions: unknown[] }) => unknown) =>
-    selector ? selector({ sessions: [] }) : { sessions: [] },
+    selector ? selector(storedSessions) : storedSessions,
   syncSessionsGlobal: vi.fn(),
 }));
 
@@ -306,6 +307,7 @@ describe("SidebarSessionList", () => {
     vi.clearAllMocks();
     localStorage.clear();
     mockSelectedAgent.current = "agent-1";
+    storedSessions.sessions = [];
     // The virtual list only renders once the wrapper has a measured height.
     // jsdom reports clientHeight=0, so make ResizeObserver report one
     // immediately on observe. Must be a function (constructible), not an
@@ -338,6 +340,36 @@ describe("SidebarSessionList", () => {
     });
     expect(screen.getByTestId("session-item-sess-a")).toBeTruthy();
     expect(screen.getByTestId("session-item-sess-b")).toBeTruthy();
+  });
+
+  it("routes a child approval to its unique owner row and keeps ordinary navigation unchanged", async () => {
+    const first = { ...sessionA, sessionId: "runtime-a" };
+    const second = { ...sessionB, sessionId: "runtime-b" };
+    storedSessions.sessions = [first, second];
+    mockData(storedSessions.sessions);
+    const onSessionClick = vi.fn();
+    renderWithProviders(
+      <SidebarSessionList
+        onSessionClick={onSessionClick}
+        approvals={[
+          {
+            agent_id: "other",
+            root_session_id: "runtime-b",
+            request_id: "wrong",
+          },
+          {
+            agent_id: "child",
+            owner_agent_id: "agent-1",
+            root_session_id: "runtime-a",
+            request_id: "request-a",
+          },
+        ]}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("session-item-sess-a"));
+    expect(onSessionClick).toHaveBeenCalledWith("sess-a", "request-a");
+    fireEvent.click(screen.getByTestId("session-item-sess-b"));
+    expect(onSessionClick).toHaveBeenLastCalledWith("sess-b");
   });
 
   it("deletes the named session only after confirmation in the same workspace", async () => {

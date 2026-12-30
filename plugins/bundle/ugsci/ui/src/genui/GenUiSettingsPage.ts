@@ -86,12 +86,12 @@ export function GenUiSettingsSection() {
   const effectiveDescription = !config
     ? ""
     : config.backend_unavailable
-    ? "UGSci 后端当前不可用，正在使用兼容降级模式；设置不会写入。"
+    ? "UGSci 后端当前不可用，正在使用兼容降级模式。设置不会写入。"
     : config.overridden
     ? "环境变量或插件配置覆盖了本地偏好。"
     : config.enabled
-    ? "GenUI 当前有效；各 Agent 仍可显式关闭自己的 GenUI 工具"
-    : "GenUI 已全局关闭；已有界面仍可查看，但 Agent 不会再生成或更新界面。";
+    ? "GenUI 当前有效。各智能体仍可单独关闭 GenUI 工具。"
+    : "GenUI 已全局关闭。已有卡片仍可查看，普通表格和 OpenUI 交互不受影响。";
   return React.createElement(
     "section",
     { "aria-labelledby": "ugsci-genui-title" },
@@ -118,7 +118,7 @@ export function GenUiSettingsSection() {
                 React.createElement(
                   "p",
                   null,
-                  "允许智能体在对话中生成和更新表格、图表、表单与卡片。",
+                  "允许智能体生成专业分析卡片，并在后续对话中更新同一张卡片。",
                 ),
               ),
               React.createElement(Switch, {

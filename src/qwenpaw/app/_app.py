@@ -351,7 +351,8 @@ async def _application_lifespan(
     auto_register_from_env()
     from ..utils.http import apply_network_config
 
-    apply_network_config((await run_sync_io(load_config)).network)
+    network = (await run_sync_io(load_config)).network
+    await run_sync_io(apply_network_config, network)
     check_proxy_config_sanity()
 
     # A background task can only run while this process owns its asyncio

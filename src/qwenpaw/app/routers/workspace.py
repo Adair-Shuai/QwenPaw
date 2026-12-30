@@ -77,7 +77,7 @@ from ...services.office_citations import (
     SpreadsheetCitation,
     spreadsheet_citation_preview,
 )
-from ...officecli_runtime import officecli_environment
+from ...officecli_runtime import officecli_environment, saved_word_copy
 from ...services.reveal_file import reveal_workspace_path
 from ...services.workspace_files import (
     DEFAULT_CHUNK_SIZE,
@@ -1700,7 +1700,7 @@ def _get_officecli_page_count(file_path: str) -> int:
             errors="replace",
             timeout=_OFFICECLI_TIMEOUT,
             check=False,
-            env=officecli_environment(),
+            env=officecli_environment(OFFICECLI_NO_AUTO_RESIDENT="1"),
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return 0
@@ -2588,6 +2588,9 @@ async def office_screenshot(
                 "view",
                 str(source),
                 "screenshot",
+                # Auto may launch desktop Word or PowerPoint for a preview.
+                "--render",
+                "html",
                 *page_args,
                 "-o",
                 tmp_path,
@@ -2595,7 +2598,7 @@ async def office_screenshot(
             capture_output=True,
             timeout=60,
             check=False,
-            env=officecli_environment(),
+            env=officecli_environment(OFFICECLI_NO_AUTO_RESIDENT="1"),
         )
         output = Path(tmp_path)
         if (
@@ -2615,6 +2618,9 @@ async def office_screenshot(
         return 1 if spreadsheet else _get_officecli_page_count(str(source))
 
     def _run_screenshot() -> int:
+        if target.suffix.lower() in {".docx", ".docm"}:
+            with saved_word_copy(target) as snapshot:
+                return _render_screenshot(snapshot)
         try:
             return _render_screenshot(target)
         except HTTPException:

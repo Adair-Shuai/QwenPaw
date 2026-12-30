@@ -22,6 +22,27 @@ impl LauncherSelection {
     }
 }
 
+fn backend_no_proxy(upper: &str, lower: &str) -> String {
+    let mut hosts = vec!["localhost", "127.0.0.1", "::1", "0.0.0.0"];
+    for host in upper.split(',').chain(lower.split(',')).map(str::trim) {
+        if host == "*" {
+            return "*".to_string();
+        }
+        if !host.is_empty() && !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    hosts.join(",")
+}
+
+fn preserve_proxy_bypass(command: &mut Command) {
+    let bypass = backend_no_proxy(
+        &std::env::var("NO_PROXY").unwrap_or_default(),
+        &std::env::var("no_proxy").unwrap_or_default(),
+    );
+    command.env("NO_PROXY", &bypass).env("no_proxy", &bypass);
+}
+
 /// Builds the command used to start the Python backend sidecar.
 #[cfg(debug_assertions)]
 pub(super) fn create(app: &tauri::AppHandle) -> Result<(Command, LauncherSelection), String> {
@@ -60,7 +81,7 @@ pub(super) fn create(app: &tauri::AppHandle) -> Result<(Command, LauncherSelecti
         "QWENPAW_CORS_ORIGINS",
         format!("{origins},http://localhost:5173,http://127.0.0.1:5173"),
     );
-    command.env("NO_PROXY", "localhost,127.0.0.1,::1,0.0.0.0");
+    preserve_proxy_bypass(&mut command);
     let command = apply_contributed_environment(app, command);
     Ok((
         pin_managed_python_cache(pin_managed_officecli(command)),
@@ -133,10 +154,8 @@ pub(super) fn create_packaged(resource_dir: &Path) -> Result<(Command, LauncherS
         .env(
             "QWENPAW_TAURI_RESOURCE_DIR",
             resource_dir.to_string_lossy().to_string(),
-        )
-        // [PROXY-BYPASS] Ensure loopback traffic never goes through proxy.
-        // See: src/qwenpaw/docs/proxy-bypass-design.md
-        .env("NO_PROXY", "localhost,127.0.0.1,::1,0.0.0.0");
+        );
+    preserve_proxy_bypass(&mut command);
     if !launch.python_paths.is_empty() {
         let python_path = std::env::join_paths(&launch.python_paths)
             .map_err(|err| format!("failed to join packaged PYTHONPATH entries: {err}"))?
@@ -256,8 +275,17 @@ fn pin_managed_officecli(mut command: Command) -> Command {
 
 #[cfg(test)]
 mod tests {
-    use super::pin_managed_officecli;
+    use super::{backend_no_proxy, pin_managed_officecli};
     use std::process::Command;
+
+    #[test]
+    fn backend_preserves_proxy_exclusions_without_duplicating_loopbacks() {
+        assert_eq!(
+            backend_no_proxy("localhost, internal.test", "127.0.0.1, .corp,internal.test"),
+            "localhost,127.0.0.1,::1,0.0.0.0,internal.test,.corp"
+        );
+        assert_eq!(backend_no_proxy("*", ".corp"), "*");
+    }
 
     #[test]
     fn backend_child_cannot_reenable_managed_officecli_updates() {

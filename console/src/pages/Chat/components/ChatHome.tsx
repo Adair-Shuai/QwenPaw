@@ -16,6 +16,8 @@ import { ChatWelcome } from "./ChatWelcome";
 import { useSessionListStore } from "@/stores/sessionListStore";
 import { useApprovalContext } from "@/contexts/ApprovalContext";
 import { useSessionAttention } from "@/hooks/useSessionAttention";
+import { sessionApprovalRequests } from "@/hooks/sessionApprovalRequests";
+import { buildApprovalNavigationPath } from "@/notifications/approvalNavigation";
 import { buildChatPath } from "@/utils/sessionRoute";
 import { setTextareaValue } from "../utils";
 import styles from "./ChatHome.module.less";
@@ -43,6 +45,10 @@ export default function ChatHome({
   const sessions = useSessionListStore((s) => s.sessions);
   const { approvals } = useApprovalContext();
   const unseen = useSessionAttention(agentId, sessions, currentSessionId);
+  const requests = useMemo(
+    () => sessionApprovalRequests(sessions, approvals, agentId),
+    [sessions, approvals, agentId],
+  );
   const recent = useMemo(
     () =>
       sessions
@@ -128,12 +134,8 @@ export default function ChatHome({
           <h3>{t("chat.home.resume")}</h3>
           <div className={styles.recentGrid}>
             {recent.map((session) => {
-              const pending = approvals.some(
-                (a) =>
-                  (a.owner_agent_id || a.agent_id) === agentId &&
-                  !!session.sessionId &&
-                  (a.root_session_id || a.session_id) === session.sessionId,
-              );
+              const pending = requests.get(session);
+              const id = session.realId || session.id;
               const running =
                 session.status === "running" || session.generating;
               const status = pending
@@ -157,7 +159,15 @@ export default function ChatHome({
                   className={styles.resumeCard}
                   data-status={status}
                   onClick={() =>
-                    navigate(buildChatPath(session.realId || session.id))
+                    navigate(
+                      pending
+                        ? buildApprovalNavigationPath({
+                            rootSessionId: id,
+                            requestId: pending,
+                            agentId,
+                          })
+                        : buildChatPath(id),
+                    )
                   }
                 >
                   <span className={styles.status}>

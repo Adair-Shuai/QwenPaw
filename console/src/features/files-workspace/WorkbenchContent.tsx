@@ -143,6 +143,8 @@ function ToolTab({
       mode={tab.kind}
       terminalTarget={tab.terminalTarget}
       reviewState={tab.reviewState}
+      reviewTarget={tab.reviewTarget}
+      sideChatTarget={tab.sideChatTarget}
       onReviewStateChange={reviewChanged}
       active={active}
       scope={scope}
@@ -183,6 +185,7 @@ export default function WorkbenchContent({
   state,
   scope,
   runtimeSessionId,
+  onLastFileClosed,
   onToggleFilePresentation,
   onBackToPreview,
   panelActions,
@@ -193,6 +196,7 @@ export default function WorkbenchContent({
   state: Exclude<FilesDrawerState, { kind: "closed" }>;
   scope: Extract<FilesWorkspaceScope, { kind: "session" }>;
   runtimeSessionId?: string;
+  onLastFileClosed?: () => void;
   onToggleFilePresentation: () => void;
   onBackToPreview?: () => void;
   panelActions: ReactNode;
@@ -371,7 +375,7 @@ export default function WorkbenchContent({
         setBrowsing(false);
       };
       const existing = store.scopes[scopeKey]?.tabs.find(
-        (tab) => tab.kind === kind,
+        (tab) => tab.kind === kind && !tab.reviewTarget,
       );
       if (kind === "interactions" && details.requestId) {
         const matching = store.scopes[scopeKey]?.tabs.find(
@@ -399,6 +403,8 @@ export default function WorkbenchContent({
         !details.runId &&
         !details.target &&
         !details.taskId &&
+        !details.reviewTarget &&
+        !details.sideChatTarget &&
         existing
       ) {
         open(existing);
@@ -408,6 +414,10 @@ export default function WorkbenchContent({
         details.requestId ??
         details.runId ??
         details.taskId ??
+        details.sideChatTarget?.chatId ??
+        (details.reviewTarget
+          ? `turn:${details.reviewTarget.turnId}`
+          : undefined) ??
         (details.target ? fileTabPath(details.target) : "default");
       const id =
         kind === "browser"
@@ -415,7 +425,11 @@ export default function WorkbenchContent({
           : `${kind}:${identity}`;
       const title =
         details.title ??
-        (details.target
+        (details.reviewTarget
+          ? `${t("workbench.activity.review")} · ${new Date(
+              details.reviewTarget.startedAt,
+            ).toLocaleString()}`
+          : details.target
           ? basename(details.target.path)
           : details.runId
           ? `${t(`workbench.activity.${kind}`)} · ${details.runId}`
@@ -451,7 +465,9 @@ export default function WorkbenchContent({
         (previous.kind === "workspace" &&
           previous.mode === state.mode &&
           previous.simulationRunId === state.simulationRunId &&
-          previous.interactionRequestId === state.interactionRequestId))
+          previous.interactionRequestId === state.interactionRequestId &&
+          previous.reviewTarget === state.reviewTarget &&
+          previous.sideChatTarget === state.sideChatTarget))
     ) {
       return;
     }
@@ -465,6 +481,9 @@ export default function WorkbenchContent({
       openTool(state.mode, false, {
         requestId: state.interactionRequestId,
         runId: state.simulationRunId,
+        reviewTarget: state.reviewTarget,
+        sideChatTarget: state.sideChatTarget,
+        ...(state.sideChatTarget ? { title: state.sideChatTarget.title } : {}),
       });
     } else if (state.target?.preferredView === "visualization") {
       openTool("genui", false, { target: state.target });
@@ -654,6 +673,14 @@ export default function WorkbenchContent({
     setBrowsing(false);
     setClosing([]);
     setCloseError("");
+    // A save can finish after another tab has opened. Check both live stores.
+    if (
+      remaining.length === 0 &&
+      useWorkbenchTabsStore.getState().scopes[scopeKey]?.tabs.length === 0 &&
+      tabs.some((tab) => tab.kind === "files" || tab.target)
+    ) {
+      onLastFileClosed?.();
+    }
   };
   const requestClose = (tabs: WorkbenchTab[]) => {
     const live = useCodingTabsStore.getState().tabsByAgent[scopeKey] ?? [];

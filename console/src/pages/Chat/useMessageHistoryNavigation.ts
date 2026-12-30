@@ -15,18 +15,29 @@ export function useMessageHistoryNavigation(
 ) {
   const state = useRef<{
     recall?: InputMessageRecall;
-    draft: string;
+    displayed: string;
     busy: boolean;
     abort: AbortController;
-  }>({ draft: "", busy: false, abort: new AbortController() });
+  }>({ displayed: "", busy: false, abort: new AbortController() });
   useEffect(() => {
+    let applying = false;
     const reset = () => {
       state.current.abort.abort();
-      state.current = { draft: "", busy: false, abort: new AbortController() };
+      state.current = {
+        displayed: "",
+        busy: false,
+        abort: new AbortController(),
+      };
     };
     reset();
-    const focus = (event: FocusEvent) => {
-      if (getSenderTextareaFromTarget(event.target)) reset();
+    const endRecall = (event: Event) => {
+      // Even an edit followed by Undo turns the recalled text into a draft.
+      if (
+        !applying &&
+        state.current.recall &&
+        getSenderTextareaFromTarget(event.target)
+      )
+        reset();
     };
     const keydown = (event: KeyboardEvent) => {
       if (!isChatActive() || !["ArrowUp", "ArrowDown"].includes(event.key))
@@ -42,26 +53,26 @@ export function useMessageHistoryNavigation(
         event.shiftKey
       )
         return;
-      if (
-        input.selectionStart !== input.selectionEnd ||
-        input.value.startsWith("/")
-      )
-        return;
-      const older = event.key === "ArrowUp";
-      const position = input.selectionStart ?? 0;
-      if (
-        older
-          ? input.value.slice(0, position).includes("\n")
-          : input.value.slice(position).includes("\n")
-      )
-        return;
       const current = state.current;
+      if (input.value !== current.displayed) {
+        if (current.recall) reset();
+        return;
+      }
+      const older = event.key === "ArrowUp";
+      if (
+        input.selectionStart !== input.value.length ||
+        input.selectionEnd !== input.value.length ||
+        input.dataset.agentMentionActive === "true" ||
+        input.value.startsWith("/") ||
+        input.disabled ||
+        input.readOnly
+      )
+        return;
       if (!older && !current.recall) return;
-      // History may require an async read. Keep native caret movement when
-      // no matching text is found; a successful recall replaces the input.
+      // Keep the caret at the end while the next history page loads.
+      if (current.displayed) event.preventDefault();
       if (current.busy) return;
       if (!current.recall) {
-        current.draft = input.value;
         const messages = chatRef.current?.messages?.getMessages?.() ?? [];
         const fallback = getInputHistoryTexts(
           messages,
@@ -95,8 +106,15 @@ export function useMessageHistoryNavigation(
             !input.isConnected
           )
             return;
-          if (text !== undefined)
-            setTextareaValue(input, text === null ? current.draft : text);
+          if (text === undefined) return;
+          current.displayed = text ?? "";
+          applying = true;
+          try {
+            setTextareaValue(input, current.displayed);
+          } finally {
+            applying = false;
+          }
+          if (text === null) reset();
         })
         .catch(() => {
           // Leave the draft intact; another key press can retry the read.
@@ -106,11 +124,13 @@ export function useMessageHistoryNavigation(
         });
     };
     document.addEventListener("keydown", keydown, true);
-    document.addEventListener("focusin", focus, true);
+    document.addEventListener("focusin", endRecall, true);
+    document.addEventListener("input", endRecall, true);
     return () => {
       reset();
       document.removeEventListener("keydown", keydown, true);
-      document.removeEventListener("focusin", focus, true);
+      document.removeEventListener("focusin", endRecall, true);
+      document.removeEventListener("input", endRecall, true);
     };
   }, [sessionId, chatRef, isChatActive, composing]);
 }

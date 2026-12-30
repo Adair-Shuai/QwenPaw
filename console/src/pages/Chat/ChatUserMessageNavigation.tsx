@@ -10,7 +10,10 @@ import {
 import { createPortal } from "react-dom";
 import { useContextSelector } from "use-context-selector";
 import { ChatAnywhereMessagesContext } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Context/ChatAnywhereMessagesContext";
-import { Popover, Tooltip } from "antd";
+import { Popover } from "antd";
+import { useTranslation } from "react-i18next";
+import type { IAgentScopeRuntimeWebUIMessage } from "@agentscope-ai/chat";
+import type { TimelineMessage } from "./steerTimeline";
 import { ChevronDown, ChevronUp, List } from "lucide-react";
 import { HistoryNavigationDirectory } from "./HistoryMessageWindow";
 import {
@@ -29,6 +32,71 @@ import { useSteerStore } from "../../stores/steerStore";
 import styles from "./HistoryMessageWindow.module.less";
 
 const emptyIndex: HistoryUserMessage[] = [];
+
+// Only inspect the loaded window. Hovering must never navigate, fetch a
+// transcript, or expose tool calls and reasoning as an answer.
+function replyExcerpt(
+  messages: IAgentScopeRuntimeWebUIMessage[],
+  matches: (id: string) => boolean,
+) {
+  let owner: string | undefined;
+  let excerpt = "";
+  for (const message of messages) {
+    if (message.role === "user") {
+      owner = message.id;
+      continue;
+    }
+    const response = message.cards?.find(
+      (card) => card.code === "AgentScopeRuntimeResponseCard",
+    )?.data;
+    if (!response) continue;
+    owner = response.metadata?.initial_user_message_id ?? owner;
+    for (const entry of (response.output ?? []) as (TimelineMessage & {
+      type?: string;
+    })[]) {
+      if (entry.role === "user") owner = entry.id;
+      if (entry.role !== "assistant" || entry.type !== "message") continue;
+      const after = entry.metadata?.after_user_message_id;
+      const id = typeof after === "string" ? after : owner;
+      if (!id || !matches(id)) continue;
+      for (const part of entry.content ?? []) {
+        const block = part as { type?: string; text?: string };
+        if (block?.type !== "text" || typeof block.text !== "string") continue;
+        const value = block.text.slice(0, 200).replace(/\s+/g, " ").trim();
+        if (value) excerpt = value;
+      }
+    }
+  }
+  return excerpt;
+}
+
+function TurnPreview({
+  item,
+  matches,
+  history,
+}: {
+  item: HistoryUserMessage;
+  matches: (id: string) => boolean;
+  history?: IAgentScopeRuntimeWebUIMessage[][];
+}) {
+  const { t } = useTranslation();
+  const live = useContextSelector(ChatAnywhereMessagesContext, (value) =>
+    replyExcerpt(value.messages, matches),
+  );
+  const answer = live || (history && replyExcerpt(history.flat(), matches));
+  return (
+    <div className={styles.turnPreview} data-turn-preview={item.messageId}>
+      <strong>
+        {item.preview ||
+          t("chat.messageNavigation.userMessage", "User message")}
+      </strong>
+      <span>
+        {answer ||
+          t("chat.messageNavigation.viewTurn", "Jump to view this turn")}
+      </span>
+    </div>
+  );
+}
 
 export function ChatUserMessageNavigation({
   sessionId,
@@ -71,6 +139,7 @@ export function ChatUserMessageNavigation({
   } = useUserMessageIndex(sessionId, usersKey);
   const marker = useRef<HTMLSpanElement>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
+  const [compact, setCompact] = useState(false);
   const [active, setActive] = useState<string>();
   const [open, setOpen] = useState(false);
   const [openVersion, setOpenVersion] = useState(0);
@@ -251,8 +320,17 @@ export function ChatUserMessageNavigation({
     if (scroll) mutations.observe(scroll, { childList: true, subtree: true });
     const resize =
       typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(update)
+        ? new ResizeObserver((entries) => {
+            for (const entry of entries) {
+              if (entry.target === host) {
+                const width = entry.contentRect.width;
+                setCompact(width > 0 && width < 580);
+              }
+            }
+            update();
+          })
         : undefined;
+    resize?.observe(host);
     if (scroll?.firstElementChild) resize?.observe(scroll.firstElementChild);
     observeUsers();
     host.addEventListener("scroll", update, true);
@@ -345,6 +423,17 @@ export function ChatUserMessageNavigation({
     onNavigate(item);
   };
   const index = model.indexOf(active);
+  const preview = (item: HistoryUserMessage) => (
+    <TurnPreview
+      item={item}
+      matches={(id) => matchesMessage(item, id)}
+      history={currentWindow?.turnRows}
+    />
+  );
+  const adjacentPreview = (direction: -1 | 1, fallback: string) => {
+    const entry = model.adjacent(index, direction, Boolean(directory?.before));
+    return entry && entry !== "loadOlder" ? preview(entry) : fallback;
+  };
   const navigateAdjacent = async (direction: -1 | 1) => {
     const intent = ++navigationIntent.current;
     let before = directory?.before;
@@ -374,9 +463,15 @@ export function ChatUserMessageNavigation({
         ? createPortal(
             <nav
               className={styles.navigation}
+              data-compact={compact}
               aria-label="User message navigation"
             >
-              <Tooltip title="Previous user message" placement="left">
+              <Popover
+                content={adjacentPreview(-1, "Previous user message")}
+                placement="left"
+                trigger={["hover", "focus"]}
+                destroyOnHidden
+              >
                 <button
                   type="button"
                   aria-label="Previous user message"
@@ -385,7 +480,7 @@ export function ChatUserMessageNavigation({
                 >
                   <ChevronUp size={18} />
                 </button>
-              </Tooltip>
+              </Popover>
               <Popover
                 open={open}
                 onOpenChange={(value) => {
@@ -396,6 +491,7 @@ export function ChatUserMessageNavigation({
                   <HistoryNavigationDirectory
                     activeMessageId={items[index]?.messageId}
                     items={items}
+                    renderPreview={compact ? undefined : preview}
                     openVersion={openVersion}
                     onSelect={select}
                     total={total}
@@ -414,7 +510,12 @@ export function ChatUserMessageNavigation({
                   <span>{total > 99 ? "99+" : total}</span>
                 </button>
               </Popover>
-              <Tooltip title="Next user message" placement="left">
+              <Popover
+                content={adjacentPreview(1, "Next user message")}
+                placement="left"
+                trigger={["hover", "focus"]}
+                destroyOnHidden
+              >
                 <button
                   type="button"
                   aria-label="Next user message"
@@ -423,7 +524,7 @@ export function ChatUserMessageNavigation({
                 >
                   <ChevronDown size={18} />
                 </button>
-              </Tooltip>
+              </Popover>
             </nav>,
             host,
           )

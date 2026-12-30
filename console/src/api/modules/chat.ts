@@ -50,6 +50,7 @@ export const chatApi = {
       `/chats/${encodeURIComponent(chatId)}/steering`,
       {
         headers: { "X-Agent-Id": agentId },
+        cache: "no-store",
         signal,
       },
     ),
@@ -64,7 +65,7 @@ export const chatApi = {
       `/chats/${encodeURIComponent(chatId)}/steering/${encodeURIComponent(
         requestId,
       )}`,
-      { headers: { "X-Agent-Id": agentId }, signal },
+      { headers: { "X-Agent-Id": agentId }, cache: "no-store", signal },
     ),
 
   steer: (

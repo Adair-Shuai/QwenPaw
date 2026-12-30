@@ -24,6 +24,11 @@
   white-space: nowrap !important;
 }
 
+.openui-data-table-compact .openui-table-head,
+.openui-data-table-compact .openui-table-cell {
+  padding: 4px 8px !important;
+}
+
 .openui-markdown-renderer-link {
   color: var(--openui-text-neutral-link);
 }

@@ -57,6 +57,7 @@ import { submitChat } from "./chatSubmit";
 import { composer } from "./composer";
 import { selectAgent } from "./selectAgent";
 import { openExternalLink } from "../../utils/openExternalLink";
+import { TableExplorerAction } from "../../pages/Chat/TableExplorerAction";
 import type { ChatCodeBlockProps, ChatSubmitInput } from "../types/qwenpaw";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -541,4 +542,5 @@ export function installHostSdk(): void {
     ns.workspace = createWorkspaceNamespace();
   }
   if (!host.openExternalLink) host.openExternalLink = openExternalLink;
+  if (!host.TableExplorerAction) host.TableExplorerAction = TableExplorerAction;
 }

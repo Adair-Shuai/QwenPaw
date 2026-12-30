@@ -10,6 +10,8 @@
 
 组件跟随 QwenPaw 的深浅主题、强调色和字号设置，下拉菜单和弹窗也保持一致。
 
+启用 UGSci 后，专业卡片里的普通只读表格、折线图、柱状图和面积图也能使用这里的 OpenUI 组件。悬停可看原始数值。点「探索表格」可跨页筛选、绘图、导出 CSV 或把选中行引用回草稿。专业卡片的修改与保存仍由 UGSci 负责。
+
 运行中心还可复用 OpenUI 的任务展示能力：根据任务类型组织概览、指标、曲线、场图、阶段和成果，支持纵向、标签页与仪表板布局。助手通过运行中心的展示工具选择重点，面板绑定任务的真实结果。切换标签或收到新数据时保留曲线筛选和三维视角。未启用 OpenUI 时，运行中心继续使用基础布局。
 
 ## 安装
@@ -82,6 +84,8 @@ python scripts/pack/generate_plugin_metadata.py --only qwenpaw-openui
 [examples/seeds.openui](examples/seeds.openui) 提供一个可复现的交互示例：滑块从 5 调到 8，总实验次数从 35 更新为 56，点击继续按钮提交当前值。
 
 ### 接入方式
+
+其他插件可检查 `window.QwenPaw.openui?.version === 1` 和可选的 `DataView` 组件。只读结果通过 `view` 属性传入表格行列或图表序列，`fallback` 传入原视图。类型见 `frontend/src/DataView.tsx`。插件加载或卸载会触发 `qwenpaw:openui-task-layout-ready`。宿主按当前回复决定能否使用表格探索与引用。接入方无需安装第二份 OpenUI，也无需把结果拼成可执行的回复。
 
 前端注册 `openui-lang` 渲染器，并为聊天请求附上能力标记。后端 Middleware 为适用的 Console 请求添加由官方组件库生成的语言与组件说明。
 

@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, act } from "@testing-library/react";
+import { render, act, fireEvent, waitFor } from "@testing-library/react";
 import * as React from "react";
 
 // Minimal host surface deliberately supplied by this isolated fixture.
@@ -134,6 +134,102 @@ describe("GenUiInline — Basic Rendering", () => {
 });
 
 describe("GenUiInline — History Recovery (PLAN §9.3: 刷新页面恢复)", () => {
+  it("resets edited fields and export values when the same card opens in another session", async () => {
+    const write = vi.fn();
+    const print = vi.fn();
+    vi.spyOn(window, "open").mockReturnValue({
+      document: {
+        open: vi.fn(),
+        write,
+        close: vi.fn(),
+        readyState: "complete",
+      },
+      focus: vi.fn(),
+      close: vi.fn(),
+      print,
+    } as unknown as Window);
+    const response = (value: string) => {
+      const result = JSON.parse(makeResult("ui_shared_form"));
+      result.tree.root = {
+        kind: "Input",
+        nodeId: "well",
+        props: { name: "well", value },
+      };
+      const output = [
+        {
+          type: "tool_result",
+          name: "emit_ui_tree",
+          output: JSON.stringify(result),
+        },
+      ];
+      return <GenUiInline data={{ output }} />;
+    };
+    const { getByRole, rerender } = render(response("A-default"));
+    const field = () => getByRole("textbox") as HTMLInputElement;
+    const editAndPrint = async (value: string, count: number) => {
+      fireEvent.change(field(), { target: { value } });
+      fireEvent.click(getByRole("button", { name: "PDF" }));
+      await waitFor(() => expect(print).toHaveBeenCalledTimes(count));
+      expect(write.mock.calls[count - 1][0]).toContain(value);
+    };
+    await editAndPrint("A-private", 1);
+    fixtureWindow.QwenPaw.host.getCurrentSessionId = () => "session-B";
+    rerender(response("B-default"));
+    expect(field().value).toBe("B-default");
+    await editAndPrint("B-current", 2);
+    expect(write.mock.calls[1][0]).not.toContain("A-private");
+  });
+
+  it("keeps pending replies separate and hydrates their own real session", () => {
+    const id = "ui_pending";
+    let session = "";
+    fixtureWindow.QwenPaw.host.getCurrentSessionId = () => session;
+    const first = { id: "m1", output: makeOutput(id, 3, "pending A") };
+    const second = { id: "m2", output: makeOutput(id, 1, "pending B") };
+    const a = render(<GenUiInline data={first} />);
+    const b = render(<GenUiInline data={second} />);
+    expect(a.container.textContent).toContain("pending A");
+    expect(b.container.textContent).toContain("pending B");
+    session = "resolved-B";
+    b.rerender(<GenUiInline data={second} />);
+    b.unmount();
+    const replay = renderInline({ output: makeOutput(id, 1, "pending B") });
+    expect(replay.container.textContent).toContain("pending B");
+    expect(a.container.textContent).toContain("pending A");
+    session = "resolved-A";
+    a.rerender(<GenUiInline data={first} />);
+    a.unmount();
+    const older = renderInline({ output: makeOutput(id, 1, "older A") });
+    expect(older.container.textContent).toContain("pending A");
+    expect(replay.container.textContent).toContain("pending B");
+  });
+
+  it("does not suppress another session's patch when its same-id base is mounted", () => {
+    const id = "ui_shared_base";
+    const base = renderInline({ output: makeOutput(id, 1, "session A") });
+    fixtureWindow.QwenPaw.host.getCurrentSessionId = () => "session-B";
+    const patch = {
+      ...JSON.parse(makeResult(id, 2, "patched B")),
+      kind: "genui_patch",
+      base_revision: 1,
+    };
+    const output = [
+      {
+        type: "tool_result",
+        name: "emit_ui_patch",
+        output: JSON.stringify(patch),
+      },
+    ];
+    const other = renderInline({ output });
+    expect(other.container.textContent).toContain("patched B");
+    expect(base.container.textContent).toContain("session A");
+    const sameSession = renderInline({
+      output: makeOutput(id, 1, "original B"),
+    });
+    expect(sameSession.container.textContent).toContain("patched B");
+    expect(base.container.textContent).toContain("session A");
+  });
+
   it("recovers snapshots from message history on mount", async () => {
     // Simulate page refresh: the message history contains old tool results
     const output = makeOutput("ui_history_1", 1, "From history");

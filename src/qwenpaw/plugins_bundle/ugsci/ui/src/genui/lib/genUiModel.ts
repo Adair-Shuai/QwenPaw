@@ -10,16 +10,6 @@ export const FORM_FIELD_KINDS = [
   "FileInput",
 ] as const;
 
-export const CHART_COLORS = [
-  "#1677ff",
-  "#52c41a",
-  "#faad14",
-  "#ff4d4f",
-  "#722ed1",
-  "#13c2c2",
-  "#eb2f96",
-];
-
 export const ACTION_BUTTON_KINDS = new Set([
   "Button",
   "InteractiveButton",
@@ -156,7 +146,9 @@ export type ChartModel = {
   series: ChartSeries[];
   height: number;
   showLegend: boolean;
+  stacked: boolean;
   empty: boolean;
+  incomplete: boolean;
 };
 
 export function resolveChartModel(
@@ -227,7 +219,12 @@ export function resolveChartModel(
       item && typeof item === "object" ? (item as Record<string, unknown>) : {};
     return {
       name: text(row.name) || `Series ${index + 1}`,
-      values: array(row.values).map(number),
+      // Unknown measurements must never acquire a zero bar or a line point.
+      values: array(row.values).map((value) =>
+        typeof value === "number" || (typeof value === "string" && value.trim())
+          ? Number(value)
+          : NaN,
+      ),
     };
   });
   return {
@@ -235,12 +232,19 @@ export function resolveChartModel(
     chartType: text(props.chart) || "line",
     categories,
     series,
-    height: number(props.height) || 200,
+    height: Math.max(80, number(props.height) || 200),
     showLegend: props.showLegend !== false,
+    stacked: props.stacked === true,
     empty: categories.length === 0 || series.length === 0,
+    incomplete: series.some(
+      (item) =>
+        item.values.length !== categories.length ||
+        !item.values.every(Number.isFinite),
+    ),
   };
 }
 
+// Serialized into exported HTML. Keep all dependencies inside this function.
 export function paintChartElement(
   target: HTMLElement,
   model: ChartModel,
@@ -255,127 +259,241 @@ export function paintChartElement(
     "#13c2c2",
     "#eb2f96",
   ];
+  const { title, categories, series, height, chartType } = model;
   target.replaceChildren();
-  if (model.title) {
-    const title = document.createElement("div");
-    title.className = "chart-title";
-    title.textContent = model.title;
-    target.appendChild(title);
+  if (title) {
+    const heading = document.createElement("div");
+    heading.className = "chart-title";
+    heading.style.cssText = "font-weight:600;margin-bottom:4px";
+    heading.textContent = title;
+    target.appendChild(heading);
   }
   if (model.empty) {
     const empty = document.createElement("div");
     empty.className = "muted";
-    empty.textContent = "Chart: no data";
+    empty.textContent = "暂无图表数据";
     target.appendChild(empty);
     return;
   }
-  const height = model.height || 240;
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", model.title || "Chart");
-  if (model.chartType === "pie") {
-    const pieValues = model.series[0].values.map((value) => Math.abs(value));
-    const total = pieValues.reduce((sum, value) => sum + value, 0) || 1;
-    const cx = width / 2;
-    const cy = height / 2;
-    const radius = Math.min(width, height) / 2 - 20;
-    let angle = -Math.PI / 2;
-    pieValues.forEach((value, index) => {
-      const sweep = (value / total) * Math.PI * 2;
-      const x1 = cx + radius * Math.cos(angle);
-      const y1 = cy + radius * Math.sin(angle);
-      const x2 = cx + radius * Math.cos(angle + sweep);
-      const y2 = cy + radius * Math.sin(angle + sweep);
-      const path = document.createElementNS(svg.namespaceURI, "path");
-      path.setAttribute(
-        "d",
-        `M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${
-          sweep > Math.PI ? 1 : 0
-        } 1 ${x2} ${y2} Z`,
-      );
-      path.setAttribute("fill", colors[index % colors.length]);
-      svg.appendChild(path);
-      angle += sweep;
-    });
-    target.appendChild(svg);
-    if (model.showLegend) {
-      const legend = document.createElement("div");
-      legend.className = "legend";
-      pieValues.forEach((value, index) => {
-        const entry = document.createElement("span");
-        const dot = document.createElement("i");
-        dot.style.background = colors[index % colors.length];
-        entry.append(
-          dot,
-          document.createTextNode(
-            `${model.categories[index] || `#${index + 1}`}: ${value}`,
-          ),
-        );
-        legend.appendChild(entry);
-      });
-      target.appendChild(legend);
+
+  const pie = chartType === "pie";
+  const bars = chartType === "bar";
+  const area = chartType === "area";
+  if (
+    model.incomplete ||
+    (pie &&
+      (series.length !== 1 ||
+        series[0].values.some((v) => v < 0) ||
+        !series[0].values.some((v) => v > 0)))
+  ) {
+    // Preserve every supplied measurement if there is no faithful plot.
+    const table = document.createElement("table");
+    table.createCaption().textContent = model.incomplete
+      ? "数据不完整，缺失值以 — 表示"
+      : "饼图需要一组总和大于 0 的非负数据";
+    const head = table.createTHead().insertRow();
+    for (const label of ["分类", ...series.map((item) => item.name)]) {
+      const th = document.createElement("th");
+      th.textContent = label;
+      head.appendChild(th);
     }
+    const body = table.createTBody();
+    const count = series.reduce(
+      (n, item) => Math.max(n, item.values.length),
+      categories.length,
+    );
+    for (let i = 0; i < count; i++) {
+      const row = body.insertRow();
+      row.insertCell().textContent = categories[i] ?? "—";
+      for (const item of series) {
+        const v = item.values[i];
+        row.insertCell().textContent = Number.isFinite(v) ? String(v) : "—";
+      }
+    }
+    target.appendChild(table);
     return;
   }
-  const all = model.series.flatMap((item) => item.values);
-  const max = Math.max(...all, 0);
-  const min = Math.min(...all, 0);
-  const range = max - min || 1;
-  const y = (value: number) =>
-    height - 24 - ((value - min) / range) * (height - 44);
-  const x = (index: number) =>
-    30 + (index * (width - 50)) / Math.max(model.categories.length - 1, 1);
-  const axis = document.createElementNS(svg.namespaceURI, "line");
-  axis.setAttribute("x1", "30");
-  axis.setAttribute("x2", String(width - 15));
-  axis.setAttribute("y1", String(y(0)));
-  axis.setAttribute("y2", String(y(0)));
-  axis.setAttribute("stroke", "#d9d9d9");
-  svg.appendChild(axis);
-  model.series.forEach((item, seriesIndex) => {
-    const color = colors[seriesIndex % colors.length];
-    if (model.chartType === "bar") {
-      const groupWidth = (width - 50) / Math.max(model.categories.length, 1);
-      const barWidth = Math.max(1, groupWidth / model.series.length - 3);
-      item.values.forEach((value, index) => {
-        const rect = document.createElementNS(svg.namespaceURI, "rect");
-        const top = Math.min(y(value), y(0));
-        const bottom = Math.max(y(value), y(0));
-        rect.setAttribute(
-          "x",
-          String(30 + index * groupWidth + seriesIndex * (barWidth + 2)),
-        );
-        rect.setAttribute("y", String(top));
-        rect.setAttribute("width", String(barWidth));
-        rect.setAttribute("height", String(Math.max(1, bottom - top)));
-        rect.setAttribute("fill", color);
-        svg.appendChild(rect);
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  svg.style.cssText = "display:block;margin:auto;width:100%;height:auto";
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", title || "Chart");
+  function mark(name: string, attrs: Record<string, string | number>) {
+    const el = document.createElementNS(svg.namespaceURI, name);
+    for (const [key, value] of Object.entries(attrs))
+      el.setAttribute(key, String(value));
+    svg.appendChild(el);
+    return el;
+  }
+  const color = (i: number) => colors[i % colors.length];
+  function describe(el: Element, i: number, si: number) {
+    const tip = document.createElementNS(svg.namespaceURI, "title");
+    const name = model.showLegend ? series[si].name + " " : "";
+    tip.textContent = categories[i] + " · " + name + series[si].values[i];
+    el.appendChild(tip);
+  }
+  // Keep sums and signed ranges finite even at the limits of Number.
+  let peak = 0;
+  for (const item of series)
+    for (const v of item.values) peak = Math.max(peak, Math.abs(v));
+  const divisor = pie || !Number.isFinite(peak * 2 * series.length) ? peak : 1;
+  if (pie) {
+    const values = series[0].values.map((value) => value / divisor);
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const cx = width / 2;
+    const cy = height / 2;
+    const r = Math.min(cx, cy) - 20;
+    let angle = -Math.PI / 2;
+    values.forEach((value, index) => {
+      if (!value) return;
+      if (value === total) {
+        describe(mark("circle", { cx, cy, r, fill: color(index) }), index, 0);
+        return;
+      }
+      const sweep = (value / total) * Math.PI * 2;
+      const point = (a: number) =>
+        `${cx + r * Math.cos(a)} ${cy + r * Math.sin(a)}`;
+      const slice = mark("path", {
+        d: `M ${cx} ${cy} L ${point(angle)} A ${r} ${r} 0 ${
+          sweep > Math.PI ? 1 : 0
+        } 1 ${point(angle + sweep)} Z`,
+        fill: color(index),
       });
-      return;
-    }
-    const points = item.values
-      .map((value, index) => `${x(index)},${y(value)}`)
-      .join(" ");
-    const line = document.createElementNS(svg.namespaceURI, "polyline");
-    line.setAttribute("points", points);
-    line.setAttribute(
-      "fill",
-      model.chartType === "area" ? `${color}22` : "none",
+      describe(slice, index, 0);
+      angle += sweep;
+    });
+  } else {
+    const stacked = model.stacked && (bars || area);
+    const positive = categories.map(() => 0);
+    const negative = categories.map(() => 0);
+    let max = 0;
+    let min = 0;
+    const layers = series.map(({ values }) =>
+      values.map((value, index) => {
+        const totals = bars && value < 0 ? negative : positive;
+        const base = stacked ? totals[index] : 0;
+        const top = base + value / divisor;
+        totals[index] = top;
+        max = Math.max(max, top);
+        min = Math.min(min, top);
+        return { base, top };
+      }),
     );
-    line.setAttribute("stroke", color);
-    line.setAttribute("stroke-width", "2");
-    svg.appendChild(line);
-  });
+    const tick = (v: number) => {
+      const label = (v * divisor).toPrecision(3);
+      return label.includes("e") ? label : String(Number(label));
+    };
+    const left = Math.max(
+      30,
+      6 * Math.max(tick(max).length, tick(min).length) + 6,
+    );
+    const plotWidth = width - left - 20;
+    const step = plotWidth / categories.length;
+    const y = (v: number) =>
+      height - 20 - ((v - min) / (max - min || 1)) * (height - 40);
+    const x = (i: number) =>
+      bars || categories.length === 1
+        ? left + (i + 0.5) * step
+        : left + (i * plotWidth) / (categories.length - 1);
+    const grid = (value: number) => {
+      const gridY = y(value);
+      mark("line", {
+        x1: left,
+        x2: width - 20,
+        y1: gridY,
+        y2: gridY,
+        stroke:
+          value === 0
+            ? "#9ca3af"
+            : "var(--ant-color-border-secondary, #e5e7eb)",
+      });
+      mark("text", {
+        x: left - 5,
+        y: gridY + 3,
+        "font-size": 10,
+        "text-anchor": "end",
+        fill: "currentColor",
+      }).textContent = tick(value);
+    };
+    const intervals = Math.min(4, Math.floor((height - 40) / 18));
+    for (let i = 0; i <= intervals; i++) {
+      const value = min + (max - min) * (i / intervals);
+      if (Math.abs(y(value) - y(0)) >= 14) grid(value);
+    }
+    grid(0);
+    const every = Math.max(1, Math.ceil(categories.length / 8));
+    categories.forEach((label, i) => {
+      if (i % every && i !== categories.length - 1) return;
+      mark("text", {
+        x: x(i),
+        y: height - 6,
+        "font-size": 10,
+        "text-anchor": "middle",
+        fill: "currentColor",
+      }).textContent = label.length > 6 ? label.slice(0, 6) + "…" : label;
+    });
+    layers.forEach((points, si) => {
+      if (bars) {
+        const slot = (step * 0.84) / (stacked ? 1 : layers.length);
+        points.forEach(({ top, base }, i) => {
+          const bar = mark("rect", {
+            x: x(i) - step * 0.42 + (stacked ? 0 : si * slot),
+            y: Math.min(y(top), y(base)),
+            width: slot * 0.94,
+            height: Math.abs(y(base) - y(top)),
+            fill: color(si),
+            rx: 2,
+          });
+          describe(bar, i, si);
+        });
+        return;
+      }
+      const line = points.map((p, i) => `${x(i)},${y(p.top)}`).join(" ");
+      if (area) {
+        const floor = points.map((p, i) => `${x(i)},${y(p.base)}`).reverse();
+        mark("polygon", {
+          points: line + " " + floor.join(" "),
+          fill: color(si),
+          opacity: 0.15,
+        });
+      }
+      mark("polyline", {
+        points: line,
+        fill: "none",
+        stroke: color(si),
+        "stroke-width": 2,
+      });
+      points.forEach(({ top }, i) => {
+        const point = mark("circle", {
+          cx: x(i),
+          cy: y(top),
+          r: points.length === 1 ? 3 : 5,
+          fill: points.length === 1 ? color(si) : "transparent",
+        });
+        describe(point, i, si);
+      });
+    });
+  }
   target.appendChild(svg);
   if (model.showLegend) {
     const legend = document.createElement("div");
     legend.className = "legend";
-    model.series.forEach((item, index) => {
+    legend.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;font-size:12px";
+    const labels = pie
+      ? categories.map(
+          (c, i) => `${c || "#" + (i + 1)}: ${series[0].values[i]}`,
+        )
+      : series.map((item) => item.name);
+    labels.forEach((label, i) => {
       const entry = document.createElement("span");
       const dot = document.createElement("i");
-      dot.style.background = colors[index % colors.length];
-      entry.append(dot, document.createTextNode(item.name));
+      dot.style.cssText =
+        "display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px";
+      dot.style.background = color(i);
+      entry.append(dot, document.createTextNode(label));
       legend.appendChild(entry);
     });
     target.appendChild(legend);

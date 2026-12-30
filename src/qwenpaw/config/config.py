@@ -218,6 +218,21 @@ class ActiveModelsInfo(BaseModel):
     effective_max_input_length: int | None = None
 
 
+class ACPSSHConfig(BaseModel):
+    """A POSIX project reached through an existing OpenSSH host entry."""
+
+    model_config = ConfigDict(extra="forbid")
+    host: str = Field(
+        min_length=1,
+        max_length=255,
+        pattern=(
+            r"^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?"
+            r"[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+        ),
+    )
+    cwd: str = Field(max_length=4096, pattern=r"^/[^\x00-\x1f\x7f]*$")
+
+
 class ACPAgentConfig(BaseModel):
     """Configuration for one ACP agent."""
 
@@ -225,12 +240,26 @@ class ACPAgentConfig(BaseModel):
     command: str = ""
     args: list[str] = Field(default_factory=list)
     env: Dict[str, str] = Field(default_factory=dict)
+    ssh: ACPSSHConfig | None = None
+    proxy_mode: Literal["inherit", "disabled", "custom"] = "inherit"
+    custom_proxy_url: str = ""
     trusted: bool = True
     tool_parse_mode: str = "call_title"
     stdio_buffer_limit_bytes: int = Field(
         default=50 * 1024 * 1024,
         gt=0,
     )
+
+    @model_validator(mode="after")
+    def _check_remote_invocation(self) -> "ACPAgentConfig":
+        if self.ssh is not None:
+            if not self.command.strip() or self.command.startswith("-"):
+                raise ValueError("SSH needs a remote executable")
+            if any("\0" in arg for arg in [self.command, *self.args]):
+                raise ValueError("Invalid SSH command or argument")
+            # A local runner's trust must not silently transfer to a host.
+            self.trusted = False
+        return self
 
 
 def _get_default_acp_agents() -> Dict[str, ACPAgentConfig]:
@@ -260,7 +289,7 @@ def _get_default_acp_agents() -> Dict[str, ACPAgentConfig]:
         "codex": ACPAgentConfig(
             enabled=True,
             command="npx",
-            args=["-y", "@zed-industries/codex-acp"],
+            args=["-y", "@agentclientprotocol/codex-acp"],
             trusted=True,
             tool_parse_mode="call_detail",
         ),

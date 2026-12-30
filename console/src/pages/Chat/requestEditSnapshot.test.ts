@@ -124,6 +124,42 @@ describe("request edit frame identities", () => {
 });
 
 describe("request edit snapshots", () => {
+  it("blocks partial history rewinds and restores wrapped mention modes only when the full message is available", () => {
+    const snapshot = (fragment: Record<string, number>) =>
+      getRequestEditSnapshot({
+        input: [
+          user([text("@reviewer check")], {
+            original_id: "history-user",
+            metadata: {
+              qwenpaw_agent_mention_dispatch: {
+                modes: { reviewer: "collaborate" },
+                targetAgentId: "other-agent",
+              },
+            },
+            qwenpaw_history_fragment: {
+              content_start: 0,
+              content_end: 1,
+              content_total: 1,
+              ...fragment,
+            },
+          }),
+        ],
+      });
+    expect(
+      snapshot({ content_start: 1, content_end: 2, content_total: 2 })
+        ?.unsupported,
+    ).toBe(true);
+    expect(snapshot({ content_total: 2 })?.unsupported).toBe(true);
+    expect(snapshot({ text_start: 42 })?.unsupported).toBe(true);
+    expect(snapshot({ serialized_start: 0 })?.unsupported).toBe(true);
+    expect(snapshot({})).toEqual({
+      text: "@reviewer check",
+      attachments: [],
+      unsupported: false,
+      mentionModes: { reviewer: "collaborate" },
+    });
+  });
+
   it("reads native live builder content and keeps repeated text and attachments in order", () => {
     const built = new NativeRequestBuilder().handle({
       query: "original\nsecond line",
@@ -294,6 +330,17 @@ describe("request edit snapshots", () => {
       attachments: [],
       unsupported: true,
     });
+  });
+
+  it("rejects rewind when history replaced a corrupt image with a text warning", () => {
+    const invalid = { qwenpaw_invalid_images: [{ type: "image" }] };
+    for (const metadata of [invalid, { metadata: invalid }]) {
+      expect(
+        getRequestEditSnapshot({
+          input: [user([text("Image unavailable")], metadata)],
+        })?.unsupported,
+      ).toBe(true);
+    }
   });
 
   it("keeps valid mixed attachments while declaring unsupported content instead of silently dropping it", () => {

@@ -10,11 +10,14 @@ import {
   subscribeToolCallStream,
   toolCallsApi,
 } from "../api/modules/toolCalls";
-import { useBackgroundTasksStore } from "../stores/backgroundTasksStore";
+import {
+  LIVE_OUTPUT_MAX,
+  useBackgroundTasksStore,
+  type BackgroundTaskStatus,
+} from "../stores/backgroundTasksStore";
 import { resolveBackendSessionId } from "../utils/resolveBackendSessionId";
 
 const POLL_INTERVAL_MS = 3000;
-const LIVE_OUTPUT_MAX = 80_000;
 
 type AbortFn = () => void;
 
@@ -78,74 +81,96 @@ function chunkToText(payload: unknown): string {
   return String(data);
 }
 
+function findTask(sessionId: string, toolCallId: string) {
+  return useBackgroundTasksStore
+    .getState()
+    .tasks.find(
+      (task) => task.sessionId === sessionId && task.toolCallId === toolCallId,
+    );
+}
+
+type TerminalStatus = Exclude<BackgroundTaskStatus, "running">;
+
+function terminalStatus(state?: string | null): TerminalStatus | undefined {
+  if (state === "interrupted" || state === "cancelled") return "cancelled";
+  if (state === "error" || state === "failed") return "error";
+  if (state === "success" || state === "completed" || state === "done")
+    return "done";
+}
+
+function markUnconfirmed(sessionId: string, toolCallId: string) {
+  const task = findTask(sessionId, toolCallId);
+  if (task?.status !== "running" || task.statusUnconfirmed) return;
+  useBackgroundTasksStore
+    .getState()
+    .updateTaskForSession(sessionId, toolCallId, {
+      statusUnconfirmed: true,
+    });
+}
+
 async function finalizeFromOutput(
   sessionId: string,
   toolCallId: string,
-  fallbackLive: string,
-  cancelled: boolean,
+  confirmed?: TerminalStatus,
 ): Promise<void> {
   if (isFinalized(sessionId, toolCallId)) return;
-
-  const store = useBackgroundTasksStore.getState();
-  let resultText = fallbackLive;
-  let status: "done" | "cancelled" = cancelled ? "cancelled" : "done";
-
+  // The SSE sentinel can arrive before the coordinator assigns final_state.
+  // Keep observing during the read, including when the last request was a stop.
+  let result = "";
+  let status = confirmed;
   try {
     const output = await toolCallsApi.getOutput(sessionId, toolCallId);
-    const extracted = extractOutputText(output);
-    if (extracted) resultText = extracted;
-    if (
-      output.final_state === "interrupted" ||
-      output.final_state === "cancelled"
-    ) {
-      status = "cancelled";
+    if (output.is_closed === false) return;
+    const finalStatus = terminalStatus(output.final_state);
+    if (!status || finalStatus === "cancelled" || finalStatus === "error") {
+      status = finalStatus;
     }
+    result = extractOutputText(output);
   } catch (error) {
     const notFound =
       (error as { status?: number })?.status === 404 ||
       (error instanceof Error && /\b404\b/.test(error.message));
-    if (!notFound) {
-      // Retry persisted output before announcing completion.
-      setTimeout(() => {
-        const task = useBackgroundTasksStore
-          .getState()
-          .tasks.find(
-            (item) =>
-              item.sessionId === sessionId && item.toolCallId === toolCallId,
-          );
-        if (task?.status === "running")
-          startBackgroundTaskWatcher(sessionId, toolCallId);
-      }, POLL_INTERVAL_MS);
-      return;
-    }
+    // A collected result may still have a known status from the poll.
+    if (!notFound) status = undefined;
   }
-  if (isFinalized(sessionId, toolCallId)) return;
+
+  const task = findTask(sessionId, toolCallId);
+  if (task?.status !== "running" || isFinalized(sessionId, toolCallId)) return;
+  if (!status) {
+    markUnconfirmed(sessionId, toolCallId);
+    return;
+  }
+
   markFinalized(sessionId, toolCallId);
+  stopBackgroundTaskWatcher(toolCallId, sessionId);
+  useBackgroundTasksStore
+    .getState()
+    .updateTaskForSession(sessionId, toolCallId, {
+      status,
+      stopState: undefined,
+      stopError: undefined,
+      statusUnconfirmed: false,
+      streamError: undefined,
+      outputIncomplete: !result && task.outputIncomplete,
+      outputTruncated: result
+        ? result.length > LIVE_OUTPUT_MAX
+        : task.outputTruncated,
+      result: result.slice(-LIVE_OUTPUT_MAX) || task.liveOutput || null,
+    });
 
-  if (resultText.length > LIVE_OUTPUT_MAX) {
-    resultText = resultText.slice(resultText.length - LIVE_OUTPUT_MAX);
-  }
-
-  const task = store.tasks.find(
-    (t) => t.sessionId === sessionId && t.toolCallId === toolCallId,
-  );
-  // Skip toast if already terminal (e.g. user cancelled from panel)
-  const alreadyTerminal =
-    task?.status === "done" || task?.status === "cancelled";
-
-  store.updateTaskForSession(sessionId, toolCallId, {
-    status,
-    result: resultText || null,
-  });
-
-  if (alreadyTerminal) return;
-
-  const toolName = task?.toolName || toolCallId;
+  const toolName = task.toolName || toolCallId;
   if (status === "cancelled") {
     message.info(
       i18n.t("tool.control.toast.bgCancelled", {
         tool: toolName,
         defaultValue: `Background tool cancelled: ${toolName}`,
+      }),
+    );
+  } else if (status === "error") {
+    message.error(
+      i18n.t("tool.control.toast.bgFailed", {
+        tool: toolName,
+        defaultValue: `Background tool failed: ${toolName}`,
       }),
     );
   } else {
@@ -158,60 +183,58 @@ async function finalizeFromOutput(
   }
 }
 
-async function finishBackgroundTask(
-  sessionId: string,
-  toolCallId: string,
-  cancelled: boolean,
-): Promise<void> {
-  stopBackgroundTaskWatcher(toolCallId, sessionId);
-  const liveOutput =
-    useBackgroundTasksStore
-      .getState()
-      .tasks.find(
-        (task) =>
-          task.sessionId === sessionId && task.toolCallId === toolCallId,
-      )?.liveOutput || "";
-  await finalizeFromOutput(sessionId, toolCallId, liveOutput, cancelled);
-}
-
 function startPolling(sessionId: string, toolCallId: string): AbortFn {
   let stopped = false;
   let inFlight = false;
   let missingCount = 0;
+  let confirmed: TerminalStatus | undefined;
   const timer = setInterval(async () => {
     if (stopped || inFlight) return;
+    if (findTask(sessionId, toolCallId)?.status !== "running") {
+      stopBackgroundTaskWatcher(toolCallId, sessionId);
+      return;
+    }
     inFlight = true;
-    const finishPoll = async (cancelled: boolean) => {
-      if (stopped) return;
-      await finishBackgroundTask(sessionId, toolCallId, cancelled);
-    };
     try {
+      // The entry may be collected while a failed /output read is retried.
+      if (confirmed) {
+        await finalizeFromOutput(sessionId, toolCallId, confirmed);
+        return;
+      }
       const info = await toolCallsApi.getInfo(sessionId, toolCallId);
+      if (stopped) return;
       if (!info) {
         missingCount += 1;
-        if (missingCount >= 3) await finishPoll(false);
+        if (missingCount >= 3) await finalizeFromOutput(sessionId, toolCallId);
         return;
       }
       missingCount = 0;
       if (info.status === "running" || info.status === "offloaded") {
+        if (findTask(sessionId, toolCallId)?.statusUnconfirmed) {
+          useBackgroundTasksStore
+            .getState()
+            .updateTaskForSession(sessionId, toolCallId, {
+              statusUnconfirmed: false,
+            });
+        }
         return;
       }
-      const cancelled =
-        info.end_state === "interrupted" || !!info.force_cancelled;
-      await finishPoll(cancelled);
+      confirmed =
+        terminalStatus(info.end_state) ??
+        (info.force_cancelled ? "cancelled" : terminalStatus(info.status));
+      await finalizeFromOutput(sessionId, toolCallId, confirmed);
     } catch {
-      // A transient getInfo failure must not orphan a running task. Confirm
-      // absence through the session list before treating it as completed.
+      if (stopped) return;
       try {
         const { items } = await toolCallsApi.list(sessionId);
-        const stillActive = items.some(
-          (item) => item.tool_call_id === toolCallId,
-        );
-        if (!stillActive) {
-          await finishPoll(false);
+        if (
+          !stopped &&
+          !items.some((item) => item.tool_call_id === toolCallId)
+        ) {
+          await finalizeFromOutput(sessionId, toolCallId);
         }
       } catch {
-        // Keep polling while the backend is temporarily unavailable.
+        if (!stopped) markUnconfirmed(sessionId, toolCallId);
       }
     } finally {
       inFlight = false;
@@ -236,7 +259,7 @@ export function registerBackgroundTask(opts: {
   toolCallId: string;
   toolName: string;
   startTime?: number;
-  /** When true, skip polling and hydrate /output immediately. */
+  /** When true, read /output immediately and retain polling until it resolves. */
   alreadyCompleted?: boolean;
 }): void {
   const {
@@ -248,6 +271,7 @@ export function registerBackgroundTask(opts: {
   if (!toolCallId) return;
 
   const resolvedSessionId = resolveBackendSessionId(opts.sessionId);
+  if (isFinalized(resolvedSessionId, toolCallId)) return;
 
   useBackgroundTasksStore.getState().addTask({
     toolCallId,
@@ -270,7 +294,8 @@ export function registerBackgroundTask(opts: {
     const hydrate = (sid: string) => {
       if (!sid) return false;
       backfillSessionId(sid);
-      void finalizeFromOutput(sid, toolCallId, "", false);
+      startBackgroundTaskWatcher(sid, toolCallId);
+      void finalizeFromOutput(sid, toolCallId);
       return true;
     };
     if (!hydrate(resolvedSessionId)) {
@@ -345,6 +370,13 @@ export function startBackgroundTaskStream(
     transportAbort();
   };
 
+  if (findTask(sessionId, toolCallId)?.streamError) {
+    useBackgroundTasksStore
+      .getState()
+      .updateTaskForSession(sessionId, toolCallId, {
+        streamError: undefined,
+      });
+  }
   transportAbort = subscribeToolCallStream(sessionId, toolCallId, {
     onChunk: (payload) => {
       if (!active) return;
@@ -359,12 +391,24 @@ export function startBackgroundTaskStream(
       if (!active) return;
       active = false;
       activeOutputStreams.delete(watcherKey(sessionId, toolCallId));
-      void finishBackgroundTask(sessionId, toolCallId, false);
+      void finalizeFromOutput(sessionId, toolCallId);
     },
-    onError: () => {
+    onError: (error) => {
       if (!active) return;
       active = false;
       activeOutputStreams.delete(watcherKey(sessionId, toolCallId));
+      useBackgroundTasksStore
+        .getState()
+        .updateTaskForSession(sessionId, toolCallId, {
+          streamError:
+            error instanceof Error
+              ? error.message
+              : i18n.t(
+                  "tool.control.bgQueue.streamLost",
+                  "Live output disconnected",
+                ),
+          outputIncomplete: true,
+        });
     },
   });
   activeOutputStreams.set(watcherKey(sessionId, toolCallId), stop);
@@ -405,10 +449,21 @@ export function stopBackgroundTaskWatcher(
   stopBackgroundTaskStream(toolCallId, sessionId);
 }
 
-/**
- * User cancelled from panel: stop stream, call cancel API, update store.
- * On API failure, resume the watcher so the task is not orphaned.
- */
+function stopFailureReason(error: unknown): string {
+  const status = (error as { status?: number })?.status;
+  if (status === 404)
+    return i18n.t("tool.control.toast.notFound", "Tool call not found.");
+  if (status === 409)
+    return i18n.t("tool.control.toast.conflict", "The tool state changed.");
+  // request.ts appends the raw HTTP body after the parsed message.
+  const detail = error instanceof Error ? error.message.split(" - ")[0] : "";
+  return (
+    detail.slice(0, 240) ||
+    i18n.t("tool.control.toast.cancelFailed", "Failed to cancel tool")
+  );
+}
+
+/** The cancel endpoint only acknowledges a request. Polling and SSE own the outcome. */
 export async function cancelBackgroundTask(
   sessionId: string,
   toolCallId: string,
@@ -416,41 +471,29 @@ export async function cancelBackgroundTask(
   const sid = (sessionId || "").trim();
   if (!sid) {
     message.error(
-      i18n.t(
-        "chat.backgroundTasks.cancelFailed",
-        "Failed to cancel background task",
-      ),
+      i18n.t("tool.control.toast.cancelFailed", "Failed to cancel tool"),
     );
     throw new Error("Missing backend session id for cancel");
   }
-  const hadOutputStream = activeOutputStreams.has(watcherKey(sid, toolCallId));
-  stopBackgroundTaskWatcher(toolCallId, sid);
+  const task = findTask(sid, toolCallId);
+  if (task?.status !== "running" || task.stopState) return;
+  const update = useBackgroundTasksStore.getState().updateTaskForSession;
+  update(sid, toolCallId, { stopState: "requesting", stopError: undefined });
+  startBackgroundTaskWatcher(sid, toolCallId);
   try {
     await toolCallsApi.cancel(sid, toolCallId);
-  } catch (err) {
-    finalizedIds.delete(watcherKey(sid, toolCallId));
-    startBackgroundTaskWatcher(sid, toolCallId);
-    if (hadOutputStream) {
-      startBackgroundTaskStream(sid, toolCallId);
+  } catch (error) {
+    if (findTask(sid, toolCallId)?.stopState === "requesting") {
+      update(sid, toolCallId, {
+        stopState: undefined,
+        stopError: stopFailureReason(error),
+      });
     }
-    message.error(
-      i18n.t(
-        "chat.backgroundTasks.cancelFailed",
-        "Failed to cancel background task",
-      ),
-    );
-    throw err;
+    throw error;
   }
-  markFinalized(sid, toolCallId);
-  const live =
-    useBackgroundTasksStore
-      .getState()
-      .tasks.find((t) => t.sessionId === sid && t.toolCallId === toolCallId)
-      ?.liveOutput || "";
-  useBackgroundTasksStore.getState().updateTaskForSession(sid, toolCallId, {
-    status: "cancelled",
-    result: live || null,
-  });
+  if (findTask(sid, toolCallId)?.stopState === "requesting") {
+    update(sid, toolCallId, { stopState: "stopping" });
+  }
 }
 
 /**

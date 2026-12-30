@@ -27,6 +27,14 @@
       "tests/unit/agents/test_delivery_reliability.py",
       "tests/unit/agents/test_delivery_evidence.py"
     ],
+    "acpNetwork": [
+      "tests/unit/agents/acp/test_acp_config.py",
+      "tests/unit/agents/acp/test_acp_config_updates.py",
+      "tests/unit/agents/acp/test_runner_connection.py",
+      "tests/unit/agents/tools/test_delegate_external_agent_wiring.py",
+      "tests/unit/agents/tools/test_delegate_external_agent_timeout.py",
+      "tests/unit/agents/acp/test_acp_service.py"
+    ],
     "workspaceFileSafety": [
       "tests/unit/utils/test_http.py",
       "tests/unit/services/test_unified_workspace_files.py",
@@ -169,6 +177,11 @@
     ],
     "office": [
       "tests/unit/agents/tools/test_office_tools.py",
+      "tests/unit/agents/tools/test_office_tables.py",
+      "tests/unit/agents/tools/test_office_diagnostics.py",
+      "tests/unit/agents/tools/test_office_content.py",
+      "tests/unit/agents/tools/test_office_review.py",
+      "tests/unit/agents/tools/test_office_pagination.py",
       "tests/unit/routers/test_workspace_office.py",
       "tests/unit/tauri/test_stage_officecli.py"
     ],
@@ -777,8 +790,62 @@
       "test_empty_evidence_and_local_consent_never_call_a_provider",
       "test_stream_failure_closes_once_and_never_discloses_provider_errors"
     ],
+    "tests/unit/agents/acp/test_acp_config.py": [
+      "test_codex_default_preserves_saved_runner",
+      "test_default_acp_profiles_do_not_install_mcp",
+      "test_custom_acp_profile_requests_mcp"
+    ],
+    "tests/unit/agents/acp/test_acp_config_updates.py": [
+      "test_node_runtime_runner_is_separate_from_global_path",
+      "test_stale_edits_cannot_overwrite_saved_profile",
+      "test_runner_refresh_only_after_successful_save"
+    ],
+    "tests/unit/agents/acp/test_runner_connection.py": [
+      "test_ssh_target_rejects_options_and_relative_directories",
+      "test_ssh_task_binds_agent_revision_and_remote_project",
+      "test_ssh_task_never_approves_or_replays_an_unfinished_turn",
+      "test_ssh_delegation_keeps_remote_directory_on_followup",
+      "test_missing_ssh_client_does_not_launch_local_runner",
+      "test_saved_proxy_controls_probe_and_live_delegation",
+      "test_start_timeout_never_reports_completed_or_open",
+      "test_timeout_offers_resume_only_for_a_responsive_session",
+      "test_queued_message_timeout_does_not_cancel_running_turn",
+      "test_delegation_uses_protocol_outcome_not_reply_text",
+      "test_permission_reply_is_bound_to_the_original_process",
+      "test_duplicate_launch_cannot_replace_or_orphan_a_process",
+      "test_close_during_handshake_reaps_process",
+      "test_real_probe_is_scoped_and_rechecks_saved_runner",
+      "test_failed_save_does_not_change_live_config",
+      "test_failed_probe_can_retry_only_the_original_runner",
+      "test_reload_retires_only_the_changed_runner",
+      "test_reload_during_launch_discards_the_old_process",
+      "test_busy_probe_timeout_reaps_child_and_releases_runner",
+      "test_closed_proxy_requires_a_real_refused_connection",
+      "test_late_notification_after_runner_shutdown"
+    ],
+    "tests/unit/agents/tools/test_delegate_external_agent_wiring.py": [
+      "test_rpc_failure_points_to_original_runner"
+    ],
+    "tests/unit/agents/tools/test_delegate_external_agent_timeout.py": [
+      "test_acp_stream_extend_kill_survives_past_max_runtime",
+      "test_acp_stream_no_deadline_skips_max_runtime_interrupt"
+    ],
+    "tests/unit/agents/acp/test_acp_service.py": [
+      "test_acp_turn_requires_mcp_before_opening_a_runner"
+    ],
     "tests/unit/utils/test_http.py": [
-      "test_proxy_mode_round_trip_preserves_original_bypass"
+      "test_proxy_mode_round_trip_preserves_original_bypass",
+      "test_auto_discovers_native_proxy_despite_no_proxy_and_refreshes_runner",
+      "test_auto_fills_missing_https_for_host_and_runner",
+      "test_auto_keeps_all_proxy_over_system_https",
+      "test_inherited_disabled_honors_explicit_runner",
+      "test_auto_sdk_selects_transport_for_bypass_rules",
+      "test_http_clients_and_runners_respect_scoped_bypass",
+      "test_explicit_proxy_environment_wins_over_native_discovery",
+      "test_runner_proxy_precedence_and_bypass_are_isolated",
+      "test_windows_proxy_respects_manual_switch_and_exclusions",
+      "test_gnome_proxy_uses_manual_http_fallback_only",
+      "test_invalid_proxy_url_is_rejected"
     ],
     "tests/unit/services/test_unified_workspace_files.py": [
       "test_non_utf8_tail_remains_read_only"
@@ -918,6 +985,7 @@
     ],
     "tests/unit/runtime/test_tool_discovery_accuracy.py": [
       "test_local_office_requests_expose_first_turn_tools",
+      "test_word_pagination_is_visible_with_busy_tool_catalog",
       "test_chinese_office_intents_find_matching_tools",
       "test_unknown_identifiers_never_substitute_other_apps",
       "test_exact_identity_case_and_server_scope",
@@ -1023,6 +1091,7 @@
       "test_search_prefers_read_action_over_provider_name"
     ],
     "tests/unit/drivers/handlers/test_mcp_catalog_refresh.py": [
+      "test_stdio_proxy_inheritance_respects_source_and_host_boundaries",
       "test_warm_catalog_returns_during_refresh_and_retains_after_failure",
       "test_cold_discovery_is_shared_and_chat_cancellation_is_isolated",
       "test_config_change_discards_refresh_and_revokes_execution",
@@ -1088,11 +1157,52 @@
     ],
     "tests/unit/agents/tools/test_office_tools.py": [
       "test_managed_officecli_passes_update_guard_to_real_child",
+      "test_replace_text_returns_counts_and_readback",
       "test_text_mode_reads_saved_content",
       "test_screenshot_defaults_to_html_and_supports_native"
     ],
+    "tests/unit/agents/tools/test_office_tables.py": [
+      "test_word_tables_keep_merged_columns_empty_cells_and_paragraphs",
+      "test_word_table_pages_cross_table_boundaries",
+      "test_word_table_nested_content_and_omitted_grid_columns",
+      "test_word_table_limits_and_invalid_documents_are_explicit",
+      "test_docm_reads_only_main_part_and_rejects_entities"
+    ],
+    "tests/unit/agents/tools/test_office_diagnostics.py": [
+      "test_validation_preserves_schema_details_and_blocks",
+      "test_issues_separate_formula_review_from_format_advice",
+      "test_powerpoint_overflow_without_a_subtype_requires_review",
+      "test_failed_or_incomplete_scan_never_certifies_a_document",
+      "test_validation_accepts_explicit_clean_confirmation_from_newer_engine",
+      "test_excel_error_cells_preserve_locations_and_require_review",
+      "test_incomplete_excel_error_query_is_not_clear"
+    ],
+    "tests/unit/agents/tools/test_office_content.py": [
+      "test_content_locates_phrases_without_echoing_body",
+      "test_content_flags_missing_and_unfilled_markers",
+      "test_incomplete_query_does_not_claim_content_is_missing",
+      "test_content_bounds_results_and_validates_phrases"
+    ],
+    "tests/unit/agents/tools/test_office_review.py": [
+      "test_word_view_reads_saved_tables_and_never_saves",
+      "test_nonzero_validation_keeps_original_error_locations",
+      "test_error_envelope_with_success_exit_retains_fix",
+      "test_review_distinguishes_formula_risk_and_incomplete_scan",
+      "test_review_rejects_mixed_versions",
+      "test_replace_never_writes_ambiguous_or_partial_matches",
+      "test_replace_verifies_complete_text_at_original_paths"
+    ],
+    "tests/unit/agents/tools/test_office_pagination.py": [
+      "test_page_checks_use_fresh_copies_and_remove_them_on_failure",
+      "test_word_pagination_reports_split_tables_and_body_boundaries",
+      "test_pagination_never_accepts_unfinished_or_stale_layout",
+      "test_pagination_failure_does_not_start_desktop_or_guess",
+      "test_word_stats_use_read_only_html_page_count",
+      "test_pagination_rejects_invalid_requests_before_rendering"
+    ],
     "tests/unit/routers/test_workspace_office.py": [
       "test_managed_office_preview_passes_update_guard_to_real_child",
+      "test_print_preview_forces_html_and_keeps_requested_page",
       "test_binary_xls_preview_reads_real_workbook_without_libreoffice",
       "test_binary_ppt_preview_retries_after_libreoffice_becomes_available",
       "test_spreadsheet_print_uses_active_sheet_and_retries_legacy_conversion",
@@ -1127,6 +1237,10 @@
       "test_concurrent_real_sdk_imports_are_patched_before_return",
       "test_backup_public_exports_keep_original_objects",
       "test_import_patches_preserve_original_custom_loader"
+    ],
+    "tests/unit/plugins/test_openui.py": [
+      "test_interactive_catalog_keeps_saved_card_updates_request_local",
+      "test_prompt_is_per_request_idempotent_and_preserves_original"
     ],
     "tests/unit/plugins/test_openui_interactions.py": [
       "test_discovery_respects_ui_capability_and_executes_scoped_tool",
@@ -1759,6 +1873,7 @@
     "tests/unit/app/test_replay_store.py": [
       "test_tool_response_key_does_not_decode_large_data",
       "test_replay_header_size_tracks_only_response_changes",
+      "test_materialized_tool_arguments_append_without_reencoding_message",
       "test_replay_limit_requires_history_resync"
     ],
     "tests/unit/app/test_replay_snapshot.py": [

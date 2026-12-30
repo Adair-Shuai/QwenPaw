@@ -293,14 +293,13 @@ function writeSteeringClaim(
   }
 }
 
-/** Undefined means storage cannot be read; [] means it confirms no queue. */
-function readAuthoritativeQueueItems(
-  sessionId: string,
-): QueueItem[] | undefined {
+/** Undefined means storage cannot be read; an empty snapshot confirms no queue. */
+function readAuthoritativeQueue(sessionId: string): PersistedQueue | undefined {
   const saved = readQueueFromStorage(sessionId);
-  if (saved) return saved.items;
+  if (saved) return saved;
   try {
-    if (localStorage.getItem(getStorageKey(sessionId)) === null) return [];
+    if (localStorage.getItem(getStorageKey(sessionId)) === null)
+      return { items: [], runState: "idle" };
   } catch {
     // Storage is unavailable; do not infer a terminal receipt from its absence.
   }
@@ -314,7 +313,7 @@ function preserveStoredSteering(
   sessionId: string,
   current: QueueItem[],
 ): QueueItem[] {
-  const saved = readAuthoritativeQueueItems(sessionId);
+  const saved = readAuthoritativeQueue(sessionId)?.items;
   if (!saved) return current;
   const claims = readSteeringClaims(sessionId) ?? {};
   if (
@@ -606,7 +605,13 @@ interface MessageQueueStore {
     sideDestination?: QueueItem["sideDestination"],
   ) => void;
   /** Claim a pending item under the caller's per-session send lock. */
-  beginSteering: (sessionId: string, id: string, runId: string) => boolean;
+  beginSteering: (
+    sessionId: string,
+    source: string | QueueItem,
+    runId: string,
+  ) => boolean;
+  /** Recover a missed storage notification for the mounted steering rows. */
+  syncSteeringFromStorage: (sessionId: string) => void;
   /** Resolve only the exact steering attempt acknowledged by the server. */
   resolveSteering: (
     sessionId: string,
@@ -958,14 +963,23 @@ export const useMessageQueueStore = create<MessageQueueStore>((set, get) => ({
     });
   },
 
-  beginSteering: (sessionId, id, runId) => {
+  beginSteering: (sessionId, source, runId) => {
     if (!runId.trim() || isDraftQueueKey(sessionId)) return false;
+    const id = typeof source === "string" ? source : source.id;
     let claimed = false;
     set((state) => {
-      const current = preserveStoredSteering(
+      const saved = preserveStoredSteering(
         sessionId,
         state.queues[sessionId] ?? [],
       );
+      // A correction from the composer must never appear as a pending row:
+      // another sender could deliver it as a new turn before the claim.
+      if (
+        typeof source !== "string" &&
+        (saved.length >= MAX_QUEUE_SIZE || saved.some((row) => row.id === id))
+      )
+        return state;
+      const current = typeof source === "string" ? saved : [...saved, source];
       const item = current.find((candidate) => candidate.id === id);
       if (item?.status !== "pending") return state;
       const requestId = `steer-${createClientMessageId()}`;
@@ -992,13 +1006,50 @@ export const useMessageQueueStore = create<MessageQueueStore>((set, get) => ({
     return claimed;
   },
 
+  syncSteeringFromStorage: (sessionId) => {
+    set((state) => {
+      const current = state.queues[sessionId];
+      if (!current?.some((item) => item.status === "steering")) return state;
+      const saved = readAuthoritativeQueue(sessionId);
+      const claims = readSteeringClaims(sessionId);
+      if (!saved || !claims) return state;
+
+      const canonical = new Map(saved.items.map((item) => [item.id, item]));
+      let changed = false;
+      const items = current.flatMap((item) => {
+        if (item.status !== "steering" || !claims[item.id]) return [item];
+        const stored = canonical.get(item.id);
+        if (
+          stored?.status === "steering" &&
+          stored.steering?.requestId === item.steering?.requestId &&
+          stored.steering?.runId === item.steering?.runId &&
+          stored.errorMessage === item.errorMessage
+        )
+          return [item];
+        changed = true;
+        return stored ? [stored] : [];
+      });
+      if (!changed) return state;
+      return {
+        queues: { ...state.queues, [sessionId]: items },
+        runStates: ["idle", "running", "paused", "error"].includes(
+          saved.runState,
+        )
+          ? { ...state.runStates, [sessionId]: saved.runState }
+          : state.runStates,
+      };
+    });
+  },
+
   resolveSteering: (sessionId, id, requestId, status, errorMessage) => {
     let resolved = false;
     set((state) => {
       // A terminal response in another tab may already have returned this
       // item or started a newer attempt before its storage event reaches us.
       const current =
-        readAuthoritativeQueueItems(sessionId) ?? state.queues[sessionId] ?? [];
+        readAuthoritativeQueue(sessionId)?.items ??
+        state.queues[sessionId] ??
+        [];
       const item = current.find((candidate) => candidate.id === id);
       if (item?.status !== "steering" || item.steering?.requestId !== requestId)
         return state;
@@ -1026,6 +1077,7 @@ export const useMessageQueueStore = create<MessageQueueStore>((set, get) => ({
         runStates: { ...state.runStates, [sessionId]: runState },
       };
     });
+    if (!resolved) get().syncSteeringFromStorage(sessionId);
     return resolved;
   },
 
@@ -1035,7 +1087,9 @@ export const useMessageQueueStore = create<MessageQueueStore>((set, get) => ({
       // A terminal response in another tab may already have returned this
       // item or started a newer attempt before its storage event reaches us.
       const current =
-        readAuthoritativeQueueItems(sessionId) ?? state.queues[sessionId] ?? [];
+        readAuthoritativeQueue(sessionId)?.items ??
+        state.queues[sessionId] ??
+        [];
       const item = current.find((candidate) => candidate.id === id);
       if (
         item?.status !== "steering" ||

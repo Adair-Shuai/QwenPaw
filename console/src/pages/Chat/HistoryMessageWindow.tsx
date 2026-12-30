@@ -18,10 +18,11 @@ import {
   type IAgentScopeRuntimeWebUIMessage,
 } from "@agentscope-ai/chat";
 import { ArrowDown, LocateFixed } from "lucide-react";
+import { Popover } from "antd";
 import { useContextSelector } from "use-context-selector";
 import { ChatAnywhereMessagesContext } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Context/ChatAnywhereMessagesContext";
 import { useTranslation } from "react-i18next";
-import { FixedSizeList } from "react-window";
+import { FixedSizeList, type ListChildComponentProps } from "react-window";
 import { EagerHistoryContent } from "./HostBubbles";
 import {
   MeasuredMessageWindow,
@@ -115,27 +116,80 @@ function formatNavigationTime(createdAt: string, locale?: string): string {
   });
 }
 
+interface NavigationRows {
+  activeMessageId: string | undefined;
+  items: HistoryUserMessage[];
+  onSelect: (item: HistoryUserMessage) => void;
+  renderPreview?: (item: HistoryUserMessage) => React.ReactNode;
+}
+
+// react-window mounts its child as a component. Keep its type stable so
+// publishing a refreshed index preserves each focused row and its popover.
+function NavigationRow({
+  index,
+  style,
+  data: { items, activeMessageId, onSelect, renderPreview },
+}: ListChildComponentProps<NavigationRows>) {
+  const { t, i18n } = useTranslation();
+  const item = items[index];
+  const active = item.messageId === activeMessageId;
+  const row = (
+    <button
+      type="button"
+      className={`${styles.navigationItem} ${
+        active ? styles.navigationItemActive : ""
+      }`}
+      onClick={() => onSelect(item)}
+      aria-current={active ? "true" : undefined}
+      style={style}
+    >
+      <span>
+        {item.preview ||
+          t("chat.messageNavigation.userMessage", "User message")}
+      </span>
+      <time dateTime={item.createdAt}>
+        {formatNavigationTime(
+          item.createdAt,
+          i18n?.resolvedLanguage ?? i18n?.language,
+        )}
+      </time>
+    </button>
+  );
+  return renderPreview ? (
+    <Popover
+      trigger={["hover", "focus"]}
+      mouseEnterDelay={0.2}
+      destroyOnHidden
+      placement="left"
+      classNames={{ root: styles.directoryPreview }}
+      content={renderPreview(item)}
+    >
+      {row}
+    </Popover>
+  ) : (
+    row
+  );
+}
+
 export function HistoryNavigationDirectory({
   activeMessageId,
   items,
   openVersion,
   onSelect,
+  renderPreview,
   total = items.length,
   hasMore = false,
   loading = false,
   onLoadOlder,
-}: {
-  activeMessageId: string | undefined;
-  items: HistoryUserMessage[];
+}: NavigationRows & {
   openVersion: number;
-  onSelect: (item: HistoryUserMessage) => void;
   total?: number;
   hasMore?: boolean;
   loading?: boolean;
   onLoadOlder?: () => unknown;
 }) {
-  const { t, i18n } = useTranslation();
-  const listRef = useRef<FixedSizeList>(null);
+  const { t } = useTranslation();
+  const listRef = useRef<FixedSizeList<NavigationRows>>(null);
   const scrollOffset = useRef(0);
   const previousItems = useRef(items);
   const receivedInitialScroll = useRef(false);
@@ -192,6 +246,7 @@ export function HistoryNavigationDirectory({
         ref={listRef}
         height={Math.min(360, items.length * 33)}
         width="100%"
+        itemData={{ items, activeMessageId, onSelect, renderPreview }}
         itemCount={items.length}
         itemSize={33}
         initialScrollOffset={Math.max(0, activeIndex * 33 - 164)}
@@ -207,33 +262,7 @@ export function HistoryNavigationDirectory({
             onLoadOlder?.();
         }}
       >
-        {({ index, style }) => {
-          const item = items[index];
-          const active = item.messageId === activeMessageId;
-          return (
-            <button
-              key={item.messageId}
-              type="button"
-              className={`${styles.navigationItem} ${
-                active ? styles.navigationItemActive : ""
-              }`}
-              onClick={() => onSelect(item)}
-              aria-current={active ? "true" : undefined}
-              style={style}
-            >
-              <span>
-                {item.preview ||
-                  t("chat.messageNavigation.userMessage", "User message")}
-              </span>
-              <time dateTime={item.createdAt}>
-                {formatNavigationTime(
-                  item.createdAt,
-                  i18n?.resolvedLanguage ?? i18n?.language,
-                )}
-              </time>
-            </button>
-          );
-        }}
+        {NavigationRow}
       </FixedSizeList>
     </div>
   );
@@ -780,6 +809,10 @@ export function HistoryMessageWindowCard() {
                 // opting into its live, reverse-order scroll controller.
                 className={`${styles.list} qwenpaw-bubble-list-scroll qwenpaw-bubble-list`}
                 data-history-message-window="true"
+                data-history-session={current.sessionId}
+                data-history-newer={
+                  current.canLoadNewer || current.livePending || undefined
+                }
                 data-history-loading={String(current.loading)}
                 tabIndex={0}
                 onScroll={updateActiveMessage}

@@ -10,8 +10,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncGenerator, Callable, Optional, cast
+from weakref import WeakValueDictionary
 
-from agentscope.message import TextBlock
+from agentscope.message import TextBlock, ToolResultState
 from agentscope.tool import ToolChunk
 
 from ...config.context import get_current_workspace_dir
@@ -46,6 +47,10 @@ class _RunnerState:
 
 _runner_state_lock = asyncio.Lock()
 _runner_states: dict[tuple[str, str, str], _RunnerState] = {}
+_turn_slots: WeakValueDictionary[
+    tuple[str, str, str],
+    asyncio.Lock,
+] = WeakValueDictionary()
 
 
 def _current_workspace_dir() -> Path:
@@ -56,6 +61,25 @@ def _current_agent_id() -> str:
     from ...app.agent_context import get_current_agent_id
 
     return get_current_agent_id()
+
+
+def _failure_response(
+    text: str,
+    code: str,
+    runner: str,
+    *,
+    state: ToolResultState = ToolResultState.ERROR,
+) -> ToolChunk:
+    return ToolChunk(
+        content=[TextBlock(type="text", text=text)],
+        state=state,
+        is_last=True,
+        metadata={
+            "agent_id": _current_agent_id(),
+            "runner": runner,
+            "acp_code": code,
+        },
+    )
 
 
 def _resolve_execution_cwd(cwd: str, workspace_dir: Path) -> Path:
@@ -318,6 +342,10 @@ async def _format_acp_runner_states_response() -> ToolChunk:
             if state is not None:
                 task_state = state.status
         details = []
+        config = getattr(service, "config", None)
+        profile = config.agents.get(runner_name) if config else None
+        if getattr(profile, "ssh", None):
+            details.append("SSH remote project, fixed working directory")
         if session_state:
             details.append(f"session: {session_state}")
         if task_state:
@@ -332,14 +360,16 @@ async def _format_acp_runner_states_response() -> ToolChunk:
 async def _format_runner_status_response(runner_name: str) -> ToolChunk:
     available_runners = _get_available_acp_runners()
     if runner_name not in available_runners:
-        return response_text(
+        return _failure_response(
             f"Error: runner '{runner_name}' is not available. "
             + _format_available_runners_text(),
+            "runner_unavailable",
+            runner_name,
         )
     try:
         chat_id = _request_context_chat_id()
     except ValueError as e:
-        return response_text(f"Error: {e}")
+        return _failure_response(f"Error: {e}", "no_session", runner_name)
 
     agent_id = _current_agent_id()
     service = _get_acp_service()
@@ -488,6 +518,7 @@ async def _run_action(
             )
         return await service.resume_permission(
             acp_session_id=bound_session.acp_session_id,
+            bound_session=bound_session,
             option_id=message_text.strip(),
             on_message=on_message,
         )
@@ -516,6 +547,41 @@ def _text_already_streamed(
     if not body:
         return False
     return body in "".join(streamed_text)
+
+
+def _interrupted_response(
+    runner: str,
+    session: str = "open",
+    *,
+    timeout: bool = False,
+) -> ToolChunk:
+    detail = f"ACP conversation with runner '{runner}' "
+    if timeout:
+        detail += "reached the preset max runtime and was interrupted. "
+    else:
+        detail += "was interrupted by the user. "
+    if session == "waiting_for_permission":
+        detail += 'Check the pending permission with action="status".'
+    elif session == "open":
+        detail += (
+            "The ACP session is still open. Continue with "
+            f'delegate_external_agent(action="message", runner="{runner}", '
+            'message="continue").'
+        )
+    else:
+        detail += (
+            "No active session remains. Check the runner in ACP (/acp), "
+            f'then retry the original request with action="start", '
+            f'runner="{runner}".'
+        )
+    if timeout:
+        return _failure_response(detail, "timeout", runner)
+    return _failure_response(
+        detail,
+        "cancelled",
+        runner,
+        state=ToolResultState.INTERRUPTED,
+    )
 
 
 async def _stream_action_responses(
@@ -698,17 +764,15 @@ async def _stream_action_responses(
                             "cancellation",
                             exc_info=True,
                         )
-                    yield response_text(
-                        (
-                            f"ACP conversation with runner '{runner_name}' "
-                            "reached the preset max runtime and was "
-                            "interrupted. The ACP session is still open; "
-                            "continue with "
-                            f'delegate_external_agent(action="message", '
-                            f'runner="{runner_name}", '
-                            'message="continue") with higher max_runtime.'
-                        ),
-                        is_last=True,
+                    session = await _get_runner_session_state(
+                        service,
+                        chat_id=chat_id,
+                        runner_name=runner_name,
+                    )
+                    yield _interrupted_response(
+                        runner_name,
+                        session,
+                        timeout=True,
                     )
                     return
             try:
@@ -759,6 +823,23 @@ async def _stream_action_responses(
     # former: a runner that fragments its output must not end on a fragment.
     complete_event = run_result.get("event") or final_text_event
     event = complete_event or final_fallback_event
+    reason = run_result.get("stop_reason")
+    if reason in {"refusal", "cancelled", "max_tokens", "max_turn_requests"}:
+        detail = f"ACP runner '{runner_name}' stopped ({reason})."
+        if event and not _text_already_streamed(event, streamed_text):
+            body = render_event_text(event)
+            if body:
+                detail += f"\n{body}"
+        yield _failure_response(
+            detail,
+            reason,
+            runner_name,
+            state={
+                "cancelled": ToolResultState.INTERRUPTED,
+                "refusal": ToolResultState.DENIED,
+            }.get(reason, ToolResultState.ERROR),
+        )
+        return
     yield format_final_assistant_response(
         runner_name=runner_name,
         execution_cwd=execution_cwd,
@@ -815,6 +896,25 @@ async def _handle_immediate_action(
     return None
 
 
+async def _record_runner_chunk(state: _RunnerState, item: ToolChunk) -> None:
+    if item.state in (
+        ToolResultState.ERROR,
+        ToolResultState.DENIED,
+        ToolResultState.INTERRUPTED,
+    ):
+        await _set_runner_state_status(
+            state,
+            (
+                "cancelled"
+                if item.state == ToolResultState.INTERRUPTED
+                else "failed"
+            ),
+            error=_copy_content_text(item.content),
+        )
+    else:
+        await _append_runner_state_content(state, list(item.content or []))
+
+
 async def _finalize_runner_state(
     *,
     service: Any,
@@ -822,6 +922,8 @@ async def _finalize_runner_state(
     chat_id: str,
     runner_name: str,
 ) -> None:
+    if state.status != "running":
+        return
     pending_permission = await service.get_pending_permission(
         chat_id=chat_id,
         agent=runner_name,
@@ -838,7 +940,7 @@ async def _finalize_runner_state(
 
 async def _set_failed_runner_state(
     state: Optional[_RunnerState],
-    error: Exception,
+    error: Exception | str,
 ) -> None:
     if state is not None:
         await _set_runner_state_status(state, "failed", error=str(error))
@@ -878,7 +980,7 @@ async def _validate_runner_start(
         "failed",
         error=start_error,
     )
-    return response_text(start_error)
+    return _failure_response(start_error, "start_rejected", runner_name)
 
 
 async def _cancel_runner_turn(
@@ -900,16 +1002,46 @@ async def _cancel_runner_turn(
         )
 
 
-def _interrupted_response(runner_name: str) -> ToolChunk:
-    return response_text(
-        (
-            f"ACP conversation with runner '{runner_name}' was "
-            "interrupted by the user. The ACP session is still open; "
-            "continue with "
-            f'delegate_external_agent(action="message", '
-            f'runner="{runner_name}", message="continue").'
-        ),
-        is_last=True,
+async def _acquire_turn(
+    chat_id: str,
+    runner: str,
+    action: str,
+    budget: float | None,
+) -> tuple[asyncio.Lock | None, float | None]:
+    """Wait before replacing task status or gaining the right to cancel."""
+    key = _task_key(_current_agent_id(), chat_id, runner)
+    slot = _turn_slots.setdefault(key, asyncio.Lock())
+    if slot.locked() and action != "message":
+        # Never replay a start or approval against a later session.
+        return None, None
+    if budget is None or not slot.locked():
+        await slot.acquire()
+        return slot, budget
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + budget
+    try:
+        async with asyncio.timeout_at(deadline):
+            await slot.acquire()
+    except TimeoutError:
+        return None, None
+    remaining = deadline - loop.time()
+    if remaining <= 0:
+        slot.release()
+        return None, None
+    return slot, remaining
+
+
+def _busy_response(action: str, runner: str) -> ToolChunk:
+    queued = action == "message"
+    detail = (
+        "The message timed out in the queue and was not sent."
+        if queued
+        else "Another turn is already in progress."
+    )
+    return _failure_response(
+        f'{detail} Check action="status" for "{runner}" before retrying.',
+        "queue_timeout" if queued else "busy",
+        runner,
     )
 
 
@@ -924,9 +1056,19 @@ async def _run_streaming_agent_action(
     service = None
     chat_id = ""
     state = None
+    slot = None
     try:
-        service = _get_acp_service()
         chat_id = _request_context_chat_id()
+        slot, timeout_seconds = await _acquire_turn(
+            chat_id,
+            runner_name,
+            action_name,
+            timeout_seconds,
+        )
+        if slot is None:
+            yield _busy_response(action_name, runner_name)
+            return
+        service = _get_acp_service()
         state = await _create_runner_state(
             action_name=action_name,
             runner_name=runner_name,
@@ -951,10 +1093,7 @@ async def _run_streaming_agent_action(
             execution_cwd=execution_cwd,
             max_runtime=timeout_seconds,
         ):
-            await _append_runner_state_content(
-                state,
-                list(item.content or []),
-            )
+            await _record_runner_chunk(state, item)
             yield item
         await _finalize_runner_state(
             service=service,
@@ -971,17 +1110,40 @@ async def _run_streaming_agent_action(
         )
         if state is not None:
             await _set_runner_state_status(state, "cancelled")
-        yield _interrupted_response(runner_name)
+        session = "closed"
+        if service is not None and chat_id:
+            session = await _get_runner_session_state(
+                service,
+                chat_id=chat_id,
+                runner_name=runner_name,
+            )
+        yield _interrupted_response(runner_name, session)
         raise
     except ImportError as e:
         await _set_failed_runner_state(state, e)
-        yield response_text(f"ACP mode not available: {e}.")
+        yield _failure_response(
+            f"ACP mode not available: {e}.",
+            "acp_unavailable",
+            runner_name,
+        )
     except ValueError as e:
         await _set_failed_runner_state(state, e)
-        yield response_text(f"Error: {e}")
+        yield _failure_response(f"Error: {e}", "invalid_request", runner_name)
     except Exception as e:
-        await _set_failed_runner_state(state, e)
-        yield response_text(f"ACP execution error: {e}")
+        code, detail = "failed", str(e)
+        if state is not None:
+            from ..acp.diagnostics import runner_error_details
+
+            code, detail = runner_error_details(e, state.agent_id, runner_name)
+        await _set_failed_runner_state(state, detail)
+        yield _failure_response(
+            f"ACP execution error: {detail}",
+            code,
+            runner_name,
+        )
+    finally:
+        if slot is not None:
+            slot.release()
 
 
 @tool_descriptor(
@@ -1049,14 +1211,15 @@ async def delegate_external_agent(
             id from the pending request. When `action="start"` and `message`
             is empty, a default `hi` is sent.
         cwd (`str`):
-            Working directory for the agent. Defaults to the current workspace.
+            Working directory for a local agent. SSH runners always use their
+            saved remote project. Only delegate to SSH at the user's request.
         max_runtime (`float | None`):
             Optional max runtime in seconds for a single ACP turn. Defaults to
-            300 seconds. `None` means no timeout is applied. When the limit is
-            reached, the tool sends ACP cancel for the current turn but keeps
-            the ACP session open, so you can continue later with
-            `delegate_external_agent(action="message", runner=..., `
-            `message="continue")`.
+            300 seconds. `None` means no timeout is applied. A message that
+            expires in the queue is never sent. If an active turn times out,
+            the tool sends ACP cancel. Use `message` to continue if
+            the session is still open. If startup timed out or the runner
+            ignored cancellation, retry the original request with `start`.
 
     Returns:
         `AsyncGenerator[ToolChunk, None]`:
@@ -1071,7 +1234,7 @@ async def delegate_external_agent(
     message_text = str(message or "")
     timeout_seconds, timeout_error = _parse_timeout(max_runtime)
     if timeout_error:
-        return response_text(timeout_error)
+        return _failure_response(timeout_error, "invalid_request", runner_name)
 
     validation_error = _validate_action_inputs(
         action_name=action_name,
@@ -1079,7 +1242,11 @@ async def delegate_external_agent(
         message_text=message_text,
     )
     if validation_error:
-        return response_text(validation_error)
+        return _failure_response(
+            validation_error,
+            "invalid_request",
+            runner_name,
+        )
 
     if action_name != "close":
         from ...app.mcp.feature_gate import (
@@ -1088,7 +1255,11 @@ async def delegate_external_agent(
         )
 
         if not await prepare_mcp_for_use(workspace_id=_current_agent_id()):
-            return response_text(str(MCPUnavailableError()))
+            return _failure_response(
+                str(MCPUnavailableError()),
+                "mcp_unavailable",
+                runner_name,
+            )
 
     immediate_actions = {"list", "status", "close"}
     if action_name in immediate_actions:
@@ -1100,11 +1271,30 @@ async def delegate_external_agent(
             if immediate_response is not None:
                 return immediate_response
         except ImportError as e:
-            return response_text(f"ACP mode not available: {e}.")
+            return _failure_response(
+                f"ACP mode not available: {e}.",
+                "acp_unavailable",
+                runner_name,
+            )
         except ValueError as e:
-            return response_text(f"Error: {e}")
+            return _failure_response(
+                f"Error: {e}",
+                "invalid_request",
+                runner_name,
+            )
         except Exception as e:
-            return response_text(f"ACP execution error: {e}")
+            from ..acp.diagnostics import runner_error_details
+
+            code, detail = runner_error_details(
+                e,
+                _current_agent_id(),
+                runner_name,
+            )
+            return _failure_response(
+                f"ACP execution error: {detail}",
+                code,
+                runner_name,
+            )
 
     return _run_streaming_agent_action(
         action_name=action_name,

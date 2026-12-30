@@ -13,6 +13,45 @@ const file: WorkbenchTab = {
 describe("workbench content references", () => {
   beforeEach(() => useWorkbenchTabsStore.setState({ scopes: {} }));
 
+  it("keeps side chats out of secondary panes across splits, tab switches and reopening", () => {
+    const store = useWorkbenchTabsStore.getState();
+    const current = () => useWorkbenchTabsStore.getState().scopes[scope];
+    const side: WorkbenchTab = {
+      id: "side-chat:child",
+      kind: "side-chat",
+      title: "Child",
+    };
+    const blank: WorkbenchTab = {
+      id: "browser:blank",
+      kind: "browser",
+      title: "New tab",
+    };
+    store.open(scope, file);
+    store.open(scope, blank);
+    store.split(scope, blank.id, "vertical");
+    expect(store.replaceStartTab(scope, blank.id, side)).toBe(false);
+    store.open(scope, side);
+    const initial = current();
+    expect(initial).toMatchObject({ activeId: side.id, secondaryId: blank.id });
+    store.split(scope, side.id, "horizontal", true);
+    expect(current()).toBe(initial);
+    store.select(scope, blank.id);
+    expect(current()).toMatchObject({
+      activeId: blank.id,
+      secondaryId: undefined,
+      tabs: [file, blank, side],
+    });
+
+    store.select(scope, side.id);
+    store.split(scope, file.id, "horizontal");
+    expect(current()).toMatchObject({ activeId: side.id, secondaryId: file.id });
+    store.open(scope, file);
+    expect(current()).toMatchObject({ activeId: file.id, secondaryId: undefined });
+    store.split(scope, blank.id, "vertical");
+    store.select(scope, blank.id);
+    expect(current()).toMatchObject({ activeId: blank.id, secondaryId: file.id });
+  });
+
   it("keeps tool selection when native file references hydrate and change", () => {
     const store = useWorkbenchTabsStore.getState();
     store.open(scope, {

@@ -11,10 +11,15 @@ import {
   getMediaResolutionError,
   isDirectUrl,
 } from "../lib/genUiMedia";
-import { fieldName, getInteractionContext } from "./GenUiInteraction";
 import {
-  CHART_COLORS,
-  FORM_FIELD_KINDS as FORM_FIELD_KIND_LIST,
+  collectFields,
+  fieldName,
+  getInteractionContext,
+  useFieldState,
+} from "./GenUiInteraction";
+import {
+  paintChartElement,
+  type ChartModel,
   clampHeadingLevel,
   layoutBoxStyle,
   resolveChartModel,
@@ -33,17 +38,55 @@ const n = (v: unknown): number =>
   typeof v === "number" ? v : typeof v === "string" ? Number(v) || 0 : 0;
 const b = (v: unknown): boolean => Boolean(v);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const recordsEqual = (
-  left: Record<string, unknown>,
-  right: Record<string, unknown>,
-): boolean => {
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  return (
-    leftKeys.length === rightKeys.length &&
-    leftKeys.every((key) => Object.is(left[key], right[key]))
-  );
-};
+
+// Only pass complete, read-only data to the host. Never infer missing values
+// from the display table or treat the calculation variable sheet as a series.
+function explorerRows(node: GenUiNode, headers: string[]) {
+  const children = node.children || [];
+  if (
+    node.props?.editable ||
+    headers.length < 2 ||
+    children.length < 2 ||
+    arr(node.props?.headers).some((h) => typeof h !== "string" || !h.trim()) ||
+    new Set(headers).size !== headers.length ||
+    (headers.length === 4 &&
+      ["variable", "变量"].includes(headers[0]) &&
+      headers[1] === "值" &&
+      headers[2] === "单位" &&
+      headers[3] === "来源")
+  ) {
+    return null;
+  }
+
+  const rows: (string | number | boolean | null)[][] = [];
+  for (const row of children) {
+    if (
+      row.kind !== "TableRow" ||
+      row.props?.editable ||
+      row.children?.length !== headers.length
+    ) {
+      return null;
+    }
+    const values: (string | number | boolean | null)[] = [];
+    for (const cell of row.children) {
+      const value = cell.props?.value;
+      if (
+        cell.kind !== "TableCell" ||
+        cell.props?.editable ||
+        cell.children?.length ||
+        (value !== null &&
+          typeof value !== "string" &&
+          typeof value !== "boolean" &&
+          !(typeof value === "number" && Number.isFinite(value)))
+      ) {
+        return null;
+      }
+      values.push(value);
+    }
+    rows.push(values);
+  }
+  return rows;
+}
 
 const TEXT_SIZES: Record<string, string> = {
   xs: "12px",
@@ -60,18 +103,6 @@ const TEXT_COLORS: Record<string, string> = {
   error: "var(--ant-color-error, #ff4d4f)",
 };
 
-const FORM_FIELD_KINDS = new Set<string>(FORM_FIELD_KIND_LIST);
-
-function collectFormFields(node: GenUiNode): GenUiNode[] {
-  const fields: GenUiNode[] = [];
-  const walk = (current: GenUiNode) => {
-    if (FORM_FIELD_KINDS.has(current.kind)) fields.push(current);
-    for (const child of current.children || []) walk(child);
-  };
-  for (const child of node.children || []) walk(child);
-  return fields;
-}
-
 let formContext: any = null;
 function getFormContext(React: any): any {
   if (!formContext) formContext = React.createContext(null as any);
@@ -85,49 +116,23 @@ function GenUiForm({ node }: { node: GenUiNode }): ReactElement | null {
   if (!React) return null;
   const p = node.props || {};
   const interaction = React.useContext(getInteractionContext(React));
-  const [values, setValues] = React.useState({} as Record<string, unknown>);
   const [status, setStatus] = React.useState(
     null as null | { ok: boolean; message: string },
   );
   const formFields: GenUiNode[] = React.useMemo(
-    () => collectFormFields(node),
+    () => collectFields(node, true),
     [node],
   );
-  const initialValues = React.useMemo(() => {
-    const result: Record<string, unknown> = {};
-    for (const child of formFields) {
-      const cp = child.props || {};
-      const name = fieldName(child);
-      if (cp.value !== undefined) result[name] = cp.value;
-      else if (cp.checked !== undefined) result[name] = cp.checked;
-    }
-    return result;
-  }, [formFields]);
-  React.useEffect(
-    () =>
-      setValues((old: Record<string, unknown>) => {
-        const next = {
-          ...initialValues,
-          ...old,
-          ...(interaction?.values || {}),
-        };
-        return recordsEqual(old, next) ? old : next;
-      }),
-    [initialValues, interaction?.values],
-  );
+  const { values, setValue } = useFieldState(React, formFields, interaction);
   const api = React.useMemo(
     () => ({
       values,
-      setValue: (name: string, value: unknown) => {
+      setValue: (field: GenUiNode, value: unknown) => {
         setStatus(null);
-        setValues((old: Record<string, unknown>) => ({
-          ...old,
-          [name]: value,
-        }));
-        interaction?.setValue(name, value);
+        setValue(field, value);
       },
     }),
-    [values, interaction],
+    [values, setValue],
   );
   const submit = () => {
     const missing = formFields
@@ -236,7 +241,7 @@ function GenUiField({
         ? next.target.checked
         : next.target.value
       : next;
-    if (ctx) ctx.setValue(name, normalized);
+    if (ctx) ctx.setValue(node, normalized);
     else setStandaloneValue(normalized);
   };
   const shell = (control: any) =>
@@ -386,7 +391,7 @@ function GenUiField({
         accept: s(p.accept) || undefined,
         onChange: (event: any) =>
           ctx?.setValue(
-            name,
+            node,
             Array.from(event.target.files || []).map((file: any) => ({
               name: file.name,
               size: file.size,
@@ -1111,32 +1116,22 @@ function renderNode(
 
     // ── Table / List ────────────────────────────────────────────────────
     case "Table": {
-      const headers = arr(p.headers).map((h) => s(h));
-      const rows = children.filter((c) => c.kind === "TableRow");
-      const dataSource = rows.map((row, ri) => {
-        const cells = (row.children || []).filter(
-          (c) => c.kind === "TableCell",
-        );
-        const rd: Record<string, unknown> = { key: ri };
-        headers.forEach((h, ci) => {
-          const value = cells[ci]?.props?.value;
-          rd[h] = value === undefined || value === null ? "" : s(value);
-        });
-        return rd;
-      });
-      // Keep the field name and its value on the same horizontal track in
-      // narrow calculation cards. Only the table scrolls, never the chat.
-      const columns = headers.map((h) => ({ title: h, dataIndex: h, key: h }));
-      return React.createElement(antd.Table || "table", {
-        dataSource,
-        columns,
-        ...(p.scrollColumns === true && antd.Table
-          ? { scroll: { x: "max-content" } }
-          : {}),
-        size: b(p.compact) ? "small" : "middle",
-        pagination: false,
-        style: { margin: "4px 0" },
-      });
+      const headers = arr(p.headers).map(s);
+      const fallback = React.createElement(NativeTable, { headers, node });
+      const rows = explorerRows(node, headers);
+      if (!rows) return fallback;
+      const Action = (window as any).QwenPaw.host.TableExplorerAction;
+      return React.createElement(
+        React.Fragment,
+        null,
+        p.scrollColumns === true
+          ? fallback
+          : React.createElement(DataView, {
+              view: { kind: "table", headers, rows, compact: !!p.compact },
+              fallback,
+            }),
+        Action && React.createElement(Action, { headers, rows }),
+      );
     }
     case "List": {
       const items = children.filter((c) => c.kind === "ListItem");
@@ -1368,251 +1363,81 @@ function renderNode(
   }
 }
 
-// ── Chart renderer (SVG-based, no external deps) ─────────────────────────
-function GenUiChart({
-  props: p,
+// Use the already loaded OpenUI runtime. A subscription on the data view
+// lets an existing card switch runtimes without remounting its form or actions.
+function subscribeToOpenUI(notify: () => void) {
+  const event = "qwenpaw:openui-task-layout-ready";
+  window.addEventListener(event, notify);
+  return () => window.removeEventListener(event, notify);
+}
+
+function currentDataView() {
+  const api = (window as any).QwenPaw?.openui;
+  return api?.version === 1 && typeof api.DataView === "function"
+    ? api.DataView
+    : null;
+}
+
+function DataView(props: { view: object; fallback: ReactElement }) {
+  const React = (window as any).QwenPaw.host.React;
+  const View = React.useSyncExternalStore(subscribeToOpenUI, currentDataView);
+  return View ? React.createElement(View, props) : props.fallback;
+}
+
+function NativeTable({
+  node,
+  headers,
 }: {
-  props: Record<string, unknown>;
-}): ReactElement | null {
-  const React = (window as any).QwenPaw?.host?.React;
-  if (!React) return null;
+  node: GenUiNode;
+  headers: string[];
+}) {
+  const { React, antd = {} } = (window as any).QwenPaw.host;
+  const rows = (node.children || []).filter((c) => c.kind === "TableRow");
+  // Header text need not be unique or a safe object property name.
+  const columns = headers.map((title, i) => ({
+    title,
+    dataIndex: String(i),
+    key: String(i),
+  }));
+  const dataSource = rows.map((row, key) => {
+    const cells = (row.children || []).filter((c) => c.kind === "TableCell");
+    return { key, ...cells.map((cell) => s(cell.props?.value)) };
+  });
+  return React.createElement(antd.Table || "table", {
+    dataSource,
+    columns,
+    ...(node.props?.scrollColumns === true && antd.Table
+      ? { scroll: { x: "max-content" } }
+      : {}),
+    size: node.props?.compact ? "small" : "middle",
+    pagination: false,
+    style: { margin: "4px 0" },
+  });
+}
 
+function GenUiChart({ props }: { props: Record<string, unknown> }) {
+  const React = (window as any).QwenPaw.host.React;
   const interaction = React.useContext(getInteractionContext(React));
-  const model = resolveChartModel(p, interaction?.values);
-  const chartType = model.chartType;
-  const title = model.title;
-  const categories = model.categories;
-  const series = model.series;
-  const height = model.height;
-  const showLegend = model.showLegend;
-  const width = 400;
+  const model = resolveChartModel(props, interaction?.values);
+  const fallback = React.createElement(StaticChart, { model });
+  if (model.empty || model.incomplete) return fallback;
+  return React.createElement(DataView, {
+    view: { kind: "chart", ...model },
+    fallback,
+  });
+}
 
-  if (model.empty) {
-    return React.createElement(
-      "div",
-      { style: { padding: 12, color: TEXT_COLORS.muted, fontSize: 12 } },
-      "暂无图表数据",
-    );
-  }
-
-  // Pie chart
-  if (chartType === "pie") {
-    // Use absolute values for pie chart — negative values don't make sense
-    // for pie slices, but we handle them gracefully by taking abs()
-    const pieValues = series[0].values.map((v) => Math.abs(v));
-    const total = pieValues.reduce((a, b) => a + b, 0) || 1;
-    const cx = width / 2,
-      cy = height / 2,
-      r = Math.min(width, height) / 2 - 20;
-    let cumAngle = -Math.PI / 2;
-    const slices = pieValues.map((val, i) => {
-      const angle = (val / total) * 2 * Math.PI;
-      const x1 = cx + r * Math.cos(cumAngle),
-        y1 = cy + r * Math.sin(cumAngle);
-      const x2 = cx + r * Math.cos(cumAngle + angle),
-        y2 = cy + r * Math.sin(cumAngle + angle);
-      const largeArc = angle > Math.PI ? 1 : 0;
-      const path = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
-      cumAngle += angle;
-      return {
-        path,
-        color: CHART_COLORS[i % CHART_COLORS.length],
-        label: categories[i] || `#${i + 1}`,
-        val,
-      };
-    });
-    return React.createElement(
-      "div",
-      { style: { margin: "4px 0" } },
-      title
-        ? React.createElement(
-            "div",
-            { style: { fontSize: 13, fontWeight: 600, marginBottom: 4 } },
-            title,
-          )
-        : null,
-      React.createElement(
-        "svg",
-        { width, height, style: { maxWidth: "100%" } },
-        ...slices.map((sl, i) =>
-          React.createElement("path", {
-            key: i,
-            d: sl.path,
-            fill: sl.color,
-            stroke: "#fff",
-            strokeWidth: 1,
-          }),
-        ),
-      ),
-      showLegend
-        ? React.createElement(
-            "div",
-            {
-              style: {
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 8,
-                marginTop: 4,
-                fontSize: 11,
-              },
-            },
-            ...slices.map((sl, i) =>
-              React.createElement(
-                "span",
-                {
-                  key: i,
-                  style: { display: "flex", alignItems: "center", gap: 4 },
-                },
-                React.createElement("span", {
-                  style: {
-                    display: "inline-block",
-                    width: 10,
-                    height: 10,
-                    borderRadius: 2,
-                    background: sl.color,
-                  },
-                }),
-                `${sl.label}: ${sl.val}`,
-              ),
-            ),
-          )
-        : null,
-    );
-  }
-
-  // Line / Bar / Area charts
-  const allValues = series.flatMap((sr) => sr.values);
-  const maxVal = Math.max(...allValues, 0);
-  const minVal = Math.min(...allValues, 0);
-  const range = maxVal - minVal || 1;
-  const groupW = categories.length > 0 ? (width - 40) / categories.length : 0;
-  const barW = series.length > 0 ? Math.max(1, groupW / series.length - 2) : 0;
-  const xStep =
-    categories.length > 1 ? (width - 40) / (categories.length - 1) : 0;
-  const labelEvery = Math.max(1, Math.ceil(categories.length / 8));
-  const yScale = (v: number) =>
-    height - 20 - ((v - minVal) / range) * (height - 40);
-  const zeroY = yScale(0);
-  const xPos = (i: number) => 30 + i * xStep;
-
-  return React.createElement(
-    "div",
-    { style: { margin: "4px 0" } },
-    title
-      ? React.createElement(
-          "div",
-          { style: { fontSize: 13, fontWeight: 600, marginBottom: 4 } },
-          title,
-        )
-      : null,
-    React.createElement(
-      "svg",
-      { width, height, style: { maxWidth: "100%" } },
-      ...[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
-        const y = height - 20 - t * (height - 40);
-        return React.createElement("line", {
-          key: `g${i}`,
-          x1: 30,
-          y1: y,
-          x2: width - 10,
-          y2: y,
-          stroke: "var(--ant-color-border-secondary, #f0f0f0)",
-          strokeWidth: 1,
-        });
-      }),
-      ...categories.map((cat, i) =>
-        i % labelEvery === 0 || i === categories.length - 1
-          ? React.createElement(
-              "text",
-              {
-                key: `x${i}`,
-                x: xPos(i),
-                y: height - 6,
-                fontSize: 10,
-                fill: TEXT_COLORS.muted,
-                textAnchor: "middle",
-              },
-              cat.length > 6 ? cat.slice(0, 6) + "…" : cat,
-            )
-          : null,
-      ),
-      ...series.map((sr, si) => {
-        const color = CHART_COLORS[si % CHART_COLORS.length];
-        if (chartType === "bar") {
-          return sr.values.map((val, vi) =>
-            React.createElement("rect", {
-              key: `b${si}-${vi}`,
-              x: 30 + vi * groupW + si * (barW + 2) + 1,
-              y: Math.min(yScale(val), zeroY),
-              width: barW,
-              height: Math.abs(zeroY - yScale(val)),
-              fill: color,
-              rx: 2,
-            }),
-          );
-        }
-        const points = sr.values
-          .map((val, vi) => `${xPos(vi)},${yScale(val)}`)
-          .join(" ");
-        const elems = [
-          React.createElement("polyline", {
-            key: `l${si}`,
-            points,
-            fill: "none",
-            stroke: color,
-            strokeWidth: 2,
-          }),
-        ];
-        if (chartType === "area") {
-          const areaPoints = `${xPos(0)},${height - 20} ${points} ${xPos(
-            sr.values.length - 1,
-          )},${height - 20}`;
-          elems.unshift(
-            React.createElement("polygon", {
-              key: `a${si}`,
-              points: areaPoints,
-              fill: color,
-              opacity: 0.15,
-            }),
-          );
-        }
-        return elems;
-      }),
-    ),
-    showLegend
-      ? React.createElement(
-          "div",
-          {
-            style: {
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 8,
-              marginTop: 4,
-              fontSize: 11,
-            },
-          },
-          ...series.map((sr, si) =>
-            React.createElement(
-              "span",
-              {
-                key: si,
-                style: { display: "flex", alignItems: "center", gap: 4 },
-              },
-              React.createElement("span", {
-                style: {
-                  display: "inline-block",
-                  width: 10,
-                  height: 10,
-                  borderRadius: 2,
-                  background: CHART_COLORS[si % CHART_COLORS.length],
-                },
-              }),
-              sr.name,
-            ),
-          ),
-        )
-      : null,
-  );
+// The offline HTML and PDF renderer also handles installations without OpenUI.
+function StaticChart({ model }: { model: ChartModel }) {
+  const React = (window as any).QwenPaw.host.React;
+  const ref = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (ref.current) paintChartElement(ref.current, model);
+  }, [model]);
+  return React.createElement("div", {
+    ref,
+    style: { margin: "4px 0", maxWidth: "100%", overflowX: "auto" },
+  });
 }
 
 // ── Media Image component (async URL resolution) ──────────────────────────

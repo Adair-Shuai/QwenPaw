@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useWorkspaceQuotes } from "./workspaceQuotes";
@@ -27,6 +33,15 @@ export default function WorkspaceSelection({
     y: number;
   } | null>(null);
   const [error, setError] = useState("");
+  const [openingSideChat, setOpeningSideChat] = useState(false);
+  const sideChatRequest = useRef<AbortController>();
+  useLayoutEffect(() => {
+    setOpeningSideChat(false);
+    return () => {
+      sideChatRequest.current?.abort();
+      sideChatRequest.current = undefined;
+    };
+  }, [active, target, quotes]);
   useEffect(() => {
     setSelected(null);
     if (!active || !target || !quotes) return;
@@ -70,7 +85,13 @@ export default function WorkspaceSelection({
               text,
               line,
               endLine,
-              x: Math.max(8, Math.min(rect.left, window.innerWidth - 180)),
+              x: Math.max(
+                8,
+                Math.min(
+                  rect.left,
+                  window.innerWidth - (quotes.askInSideChat ? 238 : 180),
+                ),
+              ),
               y: Math.max(8, rect.top - 40),
             }
           : null,
@@ -91,6 +112,27 @@ export default function WorkspaceSelection({
       window.removeEventListener("resize", dismiss);
     };
   }, [active, target, quotes]);
+  const selectionTarget = () => {
+    if (!selected || !target) return undefined;
+    const start = content.indexOf(selected.text);
+    const unique = start >= 0 && content.indexOf(selected.text, start + 1) < 0;
+    const line = unique
+      ? content.slice(0, start).split("\n").length
+      : selected.line;
+    return {
+      ...target,
+      line,
+      endLine:
+        unique && line
+          ? line + selected.text.split("\n").length - 1
+          : selected.endLine,
+    };
+  };
+  const clearSelection = () => {
+    setSelected(null);
+    if (window.getSelection()?.toString().trim() === selected?.text)
+      window.getSelection()?.removeAllRanges();
+  };
   return (
     <div ref={root} style={{ display: "contents" }}>
       {children}
@@ -99,43 +141,90 @@ export default function WorkspaceSelection({
         target &&
         quotes &&
         createPortal(
-          <button
-            type="button"
-            className={styles.selection}
+          <div
+            className={styles.selectionToolbar}
             style={{ left: selected.x, top: selected.y }}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => {
-              const start = content.indexOf(selected.text);
-              const unique =
-                start >= 0 && content.indexOf(selected.text, start + 1) < 0;
-              const line = unique
-                ? content.slice(0, start).split("\n").length
-                : selected.line;
-              const endLine =
-                unique && line
-                  ? line + selected.text.split("\n").length - 1
-                  : selected.endLine;
-              if (
-                !quotes.add(selected.text, {
-                  kind: "file",
-                  scope: quotes.scope,
-                  target: {
-                    ...target,
-                    line,
-                    endLine,
-                  },
-                })
-              ) {
-                setError(t("chat.answerQuote.limit"));
-                return;
-              }
-              setError("");
-              setSelected(null);
-              window.getSelection()?.removeAllRanges();
-            }}
           >
-            {t("workbench.quotes.ask")}
-          </button>,
+            <button
+              type="button"
+              className={styles.selection}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => {
+                const reference = selectionTarget();
+                if (!reference) return;
+                if (
+                  !quotes.add(selected.text, {
+                    kind: "file",
+                    scope: quotes.scope,
+                    target: reference,
+                  })
+                ) {
+                  setError(t("chat.answerQuote.limit"));
+                  return;
+                }
+                setError("");
+                clearSelection();
+              }}
+            >
+              {t("workbench.quotes.ask")}
+            </button>
+            {quotes.askInSideChat && (
+              <button
+                type="button"
+                className={styles.selection}
+                disabled={openingSideChat}
+                aria-busy={openingSideChat}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={async (event) => {
+                  const reference = selectionTarget();
+                  if (!reference || !quotes.askInSideChat || openingSideChat)
+                    return;
+                  setOpeningSideChat(true);
+                  const request = new AbortController();
+                  sideChatRequest.current = request;
+                  setError("");
+                  try {
+                    if (
+                      await quotes.askInSideChat(
+                        selected.text,
+                        reference,
+                        event.currentTarget,
+                        request.signal,
+                      )
+                    ) {
+                      clearSelection();
+                      return;
+                    }
+                    if (!request.signal.aborted)
+                      setError(
+                        t(
+                          "workbench.quotes.sideChatFailed",
+                          "Could not open the side conversation. Try again.",
+                        ),
+                      );
+                  } catch {
+                    if (!request.signal.aborted)
+                      setError(
+                        t(
+                          "workbench.quotes.sideChatFailed",
+                          "Could not open the side conversation. Try again.",
+                        ),
+                      );
+                  } finally {
+                    if (sideChatRequest.current === request) {
+                      sideChatRequest.current = undefined;
+                      setOpeningSideChat(false);
+                    }
+                  }
+                }}
+              >
+                {t(
+                  "workbench.quotes.askInSideChat",
+                  "Ask in side conversation",
+                )}
+              </button>
+            )}
+          </div>,
           document.body,
         )}
     </div>

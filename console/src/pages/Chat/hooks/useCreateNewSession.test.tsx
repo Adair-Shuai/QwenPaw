@@ -32,6 +32,7 @@ import { useCreateNewSession } from "./useCreateNewSession";
 import sessionApi from "../sessionApi";
 import { getDraftStorageKey } from "../chatInputDraft";
 import { useAgentStore } from "../../../stores/agentStore";
+import { getQueueKey } from "../../../stores/messageQueueStore";
 
 describe("useCreateNewSession", () => {
   beforeEach(() => {
@@ -62,6 +63,30 @@ describe("useCreateNewSession", () => {
     expect(
       useAgentStore.getState().getLastChatId(agents.selectedAgent),
     ).toBeUndefined();
+  });
+
+  it("keeps the main chat when an embedded side chat starts a new session", async () => {
+    const prior = window.location.href;
+    const agents = useAgentStore.getState();
+    agents.setLastChatId(agents.selectedAgent, "main");
+    vi.stubGlobal("parent", { location: window.location });
+    try {
+      window.history.replaceState(null, "", "/chat/child?sidePanel=1");
+      const { result } = renderHook(() => useCreateNewSession());
+      await act(async () => result.current());
+      expect(mocks.navigate).toHaveBeenCalledWith("/chat?sidePanel=1", {
+        replace: true,
+        state: { draftView: "new-task" },
+      });
+      expect(sessionApi.lastActiveChatId).toBeNull();
+      expect(useAgentStore.getState().getLastChatId(agents.selectedAgent)).toBe(
+        "main",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      window.history.replaceState(null, "", prior);
+      agents.removeLastChatId(agents.selectedAgent);
+    }
   });
 
   it("keeps repeated new-chat requests empty, including the post-delete action", async () => {
@@ -97,6 +122,8 @@ describe("useCreateNewSession", () => {
       model: "deepseek",
     });
     sessionStorage.setItem(`qwenpaw-session-model:${agent}:new`, model);
+    sessionStorage.setItem(`approval_level-${getQueueKey(agent)}`, "OFF");
+    sessionStorage.setItem("approval_level-draft:other-agent", "STRICT");
     sessionStorage.setItem(`qwenpaw-session-model:${agent}:existing`, model);
     sessionStorage.setItem("qwenpaw-session-model:other-agent:new", model);
     setPendingThinking(
@@ -116,6 +143,8 @@ describe("useCreateNewSession", () => {
     );
     expect(withPendingModel({}, agent, "new")).toEqual({});
     expect(withPendingThinking({}, agent, "new")).toEqual({});
+    expect(sessionStorage.getItem(`approval_level-${getQueueKey(agent)}`)).toBeNull();
+    expect(sessionStorage.getItem("approval_level-draft:other-agent")).toBe("STRICT");
     expect(
       sessionStorage.getItem(`qwenpaw-thinking:${agent}:new:active`),
     ).toBeNull();

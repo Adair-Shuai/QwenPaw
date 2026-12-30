@@ -166,6 +166,38 @@
   overflow: hidden;
 }
 
+.turnPreview {
+  display: grid;
+  gap: 6px;
+  width: min(300px, calc(100vw - 104px));
+  overflow-wrap: anywhere;
+  font-size: var(--app-font-body);
+  line-height: 1.55;
+
+  strong,
+  span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  strong {
+    -webkit-line-clamp: 2;
+    font-weight: 500;
+  }
+
+  span {
+    -webkit-line-clamp: 3;
+    color: var(--app-text-secondary);
+  }
+}
+
+@media (max-width: 840px), (hover: none) {
+  .directoryPreview {
+    display: none;
+  }
+}
+
 .navigationDirectoryPopover :global(.ant-popover-inner) {
   padding: 0;
   overflow: hidden;
@@ -271,8 +303,13 @@
   }
 }
 
+.navigation[data-compact="true"]
+  button:not([aria-label="User message directory"]) {
+  display: none;
+}
+
 @media (max-width: 768px) {
-  .navigation {
+  .navigation button:not([aria-label="User message directory"]) {
     display: none;
   }
 }

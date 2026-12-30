@@ -279,3 +279,59 @@ def test_replay_header_size_tracks_only_response_changes() -> None:
     store.append(_sse({"object": "response", "extra": "文" * 300}))
     assert store.requires_resync
     assert store.approx_bytes() == 0
+
+
+def test_materialized_tool_arguments_append_without_reencoding_message() -> (
+    None
+):
+    """Reconnect snapshots preserve argument fragments and their byte limit."""
+    start = _sse(
+        {"object": "response", "id": "response", "output": []},
+    )
+    message = _message("tool", [], type="plugin_call", status="in_progress")
+    template = {
+        "type": "data",
+        "delta": True,
+        "object": "content",
+        "msg_id": "tool",
+    }
+    stub = _sse(
+        {
+            **template,
+            "data": {"name": "write", "call_id": "call", "arguments": ""},
+        },
+    )
+    fragment = '"\n\\\u6c34'
+    delta = _sse({**template, "data": {"arguments": fragment}})
+    heartbeat = _message("tool", [], type="heartbeat")
+    store = ReplayStore()
+    for event in (start, message, stub):
+        store.append(event)
+    initial_size = store.approx_bytes()
+
+    with patch.object(store, "_encode") as encode:
+        for event in (*([delta] * 8), heartbeat, *([delta] * 8)):
+            store.append(event)
+        encode.assert_not_called()
+
+    snapshot = _decode(list(store.replay())[0])
+    assert snapshot["output"][0]["content"][0]["data"] == {
+        "name": "write",
+        "call_id": "call",
+        "arguments": fragment * 16,
+    }
+    growth = len(json.dumps(fragment, ensure_ascii=False).encode("utf-8")) - 2
+    assert store.approx_bytes() == initial_size + 16 * growth
+
+    store.append(delta)
+    store.append(_sse({**template, "delta": False, "status": "completed"}))
+    content = _decode(list(store.replay())[0])["output"][0]["content"][0]
+    assert content["data"]["arguments"] == fragment * 17
+    assert content["status"] == "completed"
+
+    bounded = ReplayStore(max_bytes=initial_size + 16 * growth)
+    for event in (start, message, stub, *([delta] * 16), heartbeat):
+        bounded.append(event)
+    assert not bounded.requires_resync
+    bounded.append(delta)
+    assert bounded.requires_resync

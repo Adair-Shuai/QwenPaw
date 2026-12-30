@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import ComposedProvider from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/ChatAnywhere/ComposedProvider";
@@ -123,13 +123,16 @@ it("bounds directory rows and loads older indexes only after scrolling", () => {
   expect(container.querySelectorAll("time").length).toBeLessThanOrEqual(20);
 });
 
-function renderWithNavigation() {
+function renderWithNavigation(holdIndex?: Promise<void>) {
   const current = historyMessageWindow.getSnapshot()!;
-  vi.spyOn(sessionApi, "loadUserMessageIndexPage").mockResolvedValue({
+  const page = {
     items: current.userMessages,
     total: current.userMessages.length,
     before: undefined,
-  });
+  };
+  vi.spyOn(sessionApi, "loadUserMessageIndexPage").mockReturnValue(
+    holdIndex ? holdIndex.then(() => page) : Promise.resolve(page),
+  );
   return render(
     createElement(
       "div",
@@ -149,6 +152,98 @@ function renderWithNavigation() {
 
 describe("history message window store", () => {
   afterEach(() => act(() => historyMessageWindow.end()));
+
+  it("previews a question and its visible answer on focus without fetching history until activation", async () => {
+    const navigate = vi.fn();
+    const questions = ["first", "second", "third"].map((id) => ({
+      messageId: id,
+      preview: `Question ${id}`,
+      createdAt: "",
+      anchor: `before-${id}`,
+    }));
+    historyMessageWindow.begin({
+      sessionId: "chat-excerpt",
+      turnRows: [
+        [
+          storedUser("second"),
+          {
+            id: "answer-two",
+            role: "assistant",
+            cards: [
+              {
+                code: "AgentScopeRuntimeResponseCard",
+                data: {
+                  output: [
+                    {
+                      id: "final",
+                      role: "assistant",
+                      type: "message",
+                      content: [{ type: "text", text: "Final second answer" }],
+                    },
+                    {
+                      id: "tool",
+                      role: "assistant",
+                      type: "plugin_call",
+                      content: [
+                        { type: "text", text: "Private tool arguments" },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+        [storedUser("third")],
+      ],
+      userMessages: questions,
+      canLoadOlder: true,
+      onLoadOlder: vi.fn(),
+      onFillOlder: vi.fn(),
+      onNavigateToUserMessage: navigate,
+    });
+    // Open the cached directory while the real index refresh is pending.
+    // Deliver its response after focus, independent of rendering speed.
+    let releaseIndex!: () => void;
+    const holdIndex = new Promise<void>((resolve) => {
+      releaseIndex = resolve;
+    });
+    const view = renderWithNavigation(holdIndex);
+    fireEvent.click(
+      await view.findByRole("button", { name: "User message directory" }),
+    );
+    await waitFor(() =>
+      expect(sessionApi.loadUserMessageIndexPage).toHaveBeenCalledWith(
+        "chat-excerpt",
+        undefined,
+        expect.any(AbortSignal),
+      ),
+    );
+    const row = await view.findByRole("button", { name: "Question second" });
+    act(() => row.focus());
+    expect(row).toHaveFocus();
+    await act(async () => {
+      releaseIndex();
+      await holdIndex;
+    });
+    expect(row).toHaveFocus();
+    const excerpt = await view.findByText("Final second answer", {
+      selector: "[data-turn-preview] span",
+    });
+    expect(excerpt.parentElement).toHaveTextContent("Question second");
+    expect(excerpt.parentElement).not.toHaveTextContent(
+      "Private tool arguments",
+    );
+    act(() => row.blur());
+    const earlier = view.getByRole("button", { name: "Question first" });
+    fireEvent.mouseEnter(earlier);
+    await view.findByText("Question first", {
+      selector: "[data-turn-preview] strong",
+    });
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.click(earlier);
+    expect(navigate).toHaveBeenCalledWith(questions[0], "replace");
+  });
 
   it("returns to the retained live stream without loading an anchor", () => {
     const onReturnToLatest = vi.fn();

@@ -7,11 +7,21 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import type { ReactNode } from "react";
+import { ConfigProvider } from "antd";
 import { ChatAnywhereMessagesContext } from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/Context/ChatAnywhereMessagesContext";
 import { StoppedRequestContext } from "./hooks/useMessageEditResend";
 import ComposedProvider from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/ChatAnywhere/ComposedProvider";
+import AgentScopeRuntimeResponseBuilder from "@agentscope-ai/chat/lib/AgentScopeRuntimeWebUI/core/AgentScopeRuntime/Response/Builder";
 import {
   AgentScopeRuntimeMessageType,
   AgentScopeRuntimeRunStatus,
@@ -23,6 +33,8 @@ import {
   HostResponseCard,
 } from "./HostBubbles";
 import { TurnForkAction } from "./TurnForkAction";
+import { WorkspaceQuoteProvider } from "../../features/files-workspace/workspaceQuotes";
+import { addAnswerQuote, readAnswerQuotes } from "./answerQuotes";
 import { ExpertGroupPresentation } from "../../utils/expertChatModePreference";
 import { ExpertRetryContext } from "./expertRetry";
 import styles from "./HostBubbles.module.less";
@@ -572,6 +584,83 @@ it.each(["live", "history"])(
   },
 );
 
+it("reuses paired tools and citations while assistant text streams", () => {
+  const mergeTools = vi.spyOn(
+    AgentScopeRuntimeResponseBuilder,
+    "mergeToolMessages",
+  );
+  onTestFinished(() => {
+    mergeTools.mockRestore();
+  });
+  const call = {
+    id: "call",
+    type: "plugin_call",
+    role: "assistant",
+    status: "completed",
+    content: [
+      { type: "data", data: { call_id: "search", name: "web_search" } },
+    ],
+  };
+  const result = (title: string) => ({
+    id: "result",
+    type: "plugin_call_output",
+    role: "tool",
+    status: "completed",
+    content: [
+      {
+        type: "data",
+        data: {
+          call_id: "search",
+          output: `[1] ${title}\n    URL: https://example.org/manual`,
+        },
+      },
+    ],
+  });
+  const first = result("First source");
+  const view = (text: string, search = first) =>
+    provider(
+      <HostResponseCard
+        id="streaming-sources"
+        data={{
+          id: "streaming-sources",
+          status: "in_progress",
+          output: [
+            call,
+            search,
+            {
+              id: "answer",
+              type: "message",
+              role: "assistant",
+              status: "in_progress",
+              content: [
+                {
+                  type: "text",
+                  text: `[Manual](https://example.org/manual) ${text}`,
+                },
+              ],
+            },
+          ],
+        }}
+        isLast
+      />,
+    );
+  const { rerender } = render(view("starts"));
+  expect(screen.getByRole("link", { name: "Manual[1]" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "First source" })).toBeVisible();
+  const initialMerges = mergeTools.mock.calls.length;
+  expect(initialMerges).toBeGreaterThan(0);
+
+  rerender(view("starts and grows"));
+  expect(screen.getByText(/starts and grows/)).toBeVisible();
+  expect(mergeTools).toHaveBeenCalledTimes(initialMerges);
+  expect(screen.getByRole("link", { name: "Manual[1]" })).toBeVisible();
+
+  rerender(view("starts and grows", result("Updated source")));
+  expect(mergeTools.mock.calls.length).toBeGreaterThan(initialMerges);
+  expect(screen.getByRole("link", { name: "Updated source" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "First source" })).toBeNull();
+});
+
 it("bounds the mounted response card before measuring long markdown content", () => {
   const longToken = "NSHighResolutionCapable".repeat(30);
   const text = [
@@ -847,6 +936,7 @@ function mockArchivedFiles() {
       },
     ],
   });
+  list.mockClear();
   return { scope, list };
 }
 
@@ -886,6 +976,127 @@ function fileAnswer(
     </TurnFilesScopeProvider>,
   );
 }
+
+it("tracks completed reply checklists and quotes only outstanding work to the original draft", async () => {
+  const draft = "checklist-A";
+  const text = "- [x] Review **baseline**\n- [ ] Refit wells\n- [ ] Compare results";
+  const card = (status: AgentScopeRuntimeRunStatus, chatId = "chat") => (
+    <WorkspaceQuoteProvider
+      scope={{ kind: "session", agentId: "agent", sessionId: "session", chatId }}
+      draftKey={chatId === "chat" ? draft : "checklist-B"}
+      enabled
+    >
+      {fileAnswer(text, status)}
+    </WorkspaceQuoteProvider>
+  );
+  addAnswerQuote(draft, { messageId: "old", text: "Existing quote" });
+  const view = render(card(AgentScopeRuntimeRunStatus.InProgress));
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  view.rerender(card(AgentScopeRuntimeRunStatus.Completed));
+  const box = await screen.findByRole("checkbox", { name: "Refit wells" });
+  await waitFor(() => expect(box).toBeEnabled());
+  expect(screen.getByText("baseline").tagName).toBe("STRONG");
+  expect(screen.getByRole("progressbar")).toHaveAttribute("value", "1");
+  fireEvent.click(box);
+  expect(screen.getByRole("progressbar")).toHaveAttribute("value", "2");
+  fireEvent.click(screen.getByRole("button", { name: "chat.replyList.pending" }));
+  expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "chat.replyList.quote (1)" }));
+  expect(readAnswerQuotes(draft)).toMatchObject([
+    {messageId: "old", text: "Existing quote"},
+    {messageId: "answer-text:0", text: "- [ ] Compare results"},
+  ]);
+  view.rerender(card(AgentScopeRuntimeRunStatus.Completed, "another-chat"));
+  expect(screen.queryByRole("button", {name: /replyList.quote/})).toBeNull();
+  expect(readAnswerQuotes("checklist-B")).toEqual([]);
+});
+
+it("explores completed assistant tables and quotes only the chosen visible rows into the original draft", async () => {
+  const text = [
+    "| Well | Rate | Note |",
+    "| --- | ---: | --- |",
+    "| A | **2** | keep |",
+    "| B | -12 | omit |",
+    "| C | 10 | keep |",
+  ].join("\n");
+  const draftKey = "table-answer";
+  const scope = {
+    kind: "session" as const,
+    agentId: "agent",
+    sessionId: "session",
+    chatId: "chat",
+  };
+  const renderCard = (
+    status: AgentScopeRuntimeRunStatus,
+    sessionId = "session",
+  ) => (
+    <WorkspaceQuoteProvider
+      scope={{ ...scope, sessionId }}
+      draftKey={sessionId === "session" ? draftKey : "other-draft"}
+      enabled
+    >
+      {fileAnswer(text, status)}
+    </WorkspaceQuoteProvider>
+  );
+  addAnswerQuote(draftKey, {
+    messageId: "previous",
+    text: "Keep this earlier selection",
+  });
+  const view = render(renderCard(AgentScopeRuntimeRunStatus.InProgress), {
+    wrapper: ({ children }) => (
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        {children}
+      </ConfigProvider>
+    ),
+  });
+  const trigger = "chat.tableExplorer.open";
+  expect(screen.queryByRole("button", { name: trigger })).toBeNull();
+  view.rerender(renderCard(AgentScopeRuntimeRunStatus.Completed));
+  const table = screen.getByRole("table");
+  // The first click imports the explorer, then Ant Design mounts its portal.
+  const openExplorer = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: trigger }));
+    const modal = await screen.findByRole(
+      "dialog",
+      { name: trigger },
+      { timeout: 5000 },
+    );
+    await waitFor(() => expect(modal).toBeVisible());
+    return within(modal);
+  };
+  const dialog = await openExplorer();
+  fireEvent.click(dialog.getByRole("button", { name: "Rate" }));
+  expect(
+    dialog
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.textContent),
+  ).toEqual(["B-12omit", "A2keep", "C10keep"]);
+  fireEvent.click(dialog.getByRole("checkbox", { name: "B" }));
+  fireEvent.click(dialog.getByRole("checkbox", { name: "C" }));
+  fireEvent.change(dialog.getByRole("searchbox"), {
+    target: { value: "KEEP" },
+  });
+  expect(dialog.queryByText("omit")).toBeNull();
+  fireEvent.click(
+    dialog.getByRole("button", { name: "chat.tableExplorer.quote (1)" }),
+  );
+  expect(readAnswerQuotes(draftKey)).toMatchObject([
+    { messageId: "previous", text: "Keep this earlier selection" },
+    { messageId: "answer-text:0", text: "Well\tRate\tNote\nC\t10\tkeep" },
+  ]);
+  expect(screen.getByRole("table")).toBe(table);
+  expect(table).toHaveTextContent("omit");
+  const reopened = await openExplorer();
+  expect(
+    reopened.getByRole("button", { name: /tableExplorer.quote/ }),
+  ).toBeDisabled();
+  view.rerender(renderCard(AgentScopeRuntimeRunStatus.Completed, "other"));
+  expect(
+    screen.queryByRole("button", { name: /tableExplorer.quote/ }),
+  ).toBeNull();
+  expect(readAnswerQuotes("other-draft")).toEqual([]);
+});
 
 it("verifies Chinese reply links in a single scoped batch only after streaming and downloads the real ZIP", async () => {
   const list = vi.spyOn(turnFilesApi, "list").mockResolvedValue({ turns: [] });
@@ -2420,6 +2631,99 @@ it("does not attribute legacy ambient files or snapshot warnings to a saved gree
   }
 });
 
+it("shows the archived workbook as a result card when the tool did not explicitly deliver it", async () => {
+  const { scope, list } = mockArchivedFiles();
+  const page = await turnFilesApi.list(scope);
+  const turn = page.turns[0];
+  const workbook = {
+    ...turn.files[0],
+    id: "workbook",
+    path: "output/测试费方案V2.xlsx",
+    name: "测试费方案V2.xlsx",
+    size: 2048,
+    binary: true,
+    delivered: false,
+  };
+  list.mockResolvedValue({
+    turns: [
+      {
+        ...turn,
+        tool_activity: true,
+        files: [
+          {
+            ...workbook,
+            id: "state",
+            path: "steering.sqlite3",
+            name: "steering.sqlite3",
+          },
+          workbook,
+          {
+            ...workbook,
+            id: "missing",
+            path: "output/missing.xlsx",
+            name: "missing.xlsx",
+            after_available: false,
+          },
+        ],
+      },
+    ],
+  });
+  const download = vi
+    .spyOn(turnFilesApi, "downloadFile")
+    .mockResolvedValue(undefined);
+  const preview = vi.fn();
+  window.addEventListener("qwenpaw:open-file-preview", preview);
+  try {
+    render(fileAnswer("文件：[测试费方案V2.xlsx](output/测试费方案V2.xlsx)"));
+    const files = await screen.findByRole("region", {
+      name: "turnFiles.title",
+    });
+    const card = within(files).getByRole("button", {
+      name: "turnFiles.openArchive 测试费方案V2.xlsx",
+    });
+    expect(card).toHaveTextContent("XLSX");
+    expect(card).toHaveTextContent("2.05 kB");
+    expect(within(files).queryByText("turnFiles.changedCount")).toBeNull();
+    expect(within(files).queryByText("turnFiles.deliveredCount")).toBeNull();
+    fireEvent.click(card);
+    expect(preview.mock.calls[0][0].detail).toMatchObject({
+      agentId: scope.agentId,
+      sessionId: scope.sessionId,
+      chatId: scope.chatId,
+      target: {
+        source: "artifact",
+        path: workbook.path,
+        artifact: {
+          meta: { turnId: turn.id, fileId: workbook.id, version: "after" },
+        },
+      },
+    });
+    fireEvent.click(
+      within(files).getByRole("button", {
+        name: "turnFiles.download 测试费方案V2.xlsx",
+      }),
+    );
+    await waitFor(() =>
+      expect(download).toHaveBeenCalledWith(scope, turn.id, workbook, "after"),
+    );
+    expect(preview).toHaveBeenCalledTimes(1);
+    const changes = within(files).getByText("turnFiles.otherChanges");
+    const stateFile = within(files).getByText("steering.sqlite3");
+    expect(stateFile).not.toBeVisible();
+    fireEvent.click(changes);
+    expect(stateFile).toBeVisible();
+    expect(
+      within(files).getByRole("button", {
+        name: "turnFiles.openArchive missing.xlsx",
+      }),
+    ).toBeDisabled();
+  } finally {
+    window.removeEventListener("qwenpaw:open-file-preview", preview);
+    list.mockRestore();
+    download.mockRestore();
+  }
+});
+
 it("shows one file card only after a steered reply completes and restores it from history", async () => {
   const { scope, list } = mockArchivedFiles();
   const output = [
@@ -3005,4 +3309,105 @@ it("offers recovery only for the latest stopped request in both response layouts
     ).toBeVisible();
     expect(renderActions).toHaveBeenLastCalledWith(request);
   }
+});
+
+it("acknowledges only the visible final answer after SDK hydration and a rapid session switch", async () => {
+  const { useSessionAttention } = await import(
+    "../../hooks/useSessionAttention"
+  );
+  const { useSessionAttentionStore } = await import(
+    "../../stores/sessionAttentionStore"
+  );
+  const { ChatSessionTransition } = await import(
+    "./components/ChatSessionTransition"
+  );
+  const { createSdkSessionAdapter } = await import("./sdkSessionAdapter");
+  const list = vi.spyOn(turnFilesApi, "list").mockResolvedValue({ turns: [] });
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const observations = new Map<Element, () => void>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      private notify: (
+        entries: { target: Element; isIntersecting: boolean }[],
+      ) => void;
+      constructor(
+        notify: (
+          entries: { target: Element; isIntersecting: boolean }[],
+        ) => void,
+      ) {
+        this.notify = notify;
+      }
+      observe(target: Element) {
+        observations.set(target, () =>
+          this.notify([{ target, isIntersecting: true }]),
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    },
+  );
+  const previous = useSessionAttentionStore.getState().seenFinishedAt;
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    list.mockRestore();
+    focus.mockRestore();
+    useSessionAttentionStore.setState({ seenFinishedAt: previous });
+  });
+  useSessionAttentionStore.setState({
+    seenFinishedAt: { "agent:a": null, "agent:b": null },
+  });
+  const finished = "2026-11-11T11:00:00Z";
+  const sessions = ["a", "b"].map((id) => ({
+    id,
+    name: id,
+    lastFinishedAt: finished,
+    messages: [],
+  }));
+  const adapter = createSdkSessionAdapter({
+    getSession: async (id: string) => sessions.find((s) => s.id === id),
+    getSessionList: async () => sessions,
+    updateSession: async () => [],
+    removeSession: async () => [],
+    createSession: async () => [],
+  });
+  function Chat({ id, failed = false }: { id: string; failed?: boolean }) {
+    const unread = useSessionAttention("agent", sessions, id);
+    return (
+      <div data-global-search-agent="agent" data-global-search-chat={id}>
+        <output>{Array.from(unread).join(",")}</output>
+        <ChatSessionTransition
+          adapter={adapter}
+          sessionId={id}
+          error={failed ? new Error("load failed") : undefined}
+        >
+          {fileAnswer("Reply " + id, AgentScopeRuntimeRunStatus.Completed, id)}
+        </ChatSessionTransition>
+      </div>
+    );
+  }
+  const view = render(<Chat id="a" />);
+  expect(screen.getByText("a,b")).toBeVisible();
+  await act(async () => {
+    await adapter.api.getSession("a");
+  });
+  const body = () => document.querySelector('[data-quote-response="true"]')!;
+  await waitFor(() => expect(observations.has(body())).toBe(true));
+  const stale = observations.get(body())!;
+  observations.clear();
+  view.rerender(<Chat id="b" failed />);
+  stale();
+  await act(async () => {
+    await adapter.api.getSession("b");
+  });
+  expect(screen.getByText("a,b")).toBeVisible();
+  expect(observations.has(body())).toBe(false);
+  view.rerender(<Chat id="b" />);
+  await waitFor(() => expect(observations.has(body())).toBe(true));
+  observations.get(body())!();
+  await waitFor(() => expect(screen.getByText("a")).toBeVisible());
+  expect(useSessionAttentionStore.getState().seenFinishedAt).toMatchObject({
+    "agent:a": null,
+    "agent:b": finished,
+  });
 });

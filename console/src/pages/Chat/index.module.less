@@ -1641,14 +1641,16 @@
   clip-path: inset(50%);
 }
 
-// Keep the SDK sender mounted so its draft and attachments survive approval.
+// Keep the SDK sender mounted so approvals and rewind edits preserve drafts.
 .chatPageRoot :global {
+  .qwenpaw-chat-anywhere-input-wrapper:has(> [data-composer-rewind])
+    > :is(.qwenpaw-sender, :has(> .qwenpaw-sender)),
   .qwenpaw-chat-anywhere-input-wrapper:has(
       > [data-execution-approvals]
         [data-approval-id]:not([hidden])
         [data-approval-blocks-composer]
     )
-    > :is(.qwenpaw-sender, :has(> .qwenpaw-sender)) {
+    > :is(.qwenpaw-sender, :has(> .qwenpaw-sender), [data-composer-rewind]) {
     display: none !important;
   }
 }

@@ -71,7 +71,8 @@ export function ChatSessionTransition(props: Props) {
   const surface = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (surface.current) surface.current.inert = !ready;
-  }, [ready]);
+    document.dispatchEvent(new Event("qwenpaw:chat-surface-change"));
+  }, [ready, failed, props.sessionId]);
   // History can lag behind a verified route. Move the same portal host so a
   // pending decision, its lock and the queue position survive SDK hydration.
   const loadingApprovals = useRef<HTMLDivElement>(null);
@@ -90,6 +91,7 @@ export function ChatSessionTransition(props: Props) {
     <div className={styles.container}>
       <div
         ref={surface}
+        data-readable-session={ready && !failed ? props.sessionId : undefined}
         aria-busy={!ready && !failed}
         className={`${styles.surface} ${unavailable ? styles.unavailable : ""}`}
         aria-hidden={unavailable || undefined}

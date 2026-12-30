@@ -74,6 +74,24 @@
   align-items: center;
 }
 
+.inspectCall {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+  &:hover {
+    color: var(--app-text);
+    background: var(--app-fill-subtle);
+  }
+}
+
 .toolCallIconSuccess {
   color: var(--app-text-secondary);
 }

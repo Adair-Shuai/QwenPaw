@@ -295,6 +295,10 @@ export interface QwenPawHostNamespace {
   getApiToken(): string | null;
   prepareBrowserSession(appId: string): Promise<number | null>;
   usesBrowserSession(appId: string): boolean;
+  TableExplorerAction?: React.ComponentType<{
+    headers: string[];
+    rows: (string | number | boolean | null)[][];
+  }>;
 
   // ── Hooks (call only inside plugin-supplied React components) ─────────────
   useTheme(): HostThemeMode;
