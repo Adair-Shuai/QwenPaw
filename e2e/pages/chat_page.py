@@ -2280,19 +2280,21 @@ class ChatPage(BasePage):
         self.step_shot(f"approval_select_{level}")
         return self
 
-    def get_approval_storage_entries(self) -> dict:
-        """Read all ``approval_level-*`` localStorage entries as {key: value}."""
+    def get_approval_storage_entries(self, *, draft: bool = False) -> dict:
+        """Read one storage scope, keeping tab-local drafts separate from chats."""
         return self.page.evaluate(
-            """() => {
+            """draft => {
+                const storage = draft ? sessionStorage : localStorage;
                 const out = {};
-                for (let i = 0; i < localStorage.length; i++) {
-                    const k = localStorage.key(i);
+                for (let i = 0; i < storage.length; i++) {
+                    const k = storage.key(i);
                     if (k && k.indexOf('approval_level-') === 0) {
-                        out[k] = localStorage.getItem(k);
+                        out[k] = storage.getItem(k);
                     }
                 }
                 return out;
-            }"""
+            }""",
+            draft,
         )
 
     # ========== Sidebar date groups (upstream #5643) ==========

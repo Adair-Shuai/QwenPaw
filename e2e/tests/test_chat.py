@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 import pytest
 from playwright.sync_api import Page, expect, TimeoutError
 
@@ -881,11 +882,11 @@ class TestToolApproval:
     Covers the ApprovalLevelToggle shipped in upstream #5685:
     - APPROVAL-001: the toggle renders, offers exactly 5 levels, and the Tag
       text follows the selection.
-    - APPROVAL-002: the chosen level is persisted in localStorage and survives
-      a page reload.
+    - APPROVAL-002: reload preserves a tab-local draft and a saved chat's
+      persistent choice in their respective storage scopes.
     - APPROVAL-003: deleting a session clears its ``approval_level-<id>`` key.
 
-    None of these require an LLM — the toggle only writes localStorage and
+    None of these require an LLM — the toggle writes browser storage and
     injects ``request_context.approval_level`` into outbound requests.
     """
 
@@ -954,22 +955,56 @@ class TestToolApproval:
 
     @pytest.mark.p0
     @pytest.mark.test_id("APPROVAL-002")
+    @pytest.mark.parametrize("draft", [True, False], ids=["draft", "saved"])
     def test_approval_level_persists_across_reload(
-        self, clean_chat_page: ChatPage, request: pytest.FixtureRequest
+        self,
+        clean_chat_page: ChatPage,
+        api_context,
+        request: pytest.FixtureRequest,
+        draft: bool,
     ):
-        """A selected level is stored in localStorage and survives a reload."""
+        """Verify both scopes without letting a stale key satisfy the assertion."""
         test_name = request.node.name
+        chat = clean_chat_page
+        log_test_step("1. Open a blank draft or a specific saved conversation")
+        if draft:
+            chat.open()
+        else:
+            created = api_context.post(
+                "/api/chats",
+                data={
+                    "session_id": f"e2e-approval-{uuid.uuid4().hex}",
+                    "user_id": config.test.user_id,
+                    "channel": config.test.channel,
+                    "name": "E2E approval persistence",
+                },
+            )
+            assert created.ok, f"Could not create chat: HTTP {created.status}"
+            chat_id = created.json()["id"]
 
-        log_test_step("1. Open the Chat page")
-        chat = clean_chat_page.open()
+            def delete_chat() -> None:
+                deleted = api_context.delete(f"/api/chats/{chat_id}")
+                assert deleted.ok, f"Could not delete chat: HTTP {deleted.status}"
+
+            request.addfinalizer(delete_chat)
+            chat.goto(f"{config.server.base_url}/chat/{chat_id}")
+            chat.page.locator(chat.CHAT_INPUT).first.wait_for(state="visible", timeout=30000)
 
         log_test_step("2. Select STRICT and confirm the trigger describes it")
         chat.select_approval_level("STRICT")
         expect(chat.get_approval_toggle()).to_have_attribute("aria-description", "Strict Mode")
 
-        log_test_step("3. Assert the choice is written to localStorage")
-        entries = chat.get_approval_storage_entries()
-        assert "STRICT" in entries.values(), f"STRICT not persisted: {entries}"
+        log_test_step("3. Check the exact storage scope and approval key")
+        entries = chat.get_approval_storage_entries(draft=draft)
+        if draft:
+            keys = [k for k in entries if k.startswith("approval_level-draft:")]
+            assert len(keys) == 1, f"Unexpected draft keys: {entries}"
+            key = keys[0]
+            assert key not in chat.get_approval_storage_entries()
+        else:
+            key = f"approval_level-{chat_id}"
+            assert key not in chat.get_approval_storage_entries(draft=True)
+        assert entries.get(key) == "STRICT", f"STRICT not persisted: {entries}"
 
         log_test_step("4. Reload and assert the level persists")
         chat.page.reload()
@@ -977,10 +1012,25 @@ class TestToolApproval:
             state="visible", timeout=30000
         )
         expect(chat.get_approval_toggle()).to_have_attribute("aria-description", "Strict Mode")
-        entries_after = chat.get_approval_storage_entries()
-        assert "STRICT" in entries_after.values(), (
+        entries_after = chat.get_approval_storage_entries(draft=draft)
+        assert entries_after.get(key) == "STRICT", (
             f"STRICT lost after reload: {entries_after}"
         )
+
+        if draft:
+            # Projects may restore STRICT, but must never grant a less strict
+            # approval level to a different tab without an explicit choice.
+            log_test_step("5. Check that a permissive draft stays in this tab")
+            chat.select_approval_level("OFF")
+            assert chat.get_approval_storage_entries(draft=True).get(key) == "OFF"
+            assert key not in chat.get_approval_storage_entries()
+            other = chat.page.context.new_page()
+            try:
+                other_chat = ChatPage(other).open()
+                assert not other_chat.get_approval_storage_entries(draft=True).get(key)
+            finally:
+                other.close()
+            assert chat.get_approval_storage_entries(draft=True).get(key) == "OFF"
 
         log_test_result(test_name, True, 0)
 
