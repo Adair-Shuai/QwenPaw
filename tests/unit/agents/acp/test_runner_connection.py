@@ -528,7 +528,12 @@ async def test_busy_probe_timeout_reaps_child_and_releases_runner(
     assert ("first", "codex") not in diagnostics._running
 
 
-async def test_closed_proxy_requires_a_real_refused_connection(workspace):
+async def test_closed_proxy_requires_a_real_refused_connection(
+    workspace,
+    monkeypatch,
+):
+    monkeypatch.setattr(http, "_network_config", None)
+    monkeypatch.setattr(http, "_original_proxy_env", {})
     runner = workspace.config.acp.agents["codex"]
     runner.env["ACP_MOCK_FAIL_INITIALIZE"] = "1"
     runner.proxy_mode = "custom"
@@ -536,11 +541,15 @@ async def test_closed_proxy_requires_a_real_refused_connection(workspace):
         port.bind(("127.0.0.1", 0))
         runner.custom_proxy_url = f"http://127.0.0.1:{port.getsockname()[1]}"
         args = ("first", "codex", runner, workspace.workspace_dir)
-        assert (
-            await diagnostics.check_runner(*args)
-        ).code == "proxy_unreachable"
         port.listen()
-        assert (await diagnostics.check_runner(*args)).code == "failed"
+        reachable = await diagnostics.check_runner(*args)
+        assert reachable.proxy_source == "runner"
+        assert reachable.code == "failed"
+    # macOS can silently drop SYNs to a bound, non-listening socket.
+    # Close the listener completely before checking the same address again.
+    closed = await diagnostics.check_runner(*args)
+    assert closed.proxy_source == "runner"
+    assert closed.code == "proxy_unreachable"
 
 
 async def test_late_notification_after_runner_shutdown():

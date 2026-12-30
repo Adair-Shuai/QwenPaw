@@ -117,7 +117,7 @@ describe("wrapChatResponseUsageStream", () => {
   });
 
   it("publishes the token count once for a chunk containing many live deltas", async () => {
-    const { ref } = makeRef([]);
+    const { ref, updateMessage } = makeRef([assistantCard({})]);
     const onTokens = vi.fn();
     const unsubscribe = subscribeStreamingTokens(onTokens);
     const completed = vi.fn();
@@ -153,6 +153,7 @@ describe("wrapChatResponseUsageStream", () => {
       expect(useTurnUsageStore.getState().snapshot?.usage?.total_tokens).toBe(
         250,
       );
+      expect(updateMessage).toHaveBeenCalledOnce();
       expect(completed).toHaveBeenCalledOnce();
     } finally {
       unsubscribe();
@@ -585,13 +586,14 @@ describe("wrapChatResponseUsageStream", () => {
 
   it("tolerates malformed JSON data lines", async () => {
     const turn = useTurnUsageStore.getState().beginTurn("a", "s");
-    const { ref } = makeRef([]);
+    const { ref, updateMessage } = makeRef([assistantCard({})]);
     const body =
       "data: {broken json with turn_usage keyword\n\n" +
       `data: ${JSON.stringify({ type: "turn_usage", usage })}\n\n`;
     const wrapped = wrapChatResponseUsageStream(sseResponse(body), ref, turn);
     await wrapped.text();
     expect(useTurnUsageStore.getState().snapshot?.usage).toEqual(usage);
+    expect(updateMessage).toHaveBeenCalledOnce();
   });
 
   it("preserves status and headers of the original response", () => {
