@@ -197,7 +197,8 @@ def protocol(report):
                 elif "README" in question:
                     value = {"kind": "dispatch"}
                 elif "表格" in question:
-                    value = {"kind": "table"}
+                    # A model may confuse the report with source 1.
+                    value = {"kind": "table", "source": 1}
                 elif "Word" in question:
                     value = {
                         "kind": "deliver",
@@ -303,7 +304,10 @@ async def check_delivery(page, card, say, button, capture, screens):
         assert "18%" in xml and "21%" in xml and "两组读数都已列出" not in xml
     await button("追问这份报告").click()
     table = await say("把这份报告整理成表格")
-    assert table["result"]["table"]["rows"]
+    rows = table["result"]["table"]["rows"]
+    assert len(rows) == len(table["result"]["items"]) == 4
+    assert {row[1] for row in rows} == {"地质建模", "数据复核"}
+    assert all(any(v in r[-1] for r in rows) for v in ("18%", "21%"))
     await page.set_viewport_size({"width": 390, "height": 844})
     table_element = page.get_by_role("table", name="答复表格")
     await expect(table_element).to_be_visible()

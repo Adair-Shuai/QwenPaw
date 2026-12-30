@@ -2752,6 +2752,7 @@
       "test_review_board_lists_all_scoped_progress_without_source_bodies"
     ],
     "tests/unit/app/uno/test_agent.py": [
+      "test_report_table_uses_verified_scope_not_model_source",
       "test_external_first_uses_verified_context_and_no_legacy_command",
       "test_agent_corrects_empty_lookup_once_within_scope",
       "test_agent_answer_and_follow_up_cannot_be_forged",
@@ -2783,6 +2784,9 @@
       "test_memory_forget_is_limited_to_the_selected_scope"
     ],
     "tests/unit/app/uno/test_coordinator.py": [
+      "test_reordered_selection_remaps_model_citations_to_original_items",
+      "test_ordered_table_selection_survives_history_and_rejects_gaps",
+      "test_assisted_edit_requires_owner_selected_source",
       "test_rewrite_maps_original_second_item_to_single_model_source",
       "test_turn_reference_preserves_identity_without_saving",
       "test_context_withdrawal_and_changed_selection_fail_closed",

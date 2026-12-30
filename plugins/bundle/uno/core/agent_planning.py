@@ -145,7 +145,9 @@ only recent task, also set pause=true. The host checks the user's own words.
 For all other operations show live status and controls. Do not claim a change.
 If ambiguous, clarify. Do not start a second copy.
 table, rewrite, detail, summary: edit the verified previous evidence or report
-only when has_context. Optional source = original 1-based item, count = points.
+only when has_context. Choose the operation only. The host will read any
+explicit source number and point count from the user's own request.
+Transforming a report into a table in chat uses table, not a new delivery.
 deliver: create a NEW document, assignment or downloadable report in chat.
 Use topic for research, omit it only for original writing. Set format to docx,
 xlsx, pptx or md. The host can find project records and provide a NEW Word,
@@ -167,7 +169,7 @@ Examples:
 读取指定文件、运行测试、写入目录或向外发送，使用 dispatch。
 {"kind":"lookup","topic":"Atlas"}
 {"kind":"deliver","topic":"北方项目","format":"docx"}
-{"kind":"rewrite","source":2}
+{"kind":"rewrite"}
 {"kind":"preference","preference":"今后用简短的中文回答"}
 {"kind":"dispatch"}"""
 

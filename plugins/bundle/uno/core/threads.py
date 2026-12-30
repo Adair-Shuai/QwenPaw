@@ -38,7 +38,7 @@ class StoredTurn(Turn):
     plan: Plan | None
     sources: list[str]
     mission: MissionReference | None = None
-    focus: int | None = Field(default=None, ge=1, le=24)
+    focus: continuity.Focus | None = None
 
 
 class HistoryChange(_Model):

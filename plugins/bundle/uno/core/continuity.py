@@ -12,6 +12,7 @@ import base64
 import binascii
 from dataclasses import dataclass
 import secrets
+from typing import Annotated
 
 from pydantic import Field
 
@@ -29,11 +30,18 @@ from .review_models import ReviewError, fingerprint
 from .scope import Directory, _tag
 
 
+_Index = Annotated[int, Field(ge=1, le=24)]
+# Keep the existing scalar format for a single choice, including saved turns.
+Focus = (
+    _Index | Annotated[tuple[_Index, ...], Field(min_length=2, max_length=24)]
+)
+
+
 class Locator(_Model):
     filters: FollowUp | None = None
     mission: MissionReference | None = None
     sources: list[str] = Field(default_factory=list, max_length=24)
-    focus: int | None = Field(default=None, ge=1, le=24)
+    focus: Focus | None = None
 
     def plan(self) -> Plan | None:
         if self.filters is None:
@@ -73,7 +81,7 @@ def issue(
     answer: Answer,
     filters: FollowUp | None = None,
     mission: MissionReference | None = None,
-    focus: int | None = None,
+    focus: Focus | None = None,
 ) -> None:
     if not mission and (
         not filters

@@ -99,6 +99,14 @@ async def exercise_agent(service, report, sample):
         "把刚才的报告整理成表格",
         mission_ref={"id": receipt.id, "version": receipt.version},
     )
+    rows = table.result.table.rows if table.result.table else []
+    report["table"] = {
+        "rows": len(rows),
+        "sources": len(table.result.items),
+        "both_readings": all(
+            any(v in r[-1] for r in rows) for v in ("18%", "21%")
+        ),
+    }
     sensitive, _ = await ask(
         "先读一下项目里的 README，然后跑测试，最后给出修复建议",
     )
@@ -108,7 +116,8 @@ async def exercise_agent(service, report, sample):
     report["verified"] = (
         report["delivery"]["expert_count"] == 2
         and all(report["delivery"].values())
-        and bool(table.result.table and table.result.table.rows)
+        and len(rows) == len(table.result.items) == 4
+        and report["table"]["both_readings"]
         and sensitive.result.suggestion is not None
         and sensitive.result.suggestion.kind == "dispatch"
         and len((await jobs.listing()).missions) == 1

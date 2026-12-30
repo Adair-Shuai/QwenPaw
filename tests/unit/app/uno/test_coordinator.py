@@ -371,3 +371,121 @@ async def test_assistant_drafts_are_opt_in_and_never_execute(
     assert len(calls) == 4
     for key in ("missions", "dispatches", "projects"):
         assert (await console.api.get(key)).json()[key] == []
+
+
+async def test_assisted_edit_requires_owner_selected_source(
+    console,
+    monkeypatch,
+):
+    original = await _ask(console, "青山项目的记忆")
+    decisions = []
+
+    async def infer(messages, *, before_send):
+        await before_send()
+        decisions.append(json.loads(messages[-1].content[0].text))
+        return '{"kind":"table","source":1}'
+
+    monkeypatch.setattr(synthesis, "call_text_model", infer)
+    result = await _ask(
+        console,
+        "把它们并排摆一下",
+        context_ref=original["context_ref"],
+        use_model=True,
+        assist=True,
+    )
+    assert len(decisions) == 1 and decisions[0]["has_context"]
+    assert len(result["table"]["rows"]) == len(original["items"]) == 2
+
+
+async def test_ordered_table_selection_survives_history_and_rejects_gaps(
+    console,
+):
+    initial = await _ask(console, "青山项目的记忆")
+    selected = {
+        "question": "把第二条和第一条按这个顺序整理成表格",
+        "context_ref": initial["context_ref"],
+    }
+    answer = await _ask(
+        console,
+        selected["question"],
+        context_ref=selected["context_ref"],
+    )
+    rows = answer["table"]["rows"]
+    assert [r[0] for r in rows] == ["[2]", "[1]"]
+    assert [r[-1] for r in rows] == [
+        item["excerpt"] for item in reversed(initial["items"])
+    ]
+    saved = await console.api.post(
+        "threads",
+        json={
+            "operation": "keep",
+            "expected": 0,
+            "scope_revision": answer["scope_revision"],
+            "turns": [{"request": selected, "result": answer}],
+        },
+    )
+    assert saved.status_code == 200
+    book = saved.json()
+    stored = await console.api.get(
+        f"threads/{book['active']}",
+        params={"version": book["version"]},
+    )
+    ref = stored.json()["turns"][0]["result"]["context_ref"]
+    retained = await _ask(console, "把它整理成表格", context_ref=ref)
+    assert retained["table"]["rows"] == rows
+    invalid = await _ask(console, "把[1]和[9]转成表格", context_ref=ref)
+    assert not invalid["table"] and "只有 2 条" in invalid["answer"]
+    second = await _ask(
+        console,
+        "Put the second row into a table",
+        context_ref=ref,
+        language="en",
+    )
+    assert [r[0] for r in second["table"]["rows"]] == ["[2]"]
+
+
+async def test_reordered_selection_remaps_model_citations_to_original_items(
+    console,
+    monkeypatch,
+):
+    original = await _ask(console, "青山项目的记忆")
+    first, second = original["items"]
+    requests = []
+
+    async def infer(messages, *, before_send):
+        await before_send()
+        data = json.loads(messages[-1].content[0].text)
+        requests.append(data)
+        return json.dumps(
+            {
+                "points": [
+                    {
+                        "source": source["source"],
+                        "text": source["excerpt"],
+                        "quote": source["excerpt"],
+                    }
+                    for source in data["evidence"]
+                ],
+            },
+        )
+
+    monkeypatch.setattr(synthesis, "call_text_model", infer)
+    options = {
+        "context_ref": original["context_ref"],
+        "use_model": True,
+        "assist": True,
+    }
+    edited = await _ask(console, "按[2]和[1]的顺序改写", **options)
+    assert edited["mode"] == "model"
+    assert [e["excerpt"] for e in requests[0]["evidence"]] == [
+        second["excerpt"],
+        first["excerpt"],
+    ]
+    assert [e["source"] for e in requests[0]["evidence"]] == [1, 2]
+    text = edited["answer"]
+    assert text.index("[2]") < text.index(second["excerpt"])
+    assert text.index(second["excerpt"]) < text.index("[1]")
+    assert text.index("[1]") < text.index(first["excerpt"])
+    rejected = await _ask(console, "改写[2]和[3]", **options)
+    assert "只有 2 条" in rejected["answer"]
+    assert len(requests) == 1

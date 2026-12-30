@@ -25,7 +25,7 @@ from .review_models import ReviewError, digest
 from .scope import _tag
 from .state import UnoStateError
 from .synthesis import outbound_text
-from .transform import Edit, edit_request
+from .transform import planned_edit
 
 _LOOKUPS = {"lookup", "memory", "compare"}
 _EDITS = {"table", "rewrite", "detail", "summary"}
@@ -482,11 +482,6 @@ class Agent:
                     "Quote the answer or report to edit.",
                 ),
             )
-        known = edit_request(
-            self.body.question,
-            mission=bool(self.prior.mission),
-        )
-        source = known.source if known and known.source else action.source
         if self.selected and (
             self.prior.mission
             or not self.prior.filters
@@ -495,7 +490,7 @@ class Agent:
         ):
             raise continuity.changed()
         return await self.coordinator.transform(
-            Edit(action.kind, source, action.count),
+            planned_edit(action.kind, self.body.question),
             use_model=True,
             verify=self.verify,
         )

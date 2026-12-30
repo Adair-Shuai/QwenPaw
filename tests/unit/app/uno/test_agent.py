@@ -483,3 +483,41 @@ async def test_agent_delivers_from_two_owners_and_replays_only_the_receipt(
     assert (await console.api.get(endpoint)).status_code == 409
     assert (await console.api.post("agent", json=request)).status_code == 409
     assert len(calls) == 5
+
+
+async def test_report_table_uses_verified_scope_not_model_source(
+    console,
+    monkeypatch,
+):
+    def respond(data):
+        if "roster" in data and data["has_context"]:
+            return {"kind": "table", "source": 1, "count": 1}
+        return drafting(data)
+
+    host(console, monkeypatch, respond)
+    request = await body(console, "把青山项目做成 Word 简报。")
+    await submit(console, request)
+    job = (await submit(console, request))["mission"]
+    ref = {"id": job["id"], "version": job["version"]}
+
+    async def ask(question, **context):
+        response = await submit(
+            console,
+            await body(console, question, **context),
+        )
+        assert not response["mission"]
+        return response["result"]
+
+    full = await ask("把刚才的报告整理成表格", mission_ref=ref)
+    items = full["items"]
+    rows = full["table"]["rows"]
+    assert len(items) == len(rows) == 2
+    assert {row[1] for row in rows} == {"实验专家", "复核专家"}
+    assert [row[-1] for row in rows] == [item["excerpt"] for item in items]
+    single = await ask("只列第二条", context_ref=full["context_ref"])
+    assert single["table"]["rows"] == rows[1:]
+    retained = await ask("把它改成表格", context_ref=single["context_ref"])
+    assert retained["table"]["rows"] == rows[1:]
+    again = await ask("整份报告都列出来", context_ref=retained["context_ref"])
+    assert again["table"]["rows"] == rows
+    assert len((await console.api.get("missions")).json()["missions"]) == 1
