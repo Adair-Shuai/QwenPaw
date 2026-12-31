@@ -406,6 +406,32 @@ async def test_comparison_editor_retries_only_schema_and_omits_file_handoff():
     assert len(prompts) == 2 and "invalid-private" not in prompts[1]
 
 
+async def test_rejoining_one_source_never_restores_the_omitted_middle():
+    from plugins.bundle.uno.core.agent_delivery import extract
+
+    packet = {
+        "records": [
+            {"expert": "甲", "title": "温度", "excerpt": "温度待核。其他信息。复核批号。"},
+            {"expert": "甲", "title": "记录", "excerpt": "复核批号。"},
+        ],
+    }
+
+    async def infer(_prompt, payload, verify, profile):
+        assert payload["evidence"] == packet["records"]
+        assert verify is None and profile is None
+        return json.dumps(
+            {
+                "points": [
+                    {"source": i, "quote": text, "text": text}
+                    for i, text in ((2, "复核批号。"), (1, "复核批号。"), (1, "温度待核。"))
+                ],
+            },
+        )
+
+    result = await extract(infer, None, "对比", packet, "zh", None)
+    assert result.output == "甲\n温度待核。 … 复核批号。\n复核批号。"
+
+
 def test_word_title_override_requires_a_fresh_verified_file(monkeypatch):
     from docx import Document
     from docx.shared import Pt

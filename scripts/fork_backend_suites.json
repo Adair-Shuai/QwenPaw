@@ -2756,6 +2756,7 @@
       "test_report_section_persists_until_the_owner_changes_focus",
       "test_comparison_keeps_three_native_tables_and_pending_meaning",
       "test_only_invalid_extraction_retries_exact_original_evidence",
+      "test_delivery_rejoins_verified_fragments_by_source_only",
       "test_word_readback_rebuilds_once_and_blocks_changed_receipts",
       "test_receipt_uses_real_assignments_and_verified_difference",
       "test_table_keeps_reviewed_sections_separate_from_sources",
@@ -2775,6 +2776,7 @@
     "tests/unit/app/uno/test_agent_jobs.py": [
       "test_comparison_editor_retries_only_schema_and_omits_file_handoff",
       "test_word_title_override_requires_a_fresh_verified_file",
+      "test_rejoining_one_source_never_restores_the_omitted_middle",
       "test_gap_is_exact_and_requires_an_unambiguous_requested_comparison",
       "test_only_external_model_endpoints_are_permitted",
       "test_agent_jobs_recheck_all_experts_and_endpoint_before_send",

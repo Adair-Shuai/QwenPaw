@@ -20,11 +20,42 @@ For EACH, copy one continuous passage from that source's excerpt into BOTH
 quote and text. They must be identical, including exact spaces, punctuation,
 unit and any caveats. Do not translate. The editor will handle the language.
 Keep sample counts, dates, and unresolved conditions attached to the reading.
+For a short relevant record, copy its whole excerpt into a SINGLE point.
+Do not split two sentences of one observation into two different sources.
 Check EACH source, including project memory. Quote project decisions (such
 as the chosen plan), protocols and unit conventions for this same project as
 separate context points even if they do not mention the measured field.
 Never present a convention as an observed measurement or a decision as a cause.
 Do not calculate, add a date or cite in text. No evidence: {"points":[]}."""
+
+
+def _passages(excerpt, quotes):
+    """Join adjacent verified spans without recovering any withheld words."""
+    source = " ".join(excerpt.split())
+    spans = []
+    for quote in quotes:
+        start = source.find(quote)
+        if start < 0:
+            raise synthesis.ModelIssue("MODEL_INVALID_RESPONSE")
+        spans.append((start, start + len(quote)))
+    merged = []
+    for start, end in sorted(spans):
+        if merged and not source[merged[-1][1] : start].strip():
+            left, right = merged[-1]
+            merged[-1] = (left, max(right, end))
+        else:
+            merged.append((start, end))
+    return " … ".join(source[start:end] for start, end in merged)
+
+
+def _records(points, evidence):
+    grouped = {}
+    for number, text in points:
+        grouped.setdefault(number, []).append(text)
+    return "\n".join(
+        _passages(evidence[number - 1]["excerpt"], grouped[number])
+        for number in sorted(grouped)
+    )
 
 
 async def extract(infer, profile, task, packet, language, verify):
@@ -34,7 +65,12 @@ async def extract(infer, profile, task, packet, language, verify):
     for attempt in range(2):
         try:
             raw = await infer(prompt, payload, verify, profile=profile)
-            facts = synthesis.verify_findings(raw, evidence, verbatim=True)
+            facts = synthesis.verify_findings(
+                raw,
+                evidence,
+                verbatim=True,
+                render=lambda points: _records(points, evidence),
+            )
             break
         except (synthesis.ModelIssue, ReviewError) as exc:
             if isinstance(exc, ReviewError) and (
@@ -54,8 +90,7 @@ async def extract(infer, profile, task, packet, language, verify):
         raise ReviewError(422, "UNO_MISSION_NO_EVIDENCE")
     # Source numbers are local to their research step. Preserve that receipt
     # and pass the checked sentences to the editor under the owner's name.
-    statements = re.sub(r"(?m)^\[\d+\] ", "", facts)
-    return StepResult(output=f"{evidence[0]['expert']}\n{statements}")
+    return StepResult(output=f"{evidence[0]['expert']}\n{facts}")
 
 
 def editor(extension, language):

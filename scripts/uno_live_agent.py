@@ -74,6 +74,8 @@ def _check_followup(report, table, visible, expected, grids):
         "report_tables": [p.model_dump() for p in report_tables],
         "preserves_report": len(report_tables) == 3
         and [[p.columns, *p.rows] for p in report_tables] == grids
+        and sorted(report_tables[0].rows)
+        == sorted([r[1], r[-1]] for r in rows)
         and bool(report_tables[0].introduction)
         and bool(report_tables[0].notes)
         and all(

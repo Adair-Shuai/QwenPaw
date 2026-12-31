@@ -748,6 +748,63 @@ async def test_only_invalid_extraction_retries_exact_original_evidence(
     assert len((await console.api.get("missions")).json()["missions"]) == 1
 
 
+async def test_delivery_rejoins_verified_fragments_by_source_only(
+    console,
+    monkeypatch,
+    tmp_path,
+):
+    from docx import Document
+
+    lines = {
+        "lab": "青山项目含水率为 7.8%。先复核批号。",
+        "qa": "青山项目含水率为 9.1%。仍需核实温度。",
+    }
+    for key, line in lines.items():
+        (tmp_path / key / "MEMORY.md").write_text(line, "utf-8")
+
+    def respond(data):
+        if "evidence" in data:
+            item = data["evidence"][0]
+            parts = [s + "。" for s in item["excerpt"].split("。") if s]
+            assert len(parts) == 2
+            return {
+                "points": [
+                    {"source": 1, "quote": part, "text": part}
+                    for part in (parts[1], parts[0], parts[1])
+                ],
+            }
+        if data.get("has_context"):
+            return {"kind": "table"}
+        result = drafting(data)
+        if isinstance(result, str):
+            return {
+                "title": "青山项目复核",
+                "conclusion": "待核实样品。",
+                "checks": [["批号", "样品是否来自同一批？"]],
+                "actions": [["核对温度", "原始记录。"]],
+            }
+        return result
+
+    calls, _ = host(console, monkeypatch, respond)
+    request = await body(console, "对比青山项目的含水率，给我一页 Word")
+    await submit(console, request)
+    job = (await submit(console, request))["mission"]
+    assert job["status"] == "completed"
+    url = f"missions/{job['id']}/export/docx?version={job['version']}"
+    download = await console.api.get(url)
+    first = Document(BytesIO(download.content)).tables[0]
+    assert len(first.rows) == 3
+    assert {r.cells[1].text for r in first.rows[1:]} == set(lines.values())
+    question = await body(
+        console,
+        "把它整理成表格",
+        mission_ref={"id": job["id"], "version": job["version"]},
+    )
+    result = (await submit(console, question))["result"]
+    assert len(result["report_tables"][0]["rows"]) == len(result["items"])
+    assert len(calls) == 6
+
+
 async def test_comparison_keeps_three_native_tables_and_pending_meaning(
     console,
     monkeypatch,
