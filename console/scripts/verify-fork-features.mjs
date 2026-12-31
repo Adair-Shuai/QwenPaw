@@ -530,6 +530,7 @@ const suites = {
     "src/plugins/ugsciSidebarBundle.test.tsx",
     "src/plugins/petrelWorkbench.test.tsx",
     "src/plugins/ugsciSettings.test.tsx",
+    "src/plugins/webdavSync.test.tsx",
     "src/plugins/domainEngines.test.tsx",
     "src/plugins/capabilitiesWorkspace.test.tsx",
     "src/pages/Agent/ACP/components/ACPDrawer.test.tsx",
@@ -2842,6 +2843,16 @@ requireCases("src/pages/Chat/components/ComposerKeyboard.integration.test.tsx", 
   "rewinds in the SDK input without consuming the main draft on escape or keyboard resend",
 ]);
 
+requireCases("src/plugins/webdavSync.test.tsx", [
+  "mounts beside GenUI, tests connection without the sync key and reads back saved settings",
+  "requires confirmation for a conflict and retries only the failed file",
+  "only rereads a preview error and reports an explicitly confirmed transfer separately",
+  "clears the previous owner, settings and file list when the same token loses access",
+  "rechecks an observed background job until it completes and preserves later edits",
+  "confirms a disconnect, sends only the saved revision and verifies the cleared settings",
+  "locates rejected credentials, ignores duplicate clicks and drops edits on account change",
+  "keeps the extension reachable on late registration and removes its controls on unload",
+]);
 if (!process.argv.includes("--check")) {
   const uno = spawnSync(
     process.execPath,

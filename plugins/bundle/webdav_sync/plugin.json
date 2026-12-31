@@ -1,0 +1,20 @@
+{
+  "id": "webdav_sync",
+  "name": "WebDAV 同步",
+  "version": "1.0.1",
+  "type": "general",
+  "description": "通过坚果云或自有 WebDAV 在设备间加密同步专家记忆、会话和文档。在 UGSci 设置中选择范围、预览变更并处理冲突。",
+  "description_i18n": {
+    "zh-CN": "通过坚果云或自有 WebDAV 在设备间加密同步专家记忆、会话和文档。在 UGSci 设置中选择范围、预览变更并处理冲突。",
+    "en-US": "Sync selected agent memories, conversations and documents across devices using encrypted WebDAV storage. Preview changes and resolve conflicts in UGSci settings."
+  },
+  "author": "UGSci",
+  "entry": {
+    "frontend": "ui/dist/index.js",
+    "backend": "plugin.py"
+  },
+  "dependencies": [],
+  "qwenpaw_version": { "min": "2.3.1b7", "max": "3.0.0" },
+  "pack_exclude": ["ui/src", "ui/build.mjs", "ui/tsconfig.json", "ui/node_modules"],
+  "meta": { "category": "productivity", "features": ["webdav-sync", "encrypted-storage"] }
+}

@@ -37,6 +37,9 @@ dist/
 !/plugins/bundle/uno/ui/dist/
 /plugins/bundle/uno/ui/dist/*
 !/plugins/bundle/uno/ui/dist/index.js
+!/plugins/bundle/webdav_sync/ui/dist/
+/plugins/bundle/webdav_sync/ui/dist/*
+!/plugins/bundle/webdav_sync/ui/dist/index.js
 dist-tauri/
 .wheelshim/
 # Console frontend build (generated in Docker/CI, do not commit)

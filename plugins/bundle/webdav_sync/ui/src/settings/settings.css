@@ -1,0 +1,213 @@
+.wdv {
+  --wdv-line: var(--settings-line, var(--app-border, #d9dce1));
+  --wdv-muted: var(--settings-secondary, var(--app-text-secondary, #64748b));
+  --wdv-accent: var(--app-action-bg, var(--app-accent, #176755));
+  --wdv-warn: var(--app-error-text, #b63823);
+  color: var(--settings-ink, var(--app-text));
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  container-type: inline-size;
+}
+.wdv,
+.wdv * {
+  box-sizing: border-box;
+}
+.wdv-standalone {
+  height: 100%;
+  max-width: 900px;
+  overflow: auto;
+  margin: auto;
+  padding: clamp(16px, 4vw, 42px);
+}
+.wdv h1 {
+  margin: 0;
+  font-size: 2em;
+}
+.wdv h2 {
+  font-size: 1.15em;
+  margin: 24px 0 10px;
+}
+.wdv p {
+  margin: 3px 0 0;
+}
+.wdv p,
+.wdv time,
+.wdv small,
+.wdv-state {
+  color: var(--wdv-muted);
+  font-size: 0.92em;
+}
+.wdv small {
+  display: block;
+}
+.wdv-body {
+  border: 1px solid var(--wdv-line);
+  border-radius: 9px;
+  padding: 14px 16px;
+}
+.wdv-bar,
+.wdv-actions,
+.wdv-item,
+.wdv-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wdv-bar,
+.wdv-item {
+  justify-content: space-between;
+}
+.wdv-actions {
+  justify-content: flex-end;
+}
+.wdv button,
+.wdv input:not([type="checkbox"]),
+.wdv select {
+  font: inherit;
+  color: inherit;
+  background: var(--app-surface, transparent);
+  border: 1px solid var(--wdv-line);
+  border-radius: 7px;
+  padding: 5px 11px;
+  line-height: 1.5;
+  min-height: 32px;
+}
+.wdv button,
+.wdv select,
+.wdv input[type="checkbox"] {
+  cursor: pointer;
+}
+.wdv button:enabled:hover {
+  border-color: currentColor;
+}
+.wdv a,
+.wdv button.wdv-link {
+  color: var(--app-action-link, var(--wdv-accent));
+  background: none;
+  border: none;
+  padding: 0;
+}
+.wdv button.wdv-link:enabled:hover {
+  text-decoration: underline;
+}
+.wdv .wdv-primary {
+  background: var(--wdv-accent);
+  color: var(--app-action-fg, #fff);
+  border-color: transparent;
+}
+.wdv .wdv-primary:enabled:hover {
+  filter: brightness(1.1);
+}
+.wdv :disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.wdv :focus-visible {
+  outline: 2px solid var(--wdv-accent);
+  outline-offset: 2px;
+}
+.wdv input[aria-invalid="true"] {
+  border-color: var(--wdv-warn);
+}
+.wdv [role="alert"],
+.wdv .wdv-warn,
+.wdv [data-action="conflict"],
+.wdv [data-action="error"] {
+  color: var(--wdv-warn);
+}
+.wdv [role="status"] {
+  color: var(--app-success-text, #168261);
+}
+.wdv-body > :is(p, button, .wdv-bar):not(:first-child) {
+  margin-top: 12px;
+}
+.wdv-editor,
+.wdv-result {
+  margin: 14px 0 0;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--wdv-line);
+  min-width: 0;
+}
+.wdv-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.wdv-editor > p {
+  margin: -4px 0 0;
+}
+.wdv-grid,
+.wdv-agents {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+}
+.wdv-grid input:not([type="checkbox"]),
+.wdv select {
+  min-width: 0;
+  width: 100%;
+  display: block;
+  margin-top: 4px;
+}
+.wdv-agents {
+  grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr));
+  max-height: 170px;
+  overflow: auto;
+  padding: 5px;
+}
+.wdv-check,
+.wdv-agents label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.wdv input[type="checkbox"] {
+  accent-color: var(--wdv-accent);
+  margin: 4px 0 0;
+  flex: none;
+}
+.wdv-stats {
+  gap: 16px;
+  margin: 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+.wdv-item {
+  border-top: 1px solid var(--wdv-line);
+  padding: 10px 0;
+}
+.wdv-item > div:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.wdv-item:last-child {
+  padding-bottom: 0;
+}
+.wdv-disconnect {
+  flex-basis: 100%;
+  border: 1px solid var(--wdv-line);
+  border-radius: 8px;
+  padding: 12px;
+}
+.wdv-disconnect .wdv-actions {
+  margin-top: 10px;
+}
+.wdv [data-action] {
+  font-weight: 600;
+  margin-right: 5px;
+}
+@container (max-width:520px) {
+  .wdv-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wdv-actions {
+    justify-content: flex-start;
+  }
+  .wdv-body {
+    padding: 12px;
+  }
+}
