@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-from io import BytesIO
 import re
 from xml.sax.saxutils import escape
 
-from .mission_exports import _clean, _document
+from .mission_exports import _clean
+from .models import ReportTable
 from .office_parts import book, deck
 from .review_models import ReviewError
 
@@ -20,10 +20,10 @@ def _plain(value):
     ).strip()
 
 
-def _blocks(body):
+def manuscript_blocks(body):
     """Accept a small, inert subset of Markdown shared by the file writers."""
     table = []
-    for raw in body.splitlines() + [""]:
+    for raw in _clean(body).splitlines() + [""]:
         line = raw.strip()
         if line.startswith("|") and line.endswith("|") and line.count("|") > 1:
             row = [_plain(cell) for cell in line[1:-1].split("|")]
@@ -44,45 +44,100 @@ def _blocks(body):
             yield "text", _plain(line)
 
 
-def _word(job, blocks):
-    from docx.oxml.ns import qn
-    from docx.shared import Cm, Pt
+def _grid(value, title, heading, introduction, content, fallback):
+    width = max(map(len, value))
+    cells = [row + [""] * (width - len(row)) for row in value]
+    columns = [content] * width if len(cells) == 1 else cells.pop(0)
+    return ReportTable(
+        title=title if heading else "",
+        introduction=introduction,
+        caption=heading or title or fallback,
+        columns=columns,
+        rows=cells,
+    )
 
-    doc = _document(job)
-    page = doc.sections[0]
-    page.page_width, page.page_height = Cm(21), Cm(29.7)
-    page.top_margin = page.bottom_margin = Cm(2.1)
-    normal = doc.styles["Normal"].paragraph_format
-    normal.space_after = Pt(5)
-    normal.line_spacing = 1.2
-    page.header.paragraphs[0].text = "Uno   /   " + job.id[:8].upper()
-    page.footer.paragraphs[0].clear()
-    for label, size in (("Title", 19), ("Heading 1", 15), ("Normal", 12)):
-        style = doc.styles[label]
-        style.font.size = Pt(size)
-        style.font.bold = label != "Normal"
-        fonts = style.element.rPr.rFonts
-        for key in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
-            fonts.attrib.pop(qn(f"w:{key}"), None)
-    for border in doc.styles["Title"].element.xpath("./w:pPr/w:pBdr"):
-        border.getparent().remove(border)
-    for kind, text in blocks:
-        if kind == "table":
-            table = doc.add_table(rows=len(text), cols=max(map(len, text)))
-            table.style = "Light Shading Accent 1"
-            for cells, row in zip(table.rows, text):
-                for cell, value in zip(cells.cells, row):
-                    cell.text = value
-        elif kind in {"title", "heading"}:
-            doc.add_heading(text, 0 if kind == "title" else 1)
-        else:
-            doc.add_paragraph(
-                text,
-                "List Bullet" if kind == "bullet" else "Normal",
+
+def _prose_grid(prose, title, section, content, fallback):
+    caption = title
+    if not any(label for label, _ in prose):
+        columns = [content]
+        rows = [[text] for _, text in prose]
+    elif not title and not any(label for label, _ in prose[1:]):
+        caption = prose[0][0]
+        columns = [content]
+        rows = [[text] for _, text in prose]
+    else:
+        columns = [section, content]
+        rows = list(prose)
+    return ReportTable(
+        caption=caption or fallback,
+        columns=columns,
+        rows=rows,
+    )
+
+
+def report_tables(draft, en):
+    """Reformat the verified manuscript in order, without generating text.
+
+    Adjacent prose sections share a table. A native table keeps its headers
+    and cells, including empty trailing cells in ragged input. Never turn
+    in-document numbers into links to the separate evidence catalogue.
+    """
+    section, content = ("Section", "Content") if en else ("章节", "内容")
+    fallback = "Report" if en else "报告正文"
+    tables = []
+    title = heading = ""
+    prose = []
+
+    def flush():
+        nonlocal title
+        if not prose:
+            return
+        if tables and not title and not any(label for label, _ in prose):
+            tables[-1].notes.extend(text for _, text in prose)
+            prose.clear()
+            return
+        tables.append(_prose_grid(prose, title, section, content, fallback))
+        title = ""
+        prose.clear()
+
+    for kind, value in manuscript_blocks(draft):
+        if kind in {"title", "heading"}:
+            if heading:
+                prose.append([heading, ""])
+                heading = ""
+            if kind == "title":
+                flush()
+                if title:
+                    tables.append(
+                        ReportTable(
+                            caption=fallback,
+                            columns=[content],
+                            rows=[[title]],
+                        ),
+                    )
+                title = value
+            else:
+                heading = value
+        elif kind == "table":
+            introduction = []
+            if title and not any(label for label, _ in prose):
+                introduction = [text for _, text in prose]
+                prose.clear()
+            flush()
+            tables.append(
+                _grid(value, title, heading, introduction, content, fallback),
             )
-    output = BytesIO()
-    doc.save(output)
-    return output.getvalue()
+            title = heading = ""
+        else:
+            prose.append([heading, value])
+            heading = ""
+    if heading or (title and not prose):
+        prose.append(["", heading or title])
+        if not heading:
+            title = ""
+    flush()
+    return tables
 
 
 def _excel(blocks, en):
@@ -144,7 +199,7 @@ def _slides(blocks, en):
     return deck(sections)
 
 
-def manuscript(job, extension):
+def _reviewed(job):
     review = job.autonomy
     if (
         not review
@@ -152,14 +207,28 @@ def manuscript(job, extension):
         or (not review.kept and review.checkpoints[-1].decision != "finish")
     ):
         raise ReviewError(409, "UNO_MISSION_STALE")
-    body = _clean(job.steps[review.delivery - 1].output)
-    if extension == "md":
-        return (escape(body).replace("![", r"\![") + "\n").encode()
-    blocks = list(_blocks(body))
+    return _clean(job.steps[review.delivery - 1].output)
+
+
+def _reviewed_blocks(job):
+    blocks = list(manuscript_blocks(_reviewed(job)))
     if not blocks:
         raise ReviewError(409, "UNO_MISSION_STALE")
+    return blocks
+
+
+def word_document(job):
+    from .word_delivery import build_word
+
+    return build_word(job, _reviewed_blocks(job))
+
+
+def manuscript(job, extension):
+    if extension == "md":
+        return (escape(_reviewed(job)).replace("![", r"\![") + "\n").encode()
     if extension == "docx":
-        return _word(job, blocks)
+        return word_document(job).data
+    blocks = _reviewed_blocks(job)
     if extension == "xlsx":
         return _excel(blocks, job.language == "en")
     return _slides(blocks, job.language == "en")

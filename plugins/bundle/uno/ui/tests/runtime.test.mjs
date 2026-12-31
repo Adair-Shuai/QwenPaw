@@ -4162,6 +4162,13 @@ async function mountCollaboration({ saved = false, unavailable = false } = {}) {
             { detail: { reason: "UNCERTAIN" } },
             { status: 502 },
           );
+      } else if (data.mission_ref && state.report) {
+        reply.result = {
+          ...answer("已按原稿转成表格。"),
+          mode: "local",
+          context_ref: "original-report",
+          ...state.report,
+        };
       } else if (data.question.includes("进度") && data.recent_tasks?.length) {
         reply.related = data.recent_tasks[0];
         reply.result = { ...answer("原任务已完成"), mode: "local" };
@@ -4175,6 +4182,28 @@ async function mountCollaboration({ saved = false, unavailable = false } = {}) {
     const job = state.jobs.find((j) =>
       path.startsWith("/uno/missions/" + j.id),
     );
+    if (job && path.includes("/word-check?")) {
+      assert.equal(
+        path,
+        "/uno/missions/" + job.id + "/word-check?version=" + job.version,
+      );
+      if (state.damaged)
+        return Response.json(
+          { detail: { reason: "UNO_MISSION_WORD_MISMATCH" } },
+          { status: 503 },
+        );
+      return Response.json({
+        id: job.id,
+        version: state.oldVersion ? job.version - 1 : job.version,
+        scope_revision,
+        headings: 2,
+        paragraphs: 3,
+        tables: 1,
+        rows: 3,
+        compact: true,
+        rebuilt: !!state.rebuilt,
+      });
+    }
     if (job && path.includes("/export/"))
       return new Response("synthetic docx", {
         headers: {
@@ -4296,6 +4325,142 @@ test("auto collaboration tracks the original mission and downloads only a verifi
   assert.equal(files.length, 1);
   await screen.findByRole("button", { name: "重读原任务" });
   assert.equal(screen.queryByText("第一份简报正文"), null);
+});
+
+test("auto collaboration shows the current verified task on the project tab without switching tabs", async () => {
+  const { state, allow, send, click } = await mountCollaboration();
+  await allow();
+  await send("整理青山项目 Word 简报");
+  await screen.findByText("Word 已回读核对");
+  if (!screen.queryByRole("complementary", { name: "事项工作台" }))
+    await click("事项工作台");
+  const link = await screen.findByRole("button", { name: /本轮任务.*已完成/ });
+  assert.match(link.textContent, /整理青山项目 Word 简报/);
+  assert.match(link.textContent, /3\/3/);
+  assert.equal(screen.queryByRole("group", { name: "复核状态" }), null);
+  assert.ok(screen.getByRole("button", { name: "新建并行复核" }));
+  assert.equal(
+    screen
+      .getByRole("button", { name: "项目与复核" })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+  await click("多步任务");
+  assert.equal(screen.queryByText("本轮任务"), null);
+  await click("项目与复核");
+  await click(/本轮任务.*已完成/);
+  assert.equal(state.jobs.length, 1);
+  await waitFor(() =>
+    assert.ok(state.reads.includes("/uno/missions/" + state.jobs[0].id)),
+  );
+  assert.equal(state.posts.length, 1);
+});
+
+test("auto collaboration rechecks only the original Word file after a failed readback", async () => {
+  const { state, allow, send, click } = await mountCollaboration();
+  await allow();
+  state.damaged = true;
+  await send("整理一份青山项目 Word 简报");
+  await screen.findByText(/Word 文件重建后仍与原稿或表格结构不符/);
+  assert.equal(screen.queryByRole("button", { name: /下载交付文件/ }), null);
+  assert.equal(screen.queryByText("第一份简报正文"), null);
+  state.damaged = false;
+  state.oldVersion = true;
+  await click("重新核对这份文件");
+  await screen.findByRole("button", { name: "重读原任务" });
+  assert.equal(screen.queryByRole("button", { name: /下载交付文件/ }), null);
+  state.oldVersion = false;
+  state.rebuilt = true;
+  await click("重读原任务");
+  await screen.findByText("Word 已重建并回读核对");
+  assert.ok(screen.getByText(/1 张表（含表头共 3 行）/));
+  assert.ok(screen.getByText("已收到 1 份专家意见"));
+  assert.ok(screen.getByText("已复查 1 次"));
+  assert.ok(screen.getByText(/实际页数以 Word 为准/));
+  assert.ok(!screen.getByRole("button", { name: /下载交付文件/ }).disabled);
+  assert.equal(state.reads.filter((s) => s.includes("word-check?")).length, 3);
+  assert.equal(state.reads.filter((s) => s.includes("/export/")).length, 0);
+  assert.equal(state.posts.length, 1);
+  assert.equal(state.jobs.length, 1);
+});
+
+test("auto collaboration reuses citations only on exact complete report rows", async () => {
+  const { state, allow, send, click } = await mountCollaboration();
+  await allow();
+  await send("整理一份青山项目 Word 简报");
+  await screen.findByText("已经并列了两组读数。");
+  const entry = {
+    title: "对照简报",
+    introduction: ["两份记录暂不作取舍。"],
+    caption: "来源记录",
+    columns: ["来源", "原文摘录"],
+    rows: [[fixture.agent_name, fixture.excerpt]],
+    notes: ["读数差不能说明趋势。"],
+  };
+  state.report = {
+    report_tables: [entry],
+    table: {
+      columns: ["来源", "专家", "类型", "记录"],
+      rows: [["[1]", fixture.agent_name, "专家回复", fixture.excerpt]],
+    },
+    items: [fixture],
+  };
+  await click("追问这份报告");
+  await send("把刚才的报告整理成表格");
+  await screen.findByRole("heading", { name: "对照简报" });
+  assert.ok(screen.getByText("两份记录暂不作取舍。"));
+  assert.ok(screen.getByText("读数差不能说明趋势。"));
+  assert.ok(screen.getByRole("table", { name: "答复表格" }));
+  assert.equal(screen.getAllByText(fixture.excerpt).length, 1);
+  assert.equal(screen.queryByRole("table", { name: /报告表格 1/ }), null);
+  entry.rows[0][1] = "第一批";
+  await click("追问这份报告");
+  await send("再把报告列成表格");
+  const partial = await screen.findByRole("table", { name: /报告表格 1/ });
+  assert.equal(partial.querySelector("button"), null);
+  assert.equal(screen.getAllByRole("table", { name: "答复表格" }).length, 2);
+});
+
+test("auto collaboration keeps report tables inert and original sources addressable", async () => {
+  const { state, allow, send, click } = await mountCollaboration();
+  await allow();
+  await send("整理一份青山项目 Word 简报");
+  await screen.findByText("已经并列了两组读数。");
+  state.report = {
+    report_tables: [
+      {
+        caption: "分歧与待核实项",
+        columns: ["章节", "内容"],
+        rows: [
+          ["结论", "暂不下结论。"],
+          ["待核实", "<img src=x> [1]"],
+        ],
+      },
+      { caption: "下一步", columns: ["内容"], rows: [["补齐复测条件。"]] },
+      { caption: "无效表格", columns: ["列一", "列二"], rows: [["不完整"]] },
+    ],
+    table: { columns: ["来源", "记录"], rows: [["[1]", "原始记录甲"]] },
+    items: [fixture],
+  };
+  await click("追问这份报告");
+  await send("把刚才的报告整理成表格");
+  const report = await screen.findByRole("table", {
+    name: "报告表格 1 · 分歧与待核实项",
+  });
+  assert.match(report.textContent, /暂不下结论。/);
+  assert.match(report.textContent, /<img src=x> \[1\]/);
+  assert.equal(report.querySelector("img,button,a"), null);
+  const next = screen.getByRole("table", { name: "报告表格 2 · 下一步" });
+  assert.match(next.textContent, /补齐复测条件。/);
+  assert.equal(screen.queryByText("不完整"), null);
+  const sources = screen.getByRole("table", { name: "答复表格" });
+  assert.match(sources.textContent, /原始记录甲/);
+  assert.ok(next.compareDocumentPosition(sources) & 4);
+  await click("查看来源 1");
+  assert.ok(screen.getByText(fixture.excerpt).closest("details").open);
+  await send("只看第二条");
+  assert.equal(state.posts.at(-1).data.context_ref, "original-report");
+  assert.equal(state.jobs.length, 1);
 });
 
 test("auto collaboration follows recent progress without posting a duplicate task", async () => {

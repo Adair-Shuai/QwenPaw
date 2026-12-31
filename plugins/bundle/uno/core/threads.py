@@ -39,6 +39,11 @@ class StoredTurn(Turn):
     sources: list[str]
     mission: MissionReference | None = None
     focus: continuity.Focus | None = None
+    part: int | None = Field(
+        default=None,
+        ge=0,
+        exclude_if=lambda v: v is None,
+    )
 
 
 class HistoryChange(_Model):
@@ -120,6 +125,7 @@ def _stored(request, answer, directory):
         plan = None
     mission = None
     focus = None
+    part = None
     if answer.context_ref:
         locator = continuity.parse(
             answer.context_ref,
@@ -128,12 +134,14 @@ def _stored(request, answer, directory):
         )
         mission = locator.mission
         focus = locator.focus
+        part = locator.part
         plan = locator.plan()
     filters = _follow_up(plan, directory, retained=True) if plan else None
     return StoredTurn(
         plan=plan,
         mission=mission,
         focus=focus,
+        part=part,
         request=Ask(
             question=request.question,
             agent_ids=request.agent_ids,
@@ -405,6 +413,7 @@ class Threads:
             result.follow_up,
             turn.mission,
             turn.focus,
+            turn.part,
         )
         return result
 

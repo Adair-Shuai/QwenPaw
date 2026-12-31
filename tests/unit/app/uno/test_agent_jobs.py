@@ -15,6 +15,7 @@ from plugins.bundle.uno.core.agent_delivery import correction
 from plugins.bundle.uno.core.mission_exports import export_mission
 from plugins.bundle.uno.core.mission_models import MissionAction, MissionPlan
 from plugins.bundle.uno.core.missions import Missions
+from plugins.bundle.uno.core.reading_gap import annotate
 from plugins.bundle.uno.core.review_models import ReviewError
 from plugins.bundle.uno.core.service import Owner, UnoService, UnoState
 from qwenpaw.agents import model_factory
@@ -278,6 +279,169 @@ def test_missing_measurement_or_delegated_export_forces_revision():
     assert "21%" in correction("孔隙度为 18%。", facts, "zh")
     assert not correction("孔隙度为 21%。孔隙度为 18%。", facts, "zh")
     assert correction("无法生成 Word 文件，请复制到文档。", [], "zh")
+
+
+def test_gap_is_exact_and_requires_an_unambiguous_requested_comparison():
+    left = "孔隙度为 18.3%。"
+    right = "孔隙度为 21.5％。"
+    draft = left + right
+    sources = [{"draft": left}, {"draft": right}]
+    checked = annotate(draft, sources, "比较两组数据", False)
+    assert "相差 3.2 个百分点" in checked and "无法判断变化趋势" in checked
+    assert annotate(checked, sources, "比较两组数据", False) == checked
+    for goal in [
+        "只列数据差异，不计算",
+        "整理",
+        "照抄对照表",
+        "compare without math",
+    ]:
+        assert annotate(draft, sources, goal, False) == draft
+    assert annotate(left, sources, "标出分歧", False) == left
+    for ambiguous in (
+        "孔隙度为约 18.3%。",
+        "孔隙度为 18.1–18.3%。",
+        "孔隙度为 18.3% 至 19%。",
+        "孔隙度为 18.3‰。",
+        "有效孔隙度为 18.3%。",
+        "饱和度为 18.3%。",
+        "18.3%。",
+        "孔隙度为 18.3% ± 0.2。",
+    ):
+        items = [{"draft": ambiguous}, {"draft": right}]
+        assert annotate(draft, items, "标出分歧", False) == draft
+    for items in (sources[:1], sources * 2, [sources[0], sources[0]]):
+        assert annotate(draft, items, "标出分歧", False) == draft
+    sources[0]["abridged"] = True
+    assert annotate(draft, sources, "标出分歧", False) == draft
+    english = [{"draft": f"Porosity is {n}%."} for n in ("12", "9.5")]
+    body = " ".join(p["draft"] for p in english)
+    result = annotate(body, english, "Compare the measurements", True)
+    assert "2.5 percentage points" in result
+    unrelated = [
+        {"draft": "Release rate is 12%."},
+        {"draft": "Recovery rate is 9.5%."},
+    ]
+    text = " ".join(p["draft"] for p in unrelated)
+    assert annotate(text, unrelated, "Compare these", True) == text
+
+
+async def test_comparison_editor_retries_only_schema_and_omits_file_handoff():
+    from plugins.bundle.uno.core import comparison_brief
+    from plugins.bundle.uno.core.mission_models import StepResult
+
+    packets = [
+        {"step": 2, "draft": "甲 记录一"},
+        {"step": 4, "draft": "乙 记录二"},
+        {"step": 6, "draft": "旧稿 不能作为来源"},
+    ]
+    dependencies = [
+        StepResult(output=p["draft"].replace(" ", "\n")) for p in packets
+    ]
+    rows = comparison_brief.fact_rows(packets, dependencies, (2, 4), "对比")
+    assert rows == [["甲", "记录一"], ["乙", "记录二"]]
+    assert not comparison_brief.fact_rows(
+        packets,
+        dependencies[:1],
+        (2, 4),
+        "对比",
+    )
+    assert not comparison_brief.fact_rows(
+        packets,
+        dependencies,
+        (2, 5),
+        "对比",
+    )
+    for request in (
+        "对比，不要用表格",
+        "对比，按模板",
+        "compare in plain text",
+    ):
+        assert not comparison_brief.fact_rows(
+            packets,
+            dependencies,
+            (2, 4),
+            request,
+        )
+    packets[0]["abridged"] = True
+    assert not comparison_brief.fact_rows(
+        packets,
+        dependencies,
+        (2, 4),
+        "对比",
+    )
+    prompts = []
+    expected = {"inputs": packets}
+
+    async def infer(prompt, payload, verify, profile):
+        assert payload == expected
+        assert verify is None and profile is None
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return '{"broken":"invalid-private"}'
+        return json.dumps(
+            {
+                "title": "复核简报",
+                "conclusion": "暂不下结论。",
+                "checks": [["样品批号", "两者是否来自同一批？"]],
+                "actions": [
+                    ["确认批号", "原始清单"],
+                    ["将简报另存为 Word 文档", "提交文件"],
+                    ["重复排版", "生成简报"],
+                ],
+            },
+        )
+
+    text = await comparison_brief.write(
+        infer,
+        "compare",
+        expected,
+        None,
+        None,
+        rows,
+        False,
+    )
+    assert "暂不下结论。" in text and "原始清单" in text
+    assert "另存为" not in text and "提交文件" not in text
+    assert "重复排版" not in text
+    assert len(prompts) == 2 and "invalid-private" not in prompts[1]
+
+
+def test_word_title_override_requires_a_fresh_verified_file(monkeypatch):
+    from docx import Document
+    from docx.shared import Pt
+
+    from plugins.bundle.uno.core import word_delivery
+
+    job = SimpleNamespace(
+        goal="整理一页简报",
+        id="d" * 32,
+        language="zh",
+        version=3,
+        scope_revision="e" * 64,
+    )
+    writer = word_delivery.render_docx
+    calls = []
+
+    def broken_title(target, blocks, compact):
+        calls.append(compact)
+        data = writer(target, blocks, compact)
+        if len(calls) == 1:
+            altered = Document(BytesIO(data))
+            altered.paragraphs[0].runs[0].font.size = Pt(7)
+            output = BytesIO()
+            altered.save(output)
+            return output.getvalue()
+        return data
+
+    monkeypatch.setattr(word_delivery, "render_docx", broken_title)
+    result = word_delivery.build_word(
+        job,
+        [("title", "项目简报"), ("text", "结果待确认。")],
+    )
+    assert result.check.rebuilt and calls == [True, True]
+    first = Document(BytesIO(result.data)).paragraphs[0]
+    assert first.text == "项目简报" and first.style.font.size == Pt(19)
+    assert first.runs[0].font.size is None
 
 
 def test_measurement_repair_only_quotes_valid_input_pairs():

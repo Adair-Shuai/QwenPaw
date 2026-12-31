@@ -54,6 +54,7 @@ class Delivery:
     period: str
     experts: list[str]
     extension: str
+    requirements: list[str]
 
 
 def _period(question):
@@ -79,6 +80,7 @@ class Agent:
         self.projects = []
         self.styles = []
         self.previous_topic = ""
+        self.recent = []
         self.prior = None
         self.binding = ""
         self.decision = None
@@ -322,6 +324,7 @@ class Agent:
                 ),
             )
         self.roster = list(self.selected or self.directory.names)[:64]
+        self.recent = await self._recent_tasks()
         data = {
             "language": body.language,
             "question": outbound_text(body.question, 2000),
@@ -329,8 +332,9 @@ class Agent:
                 outbound_text(q, 400) for q in body.previous_questions
             ],
             "previous_reply": last,
-            "recent_tasks": await self._recent_tasks(),
+            "recent_tasks": self.recent,
             "has_context": bool(self.prior),
+            "report_selected": bool(self.prior and self.prior.mission),
             "previous_topic": outbound_text(self.previous_topic, 100),
             "roster": [
                 {
@@ -475,6 +479,8 @@ class Agent:
         )
 
     async def _edit(self, action):
+        if not self.prior and action.task and not self.selected:
+            return await self._recent_edit(action)
         if not self.prior:
             return self.answer(
                 self.say(
@@ -490,10 +496,48 @@ class Agent:
         ):
             raise continuity.changed()
         return await self.coordinator.transform(
-            planned_edit(action.kind, self.body.question),
+            planned_edit(action.kind, self.body.question, action.section),
             use_model=True,
             verify=self.verify,
         )
+
+    async def _recent_edit(self, action):
+        # The planner sees task numbers and questions, never IDs or outputs.
+        # Multiple jobs require one literal, unambiguous owner-supplied topic.
+        if len(self.recent) > 1:
+            matches = [
+                item["number"]
+                for item in self.recent
+                if action.topic
+                and action.topic in self.body.question
+                and action.topic in item["question"]
+            ]
+            if matches != [action.task]:
+                return self.answer(
+                    self.say(
+                        "这段对话有多份报告。请说出项目名，或在原任务上点“追问这份报告”。",
+                        "Which report? Name the project or use "
+                        "Follow up on this report.",
+                    ),
+                )
+        ref = self.body.recent_tasks[action.task - 1]
+        row = await self.jobs.get(ref.id, strict=True)
+        if row.scope_revision != self.body.scope_revision or row.archived:
+            raise continuity.changed()
+        if row.version != ref.version or row.status != "completed":
+            # Never silently substitute a different version. Status checks
+            # cannot pause a task when the operation is an edit.
+            return await self._task_status(action, None)
+        request = self.request.model_copy(
+            update={"context_ref": None, "mission_ref": ref},
+        )
+        scoped = Coordinator(self.service, request, self.prefs, self.directory)
+        result = await scoped.transform(
+            planned_edit(action.kind, self.body.question, action.section),
+            verify=self.verify,
+        )
+        self.related = ref
+        return result
 
     def _filters(self, action):
         selected = self.selected
@@ -579,6 +623,45 @@ class Agent:
             action.format
             or agent_jobs.format_hint(self.body.question)
             or "docx",
+            action.requirements,
+        )
+
+    def _receipt(self, delivery: Delivery, mission):
+        # Describe only assignments that actually made it into the receipt.
+        names = dict.fromkeys(
+            self.directory.labels[step.agent_id]
+            for step in mission.steps
+            if step.kind == "write"
+        )
+        format_name = {
+            "docx": "Word",
+            "pptx": "PowerPoint",
+            "xlsx": "Excel",
+            "md": "Markdown",
+        }[delivery.extension]
+        subject = delivery.topic
+        focus = self.say("”、“", "”, “").join(delivery.requirements)
+        topic = (
+            self.say(f"“{subject}”的", f" for “{subject}”") if subject else ""
+        )
+        lead = self.say(
+            (
+                f"已请{'、'.join(names)}核对{topic}资料。"
+                if subject
+                else f"已安排{'、'.join(names)}起草正文。"
+            ),
+            f"{', '.join(names)} will prepare the draft{topic}.",
+        )
+        if focus:
+            lead += self.say(
+                f"我会按你提到的“{focus}”检查成稿。",
+                f" I’ll check the draft against your request for “{focus}”.",
+            )
+        else:
+            lead += self.say("我会核对成稿。", " I’ll check the draft.")
+        return lead + self.say(
+            f"完成后在这里交付 {format_name} 文件。",
+            f" You’ll get the {format_name} file here.",
         )
 
     def _reply(self, result, mission=None, extension=None):
@@ -631,12 +714,7 @@ class Agent:
                     raise
                 return self._reply(self.proposal())
             extension = prepared.extension
-            prepared = self.answer(
-                self.say(
-                    "已安排专家。完成后会在这里返回验收结果和文件，你可以继续提其他要求。",
-                    "Task queued. Keep chatting while I prepare the file.",
-                ),
-            )
+            prepared = self.answer(self._receipt(prepared, mission))
         if self.body.remember and self.decision and not prepared.suggestion:
             try:
                 saved = await self.memory.remember(

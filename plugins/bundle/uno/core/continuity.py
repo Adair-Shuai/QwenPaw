@@ -42,6 +42,11 @@ class Locator(_Model):
     mission: MissionReference | None = None
     sources: list[str] = Field(default_factory=list, max_length=24)
     focus: Focus | None = None
+    part: int | None = Field(
+        default=None,
+        ge=0,
+        exclude_if=lambda v: v is None,
+    )
 
     def plan(self) -> Plan | None:
         if self.filters is None:
@@ -82,6 +87,7 @@ def issue(
     filters: FollowUp | None = None,
     mission: MissionReference | None = None,
     focus: Focus | None = None,
+    part: int | None = None,
 ) -> None:
     if not mission and (
         not filters
@@ -93,6 +99,7 @@ def issue(
         filters=filters,
         mission=mission,
         focus=focus,
+        part=part if mission and not focus else None,
         sources=[fingerprint(i) for i in answer.items],
     )
     raw = locator.model_dump_json().encode()
@@ -184,6 +191,7 @@ async def resolve(
         if locator.sources != context.locator.sources:
             raise changed()
         context.locator.focus = locator.focus
+        context.locator.part = locator.part
         return context
     plan = locator.plan()
     if plan is None:

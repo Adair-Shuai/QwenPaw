@@ -10,6 +10,90 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
+def _word_tables(document):
+    """Read native Word grids independently from the plugin renderer."""
+    return [
+        [
+            ["".join(cell.itertext()) for cell in row.findall("{*}tc")]
+            for row in grid.findall("{*}tr")
+        ]
+        for grid in document.findall(".//{*}tbl")
+    ]
+
+
+def _check_document(report, receipt, data):
+    final = receipt.steps[receipt.autonomy.delivery - 1].output
+    with ZipFile(io.BytesIO(data)) as doc:
+        assert doc.testzip() is None
+        document = ElementTree.fromstring(doc.read("word/document.xml"))
+        visible = " ".join(document.itertext())
+    grids = _word_tables(document)
+    expected = ("18%", "21%", "测试温度", "MPa", "6 组", "甲线", "3 个百分点")
+    report["delivery"] = {
+        "expert_count": len(
+            {s.agent_id for s in receipt.steps if s.kind == "write"},
+        ),
+        "checked": receipt.autonomy.checkpoints[-1].decision == "finish",
+        "format_bytes": len(data),
+        "both_readings_in_final": all(
+            n in final and n in visible for n in ("18%", "21%")
+        ),
+        "no_foreign_record": "unrelated-owner" not in visible,
+        "no_internal_numbering": "[1]" not in visible,
+        "complete_comparison": len(grids) == 3
+        and len(grids[0]) == 5
+        and all(phrase in visible for phrase in expected),
+        "no_handoff": not any(
+            phrase in visible for phrase in ("另存为 Word", "上游初稿", "最终确认对外口径")
+        ),
+        "no_external_actions": all(
+            s.kind != "dispatch" for s in receipt.steps
+        ),
+    }
+    return visible, expected, grids
+
+
+def _check_followup(report, table, visible, expected, grids):
+    rows = table.result.table.rows if table.result.table else []
+    report_tables = table.result.report_tables
+    formatted = " ".join(
+        text
+        for part in report_tables
+        for text in (
+            part.title,
+            *part.introduction,
+            part.caption,
+            *part.columns,
+            *(cell for row in part.rows for cell in row),
+            *part.notes,
+        )
+    )
+    report["table"] = {
+        "rows": len(rows),
+        "sources": len(table.result.items),
+        "report_tables": [p.model_dump() for p in report_tables],
+        "preserves_report": len(report_tables) == 3
+        and [[p.columns, *p.rows] for p in report_tables] == grids
+        and bool(report_tables[0].introduction)
+        and bool(report_tables[0].notes)
+        and all(
+            text in visible
+            for part in report_tables
+            for text in (
+                part.title,
+                *part.introduction,
+                part.caption,
+                *part.notes,
+            )
+        )
+        and all(phrase in formatted for phrase in expected),
+        "both_readings": all(
+            any(v in r[-1] for r in rows) for v in ("18%", "21%")
+        ),
+    }
+    return rows, report_tables
+
+
 async def exercise_agent(service, report, sample):
     from fastapi import BackgroundTasks
 
@@ -73,39 +157,38 @@ async def exercise_agent(service, report, sample):
     reply, receipt = await ask(request, remember=True)
     if not receipt or receipt.status != "completed" or reply.format != "docx":
         return
-    final = receipt.steps[receipt.autonomy.delivery - 1].output
     data, _ = export_mission(receipt, "docx")
-    with ZipFile(io.BytesIO(data)) as doc:
-        if doc.testzip() is not None:
-            return
-        document = ElementTree.fromstring(doc.read("word/document.xml"))
-        visible = " ".join(document.itertext())
-    report["delivery"] = {
-        "expert_count": len(
-            {s.agent_id for s in receipt.steps if s.kind == "write"},
-        ),
-        "checked": receipt.autonomy.checkpoints[-1].decision == "finish",
-        "format_bytes": len(data),
-        "both_readings_in_final": all(
-            n in final and n in visible for n in ("18%", "21%")
-        ),
-        "no_foreign_record": "unrelated-owner" not in visible,
-        "no_internal_numbering": "[1]" not in visible,
-        "no_external_actions": all(
-            s.kind != "dispatch" for s in receipt.steps
-        ),
-    }
+    visible, expected, grids = _check_document(report, receipt, data)
     table, _ = await ask(
         "把刚才的报告整理成表格",
         mission_ref={"id": receipt.id, "version": receipt.version},
     )
-    rows = table.result.table.rows if table.result.table else []
-    report["table"] = {
-        "rows": len(rows),
-        "sources": len(table.result.items),
-        "both_readings": all(
-            any(v in r[-1] for r in rows) for v in ("18%", "21%")
-        ),
+    rows, report_tables = _check_followup(
+        report,
+        table,
+        visible,
+        expected,
+        grids,
+    )
+    if not report["table"]["preserves_report"]:
+        return
+    selected, _ = await ask(
+        "只列出刚才报告里尚未解决的问题",
+        context_ref=table.result.context_ref,
+    )
+    focused, _ = await ask(
+        "把它改成表格",
+        context_ref=selected.result.context_ref,
+    )
+    issues = report_tables[1]
+    report["section"] = {
+        "selected": all(
+            row[1] in selected.result.answer for row in issues.rows
+        )
+        and "18%" not in selected.result.answer
+        and "21%" not in selected.result.answer,
+        "retained": not focused.result.table
+        and focused.result.report_tables == [issues],
     }
     sensitive, _ = await ask(
         "先读一下项目里的 README，然后跑测试，最后给出修复建议",
@@ -118,6 +201,8 @@ async def exercise_agent(service, report, sample):
         and all(report["delivery"].values())
         and len(rows) == len(table.result.items) == 4
         and report["table"]["both_readings"]
+        and report["table"]["preserves_report"]
+        and all(report["section"].values())
         and sensitive.result.suggestion is not None
         and sensitive.result.suggestion.kind == "dispatch"
         and len((await jobs.listing()).missions) == 1

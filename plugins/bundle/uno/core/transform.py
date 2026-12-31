@@ -17,6 +17,7 @@ class Edit:
     kind: str
     source: Focus | None = None
     count: int | None = None
+    section: str | None = None
 
     @property
     def indices(self) -> tuple[int, ...]:
@@ -26,6 +27,11 @@ class Edit:
 
 
 _COUNT = r"(?:[0-9]{1,3}|[一二两三四五六七八九十]{1,3})"
+_PART = re.compile(
+    rf"第\s*({_COUNT})\s*(?:部分|节|章)"
+    r"|\b(?:section|part|chapter)\s*#?(\d{1,3})\b",
+    re.I,
+)
 _ORDINALS = (
     "first second third fourth fifth sixth seventh eighth ninth tenth".split()
 )
@@ -105,14 +111,18 @@ def _selection(text: str) -> tuple[Focus | None, int | None]:
     return source, count
 
 
-def planned_edit(kind: str, question: str) -> Edit:
+def planned_edit(
+    kind: str,
+    question: str,
+    section: str | None = None,
+) -> Edit:
     """Use the model's operation but only the owner's explicit constraints.
 
     The model may mistake a report or a recent task number for a source
     number. It cannot silently remove other rows or cap the summary.
     """
     source, count = _selection(question)
-    return Edit(kind, source, count)
+    return Edit(kind, source, count, section)
 
 
 def edit_request(question: str, *, mission=False) -> Edit | None:
@@ -162,6 +172,10 @@ def _sentence(text, en):
 
 def _paragraphs(draft):
     # Preserve attribution and units when condensing generated reports.
+    if re.search(r"(?m)^[ \t]*\|.+\|[ \t]*$", draft):
+        from .report_sections import lines as report_lines
+
+        return list(report_lines(draft))
     lines = []
     for line in re.split(r"\n+|(?<=[。！？])\s*", draft):
         line = line.strip(" \t#•")
@@ -188,6 +202,61 @@ def _rows(context, edit, en, findings):
     return rows
 
 
+def format_report(answer, context, edit, question, en):
+    """Present the deliverable first. Keep the old source grid addressable."""
+    if edit.indices or not context.draft:
+        return None
+    if edit.kind == "table" and re.search(
+        r"(?:只|仅)(?:要|看|列|展示|显示|保留|整理|给我|出|用|按|有|提供|把|将)*"
+        r"(?:原始|原文|原有|原)?(?:资料|记录|依据|证据|来源|数据)"
+        r"|\b(?:only (?:the )?(?:raw |original )?(?:sources|records|evidence)"
+        r"|(?:sources|records|evidence) only)\b",
+        question,
+        re.I,
+    ):
+        if not context.items:
+            answer.table = None
+            answer.answer = (
+                "This report has no separate source records."
+                if en
+                else "这份报告没有可单独列出的来源记录。"
+            )
+        return None
+    from .report_sections import present
+
+    matches = list(_PART.finditer(question))
+    ordinal = None
+    if matches:
+        ordinal = _number(matches[0][1] or matches[0][2]) or -1
+        if len(matches) != 1:
+            ordinal = -1
+    part = present(answer, context, edit, question, ordinal, en)
+    if part is not None or answer.table is None or edit.kind != "table":
+        return part
+    from .agent_files import report_tables
+
+    answer.report_tables = report_tables(context.draft, en)
+    if not answer.report_tables:
+        return None
+    message = (
+        "The tables preserve the wording of the report."
+        if en
+        else "已按原稿转成表格，保留了原文表述。"
+    )
+    if context.items:
+        message += (
+            " Use the original source numbers for follow-up questions."
+            if en
+            else "可按原编号追问来源。"
+        )
+        if context.limited:
+            message += " (partial list)" if en else "（仅列出可核对的部分）"
+    else:
+        answer.table = None
+    answer.answer = message
+    return None
+
+
 def _rewrite(row, question, en):
     ref, expert, kind, body = row
     if not ref:
@@ -209,9 +278,11 @@ def _detail(context, rows, findings, note, en):
     lines = []
     if len(rows) == 1 and not findings:
         lines.append(
-            "There is only one verified record in this scope."
-            if en
-            else "当前范围内只有这一条可核对的记录，暂时没有更多细节。",
+            (
+                "There is only one verified record in this scope."
+                if en
+                else "当前范围内只有这一条可核对的记录，暂时没有更多细节。"
+            ),
         )
     for ref, expert, kind, text in rows[:12]:
         if ref:
@@ -313,8 +384,10 @@ def _summary(rows, edit, note, question, en):
     output = [f"{i}. {line}" for i, line in enumerate(points[:count], 1)]
     if edit.count and edit.count > len(output):
         output.append(
-            f"I can support only {len(output)} points here."
-            if en
-            else f"在当前资料和本次展示范围内只能列出 {len(output)} 条，不补写没有依据的结论。",
+            (
+                f"I can support only {len(output)} points here."
+                if en
+                else f"在当前资料和本次展示范围内只能列出 {len(output)} 条，不补写没有依据的结论。"
+            ),
         )
     return "\n".join(output), None

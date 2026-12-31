@@ -60,6 +60,17 @@ export interface MissionRow {
 interface Scope {
   scope_revision: string;
 }
+
+export interface WordCheck extends Scope {
+  id: string;
+  version: number;
+  headings: number;
+  paragraphs: number;
+  tables: number;
+  rows: number;
+  compact: boolean;
+  rebuilt: boolean;
+}
 export interface Checkpoint {
   local?: boolean;
   slot: number;
@@ -365,6 +376,27 @@ function post(body: object, signal: AbortSignal) {
 }
 
 export const missionApi = {
+  async checkWord(job: Mission, signal: AbortSignal) {
+    if (job.delivery_format !== "docx" || job.status !== "completed") bad();
+    const data = await request<WordCheck>(
+      byId(job.id) + "/word-check?version=" + job.version,
+      { signal },
+    );
+    if (
+      !data ||
+      data.id !== job.id ||
+      data.version !== job.version ||
+      data.scope_revision !== job.scope_revision ||
+      ![data.headings, data.paragraphs, data.tables, data.rows].every(count) ||
+      data.rows < data.tables ||
+      (data.tables === 0 && data.rows !== 0) ||
+      data.headings + data.paragraphs + data.tables < 1 ||
+      typeof data.compact !== "boolean" ||
+      typeof data.rebuilt !== "boolean"
+    )
+      bad();
+    return data;
+  },
   async list(signal: AbortSignal) {
     const data = await request<Scope & { missions: MissionRow[] }>(root, {
       signal,

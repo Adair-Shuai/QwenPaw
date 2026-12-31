@@ -26,6 +26,7 @@ import {
 import type { UnoOverview } from "../../api/modules/uno";
 import { statusLabel } from "./ReviewDesk";
 import { TaskShelf, type Tasks } from "./TaskShelf";
+import { statuses } from "./MissionText";
 import { failure, timestamp, useUnoLanguage, type ReviewPair } from "./text";
 import css from "./board.module.less";
 
@@ -269,6 +270,7 @@ export function WorkBoard({
     select: Select;
     create: () => void;
     focus: boolean;
+    conversationTask?: string;
   };
   board: Board;
   overview: UnoOverview;
@@ -283,6 +285,12 @@ export function WorkBoard({
   const { rows, counts, error, busy, refresh } = board;
   const [filter, setFilter] = useState<Filter>("all");
   const [taskView, setTaskView] = useState(!!missions?.focus);
+  const currentTask =
+    missions &&
+    !missions.tasks.error &&
+    missions.tasks.rows.find(
+      (row) => !row.archived && row.id === missions.conversationTask,
+    );
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<ReviewProgress[]>([]);
   // A refresh can retire a plan, even if its project and question still exist.
@@ -449,6 +457,32 @@ export function WorkBoard({
             </button>
           </div>
         )}
+        {!taskView && currentTask && missions && (
+          <button
+            type="button"
+            className={css.conversationTask}
+            onClick={() => missions.select(currentTask.id)}
+            title={currentTask.goal}
+          >
+            <span>
+              <strong>{say("本轮任务", "Current task")}</strong>
+              {currentTask.needs_input
+                ? say("等待补充", "Waiting for input")
+                : currentTask.requires_review
+                ? say("等待核对", "Awaiting review")
+                : say(...statuses[currentTask.status])}
+              {" · "}
+              {currentTask.completed}/{currentTask.total}
+              <ArrowUpRight size={14} />
+            </span>
+            <span>{currentTask.goal}</span>
+            <progress
+              aria-label={say("本轮任务进度", "Current task progress")}
+              value={currentTask.completed}
+              max={currentTask.total}
+            />
+          </button>
+        )}
         {!taskView && (
           <>
             <button
@@ -463,6 +497,7 @@ export function WorkBoard({
               className={css.filters}
               role="group"
               aria-label={say("复核状态", "Review status")}
+              hidden={Boolean(currentTask && !rows.length && filter === "all")}
             >
               {(Object.keys(filters) as Filter[])
                 .filter(

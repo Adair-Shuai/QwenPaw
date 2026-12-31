@@ -22,7 +22,7 @@ from . import continuity, synthesis
 from .models import Answer, Ask, ScopeChanged, Suggestion
 from .planning import Plan, plan_question
 from .scope import Directory
-from .transform import Edit, edit_request, planned_edit, render
+from .transform import Edit, edit_request, format_report, planned_edit, render
 
 
 class Decision(BaseModel):
@@ -246,6 +246,7 @@ class Coordinator:
             edit = replace(edit, source=ctx.locator.focus)
         answer = self.response("")
         answer.answer, answer.table = render(ctx, edit, self.en, req.question)
+        part = format_report(answer, ctx, edit, req.question, self.en)
         answer.items = ctx.items
         answer.limited = ctx.limited
         answer.follow_up = ctx.locator.filters
@@ -261,6 +262,7 @@ class Coordinator:
             ctx.locator.filters,
             ctx.locator.mission,
             edit.source if valid else None,
+            part,
         )
         # Exact records and column ownership are more reliable than asking
         # a language model to copy values into new rows. Stored task output

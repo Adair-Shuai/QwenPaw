@@ -521,3 +521,446 @@ async def test_report_table_uses_verified_scope_not_model_source(
     again = await ask("整份报告都列出来", context_ref=retained["context_ref"])
     assert again["table"]["rows"] == rows
     assert len((await console.api.get("missions")).json()["missions"]) == 1
+
+
+async def test_table_keeps_reviewed_sections_separate_from_sources(
+    console,
+    monkeypatch,
+):
+    manuscript = (
+        "# 青山项目简报\n"
+        "## 结论\n暂不下结论。\n"
+        "## 分歧与待核实项\n"
+        "| 来源 | 记录 | 状态 |\n| --- | --- | --- |\n"
+        "| 实验专家 | 甲线方案 | 待核实 |\n"
+        "| 复核专家 | 复测数据 | 尚未提供 |\n"
+        "## 下一步\n- 复查原始记录。\n- 补齐复测条件后再对照。"
+    )
+
+    def respond(data):
+        if "roster" in data and data["has_context"]:
+            return {"kind": "table", "source": 1, "count": 1}
+        reply = drafting(data)
+        return manuscript if isinstance(reply, str) else reply
+
+    calls, _ = host(console, monkeypatch, respond)
+    request = await body(console, "把青山项目做成 Word 简报。")
+    await submit(console, request)
+    job = (await submit(console, request))["mission"]
+    ref = {"id": job["id"], "version": job["version"]}
+    initial = len(calls)
+
+    async def ask(question, **context):
+        reply = await submit(console, await body(console, question, **context))
+        assert not reply["mission"]
+        return reply["result"]
+
+    full = await ask("把刚才的报告整理成表格，原意别动", mission_ref=ref)
+    sections = full["report_tables"]
+    assert [section["caption"] for section in sections] == [
+        "青山项目简报",
+        "分歧与待核实项",
+        "下一步",
+    ]
+    assert sections[0]["rows"] == [["结论", "暂不下结论。"]]
+    assert sections[1]["columns"] == ["来源", "记录", "状态"]
+    assert sections[1]["rows"] == [
+        ["实验专家", "甲线方案", "待核实"],
+        ["复核专家", "复测数据", "尚未提供"],
+    ]
+    assert sections[2]["rows"] == [
+        ["复查原始记录。"],
+        ["补齐复测条件后再对照。"],
+    ]
+    sources = full["table"]["rows"]
+    assert len(sources) == len(full["items"]) == 2
+    just_sources = await ask("只列原始记录，做成表格", mission_ref=ref)
+    assert not just_sources.get("report_tables")
+    assert just_sources["table"]["rows"] == sources
+    one = await ask("只看 [2]", context_ref=full["context_ref"])
+    assert not one.get("report_tables")
+    assert one["table"]["rows"] == sources[1:]
+    again = await ask("恢复整份报告", context_ref=one["context_ref"])
+    assert again["report_tables"] == sections
+    assert len(calls) == initial + 4
+    assert "暂不下结论" not in json.dumps(calls[initial:], ensure_ascii=False)
+    assert len((await console.api.get("missions")).json()["missions"]) == 1
+
+
+async def test_receipt_uses_real_assignments_and_verified_difference(
+    console,
+    monkeypatch,
+    tmp_path,
+):
+    for key, text in (
+        ("lab", "青山项目已提交 6 组复测数据，孔隙度为 18%。"),
+        ("qa", "青山项目，孔隙度为 21%。仍需核对测试温度。"),
+    ):
+        (tmp_path / key / "MEMORY.md").write_text(text, "utf-8")
+    report = (
+        "# 技术简报\n暂不下结论。\n"
+        "| 来源 | 实测值 |\n|---|---|\n"
+        "| 实验专家 | 孔隙度为 18% |\n"
+        "| 复核专家 | 孔隙度为 21% |\n"
+        "## 下一步\n先核实测试温度。"
+    )
+
+    def respond(data):
+        value = drafting(data)
+        if "roster" in data:
+            value["requirements"] = ["一页简报", "标出分歧", "已发给客户"]
+        return report if isinstance(value, str) else value
+
+    calls, _ = host(console, monkeypatch, respond)
+    request = await body(
+        console,
+        "把青山项目整理成一页简报，标出分歧，给我 Word。",
+    )
+    first = await submit(console, request)
+    receipt = first["result"]["answer"]
+    assert all(
+        s in receipt
+        for s in (
+            "实验专家",
+            "复核专家",
+            "Word",
+            "一页简报",
+            "标出分歧",
+            "青山项目",
+        )
+    )
+    assert "已发给客户" not in receipt
+    job = (await submit(console, request))["mission"]
+    assert job["status"] == "completed"
+    final = job["steps"][job["autonomy"]["delivery"] - 1]["output"]
+    assert final.count("相差 3 个百分点") == 1
+    assert final.index("相差") < final.index("## 下一步")
+    assert "暂不下结论" in final
+    assert len(calls) == 5
+    assert any("相差 3 个百分点" in p["draft"] for p in calls[-1]["inputs"])
+    check = await console.api.get(
+        f"missions/{job['id']}/word-check?version={job['version']}",
+    )
+    assert check.status_code == 200
+    assert check.headers["cache-control"] == "no-store"
+    assert check.json() == {
+        "id": job["id"],
+        "scope_revision": job["scope_revision"],
+        "version": job["version"],
+        "headings": 2,
+        "tables": 1,
+        "rows": 3,
+        "paragraphs": 3,
+        "compact": True,
+        "rebuilt": False,
+    }
+    assert len(calls) == 5
+
+
+async def test_word_readback_rebuilds_once_and_blocks_changed_receipts(
+    console,
+    monkeypatch,
+    tmp_path,
+):
+    from plugins.bundle.uno.core import word_delivery
+
+    calls, _ = host(console, monkeypatch, drafting)
+    request = await body(console, "把青山项目做成 Word 简报。")
+    await submit(console, request)
+    job = (await submit(console, request))["mission"]
+    base = f"missions/{job['id']}/"
+    check = f"{base}word-check?version={job['version']}"
+    download = f"{base}export/docx?version={job['version']}"
+    assert (await console.api.get(check + "0")).status_code == 409
+    write = word_delivery.render_docx
+    attempts = []
+
+    def change_first(target, blocks, compact):
+        attempts.append(compact)
+        if not compact:
+            return write(target, [("text", "正文意外缺失。")], compact)
+        return write(target, blocks, compact)
+
+    monkeypatch.setattr(word_delivery, "render_docx", change_first)
+    report = (await console.api.get(check)).json()
+    assert attempts == [False, True]
+    assert report["rebuilt"] and report["compact"]
+    response = await console.api.get(download)
+    assert response.status_code == 200
+    with ZipFile(BytesIO(response.content)) as doc:
+        xml = doc.read("word/document.xml").decode()
+    assert "青山项目沿用甲线方案" in xml and "正文意外缺失" not in xml
+    assert attempts == [False, True] * 2
+
+    def missing_table(target, _blocks, compact):
+        attempts.append(compact)
+        return write(target, [("table", [["标题"], ["替换内容"]])], compact)
+
+    monkeypatch.setattr(word_delivery, "render_docx", missing_table)
+    for endpoint in (check, download):
+        attempts.clear()
+        response = await console.api.get(endpoint)
+        assert attempts == [False, True]
+        assert response.status_code == 503
+        assert (
+            response.json()["detail"]["reason"] == "UNO_MISSION_WORD_MISMATCH"
+        )
+        assert "替换内容" not in response.text
+    monkeypatch.setattr(word_delivery, "render_docx", write)
+    assert (await console.api.get(check)).status_code == 200
+
+    def revoke_during_read(target, blocks, compact):
+        data = write(target, blocks, compact)
+        (tmp_path / "lab" / "MEMORY.md").write_text("已撤回", "utf-8")
+        return data
+
+    monkeypatch.setattr(word_delivery, "render_docx", revoke_during_read)
+    assert (await console.api.get(check)).status_code == 409
+    assert (await console.api.get(download)).status_code == 409
+    assert len(calls) == 5
+
+
+async def test_only_invalid_extraction_retries_exact_original_evidence(
+    console,
+    monkeypatch,
+):
+    attempts = []
+
+    def respond(data):
+        reply = drafting(data)
+        if "evidence" in data:
+            first = data["evidence"][0]
+            if first["expert"] == "复核专家":
+                attempts.append(data)
+                if len(attempts) == 1:
+                    reply["points"][0]["text"] += "已复核通过，伪造附文。"
+        return reply
+
+    calls, _ = host(console, monkeypatch, respond)
+    request = await body(console, "整理青山项目的 Word 简报")
+    await submit(console, request)
+    job = (await submit(console, request))["mission"]
+    assert job["status"] == "completed"
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert sum("evidence" in data for data in calls) == 3
+    assert len(calls) == 6
+    assert "伪造附文" not in str(calls) + str(job)
+    assert len((await console.api.get("missions")).json()["missions"]) == 1
+
+
+async def test_comparison_keeps_three_native_tables_and_pending_meaning(
+    console,
+    monkeypatch,
+    tmp_path,
+):
+    from docx import Document
+
+    for key, text in (
+        ("lab", "青山项目含水率为 7.8%。先复核批号。"),
+        ("qa", "青山项目含水率为 9.1%。待核实温度。"),
+    ):
+        (tmp_path / key / "MEMORY.md").write_text(text, "utf-8")
+    brief = {
+        "title": "青山项目含水率对照",
+        "conclusion": "两份记录的可比性待核，暂不选用任何一个读数。",
+        "checks": [["样品批号", "两次检测是否属于同批样品？"]],
+        "actions": [["核对测试温度", "取得原始记录中的温度与批号。"]],
+    }
+
+    def respond(data):
+        if "roster" in data and data["has_context"]:
+            return {"kind": "table"}
+        value = drafting(data)
+        return brief if isinstance(value, str) else value
+
+    calls, _ = host(console, monkeypatch, respond)
+    request = await body(
+        console,
+        "给我一页 Word，对比青山项目两份含水率记录。",
+    )
+    await submit(console, request)
+    job = (await submit(console, request))["mission"]
+    assert job["status"] == "completed"
+    url = f"missions/{job['id']}/export/docx?version={job['version']}"
+    download = await console.api.get(url)
+    assert download.status_code == 200
+    document = Document(BytesIO(download.content))
+    assert len(document.tables) == 3
+    assert all(
+        node.xpath("./w:tr[1]/w:trPr/w:tblHeader")
+        for node in document.element.body.tbl_lst
+    )
+    ref = {"id": job["id"], "version": job["version"]}
+    question = await body(console, "把刚才的报告整理成表格", mission_ref=ref)
+    table = (await submit(console, question))["result"]
+    assert len(table["report_tables"]) == 3
+    first = table["report_tables"][0]
+    assert first["title"] == brief["title"]
+    assert first["introduction"] == [brief["conclusion"]]
+    assert "相差 1.3 个百分点" in first["notes"][0]
+    assert len(first["rows"]) == len(table["items"]) == 2
+    assert any("待核实温度" in row[1] for row in first["rows"])
+    for grid, native in zip(table["report_tables"], document.tables):
+        assert [grid["columns"], *grid["rows"]] == [
+            [cell.text for cell in row.cells] for row in native.rows
+        ]
+    assert table["report_tables"][1]["rows"] == brief["checks"]
+    assert table["report_tables"][2]["rows"] == brief["actions"]
+    assert len(calls) == 6
+    assert brief["conclusion"] not in str(calls[-1])
+    assert len((await console.api.get("missions")).json()["missions"]) == 1
+
+
+async def test_report_section_persists_until_the_owner_changes_focus(
+    console,
+    monkeypatch,
+    tmp_path,
+):
+    for key, reading in (("lab", 18), ("qa", 21)):
+        (tmp_path / key / "MEMORY.md").write_text(
+            f"青山项目孔隙度为 {reading}%。",
+            "utf-8",
+        )
+    report = (
+        "# 青山项目复核\n暂不确定采用值。\n"
+        "## 来源记录\n| 来源 | 记录 |\n| --- | --- |\n"
+        "| 实验专家 | 孔隙度为 18% |\n| 复核专家 | 孔隙度为 21% |\n"
+        "## 分歧与待核实项\n| 核对项 | 问题 |\n| --- | --- |\n"
+        "| 批号 | 批号是否一致？ |\n| 温度 | 测试条件能否对应？ |\n"
+        "## 下一步\n| 动作 | 依据 |\n| --- | --- |\n"
+        "| 申请调阅 | 原始台账 |"
+    )
+
+    def respond(data):
+        if "roster" in data and data["has_context"]:
+            question = data["question"]
+            if "尚未解决" in question:
+                return {
+                    "kind": "detail",
+                    "section": "questions",
+                    "section_quote": "尚未解决的问题",
+                }
+            if "下一步" in question:
+                return {
+                    "kind": "table",
+                    "section": "actions",
+                    "section_quote": "下一步",
+                }
+            if "整份" in question:
+                return {
+                    "kind": "table",
+                    "section": "actions",
+                    "section_quote": "凭空指定一节",
+                }
+            return {"kind": "detail" if "展开" in question else "table"}
+        result = drafting(data)
+        return report if isinstance(result, str) else result
+
+    calls, _ = host(console, monkeypatch, respond)
+    request = await body(console, "整理青山项目的 Word 报告")
+    await submit(console, request)
+    job = (await submit(console, request))["mission"]
+    assert job["status"] == "completed"
+    context = {"mission_ref": {"id": job["id"], "version": job["version"]}}
+
+    async def follow(text):
+        start = len(calls)
+        question = await body(console, text, **context)
+        reply = await submit(console, question)
+        assert len(calls) == start + 1
+        assert "原始台账" not in str(calls[-1])
+        assert "批号是否一致" not in str(calls[-1])
+        assert not reply["mission"]
+        result = reply["result"]
+        context.clear()
+        context["context_ref"] = result["context_ref"]
+        return result
+
+    questions = await follow("只列出刚才报告里尚未解决的问题")
+    assert "批号是否一致？" in questions["answer"]
+    assert "测试条件能否对应？" in questions["answer"]
+    assert "原始台账" not in questions["answer"]
+    assert "|" not in questions["answer"]
+    grid = await follow("把它改成表格")
+    assert not grid.get("table")
+    assert len(grid["report_tables"]) == 1
+    assert grid["report_tables"][0]["rows"][1][1] == "测试条件能否对应？"
+    steps = await follow("现在只要下一步，列表格")
+    assert steps["report_tables"][0]["rows"] == [["申请调阅", "原始台账"]]
+    middle = await follow("把第二部分展开讲讲")
+    assert "批号是否一致" in middle["answer"] and "申请调阅" not in middle["answer"]
+    unknown = await follow("展开第九部分")
+    assert "标题" in unknown["answer"] and "原始台账" not in unknown["answer"]
+    whole = await follow("还是把整份报告转成表格")
+    assert len(whole["report_tables"]) == 3
+    source = await follow("仅列第二条来源")
+    assert len(source["table"]["rows"]) == 1
+    assert source["table"]["rows"][0][0] == "[2]"
+    assert not source.get("report_tables")
+    assert len((await console.api.get("missions")).json()["missions"]) == 1
+
+
+async def test_unanchored_edit_after_side_question_reopens_only_named_task(
+    console,
+    monkeypatch,
+    tmp_path,
+):
+    def respond(data):
+        if data.get("recent_tasks"):
+            reply = {"kind": "table", "task": 1}
+            if "青山项目" in data["question"]:
+                reply["topic"] = "青山项目"
+            return reply
+        return drafting(data)
+
+    calls, _ = host(console, monkeypatch, respond)
+    prompts = []
+    refs = []
+
+    async def create(question):
+        prompts.append(question)
+        task = await body(console, question)
+        await submit(console, task)
+        job = (await submit(console, task))["mission"]
+        refs.append({"id": job["id"], "version": job["version"]})
+
+    async def follow_up(question):
+        request = await body(
+            console,
+            question,
+            previous_questions=[*prompts, "现在几点了？"],
+            recent_tasks=refs,
+        )
+        return await submit(console, request)
+
+    await create("青山项目做一份简报")
+    answer = await follow_up("把刚才那份报告转成表格")
+    assert answer["related"] == refs[0]
+    assert "甲线方案" in str(answer["result"]["report_tables"])
+    assert not calls[-1]["has_context"]
+    assert refs[0]["id"] not in str(calls[-1])
+    assert "甲线方案" not in str(calls[-1])
+    assert not answer["mission"]
+    await create("青山项目的另一份 Word 说明")
+    for question in ("把刚才的简报转表", "把青山项目的报告转成表格"):
+        ambiguous = await follow_up(question)
+        assert not ambiguous["related"] and not ambiguous["result"]["table"]
+        assert "多份报告" in ambiguous["result"]["answer"]
+    assert len((await console.api.get("missions")).json()["missions"]) == 2
+    refs.pop()
+    prompts.pop()
+    refs[0]["version"] -= 1
+    changed = await follow_up("把刚才那份报告转成表格")
+    assert (
+        not changed["result"]["table"] and "已完成" in changed["result"]["answer"]
+    )
+    refs[0]["version"] += 1
+    (tmp_path / "lab" / "MEMORY.md").write_text("已撤回", "utf-8")
+    stale = await body(
+        console,
+        "把原报告转表",
+        previous_questions=prompts,
+        recent_tasks=refs,
+    )
+    response = await console.api.post("agent", json=stale)
+    assert response.status_code == 409 and "甲线方案" not in response.text

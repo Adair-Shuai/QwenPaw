@@ -2752,6 +2752,13 @@
       "test_review_board_lists_all_scoped_progress_without_source_bodies"
     ],
     "tests/unit/app/uno/test_agent.py": [
+      "test_unanchored_edit_after_side_question_reopens_only_named_task",
+      "test_report_section_persists_until_the_owner_changes_focus",
+      "test_comparison_keeps_three_native_tables_and_pending_meaning",
+      "test_only_invalid_extraction_retries_exact_original_evidence",
+      "test_word_readback_rebuilds_once_and_blocks_changed_receipts",
+      "test_receipt_uses_real_assignments_and_verified_difference",
+      "test_table_keeps_reviewed_sections_separate_from_sources",
       "test_report_table_uses_verified_scope_not_model_source",
       "test_external_first_uses_verified_context_and_no_legacy_command",
       "test_agent_corrects_empty_lookup_once_within_scope",
@@ -2766,6 +2773,9 @@
       "test_agent_delivers_from_two_owners_and_replays_only_the_receipt"
     ],
     "tests/unit/app/uno/test_agent_jobs.py": [
+      "test_comparison_editor_retries_only_schema_and_omits_file_handoff",
+      "test_word_title_override_requires_a_fresh_verified_file",
+      "test_gap_is_exact_and_requires_an_unambiguous_requested_comparison",
       "test_only_external_model_endpoints_are_permitted",
       "test_agent_jobs_recheck_all_experts_and_endpoint_before_send",
       "test_task_pause_requires_current_unambiguous_user_instruction",

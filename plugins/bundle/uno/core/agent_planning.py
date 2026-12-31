@@ -114,6 +114,9 @@ class Decision(BaseModel):
     experts: list[int] = Field(default_factory=list, max_length=3)
     format: Format | None = None
     source: int | None = Field(default=None, ge=1, le=24)
+    requirements: list[str] = Field(default_factory=list, max_length=3)
+    section: Literal["questions", "actions", "opening"] | None = None
+    section_quote: str = Field(default="", max_length=80)
     count: int | None = Field(default=None, ge=1, le=12)
     preference: str = Field(default="", max_length=160)
     task: int | None = Field(default=None, ge=1, le=3)
@@ -144,14 +147,30 @@ set task to its number from recent_tasks. For a direct request to pause the
 only recent task, also set pause=true. The host checks the user's own words.
 For all other operations show live status and controls. Do not claim a change.
 If ambiguous, clarify. Do not start a second copy.
-table, rewrite, detail, summary: edit the verified previous evidence or report
-only when has_context. Choose the operation only. The host will read any
-explicit source number and point count from the user's own request.
+table, rewrite, detail, summary: edit the verified previous evidence or report.
+When has_context, use that selection. Otherwise, if the owner refers to a
+prior report after a side conversation and recent_tasks has exactly one match,
+set task to its number. When several tasks exist, include the exact topic
+from the current question to disambiguate or ask which one. The host reads
+any explicit source number and point count from the user's own request.
 Transforming a report into a table in chat uses table, not a new delivery.
+For an edit restricted to ONE part of a prior report, include section and
+section_quote. Use section "questions" for open issues, "actions" for next
+steps, or "opening" for the lead conclusion. Copy the exact short phrase
+naming that single part from the CURRENT question into section_quote.
+For example, "只列出尚未解决的问题" uses kind "detail", section "questions",
+section_quote "尚未解决的问题". Use detail for explaining a section.
+Omit both fields for a whole report, a numbered part, several parts,
+a mere format change or an already focused selection. The host reopens it.
+Keep an unresolved issue unresolved. Do not infer a source number from a
+report, heading, sample count or table. No report content is needed to edit.
 deliver: create a NEW document, assignment or downloadable report in chat.
 Use topic for research, omit it only for original writing. Set format to docx,
 xlsx, pptx or md. The host can find project records and provide a NEW Word,
 Excel, PowerPoint or Markdown file in chat without tools or a file path.
+For the task receipt, set requirements to 1-3 SHORT verbatim phrases copied
+from the current question: the deliverable and specific checks requested
+(e.g. ["一页简报","标出分歧和下一步"]). Omit the salutation and file type.
 Use mentioned_output_format if it matches the request. For a comparison of
 records leave experts empty to use the actual source owners. For a specific
 assignment experts can contain 1-3 integer roster numbers, never names or IDs.
@@ -189,7 +208,30 @@ def _parse(raw: str, payload: dict) -> Decision:
     )
     data = json.loads(fenced[1] if fenced else raw, object_pairs_hook=_unique)
     action = Decision.model_validate(data)
-    if action.kind == "task":
+    # Receipt labels never enter the execution plan. Ignore invented tasks,
+    # claims of success, citations or requirements copied from other turns.
+    action.requirements = list(
+        dict.fromkeys(
+            phrase
+            for phrase in action.requirements
+            if action.kind == "deliver"
+            and 2 <= len(phrase) <= 48
+            and phrase in payload["question"]
+            and outbound_text(phrase, 48) == phrase
+            and not re.search(r"[\[\]<>\r\n]", phrase)
+        ),
+    )
+    if not (
+        action.kind in {"table", "rewrite", "detail", "summary"}
+        and len(action.section_quote.strip()) >= 2
+        and action.section_quote in payload["question"]
+    ):
+        action.section = None
+    if action.kind == "task" or (
+        action.kind in {"table", "rewrite", "detail", "summary"}
+        and action.task is not None
+        and not action.pause
+    ):
         if action.task is None or action.task > len(
             payload.get("recent_tasks", []),
         ):

@@ -355,8 +355,19 @@ class Missions:
         else:
             adaptive = record.flow and slot > record.flow.review.original_steps
             periods = {}
+            fact_steps = []
             for dep in spec.depends_on:
                 source = record.assignment(dep)
+                # A revision may also depend on its previous manuscript and
+                # review. Only a research-backed expert contribution counts.
+                if (
+                    source.kind == "write"
+                    and source.depends_on
+                    and record.plan.agent_job
+                    and record.flow
+                    and dep < record.flow.review.original_steps
+                ):
+                    fact_steps.append(dep)
                 if source.kind == "research":
                     period = period_label(source.instruction)
                     if period:
@@ -371,7 +382,10 @@ class Missions:
                 reference=record.created_at,
                 periods=periods,
                 **(
-                    {"delivery_format": record.plan.agent_job.format}
+                    {
+                        "delivery_format": record.plan.agent_job.format,
+                        "fact_steps": tuple(fact_steps),
+                    }
                     if record.plan.agent_job
                     else {}
                 ),

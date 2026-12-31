@@ -179,6 +179,7 @@ def verify_findings(
     citations: list[int] | None = None,
     *,
     render: _Renderer | None = None,
+    verbatim: bool = False,
 ) -> str:
     """Resolve references and reject invented quotations and links."""
     code: Final = "MODEL_INVALID_RESPONSE"
@@ -213,6 +214,8 @@ def verify_findings(
         ):
             raise ModelIssue(code)
         text = _compact(point.text)
+        if verbatim and (text != quote or quote not in fields[1]):
+            raise ModelIssue(code)
         # A valid quote alone cannot justify a new measurement, duration,
         # price or percentage in the corresponding claim.
         if not supported(text, quote, item):

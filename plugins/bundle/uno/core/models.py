@@ -303,6 +303,16 @@ class ResultTable(_Model):
     rows: list[list[str]]
 
 
+class ReportTable(ResultTable):
+    caption: str
+    title: str = Field(default="", exclude_if=lambda v: not v)
+    introduction: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda v: not v,
+    )
+    notes: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+
 class Suggestion(_Model):
     """A route to a draft. No execution arguments or standing authority."""
 
@@ -358,6 +368,11 @@ class ActionCommand(_Model):
 class Answer(_ScopedResult):
     context_ref: str | None = None
     table: ResultTable | None = None
+    # Keep the signed representation of pre-2.1 replies unchanged.
+    report_tables: list[ReportTable] = Field(
+        default_factory=list,
+        exclude_if=lambda tables: not tables,
+    )
     suggestion: Suggestion | None = None
     history_tag: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     answer: str

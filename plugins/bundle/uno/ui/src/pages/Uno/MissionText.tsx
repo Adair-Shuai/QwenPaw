@@ -138,6 +138,10 @@ const issues: Record<string, Label> = {
     "生成交付文件失败。请检查任务状态后重试下载，或选择其他格式。",
     "File generation failed. Check the mission, then retry the download or choose another format.",
   ],
+  UNO_MISSION_WORD_MISMATCH: [
+    "Word 文件重建后仍与原稿或表格结构不符，已停止下载。可重新核对这份文件，无需重跑专家任务。",
+    "The rebuilt Word file failed its content or table checks. Download blocked. Recheck this file without rerunning the experts.",
+  ],
   UNO_MISSION_SCHEDULE_CHANGED: [
     "定时任务的执行范围或模型配置发生变化。请核对专家、模型和定时设置后再安排。",
     "The scheduled scope or model configuration changed. Check the experts, models and schedule before arranging another run.",

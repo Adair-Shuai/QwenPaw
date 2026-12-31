@@ -126,9 +126,22 @@ export function isAction(value: unknown): value is UnoAction {
 
 export type UnoActionOperation = "check" | "confirm" | "cancel" | "undo";
 
+export interface UnoTable {
+  columns: string[];
+  rows: string[][];
+}
+
+export interface UnoReportTable extends UnoTable {
+  caption: string;
+  title?: string;
+  introduction?: string[];
+  notes?: string[];
+}
+
 export interface UnoAnswer extends UnoSnapshot {
   context_ref?: string | null;
-  table?: { columns: string[]; rows: string[][] } | null;
+  table?: UnoTable | null;
+  report_tables?: UnoReportTable[];
   suggestion?: { kind: "mission" | "dispatch"; goal: string } | null;
   history_tag?: string | null;
   research_brief?: boolean;

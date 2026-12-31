@@ -9,7 +9,7 @@ import {
   ListChecks,
   ShieldCheck,
 } from "lucide-react";
-import type { UnoEvidence } from "../../api/modules/uno";
+import type { UnoAnswer, UnoEvidence, UnoTable } from "../../api/modules/uno";
 import { sourceLabel, timestamp, useUnoLanguage } from "./text";
 import type { BriefClock } from "./useUno";
 import { useApprovalExpiry } from "./useApprovalExpiry";
@@ -133,17 +133,114 @@ export function Evidence({
   );
 }
 
+// When the manuscript has one verbatim row per source, show the signed
+// citation grid in that position. Never infer a link from a partial quote.
+function sourceRows(part: UnoTable, table?: UnoTable | null) {
+  if (
+    !Array.isArray(table?.rows) ||
+    !table.rows.length ||
+    !Array.isArray(part.rows) ||
+    !Array.isArray(part.columns) ||
+    part.columns.length !== 2 ||
+    part.rows.length !== table.rows.length
+  )
+    return;
+  const rows: string[][] = [];
+  for (const row of part.rows) {
+    if (!Array.isArray(row) || row.length !== 2) return;
+    const matches = table.rows.filter(
+      (r) =>
+        Array.isArray(r) &&
+        r.length === 4 &&
+        r[1] === row[0] &&
+        r[3] === row[1],
+    );
+    if (matches.length !== 1 || rows.includes(matches[0])) return;
+    rows.push(matches[0]);
+  }
+  return { columns: table.columns, rows };
+}
+
+function prose(lines?: string[]) {
+  if (!Array.isArray(lines)) return null;
+  return lines.map((line, i) =>
+    typeof line === "string" ? <p key={i}>{line}</p> : null,
+  );
+}
+
+function AnswerGrid({
+  table,
+  name,
+  caption,
+  renderCell,
+}: {
+  table: UnoTable;
+  name: string;
+  caption?: string;
+  renderCell?: (value: string) => React.ReactNode;
+}) {
+  const { say } = useUnoLanguage();
+  if (
+    !Array.isArray(table.columns) ||
+    !table.columns.length ||
+    !table.columns.every((cell) => typeof cell === "string") ||
+    !Array.isArray(table.rows) ||
+    !table.rows.length ||
+    !table.rows.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.length === table.columns.length &&
+        row.every((cell) => typeof cell === "string"),
+    )
+  )
+    return null;
+  return (
+    <div
+      className={styles.answerTable}
+      tabIndex={0}
+      role="region"
+      aria-label={caption || say("表格内容", "Table contents")}
+    >
+      <table aria-label={name}>
+        {caption && <caption>{caption}</caption>}
+        <thead>
+          <tr>
+            {table.columns.map((column, i) => (
+              <th scope="col" key={i}>
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row, i) => (
+            <tr key={i}>
+              {row.map((cell, j) => (
+                <td key={j} data-column={table.columns[j]}>
+                  <span>{renderCell ? renderCell(cell) : cell}</span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Only numeric references can open a source. Neither model nor memory text
  * is parsed as HTML, Markdown or an arbitrary navigation target. */
 export function AnswerText({
   table,
+  reportTables,
   answer,
   items,
   clock,
   research = false,
 }: {
   answer: string;
-  table?: { columns: string[]; rows: string[][] } | null;
+  table?: UnoAnswer["table"];
+  reportTables?: UnoAnswer["report_tables"];
   items: UnoEvidence[];
   clock?: BriefClock;
   research?: boolean;
@@ -184,19 +281,11 @@ export function AnswerText({
   // Missing-topic guidance and ordinary replies use the plain text renderer.
   // Only these fixed labels from the local brief have heading semantics.
   const brief = research && /^(?:项目研究简报|Research brief) · /.test(answer);
-  const validTable =
-    table &&
-    Array.isArray(table.columns) &&
-    table.columns.length > 0 &&
-    table.columns.every((c) => typeof c === "string") &&
-    Array.isArray(table.rows) &&
-    table.rows.length > 0 &&
-    table.rows.every(
-      (r) =>
-        Array.isArray(r) &&
-        r.length === table.columns.length &&
-        r.every((c) => typeof c === "string"),
-    );
+  const sections = Array.isArray(reportTables)
+    ? reportTables.filter((part) => typeof part?.caption === "string")
+    : [];
+  const embedded = sections.map((s) => sourceRows(s, table));
+  const sourceIndex = embedded.findIndex(Boolean);
   return (
     <>
       <div className={styles.answerText}>
@@ -210,36 +299,40 @@ export function AnswerText({
               return <p key={index}>{citations(line)}</p>;
             })
           : citations(answer)}
-        {validTable && (
-          <div
-            className={styles.answerTable}
-            tabIndex={0}
-            role="region"
-            aria-label={say("表格内容", "Table contents")}
-          >
-            <table aria-label={say("答复表格", "Answer table")}>
-              <thead>
-                <tr>
-                  {table.columns.map((column, i) => (
-                    <th scope="col" key={i}>
-                      {column}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {table.rows.map((row, i) => (
-                  <tr key={i}>
-                    {row.map((cell, j) => (
-                      <td key={j} data-column={table.columns[j]}>
-                        <span>{citations(cell)}</span>
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {sections.map((part, i) => {
+          const sources = i === sourceIndex ? embedded[i] : undefined;
+          return (
+            <React.Fragment key={i}>
+              {typeof part.title === "string" && part.title && (
+                <h3>{part.title}</h3>
+              )}
+              {prose(part.introduction)}
+              <AnswerGrid
+                name={
+                  sources
+                    ? say("答复表格", "Answer table")
+                    : say("报告表格 ", "Report table ") +
+                      (i + 1) +
+                      " · " +
+                      part.caption
+                }
+                caption={part.caption}
+                table={sources ?? part}
+                renderCell={sources ? citations : undefined}
+              />
+              {prose(part.notes)}
+            </React.Fragment>
+          );
+        })}
+        {table && sourceIndex < 0 && (
+          <AnswerGrid
+            name={say("答复表格", "Answer table")}
+            caption={
+              sections.length ? say("原始记录", "Source records") : undefined
+            }
+            table={table}
+            renderCell={citations}
+          />
         )}
       </div>
       {items.length > 0 && (

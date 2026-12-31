@@ -214,7 +214,7 @@ def _pptx(job):
     return deck(sections)
 
 
-def export_mission(job: Mission, extension: Format):
+def _require_ready(job: Mission):
     if (
         job.status != "completed"
         or len(job.steps) != job.total
@@ -223,6 +223,22 @@ def export_mission(job: Mission, extension: Format):
         )
     ):
         raise ReviewError(409, "UNO_MISSION_STALE")
+
+
+def check_word(job: Mission):
+    _require_ready(job)
+    if job.delivery_format != "docx":
+        raise ReviewError(409, "UNO_MISSION_STALE")
+    try:
+        from .agent_files import word_document
+
+        return word_document(job).check
+    except (ImportError, ValueError, TypeError, OSError) as exc:
+        raise ReviewError(503, "UNO_MISSION_EXPORT_FAILED") from exc
+
+
+def export_mission(job: Mission, extension: Format):
+    _require_ready(job)
     try:
         if job.delivery_format:
             from .agent_files import manuscript

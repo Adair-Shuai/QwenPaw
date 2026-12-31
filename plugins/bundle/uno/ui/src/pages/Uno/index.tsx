@@ -339,6 +339,14 @@ function Workspace({
     invalidate,
     acceptRevision,
   );
+  const conversationTask = conversation.turns
+    .map((turn) =>
+      turn.auto?.session === conversation.grant?.session
+        ? turn.auto?.mission
+        : undefined,
+    )
+    .filter((m) => m && !m.archived)
+    .at(-1);
   const focused = tasks.rows.find((r) => r.id === following && !r.archived);
   const reportKey =
     focused && [focused.id, focused.version, tasks.epoch].join("-");
@@ -975,6 +983,7 @@ function Workspace({
                     select: selectMission,
                     create: () => planMission(),
                     focus: !!following,
+                    conversationTask: conversationTask?.id,
                   }
                 : undefined
             }

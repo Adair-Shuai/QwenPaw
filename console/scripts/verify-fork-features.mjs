@@ -2616,6 +2616,10 @@ requireCases(
 
 const unoRuntime = "../plugins/bundle/uno/ui/tests/runtime.test.mjs";
 requireCases(unoRuntime, [
+  "auto collaboration shows the current verified task on the project tab without switching tabs",
+  "auto collaboration reuses citations only on exact complete report rows",
+  "auto collaboration rechecks only the original Word file after a failed readback",
+  "auto collaboration keeps report tables inert and original sources addressable",
   "auto collaboration requires session consent and forgets it on scope, owner and new chat changes",
   "auto collaboration isolates memory permissions and verifies forgotten entries",
   "auto collaboration tracks the original mission and downloads only a verified receipt",

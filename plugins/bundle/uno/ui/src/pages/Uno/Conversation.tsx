@@ -339,6 +339,7 @@ export function Conversation({
                     <AnswerText
                       answer={result.answer}
                       table={result.table}
+                      reportTables={result.report_tables}
                       items={result.items}
                       research={
                         result.research_brief === true &&

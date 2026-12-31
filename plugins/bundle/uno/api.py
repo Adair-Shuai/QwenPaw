@@ -72,7 +72,8 @@ from .core.dispatches import (
     DispatchList,
     StopDispatch,
 )
-from .core.mission_exports import Format, export_mission
+from .core.mission_exports import Format, check_word, export_mission
+from .core.word_delivery import WordCheck
 from .core.mission_planner import plan_steps
 from .core.mission_schedule import Schedule, ScheduleCommand, Schedules
 from .core.service import Owner, StaleNotice, UnoService
@@ -308,6 +309,29 @@ async def change_mission(
     return await missions.action(job, body, background)
 
 
+async def _checked_file(missions, job, version, operation, *args):
+    receipt = await missions.get(job, strict=True)
+    if receipt.version != version or receipt.status != "completed":
+        raise _error(409, "UNO_MISSION_STALE")
+    result = await run_sync_io(operation, receipt, *args)
+    # Recheck permission, version and evidence after the complete read-back.
+    if await missions.get(job, strict=True) != receipt:
+        raise _error(409, "UNO_MISSION_STALE")
+    return receipt, result
+
+
+@router.get("/missions/{job}/word-check")
+async def check_word_delivery(
+    job: ActionId,
+    version: Annotated[int, Query(ge=1)],
+    missions: MissionService,
+    response: Response,
+) -> WordCheck:
+    _, check = await _checked_file(missions, job, version, check_word)
+    response.headers["Cache-Control"] = "no-store"
+    return check
+
+
 @router.get("/missions/{job}/export/{extension}")
 async def download_mission(
     job: ActionId,
@@ -315,13 +339,13 @@ async def download_mission(
     version: Annotated[int, Query(ge=0)],
     missions: MissionService,
 ) -> Response:
-    receipt = await missions.get(job, strict=True)
-    if receipt.version != version or receipt.status != "completed":
-        raise _error(409, "UNO_MISSION_STALE")
-    data, mime = await run_sync_io(export_mission, receipt, extension)
-    # A user can revoke access or change sources while a file is prepared.
-    if await missions.get(job, strict=True) != receipt:
-        raise _error(409, "UNO_MISSION_STALE")
+    receipt, (data, mime) = await _checked_file(
+        missions,
+        job,
+        version,
+        export_mission,
+        extension,
+    )
     return Response(
         data,
         media_type=mime,

@@ -1,7 +1,7 @@
 {
   "id": "uno",
   "name": "Uno",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "general",
   "description": "连接外部模型，在对话中检索资料、分派专家、复核并交付文档。可随时暂停任务，按需记住项目和写作偏好。",
   "description_i18n": {
@@ -35,6 +35,8 @@
   "meta": {
     "category": "productivity",
     "features": [
+      "reviewed-report-tables",
+      "word-content-verification",
       "external-model-collaboration",
       "scoped-work-memory",
       "verified-conversation-followups",

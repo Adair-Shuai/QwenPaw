@@ -61,7 +61,10 @@ async def upgrade(api, archive, report):
     from qwenpaw.plugins.downloaded_updates import queue_downloaded_plugin
 
     initial = await get(api, "overview")
-    assert not initial.get("agent_enabled")
+    if report["base"].startswith("1."):
+        assert not initial.get("agent_enabled")
+    else:
+        assert initial["agent_enabled"]
     scope = initial["scope_revision"]
     question = {"question": "青山项目的记忆"}
     answer = await post(api, "ask", question)
@@ -120,7 +123,8 @@ async def upgrade(api, archive, report):
         while True:
             response = await api.get("/api/uno/overview")
             if response.is_success and response.json().get("agent_enabled"):
-                break
+                if response.json()["scope_revision"] != scope:
+                    break
             await asyncio.sleep(0.25)
     active = await get(api, "threads")
     assert active["active"] == book["active"]
@@ -150,6 +154,40 @@ async def upgrade(api, archive, report):
     assert updated.is_success and updated.content == original.content
     report.update(restored_chat=True, restored_job=True, same_export=True)
     print("UNO_UPGRADE_VERIFIED", flush=True)
+
+
+def _decision(data):
+    question = data["question"]
+    if "进度" in question:
+        assert len(data["recent_tasks"]) == 1
+        assert "id" not in data["recent_tasks"][0]
+        value = {"kind": "task", "task": 1}
+    elif "README" in question:
+        value = {"kind": "dispatch"}
+    elif question == "只看下一步":
+        assert data["has_context"] and data["report_selected"]
+        assert "测量方法和温度" not in str(data)
+        value = {
+            "kind": "detail",
+            "section": "actions",
+            "section_quote": "下一步",
+        }
+    elif "表格" in question:
+        # A model may confuse the report with source 1.
+        value = {"kind": "table", "source": 1}
+    elif "Word" in question:
+        value = {
+            "kind": "deliver",
+            "topic": "青山项目",
+            "format": "docx",
+            "requirements": ["一页 Word 简报", "写清下一步"],
+        }
+    else:
+        value = {
+            "kind": "answer",
+            "text": "另一个问题也可以继续处理。",
+        }
+    return value
 
 
 @contextmanager
@@ -188,28 +226,8 @@ def protocol(report):
             data = json.loads(messages[-1].content[0].text)
             assert "unrelated-owner" not in str(data)
             if "roster" in data:
-                question = data["question"]
                 calls.append("decision")
-                if "进度" in question:
-                    assert len(data["recent_tasks"]) == 1
-                    assert "id" not in data["recent_tasks"][0]
-                    value = {"kind": "task", "task": 1}
-                elif "README" in question:
-                    value = {"kind": "dispatch"}
-                elif "表格" in question:
-                    # A model may confuse the report with source 1.
-                    value = {"kind": "table", "source": 1}
-                elif "Word" in question:
-                    value = {
-                        "kind": "deliver",
-                        "topic": "青山项目",
-                        "format": "docx",
-                    }
-                else:
-                    value = {
-                        "kind": "answer",
-                        "text": "另一个问题也可以继续处理。",
-                    }
+                value = _decision(data)
             elif "evidence" in data:
                 calls.append(agent_id)
                 item = next(
@@ -235,7 +253,14 @@ def protocol(report):
             else:
                 calls.append("write")
                 assert all("draft" in record for record in data["inputs"])
-                return "# 青山项目孔隙度简报\n## 读数差异\n地质建模记录孔隙度为 18%。数据复核记录孔隙度为 21%。\n## 下一步\n核对样品、测量方法和温度。"
+                return (
+                    "# 青山项目孔隙度简报\n"
+                    "## 读数差异\n测试条件待核实，暂不下结论。\n"
+                    "| 专家 | 原始记录 |\n|---|---|\n"
+                    "| 地质建模 | 孔隙度为 18% |\n"
+                    "| 数据复核 | 孔隙度为 21% |\n"
+                    "## 下一步\n核对样品、测量方法和温度。"
+                )
             return json.dumps(value, ensure_ascii=False)
 
         return respond, None
@@ -259,6 +284,16 @@ async def run_and_pause(page, api, report, release, capture, say, button):
     )
     receipt = reply["mission"]
     assert receipt["id"] == reply["request_id"]
+    assert all(
+        text in reply["result"]["answer"]
+        for text in (
+            "地质建模",
+            "数据复核",
+            "青山项目",
+            "一页 Word 简报",
+            "写清下一步",
+        )
+    )
     card = page.get_by_role("region", name="协作任务")
     await expect(card).to_be_visible()
     await capture("running")
@@ -293,6 +328,10 @@ async def check_delivery(page, card, say, button, capture, screens):
     ).to_be_visible()
     await expect(card).to_contain_text("18%")
     await expect(card).to_contain_text("21%")
+    await expect(card).to_contain_text("相差 3 个百分点")
+    await expect(card).to_contain_text("已查到 4 条记录")
+    await expect(card).to_contain_text("Word 已回读核对")
+    await expect(card).to_contain_text("1 张表（含表头共 3 行）")
     await capture("reviewed")
     async with page.expect_download(timeout=30000) as event:
         await card.get_by_role("button", name="下载交付文件").click()
@@ -302,13 +341,34 @@ async def check_delivery(page, card, say, button, capture, screens):
     with ZipFile(path) as package:
         xml = package.read("word/document.xml").decode()
         assert "18%" in xml and "21%" in xml and "两组读数都已列出" not in xml
+        assert "3 个百分点" in xml and "<w:tblHeader" in xml
     await button("追问这份报告").click()
     table = await say("把这份报告整理成表格")
     rows = table["result"]["table"]["rows"]
     assert len(rows) == len(table["result"]["items"]) == 4
     assert {row[1] for row in rows} == {"地质建模", "数据复核"}
     assert all(any(v in r[-1] for r in rows) for v in ("18%", "21%"))
+    sections = table["result"]["report_tables"]
+    assert any(s["columns"] == ["专家", "原始记录"] for s in sections)
+    content = str(sections)
+    assert all(
+        term in content
+        for term in (
+            "暂不下结论",
+            "3 个百分点",
+            "下一步",
+            "核对样品、测量方法和温度",
+        )
+    )
+    first = page.get_by_role("table", name="报告表格 1", exact=False)
+    await expect(first).to_contain_text("暂不下结论")
+    await first.scroll_into_view_if_needed()
+    await capture("report-tables")
     await page.set_viewport_size({"width": 390, "height": 844})
+    await expect(first).to_be_visible()
+    assert await first.evaluate(
+        "table=>table.scrollWidth<=table.parentElement.clientWidth+1",
+    )
     table_element = page.get_by_role("table", name="答复表格")
     await expect(table_element).to_be_visible()
     assert await table_element.evaluate(
@@ -319,7 +379,23 @@ async def check_delivery(page, card, say, button, capture, screens):
         "document.documentElement.scrollWidth<=innerWidth",
     )
     await page.set_viewport_size({"width": 1440, "height": 900})
+    await check_selected_section(page, say, capture)
     return download
+
+
+async def check_selected_section(page, say, capture):
+    focus = await say("只看下一步")
+    assert "核对样品、测量方法和温度" in focus["result"]["answer"]
+    assert "18%" not in focus["result"]["answer"]
+    again = await say("把它转成表格")
+    section = again["result"]["report_tables"]
+    assert not again["result"].get("table")
+    assert len(section) == 1 and section[0]["caption"] == "下一步"
+    assert section[0]["rows"] == [["核对样品、测量方法和温度。"]]
+    steps = page.get_by_role("table", name="报告表格 1 · 下一步", exact=True)
+    await expect(steps).to_contain_text("核对样品、测量方法和温度")
+    await steps.scroll_into_view_if_needed()
+    await capture("follow-up-section")
 
 
 async def exercise(page, api, address, capture, report, release, options):
@@ -400,6 +476,7 @@ async def exercise(page, api, address, capture, report, release, options):
         download=download.suggested_filename,
         finished=True,
         parallel_followup=True,
+        section_followup=True,
         paused_resumed=True,
         scope_checked=True,
         forgotten=True,
