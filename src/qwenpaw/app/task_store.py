@@ -576,9 +576,7 @@ async def list_tasks(
     page_size = max(0, min(int(limit), MAX_TASK_PAGE_SIZE))
     page = tasks[:page_size]
     next_cursor = (
-        _encode_cursor(page[-1])
-        if page_size > 0 and len(tasks) > page_size
-        else None
+        _encode_cursor(page[-1]) if 0 < page_size < len(tasks) else None
     )
     return page, next_cursor
 
@@ -754,8 +752,6 @@ async def run_purge_loop(
                     "Purged %d expired background task(s)",
                     removed,
                 )
-        except asyncio.CancelledError:
-            raise
         except Exception:
             logger.warning(
                 "Background task purge failed",

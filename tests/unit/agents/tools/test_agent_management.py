@@ -2821,6 +2821,7 @@ async def test_foreground_subagent_submit_preserves_subagent_identity(
     captured: dict = {}
 
     def fake_submit(_base, payload, _agent, _timeout, task_timeout=None):
+        del task_timeout
         captured["payload"] = payload
         return {"task_id": "task-child", "timeout": 3600}
 
@@ -2866,6 +2867,7 @@ async def test_background_chat_context_submit_preserves_background_identity(
     captured: dict = {}
 
     def fake_submit(_base, payload, _agent, _timeout, task_timeout=None):
+        del task_timeout
         captured["payload"] = payload
         return {"task_id": "task-child", "timeout": 3600}
 

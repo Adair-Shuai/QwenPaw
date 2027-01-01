@@ -2763,6 +2763,14 @@ class _AgentModelSettings:
     compact_threshold: Optional[float] = None
 
 
+def _model_selection_source(reader: object) -> str | None:
+    """Older profiles have no runtime source accessor."""
+    if not callable(reader):
+        return None
+    value = reader()
+    return value if isinstance(value, str) else None
+
+
 def _load_agent_model_settings(
     agent_id: str | None,
     agent_config: Any = None,
@@ -2778,9 +2786,9 @@ def _load_agent_model_settings(
                 return settings
             agent_config = load_agent_config(agent_id)
         settings.model_slot = agent_config.active_model
-        source = getattr(agent_config, "active_model_source", None)
-        if callable(source):
-            settings.model_source = source()
+        settings.model_source = _model_selection_source(
+            getattr(agent_config, "active_model_source", None),
+        )
         settings.thinking_level = getattr(
             agent_config,
             "thinking_level",
@@ -2981,6 +2989,19 @@ def _create_hub_model_and_formatter(settings, model_slot, *, explicit):
     return wrapped, formatter
 
 
+def _resolve_active_provider(manager, slot):
+    if not slot or not slot.provider_id or not slot.model:
+        raise ProviderError(message="No active model configured")
+    provider = manager.get_provider(slot.provider_id)
+    if provider is None:
+        raise ProviderError(
+            message=f"Provider '{slot.provider_id}' not found.",
+        )
+    if not provider.enabled:
+        raise ProviderDisabledError(provider)
+    return provider
+
+
 def create_model_and_formatter(
     agent_id: Optional[str] = None,
     model_slot_override: Any = None,
@@ -3049,19 +3070,7 @@ def create_model_and_formatter(
 
         manager = ProviderManager.get_instance()
         model_slot = model_slot or manager.get_active_model()
-        if (
-            not model_slot
-            or not model_slot.provider_id
-            or not model_slot.model
-        ):
-            raise ProviderError(message=f"No active model configured")
-        provider = manager.get_provider(model_slot.provider_id)
-        if provider is None:
-            raise ProviderError(
-                message=f"Provider '{model_slot.provider_id}' not found.",
-            )
-        if not provider.enabled:
-            raise ProviderDisabledError(provider)
+        provider = _resolve_active_provider(manager, model_slot)
         if session_override:
             provider.validate_saved_chat_model(model_slot.model)
         with agent_thinking_level(

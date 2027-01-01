@@ -50,7 +50,7 @@ from qwenpaw.token_usage.turn_usage import TURN_USAGE_META_KEY
 
 @pytest.mark.asyncio
 async def test_history_fork_hints_do_not_replay_agent_chains(tmp_path):
-    identity = dict(session_id="s", user_id="u", channel="console")
+    identity = {"session_id": "s", "user_id": "u", "channel": "console"}
     store = TranscriptStore(tmp_path / "history.db")
     chat = ChatSpec(id="chat", **identity)
     manager = SimpleNamespace(get_chat=AsyncMock(return_value=chat))
@@ -152,11 +152,11 @@ async def test_migration_identity_does_not_hide_legacy_history(
         encoding="utf-8",
     )
     store = TranscriptCatalog(tmp_path)
-    identity = dict(
-        session_id="session-1",
-        user_id="user-1",
-        channel=channel,
-    )
+    identity = {
+        "session_id": "session-1",
+        "user_id": "user-1",
+        "channel": channel,
+    }
     session = DatabaseSession(catalog=store, legacy_save_dir=str(legacy))
     snapshot = await session.get_legacy_snapshot(**identity)
     message_id = snapshot.messages[0].id
@@ -192,7 +192,7 @@ async def test_migration_identity_does_not_hide_legacy_history(
     )
 
     async def read(kind):
-        common = dict(chat_id="chat-1", mgr=manager, workspace=workspace)
+        common = {"chat_id": "chat-1", "mgr": manager, "workspace": workspace}
         if kind == "history":
             result = await get_chat(
                 **common,
@@ -225,18 +225,27 @@ async def test_migration_identity_does_not_hide_legacy_history(
             original_ensure = session.ensure_legacy_migrated
             original_migrate = session._migrate_legacy_snapshot
 
-            async def ensure(**kwargs):
+            async def ensure(*, session_id, user_id, channel):
                 nonlocal arrivals
                 arrivals += 1
                 if arrivals == 3:
                     joined.set()
-                return await original_ensure(**kwargs)
+                return await original_ensure(
+                    session_id=session_id,
+                    user_id=user_id,
+                    channel=channel,
+                )
 
-            async def migrate(**kwargs):
+            async def migrate(*, session_id, user_id, channel, snapshot):
                 nonlocal migrations
                 migrations += 1
                 await release.wait()
-                return await original_migrate(**kwargs)
+                return await original_migrate(
+                    session_id=session_id,
+                    user_id=user_id,
+                    channel=channel,
+                    snapshot=snapshot,
+                )
 
             monkeypatch.setattr(session, "ensure_legacy_migrated", ensure)
             monkeypatch.setattr(session, "_migrate_legacy_snapshot", migrate)
@@ -269,8 +278,8 @@ async def test_migration_identity_does_not_hide_legacy_history(
         store.close()
 
 
-@pytest.fixture(autouse=True)
-def chat_config_loader(monkeypatch):
+@pytest.fixture(autouse=True, name="chat_config_loader")
+def _chat_config_loader(monkeypatch):
     loader = AsyncMock(
         return_value=SimpleNamespace(backend="qwenpaw", backend_settings={}),
     )
@@ -424,17 +433,17 @@ async def test_get_chat_returns_the_bounded_transcript_page(
         turn_id="cancel-before-output",
         status="cancelled",
     )
-    arguments = dict(
-        chat_id="chat-1",
-        before=None,
-        after_message_id=None,
-        before_message_id=None,
-        limit=1,
-        max_bytes=4096,
-        include_app_owned=True,
-        mgr=SimpleNamespace(get_chat=AsyncMock(return_value=_chat())),
-        workspace=_workspace(store),
-    )
+    arguments = {
+        "chat_id": "chat-1",
+        "before": None,
+        "after_message_id": None,
+        "before_message_id": None,
+        "limit": 1,
+        "max_bytes": 4096,
+        "include_app_owned": True,
+        "mgr": SimpleNamespace(get_chat=AsyncMock(return_value=_chat())),
+        "workspace": _workspace(store),
+    }
     page = await get_chat_messages(**arguments)
     assert page.steer_scope == history.steer_scope
     assert page.turn_fork_capabilities == {"cancel-before-output": False}
@@ -963,11 +972,11 @@ async def test_legacy_reads_return_before_shared_migration_finishes(
     )
     allow_migration.set()
     await projection_ready.wait()
-    identity = dict(
-        session_id="session-1",
-        user_id="user-1",
-        channel="console",
-    )
+    identity = {
+        "session_id": "session-1",
+        "user_id": "user-1",
+        "channel": "console",
+    }
     assert store.get_page(**identity) is not None
     assert store.read_turn_context(**identity, turn_id="legacy:1") is None
     manager = SimpleNamespace(
@@ -1087,7 +1096,7 @@ async def test_delete_console_preserves_acp(
 ):
     index = tmp_path / "chats.json"
     manager = ChatManager(repo=JsonChatRepository(index))
-    acp = dict(session_id="shared", user_id="acp_user", channel="")
+    acp = {"session_id": "shared", "user_id": "acp_user", "channel": ""}
     console = dict(acp, channel="console")
     with closing(TranscriptCatalog(tmp_path)) as store:
         store.write_runtime_state(**acp, state={"source": "acp"})
@@ -1136,11 +1145,11 @@ async def test_delete_retry_finishes_original_storage(
     chat = await manager.create_chat(_chat())
     store = TranscriptCatalog(tmp_path)
     _append_turn(store, 1, "original")
-    identity = dict(
-        session_id=chat.session_id,
-        user_id=chat.user_id,
-        channel=chat.channel,
-    )
+    identity = {
+        "session_id": chat.session_id,
+        "user_id": chat.user_id,
+        "channel": chat.channel,
+    }
     workspace = SimpleNamespace(
         transcript_store=store,
         chat_manager=manager,
@@ -1546,11 +1555,11 @@ async def test_concurrent_native_forks_keep_live_local_copy(
 @pytest.mark.asyncio
 async def test_history_recovers_unmatched_native_boundaries_once(tmp_path):
     store = TranscriptCatalog(tmp_path)
-    identity = dict(
-        session_id="session-1",
-        user_id="user-1",
-        channel="console",
-    )
+    identity = {
+        "session_id": "session-1",
+        "user_id": "user-1",
+        "channel": "console",
+    }
     store.import_legacy_messages(
         **identity,
         messages=[
@@ -1895,11 +1904,11 @@ async def test_delete_drains_history_migration_before_staging(
     chat = await manager.create_chat(
         _chat().model_copy(update={"channel": ""}),
     )
-    identity = dict(
-        session_id=chat.session_id,
-        user_id=chat.user_id,
-        channel=chat.channel,
-    )
+    identity = {
+        "session_id": chat.session_id,
+        "user_id": chat.user_id,
+        "channel": chat.channel,
+    }
     legacy = tmp_path / "sessions"
     legacy.mkdir()
     source = legacy / session_filename(chat.session_id, chat.user_id)
@@ -1925,9 +1934,13 @@ async def test_delete_drains_history_migration_before_staging(
         assert release.wait(5)
         return original_import(**kwargs)
 
-    async def wait(**kwargs):
+    async def wait(*, session_id, user_id, channel):
         draining.set()
-        await original_wait(**kwargs)
+        await original_wait(
+            session_id=session_id,
+            user_id=user_id,
+            channel=channel,
+        )
 
     def stage(*args, **kwargs):
         assert session._migration_complete(**identity)
@@ -2031,22 +2044,17 @@ async def test_get_chat_messages_batches_qwenpaw_fork_capabilities(
                     status="cancelled",
                 )
 
-        lease_calls = 0
         init_calls = 0
-        original_lease = store._lease
+        lease_method = "_lease"
+        counted_lease = Mock(wraps=getattr(store, lease_method))
         original_init = TranscriptStore.__init__
-
-        def counted_lease(*args, **kwargs):
-            nonlocal lease_calls
-            lease_calls += 1
-            return original_lease(*args, **kwargs)
 
         def counted_init(self, *args, **kwargs):
             nonlocal init_calls
             init_calls += 1
             return original_init(self, *args, **kwargs)
 
-        monkeypatch.setattr(store, "_lease", counted_lease)
+        monkeypatch.setattr(store, lease_method, counted_lease)
         monkeypatch.setattr(TranscriptStore, "__init__", counted_init)
 
         page = await get_chat_messages(
@@ -2063,7 +2071,7 @@ async def test_get_chat_messages_batches_qwenpaw_fork_capabilities(
             "turn-21": False,
         }
         assert page.turn_fork_capabilities == expected
-        assert lease_calls <= 4
+        assert 0 < counted_lease.call_count <= 4
         assert init_calls <= 4
     finally:
         store.close()

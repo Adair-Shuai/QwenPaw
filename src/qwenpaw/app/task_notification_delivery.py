@@ -44,7 +44,6 @@ import json
 import logging
 from typing import Any
 
-from ..constant import TASK_NOTIFICATION_MESSAGE_TAG
 from .console_push_store import append as push_store_append
 from .task_store import (
     is_notifiable_record,
@@ -238,7 +237,7 @@ def _build_request(
     )
     # Private attribute, stripped from any client body by the request
     # validator: the notification is not user transcript.
-    request._trusted_tag = TASK_NOTIFICATION_MESSAGE_TAG
+    request.mark_task_notification()
     return request
 
 
@@ -330,6 +329,85 @@ async def deliver_for_caller(
         _IN_FLIGHT.pop(key, None)
 
 
+async def _find_wake_target(
+    multi_agent_manager,
+    *,
+    caller_agent_id,
+    caller_session_id,
+    caller_user_id,
+    channel_name,
+    pending_count,
+):
+    try:
+        workspace = await multi_agent_manager.get_agent(caller_agent_id)
+    except Exception:
+        logger.debug(
+            "task_notification: caller agent %s unavailable",
+            caller_agent_id,
+            exc_info=True,
+        )
+        return None
+    if workspace is None or workspace.channel_manager is None:
+        return None
+
+    wake_channel = await workspace.channel_manager.get_channel(channel_name)
+    # Only console-family channels run an agent turn in-process. Waking a
+    # chat on a messaging channel would need that channel's own delivery
+    # path, which does not exist yet.
+    if wake_channel is None or not hasattr(wake_channel, "stream_one"):
+        return None
+    try:
+        # Notifications must never create a chat. Look up only the exact
+        # existing caller chat; a missing chat leaves the tasks unclaimed
+        # so they stay queryable and no wake turn is started.
+        chat = await workspace.chat_manager.get_chat_by_identity(
+            session_id=caller_session_id,
+            user_id=caller_user_id or caller_agent_id,
+            channel=channel_name,
+        )
+    except Exception:
+        logger.debug(
+            "task_notification: caller chat lookup failed for %s",
+            caller_session_id,
+            exc_info=True,
+        )
+        return None
+    if chat is None:
+        logger.debug(
+            "task_notification: no existing caller chat for %s; "
+            "leaving %d task(s) unclaimed",
+            caller_session_id,
+            pending_count,
+        )
+    else:
+        tracker = workspace.task_tracker
+        if await tracker.get_status(chat.id) == "idle":
+            return workspace, wake_channel, chat, tracker
+    return None
+
+
+async def _claim_notifications(pending):
+    # Claim before starting the run, so a concurrent sweep pass cannot
+    # deliver the same results a second time.
+    claimed: list[dict[str, Any]] = []
+    try:
+        for record in pending:
+            if await mark_notified(record.get("task_id") or ""):
+                claimed.append(record)
+    except BaseException:
+        # A claim failure must not strand earlier claims with no wake turn.
+        try:
+            await _release_claims(claimed)
+        except Exception:
+            logger.warning(
+                "task_notification: failed to release claims after "
+                "claim error",
+                exc_info=True,
+            )
+        raise
+    return claimed
+
+
 async def _deliver_caller(
     multi_agent_manager: Any,
     *,
@@ -354,71 +432,19 @@ async def _deliver_caller(
     if not pending:
         return 0
 
-    try:
-        workspace = await multi_agent_manager.get_agent(caller_agent_id)
-    except Exception:
-        logger.debug(
-            "task_notification: caller agent %s unavailable",
-            caller_agent_id,
-            exc_info=True,
-        )
+    target = await _find_wake_target(
+        multi_agent_manager,
+        caller_agent_id=caller_agent_id,
+        caller_session_id=caller_session_id,
+        caller_user_id=caller_user_id,
+        channel_name=channel_name,
+        pending_count=len(pending),
+    )
+    if target is None:
         return 0
-    if workspace is None or workspace.channel_manager is None:
-        return 0
+    workspace, wake_channel, chat, tracker = target
 
-    wake_channel = await workspace.channel_manager.get_channel(channel_name)
-    # Only console-family channels run an agent turn in-process. Waking a
-    # chat on a messaging channel would need that channel's own delivery
-    # path, which does not exist yet.
-    if wake_channel is None or not hasattr(wake_channel, "stream_one"):
-        return 0
-    try:
-        # Notifications must never create a chat. Look up only the exact
-        # existing caller chat; a missing chat leaves the tasks unclaimed
-        # so they stay queryable and no wake turn is started.
-        chat = await workspace.chat_manager.get_chat_by_identity(
-            session_id=caller_session_id,
-            user_id=caller_user_id or caller_agent_id,
-            channel=channel_name,
-        )
-    except Exception:
-        logger.debug(
-            "task_notification: caller chat lookup failed for %s",
-            caller_session_id,
-            exc_info=True,
-        )
-        return 0
-    if chat is None:
-        logger.debug(
-            "task_notification: no existing caller chat for %s; "
-            "leaving %d task(s) unclaimed",
-            caller_session_id,
-            len(pending),
-        )
-        return 0
-
-    tracker = workspace.task_tracker
-    if await tracker.get_status(chat.id) != "idle":
-        return 0
-
-    # Claim before starting the run, so a concurrent sweep pass cannot
-    # deliver the same results a second time.
-    claimed: list[dict[str, Any]] = []
-    try:
-        for record in pending:
-            if await mark_notified(record.get("task_id") or ""):
-                claimed.append(record)
-    except BaseException:
-        # A claim failure must not strand earlier claims with no wake turn.
-        try:
-            await _release_claims(claimed)
-        except Exception:
-            logger.warning(
-                "task_notification: failed to release claims after "
-                "claim error",
-                exc_info=True,
-            )
-        raise
+    claimed = await _claim_notifications(pending)
     if not claimed:
         return 0
 
@@ -456,6 +482,24 @@ async def _deliver_caller(
             await _release_claims(claimed)
         return 0
 
+    return await _finish_notification(
+        workspace,
+        tracker,
+        chat,
+        queue,
+        claimed,
+        caller_session_id,
+    )
+
+
+async def _finish_notification(
+    workspace,
+    tracker,
+    chat,
+    queue,
+    claimed,
+    caller_session_id,
+):
     try:
 
         async def _consume() -> None:
@@ -540,8 +584,6 @@ async def _run_delivery(
             caller_channel=caller_channel,
             records=records,
         )
-    except asyncio.CancelledError:
-        raise
     except Exception:
         logger.warning(
             "task_notification: delivery failed for %s",

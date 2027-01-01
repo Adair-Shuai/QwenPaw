@@ -7,7 +7,7 @@ import concurrent.futures
 import json
 import sqlite3
 import threading
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -20,6 +20,13 @@ from qwenpaw.app.chats.transcript_catalog import TranscriptCatalog
 from qwenpaw.agents.context.scroll.history import HistoryStore
 from qwenpaw.agents.context.types import LogEntry
 from qwenpaw.schemas import Message, TextContent
+
+
+@contextmanager
+def _transaction(path):
+    with closing(sqlite3.connect(path)) as connection:
+        with connection:
+            yield connection
 
 
 def _message(message_id: str, text: str) -> Message:
@@ -64,7 +71,11 @@ def test_reset_migration_waits_for_readers_and_retries(
 ):
     """Drain old readers, preserve identity, and resume partial removal."""
     catalog = TranscriptCatalog(tmp_path)
-    identity = dict(session_id="session", user_id="user", channel="console")
+    identity = {
+        "session_id": "session",
+        "user_id": "user",
+        "channel": "console",
+    }
     catalog.record_legacy_migration(**identity)
     row = catalog._catalog_row(**identity)
     path = catalog._store_path(row["storage_id"])
@@ -119,7 +130,11 @@ def test_reset_migration_waits_for_readers_and_retries(
 
 def test_missing_migration_database_is_detected_without_recreation(tmp_path):
     catalog = TranscriptCatalog(tmp_path)
-    identity = dict(session_id="session", user_id="user", channel="console")
+    identity = {
+        "session_id": "session",
+        "user_id": "user",
+        "channel": "console",
+    }
     catalog.record_legacy_migration(**identity)
     path = catalog._store_path(catalog._catalog_row(**identity)["storage_id"])
     path.unlink()
@@ -144,7 +159,11 @@ def test_reset_unregistered_import_uses_chat_storage_identity(tmp_path):
             },
         ),
     )
-    identity = dict(session_id="session", user_id="user", channel="console")
+    identity = {
+        "session_id": "session",
+        "user_id": "user",
+        "channel": "console",
+    }
     catalog = TranscriptCatalog(tmp_path)
     try:
         catalog.record_legacy_migration(**identity)
@@ -165,7 +184,7 @@ def test_catalog_initialization_failure_closes_connection(
 ) -> None:
     path = tmp_path / "transcript_catalog.db"
     if invalid_database == "schema":
-        with closing(sqlite3.connect(path)) as connection, connection:
+        with _transaction(path) as connection:
             connection.execute("CREATE TABLE transcript_files (value TEXT)")
     else:
         path.write_bytes(b"not a SQLite database")
@@ -214,7 +233,11 @@ def test_catalog_recovers_pristine_database_after_interrupted_registration(
     TranscriptStore(database, storage_id=storage_id).close()
     if legacy:
         TranscriptCatalog(tmp_path).close()
-        row = dict(id=storage_id, session_id="interrupted", user_id="user-1")
+        row = {
+            "id": storage_id,
+            "session_id": "interrupted",
+            "user_id": "user-1",
+        }
         (tmp_path / "chats.json").write_text(json.dumps({"chats": [row]}))
 
     catalog = TranscriptCatalog(tmp_path)
@@ -322,7 +345,11 @@ async def test_cold_snapshot_preserves_missing_binding(tmp_path):
 
 @pytest.mark.parametrize("chat_id", ["same", "different", None])
 def test_restart_with_missing_legacy_database(tmp_path, chat_id):
-    missing = dict(session_id="missing", user_id="user-1", channel="console")
+    missing = {
+        "session_id": "missing",
+        "user_id": "user-1",
+        "channel": "console",
+    }
     healthy = dict(missing, session_id="healthy")
     with closing(TranscriptCatalog(tmp_path)) as store:
         _start(store, "missing")
@@ -598,17 +625,17 @@ def test_reopen_closes_store_when_orphan_recovery_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    identity = dict(
-        session_id="session-a",
-        user_id="user-1",
-        channel="console",
-    )
+    identity = {
+        "session_id": "session-a",
+        "user_id": "user-1",
+        "channel": "console",
+    }
     with closing(TranscriptCatalog(tmp_path)) as catalog:
         _start(catalog, "session-a")
         _upsert(catalog, "session-a")
         storage_id = catalog.storage_id_for(**identity)
     database = tmp_path / "transcripts" / f"{storage_id}.db"
-    with closing(sqlite3.connect(database)) as connection, connection:
+    with _transaction(database) as connection:
         connection.execute(
             "CREATE TRIGGER block_orphan_recovery "
             "BEFORE UPDATE OF status ON transcript_turns "
@@ -634,7 +661,7 @@ def test_reopen_closes_store_when_orphan_recovery_fails(
             with pytest.raises(sqlite3.ProgrammingError, match="closed"):
                 opened[0].recover_running_turns()
 
-            with closing(sqlite3.connect(database)) as connection, connection:
+            with _transaction(database) as connection:
                 connection.execute("DROP TRIGGER block_orphan_recovery")
             page = reopened.get_page(**identity)
             assert page is not None
@@ -852,7 +879,7 @@ def test_query_catalog_does_not_recover_active_staged_delete(
 
 @pytest.mark.parametrize("wrong_db", [False, True])
 def test_refuse_unverified_legacy_channel(tmp_path, wrong_db):
-    row = dict(session_id="shared", user_id="acp_user")
+    row = {"session_id": "shared", "user_id": "acp_user"}
     with closing(TranscriptCatalog(tmp_path)) as store:
         store.write_runtime_state(**row, channel="", state={"acp": True})
         store.write_runtime_state(**row, channel="console", state={"ui": True})
@@ -875,7 +902,7 @@ def test_refuse_unverified_legacy_channel(tmp_path, wrong_db):
 
 
 def test_stale_catalog_preserves_staged_legacy_chat(tmp_path):
-    identity = dict(session_id="a", user_id="user-1", channel="console")
+    identity = {"session_id": "a", "user_id": "user-1", "channel": "console"}
     catalog = tmp_path / "transcript_catalog.db"
     with closing(TranscriptCatalog(tmp_path)) as store:
         _start(store, "a")
@@ -892,7 +919,7 @@ def test_stale_catalog_preserves_staged_legacy_chat(tmp_path):
     live = catalog.read_bytes()
     catalog.write_bytes(old)
     index = tmp_path / "chats.json"
-    row = dict(id=storage, session_id="a", user_id="user-1")
+    row = {"id": storage, "session_id": "a", "user_id": "user-1"}
     original = json.dumps({"chats": [row]})
     index.write_text(original)
     with pytest.raises(ValueError, match="conflicting chat databases"):
@@ -946,7 +973,11 @@ def test_restart_recovers_interrupted_staged_delete(
             encoding="utf-8",
         )
     elif catalog_state == "legacy":
-        row = dict(id=storage_id, session_id="session-a", user_id="user-1")
+        row = {
+            "id": storage_id,
+            "session_id": "session-a",
+            "user_id": "user-1",
+        }
         chats_path.write_text(json.dumps({"chats": [row]}))
     elif catalog_state == "deleted":
         chats_path.write_text(
@@ -1113,7 +1144,7 @@ def test_clone_session_copies_completed_history_and_agent_runtime(
     finally:
         child.close()
     child_path = tmp_path / "transcripts" / (child_id + ".db")
-    with closing(sqlite3.connect(child_path)) as connection, connection:
+    with _transaction(child_path) as connection:
         assert connection.execute(
             "SELECT session_id, content FROM conversation_history",
         ).fetchall() == [("child", "recall before clone")]
@@ -1392,7 +1423,11 @@ def test_fork_at_completed_turn_rebuilds_boundary_state(
 def test_native_migration_partial_matches_remain_rebuildable(tmp_path):
     """Commands and ambiguous turns cannot erase exact native boundaries."""
     catalog = TranscriptCatalog(tmp_path)
-    identity = dict(session_id="native", user_id="user", channel="console")
+    identity = {
+        "session_id": "native",
+        "user_id": "user",
+        "channel": "console",
+    }
     catalog.start_turn(**identity, turn_id="one")
     catalog.finish_turn(**identity, turn_id="one", status="completed")
     catalog.start_turn(**identity, turn_id="two")
@@ -1444,7 +1479,7 @@ def test_native_migration_partial_matches_remain_rebuildable(tmp_path):
         assert set(state["boundaries"]) == {"one", "two"}
         storage = catalog.storage_id_for(**identity)
         path = tmp_path / "transcripts" / (storage + ".db")
-        with closing(sqlite3.connect(path)) as connection, connection:
+        with _transaction(path) as connection:
             assert (
                 connection.execute(
                     "SELECT count(*) FROM event_log "
@@ -1462,7 +1497,11 @@ def test_native_migration_partial_matches_remain_rebuildable(tmp_path):
 
 def test_reset_skips_active_native_session(tmp_path):
     catalog = TranscriptCatalog(tmp_path)
-    identity = dict(session_id="session", user_id="user-1", channel="console")
+    identity = {
+        "session_id": "session",
+        "user_id": "user-1",
+        "channel": "console",
+    }
     _start(catalog, "session")
     try:
         assert not catalog.reset_incomplete_migration(**identity)
@@ -1478,7 +1517,7 @@ def test_failed_migration_marker_does_not_publish_session_identity(
     monkeypatch,
 ):
     catalog = TranscriptCatalog(tmp_path)
-    identity = dict(session_id="session", user_id="user", channel="")
+    identity = {"session_id": "session", "user_id": "user", "channel": ""}
     original = TranscriptStore._append_fact
 
     def fail_marker(self, **kwargs):
@@ -1505,7 +1544,7 @@ def test_reset_and_deletion_share_ownership(
 ):
     """Deleting after a reader drains cannot overtake a pending reset."""
     catalog = TranscriptCatalog(tmp_path)
-    identity = dict(session_id="session", user_id="", channel="")
+    identity = {"session_id": "session", "user_id": "", "channel": ""}
     catalog.record_legacy_migration(**identity)
     storage = catalog.storage_id_for(**identity)
     path = catalog._store_path(storage)
@@ -1576,7 +1615,7 @@ def test_reset_preserves_raw_anonymous_identity(
     row_present,
     alias,
 ):
-    identity = dict(session_id="anonymous", user_id="", channel=channel)
+    identity = {"session_id": "anonymous", "user_id": "", "channel": channel}
     catalog = TranscriptCatalog(tmp_path)
     catalog.record_legacy_migration(**identity)
     storage = catalog.storage_id_for(**identity)
@@ -1742,11 +1781,10 @@ def test_can_fork_turns_matches_single_turn_checks_and_runs_bounded_queries(
 
         completed_only = [f"turn-{index}" for index in range(1, 16)]
         statements: list[str] = []
-        original_read = TranscriptStore._read_connection
+        read_method = "_read_connection"
+        original_read = getattr(TranscriptStore, read_method)
 
         def traced_read(self):
-            from contextlib import contextmanager
-
             @contextmanager
             def _cm():
                 with original_read(self) as connection:
@@ -1758,19 +1796,19 @@ def test_can_fork_turns_matches_single_turn_checks_and_runs_bounded_queries(
 
             return _cm()
 
-        monkeypatch.setattr(TranscriptStore, "_read_connection", traced_read)
+        monkeypatch.setattr(TranscriptStore, read_method, traced_read)
         assert catalog.can_fork_turns(
             **identity,
             turn_ids=completed_only,
         ) == {turn_id: True for turn_id in completed_only}
-        assert len(statements) <= 10
+        assert 0 < len(statements) <= 10
     finally:
         catalog.close()
 
 
 def test_fork_page_keeps_pending_receipts_across_chunks(tmp_path: Path):
     catalog = TranscriptCatalog(tmp_path)
-    identity = dict(session_id="batch", user_id="user", channel="console")
+    identity = {"session_id": "batch", "user_id": "user", "channel": "console"}
     try:
         for turn in ("ordinary", "pending"):
             catalog.start_turn(**identity, turn_id=turn)

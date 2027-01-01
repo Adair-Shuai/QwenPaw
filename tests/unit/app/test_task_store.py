@@ -79,9 +79,8 @@ async def test_create_persists_newest_first(store_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_get_tasks_reads_existing_records_in_one_pass(
-    store_path: Path,
-):
+@pytest.mark.usefixtures("store_path")
+async def test_get_tasks_reads_existing_records_in_one_pass():
     await task_store.create_task(_record("task-a"))
     await task_store.create_task(_record("task-b"))
 
@@ -94,7 +93,8 @@ async def test_get_tasks_reads_existing_records_in_one_pass(
 
 
 @pytest.mark.asyncio
-async def test_create_task_enforces_idempotency_key(store_path: Path):
+@pytest.mark.usefixtures("store_path")
+async def test_create_task_enforces_idempotency_key():
     first = _record(
         "task-a",
         caller_session_id="s1",
@@ -144,9 +144,8 @@ async def test_create_task_enforces_idempotency_key(store_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_list_tasks_filters_owner_state_parent_and_root(
-    store_path: Path,
-):
+@pytest.mark.usefixtures("store_path")
+async def test_list_tasks_filters_owner_state_parent_and_root():
     await task_store.create_task(
         _record("task-a", caller_session_id="s1"),
     )
@@ -190,9 +189,8 @@ async def test_list_tasks_filters_owner_state_parent_and_root(
 
 
 @pytest.mark.asyncio
-async def test_list_tasks_cursor_pagination_has_no_duplicates(
-    store_path: Path,
-):
+@pytest.mark.usefixtures("store_path")
+async def test_list_tasks_cursor_pagination_has_no_duplicates():
     for index, task_id in enumerate(
         ["task-a", "task-b", "task-c", "task-d", "task-e"],
         start=1,
@@ -219,13 +217,15 @@ async def test_list_tasks_cursor_pagination_has_no_duplicates(
 
 
 @pytest.mark.asyncio
-async def test_list_tasks_rejects_invalid_cursor(store_path: Path):
+@pytest.mark.usefixtures("store_path")
+async def test_list_tasks_rejects_invalid_cursor():
     with pytest.raises(ValueError):
         await task_store.list_tasks(cursor="not-a-cursor")
 
 
 @pytest.mark.asyncio
-async def test_transition_task_is_compare_and_set(store_path: Path):
+@pytest.mark.usefixtures("store_path")
+async def test_transition_task_is_compare_and_set():
     await task_store.create_task(_record("task-a"))
 
     completed, changed = await task_store.transition_task(
@@ -264,9 +264,8 @@ async def test_transition_task_is_compare_and_set(store_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_completion_and_cancellation_race_has_one_winner(
-    store_path: Path,
-):
+@pytest.mark.usefixtures("store_path")
+async def test_completion_and_cancellation_race_has_one_winner():
     await task_store.create_task(_record("task-a"))
 
     completed, cancelled = await asyncio.gather(
@@ -297,7 +296,7 @@ async def test_completion_and_cancellation_race_has_one_winner(
 @pytest.mark.asyncio
 async def test_mutations_wait_for_another_process_lock(store_path: Path):
     lock_path = store_path.with_name(store_path.name + ".lock")
-    holder = subprocess.Popen(
+    with subprocess.Popen(
         [
             sys.executable,
             "-c",
@@ -312,18 +311,17 @@ async def test_mutations_wait_for_another_process_lock(store_path: Path):
         ],
         stdout=subprocess.PIPE,
         text=True,
-    )
-    try:
-        assert holder.stdout.readline().strip() == "locked"
-        started = time.monotonic()
-        created, is_new = await task_store.create_task(_record("task-a"))
-        assert created["task_id"] == "task-a"
-        assert is_new is True
-        # The writer had to wait for the other process to release.
-        assert time.monotonic() - started >= 0.3
-    finally:
-        holder.kill()
-        holder.wait()
+    ) as holder:
+        try:
+            assert holder.stdout.readline().strip() == "locked"
+            started = time.monotonic()
+            created, is_new = await task_store.create_task(_record("task-a"))
+            assert created["task_id"] == "task-a"
+            assert is_new is True
+            # The writer had to wait for the other process to release.
+            assert time.monotonic() - started >= 0.3
+        finally:
+            holder.kill()
 
 
 def test_is_notifiable_record_only_accepts_user_policy():
@@ -360,7 +358,8 @@ def test_new_task_record_notify_policy_defaults_to_none():
 
 
 @pytest.mark.asyncio
-async def test_mark_notified_is_exactly_once(store_path: Path):
+@pytest.mark.usefixtures("store_path")
+async def test_mark_notified_is_exactly_once():
     await task_store.create_task(
         _record("task-a", state=task_store.STATE_COMPLETED),
     )
@@ -376,9 +375,8 @@ async def test_mark_notified_is_exactly_once(store_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_list_notifiable_returns_unclaimed_terminal_records(
-    store_path: Path,
-):
+@pytest.mark.usefixtures("store_path")
+async def test_list_notifiable_returns_unclaimed_terminal_records():
     await task_store.create_task(
         _record("done", state=task_store.STATE_COMPLETED),
     )
@@ -423,9 +421,8 @@ async def test_list_notifiable_returns_unclaimed_terminal_records(
 
 
 @pytest.mark.asyncio
-async def test_list_notifiable_skips_none_and_legacy_records(
-    store_path: Path,
-):
+@pytest.mark.usefixtures("store_path")
+async def test_list_notifiable_skips_none_and_legacy_records():
     await task_store.create_task(
         _record("user-task", state=task_store.STATE_COMPLETED),
     )
@@ -451,7 +448,8 @@ async def test_list_notifiable_skips_none_and_legacy_records(
 
 
 @pytest.mark.asyncio
-async def test_reconcile_running_marks_only_orphans(store_path: Path):
+@pytest.mark.usefixtures("store_path")
+async def test_reconcile_running_marks_only_orphans():
     await task_store.create_task(_record("task-a"))
     await task_store.create_task(
         _record("task-b", state=task_store.STATE_COMPLETED),
@@ -472,7 +470,8 @@ async def test_reconcile_running_marks_only_orphans(store_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_purge_expired_keeps_running_and_recent(store_path: Path):
+@pytest.mark.usefixtures("store_path")
+async def test_purge_expired_keeps_running_and_recent():
     old = time.time() - 10 * 24 * 3600
     await task_store.create_task(
         _record(
@@ -499,8 +498,8 @@ async def test_purge_expired_keeps_running_and_recent(store_path: Path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("store_path")
 async def test_trim_keeps_running_and_drops_oldest_terminal(
-    store_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr(task_store, "_MAX_TASKS", 2)
@@ -522,7 +521,8 @@ async def test_trim_keeps_running_and_drops_oldest_terminal(
     }
 
 
-def test_task_view_projects_legacy_status(store_path: Path):
+@pytest.mark.usefixtures("store_path")
+def test_task_view_projects_legacy_status():
     running = _record("task-running", metadata={"batch": "b-1"})
     view = task_store.task_view(running)
     assert view["state"] == "running"
@@ -547,7 +547,8 @@ def test_task_view_projects_legacy_status(store_path: Path):
     assert task_store.task_view(done)["status"] == "finished"
 
 
-def test_summarize_result_extracts_text_and_error(store_path: Path):
+@pytest.mark.usefixtures("store_path")
+def test_summarize_result_extracts_text_and_error():
     assert task_store.summarize_result(None) is None
     assert (
         task_store.summarize_result(
@@ -624,8 +625,8 @@ async def test_read_quarantines_corrupt_store_without_losing_it(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("store_path")
 async def test_save_requests_windows_replace_retry(
-    store_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
     calls: list[dict[str, Any]] = []
@@ -644,8 +645,8 @@ async def test_save_requests_windows_replace_retry(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("store_path")
 async def test_purge_cleans_artifacts_while_holding_store_lock(
-    store_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
     old = _record("task-old", state=task_store.STATE_COMPLETED)

@@ -33,6 +33,12 @@ src/qwenpaw/plugins_bundle/ugsci/static/index.js text eol=lf
 src/qwenpaw/plugins_bundle/ugsci/static/viewer-runtime.js text eol=lf
 src/qwenpaw/plugins_bundle/ugsci/ui/dist/*.js text eol=lf
 
+# Both copies of these plugin sources are compared byte for byte.
+plugins/bundle/flowforge/** text=auto eol=lf
+src/qwenpaw/plugins_bundle/flowforge/** text=auto eol=lf
+plugins/bundle/ugsci/ui/src/derivation/** text=auto eol=lf
+src/qwenpaw/plugins_bundle/ugsci/ui/src/derivation/** text=auto eol=lf
+
 # Keep console formatter inputs stable under Windows core.autocrlf=true.
 console/**/*.ts text eol=lf
 console/**/*.tsx text eol=lf

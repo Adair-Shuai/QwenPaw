@@ -921,7 +921,7 @@ async def test_thinking_view_reports_unavailable_session_override(
     assert view[f"model"] is None
     assert view[f"model_source"] == f"session"
     assert view[f"unavailable_model"] == expected_model
-    assert view[f"unavailable_reason"] == expected_reason
+    assert view[f"unavailable_reason"] == expected_reason, scenario
 
 
 @pytest.mark.asyncio

@@ -778,6 +778,9 @@ class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
             "auth_token",
         ):
             self.auth_mode = config["auth_mode"]
+        self._update_model_catalog(config)
+
+    def _update_model_catalog(self, config: Dict) -> None:
         if "extra_models" in config and config["extra_models"] is not None:
             # Always go through model_validate with dict data to
             # avoid class-identity issues from dual module loading.

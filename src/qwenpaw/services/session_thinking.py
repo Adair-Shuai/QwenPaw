@@ -188,6 +188,39 @@ def decision_model_configured(config) -> bool:
     return True
 
 
+def _resolve_view_provider(manager, slot, managed):
+    """Resolve a selectable provider without exposing managed model IDs."""
+    if managed:
+        resolved, catalog = managed_slot(slot, explicit=True)
+        if resolved is None:
+            return slot, None, "Organization model is no longer available"
+        return resolved, managed_provider(catalog), None
+    provider = manager.get_provider(slot.provider_id)
+    if provider is None:
+        return slot, None, f"Provider '{slot.provider_id}' not found"
+    if not provider.enabled:
+        return slot, None, f"Provider '{slot.provider_id}' is disabled"
+    return slot, provider, None
+
+
+def _resolve_view_model(provider, model, override, meta):
+    """Allow discovery for saved selections, but validate edits strictly."""
+    info = provider.get_model_info(model)
+    saved = override is None or override == session_model(meta)
+    if info is None and saved:
+        info = provider.get_discovered_model_info(model)
+    if info is None:
+        return None, f"Model '{model}' is no longer available"
+    if getattr(info, "model_type", "chat") == "decision":
+        return None, f"Model '{model}' is not a chat model"
+    if override is not None:
+        if saved:
+            provider.validate_saved_chat_model(model)
+        else:
+            provider.validate_chat_model_override(model)
+    return info, None
+
+
 async def thinking_view(
     workspace,
     override=None,
@@ -227,40 +260,21 @@ async def thinking_view(
             return *empty, label, reason
 
         try:
-            if managed:
-                slot, catalog = managed_slot(slot, explicit=True)
-                if slot is None:
-                    return unavailable(
-                        "Organization model is no longer available",
-                    )
-                provider = managed_provider(catalog)
-            else:
-                provider = manager.get_provider(slot.provider_id)
-                if provider is None:
-                    return unavailable(
-                        f"Provider '{slot.provider_id}' not found",
-                    )
-                if not provider.enabled:
-                    return unavailable(
-                        f"Provider '{slot.provider_id}' is disabled",
-                    )
-            info = provider.get_model_info(slot.model)
-            saved = model_override is None or model_override == session_model(
+            slot, provider, reason = _resolve_view_provider(
+                manager,
+                slot,
+                managed,
+            )
+            if reason:
+                return unavailable(reason)
+            info, reason = _resolve_view_model(
+                provider,
+                slot.model,
+                model_override,
                 meta,
             )
-            if info is None and saved:
-                info = provider.get_discovered_model_info(slot.model)
-            if info is None:
-                return unavailable(
-                    f"Model '{slot.model}' is no longer available",
-                )
-            if getattr(info, "model_type", "chat") == "decision":
-                return unavailable(f"Model '{slot.model}' is not a chat model")
-            if model_override is not None:
-                if saved:
-                    provider.validate_saved_chat_model(slot.model)
-                else:
-                    provider.validate_chat_model_override(slot.model)
+            if reason:
+                return unavailable(reason)
         except (ModelNotFoundException, ProviderError) as exc:
             if model_override is None:
                 raise

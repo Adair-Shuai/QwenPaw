@@ -50,12 +50,16 @@ def _record(task_id: str, **overrides: object) -> dict:
 
 
 class _FakeChannel:
+    events: tuple = ()
+
     async def stream_one(self, _payload):
-        if False:  # pragma: no cover - async generator with no events
-            yield ""
+        for event in self.events:
+            yield event
 
 
 class _FakeTracker:
+    events: tuple = ()
+
     def __init__(
         self,
         *,
@@ -94,8 +98,8 @@ class _FakeTracker:
     async def stream_from_queue(self, _queue, _run_key, **_kwargs):
         if self.stream_block is not None:
             await self.stream_block.wait()
-        if False:  # pragma: no cover - async generator with no events
-            yield ""
+        for event in self.events:
+            yield event
 
     async def request_stop(self, _run_key: str, **_kwargs) -> None:
         self.stopped = True
@@ -556,7 +560,7 @@ async def test_delivery_skips_non_user_notify_policy(
     )
 
     assert delivered == 0
-    assert chat_manager.lookup_calls == []
+    assert not chat_manager.lookup_calls
     assert claimed["task-a"]["notified_at"] is None
     assert tracker.attached is None
     _assert_no_in_flight()

@@ -4,6 +4,8 @@
 # pylint: disable=protected-access
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from qwenpaw.app.channels.base import BaseChannel
@@ -143,18 +145,21 @@ async def test_run_process_loop_surfaces_provider_error_and_masks_internal():
     """Direct channel loop surfaces ProviderError but masks generic errors."""
     sent_errors: list[str] = []
 
-    async def provider_fail(_request):
-        if False:
-            yield None
-        raise ProviderError(
+    provider_reply = AsyncMock(
+        side_effect=ProviderError(
             message="upstream failed at https://user:secret@example.org",
             details={"session_model_unavailable": True},
-        )
+        ),
+    )
+    internal_reply = AsyncMock(
+        side_effect=ValueError("sensitive internal trace"),
+    )
 
-    async def internal_fail(_request):
-        if False:
-            yield None
-        raise ValueError(f"sensitive internal trace")
+    async def provider_fail(request):
+        yield await provider_reply(request)
+
+    async def internal_fail(request):
+        yield await internal_reply(request)
 
     async def capture_error(_request, _to_handle, err_text):
         sent_errors.append(err_text)
@@ -167,6 +172,8 @@ async def test_run_process_loop_surfaces_provider_error_and_masks_internal():
     ch2._on_consume_error = capture_error
     await ch2._run_process_loop(_make_request(), f"u1", {})
 
+    provider_reply.assert_awaited_once()
+    internal_reply.assert_awaited_once()
     assert sent_errors == [
         "Error: The saved conversation model is unavailable. "
         "Run /model reset to use the agent default, "

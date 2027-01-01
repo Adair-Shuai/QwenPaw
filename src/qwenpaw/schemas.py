@@ -277,6 +277,12 @@ class AgentRequest(BaseModel):
     # Never read from JSON — the validator below strips it from any body.
     _trusted_tag: Optional[str] = PrivateAttr(default=None)
 
+    def mark_task_notification(self) -> None:
+        """Mark a server-created notification without trusting JSON fields."""
+        from .constant import TASK_NOTIFICATION_MESSAGE_TAG
+
+        self._trusted_tag = TASK_NOTIFICATION_MESSAGE_TAG
+
     @model_validator(mode="before")
     @classmethod
     def _exclude_control_provenance(cls, value):

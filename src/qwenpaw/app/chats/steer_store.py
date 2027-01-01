@@ -326,6 +326,60 @@ def _read_fork_page(connection, session_id, turn_ids, first_running, result):
             result[turn] = revision in committed
 
 
+def _settled_steers(connection, session_id, turn_id):
+    """Return the receipts and applied message IDs only after settlement."""
+    latest = {}
+    for row in connection.execute(
+        "SELECT payload_json FROM event_log "
+        "WHERE event_type = 'steer.receipt' AND turn_id = ? ORDER BY seq",
+        (turn_id,),
+    ):
+        receipt = json.loads(row[0])
+        latest[receipt["client_message_id"]] = receipt
+    if any(r["status"] == "accepted" for r in latest.values()):
+        return None
+    applied_ids = {
+        row[0]
+        for row in connection.execute(
+            "SELECT message_id FROM transcript_messages "
+            "WHERE session_id = ? AND turn_id = ? "
+            "AND json_extract(envelope_json, '$.metadata.input_kind') "
+            "= 'steer'",
+            (session_id, turn_id),
+        )
+    }
+    expected = {
+        r["user_message_id"]
+        for r in latest.values()
+        if r["status"] == "applied"
+    }
+    if not expected.issubset(applied_ids):
+        return None
+    return latest, applied_ids
+
+
+def _committed_boundary(connection, session_id, revision, *, quick_check):
+    committed = connection.execute(
+        "SELECT 1 FROM event_log WHERE event_type = 'runtime.committed' "
+        "AND json_extract(payload_json, '$.revision_id') = ? LIMIT 1",
+        (revision,),
+    ).fetchone()
+    if committed is None:
+        return False
+    if not quick_check:
+        return True
+    if revision_retired(connection, revision):
+        return False
+    return (
+        connection.execute(
+            "SELECT 1 FROM revision_components "
+            "WHERE session_id = ? AND revision_id = ? LIMIT 1",
+            (session_id, revision),
+        ).fetchone()
+        is not None
+    )
+
+
 def steer_fork_boundary(
     connection,
     session_id,
@@ -361,64 +415,36 @@ def steer_fork_boundary(
     ).fetchone()
     if running_prefix is not None:
         return False
-    latest = {}
-    for row in connection.execute(
-        "SELECT payload_json FROM event_log "
-        "WHERE event_type = 'steer.receipt' AND turn_id = ? ORDER BY seq",
-        (turn_id,),
-    ):
-        receipt = json.loads(row[0])
-        latest[receipt["client_message_id"]] = receipt
-    if any(r["status"] == "accepted" for r in latest.values()):
+    settled = _settled_steers(connection, session_id, turn_id)
+    if settled is None:
         return False
-    applied_ids = {
-        row[0]
-        for row in connection.execute(
-            "SELECT message_id FROM transcript_messages "
-            "WHERE session_id = ? AND turn_id = ? "
-            "AND json_extract(envelope_json, '$.metadata.input_kind') "
-            "= 'steer'",
-            (session_id, turn_id),
-        )
-    }
-    expected = {
-        r["user_message_id"]
-        for r in latest.values()
-        if r["status"] == "applied"
-    }
-    if not expected.issubset(applied_ids):
-        return False
-    committed = connection.execute(
-        "SELECT 1 FROM event_log WHERE event_type = 'runtime.committed' "
-        "AND json_extract(payload_json, '$.revision_id') = ? LIMIT 1",
-        (revision[0],),
-    ).fetchone()
-    if committed is None:
-        return False
-    if (
+    latest, applied_ids = settled
+    quick_check = (
         not validate_state
         and turn[0] == "completed"
         and not latest
         and not applied_ids
-    ):
-        if revision_retired(connection, revision[0]):
-            return False
-        return (
-            connection.execute(
-                "SELECT 1 FROM revision_components "
-                "WHERE session_id = ? AND revision_id = ? LIMIT 1",
-                (session_id, revision[0]),
-            ).fetchone()
-            is not None
-        )
+    )
+    committed = _committed_boundary(
+        connection,
+        session_id,
+        revision[0],
+        quick_check=quick_check,
+    )
+    if not committed or quick_check:
+        return committed
     state = read_revision_state(
         connection,
         session_id=session_id,
         revision_id=revision[0],
     )
 
+    return _matches_steer_context(state, turn_id, turn[0], applied_ids)
+
+
+def _matches_steer_context(state, turn_id, status, applied_ids):
     agent_state = state.get("agent", {}).get("state", {})
-    if turn[0] == "cancelled":
+    if status == "cancelled":
         context = agent_state.get("context", [])
         client_id = turn_id.removeprefix("client:")
         if not any(

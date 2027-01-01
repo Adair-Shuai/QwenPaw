@@ -222,11 +222,11 @@ async def test_get_or_create_chat_creates_when_missing(
     storage_id = None
     if database_first:
         catalog = TranscriptCatalog(repo_path.parent)
-        identity = dict(
-            session_id="console:new",
-            user_id="new-user",
-            channel="console",
-        )
+        identity = {
+            "session_id": "console:new",
+            "user_id": "new-user",
+            "channel": "console",
+        }
         catalog.write_runtime_state(**identity, state={})
         storage_id = catalog.storage_id_for(**identity)
         catalog.close()
