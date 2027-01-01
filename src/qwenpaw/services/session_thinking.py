@@ -2,7 +2,11 @@
 """Resolve conversation model and thinking without mutating agent defaults."""
 
 from ..config.config import ModelSlotConfig, load_agent_config
-from ..exceptions import AppBaseException
+from ..exceptions import (
+    AppBaseException,
+    ModelNotFoundException,
+    ProviderError,
+)
 from ..providers.provider_manager import ProviderManager
 from ..providers.provider import Provider
 from ..providers.typesafe_provider import (
@@ -155,7 +159,7 @@ def session_preference(
     return ThinkingPreference.model_validate(raw) if raw is not None else None
 
 
-def _with_session_model(config, selected):
+def _with_session_model(config, selected, *, source: str | None = None):
     """Keep agent reasoning defaults attached to the agent's own model."""
     if selected is None:
         return config
@@ -165,7 +169,11 @@ def _with_session_model(config, selected):
     update = {f"active_model": selected}
     if default != selected:
         update.update(thinking_level=f"inherit", thinking_budget=None)
-    return config.model_copy(update=update)
+    copied = config.model_copy(update=update)
+    record_source = getattr(copied, f"record_active_model_source", None)
+    if callable(record_source):
+        record_source(source or f"session")
+    return copied
 
 
 def decision_model_configured(config) -> bool:
@@ -203,30 +211,60 @@ async def thinking_view(
     )
 
     def model_view():
-        if config.backend != f"qwenpaw":
-            return None, None, ThinkingControl(), None, None, None
+        empty = (None, None, ThinkingControl(), None, None, None)
+        if config.backend != "qwenpaw":
+            return *empty, None, None
         manager = ProviderManager.get_instance()
         slot = config.active_model or manager.get_active_model()
-        if hub_mode() and slot and slot.provider_id == PROVIDER_ID:
-            slot, catalog = managed_slot(slot, explicit=True)
-            if slot is None:
-                return None, None, ThinkingControl(), None, None, None
-            provider = managed_provider(catalog)
-        else:
-            if not slot:
-                return None, None, ThinkingControl(), None, None, None
-            provider = manager.get_provider(slot.provider_id)
-            if provider is None or not provider.enabled:
-                return None, None, ThinkingControl(), None, None, None
-        info = provider.get_model_info(slot.model)
-        # A saved choice can still be routable after it becomes a discovery
-        # entry. A new session override still requires a configured model.
-        if info is None and (
-            model_override is None or model_override == session_model(meta)
-        ):
-            info = provider.get_discovered_model_info(slot.model)
-        if info is None or getattr(info, "model_type", "chat") == "decision":
-            return None, None, ThinkingControl(), None, None, None
+        if not slot:
+            return *empty, None, None
+        managed = hub_mode() and slot.provider_id == PROVIDER_ID
+
+        def unavailable(reason):
+            if model_override is None:
+                return *empty, None, None
+            label = None if managed else f"{slot.provider_id}:{slot.model}"
+            return *empty, label, reason
+
+        try:
+            if managed:
+                slot, catalog = managed_slot(slot, explicit=True)
+                if slot is None:
+                    return unavailable(
+                        "Organization model is no longer available",
+                    )
+                provider = managed_provider(catalog)
+            else:
+                provider = manager.get_provider(slot.provider_id)
+                if provider is None:
+                    return unavailable(
+                        f"Provider '{slot.provider_id}' not found",
+                    )
+                if not provider.enabled:
+                    return unavailable(
+                        f"Provider '{slot.provider_id}' is disabled",
+                    )
+            info = provider.get_model_info(slot.model)
+            saved = model_override is None or model_override == session_model(
+                meta,
+            )
+            if info is None and saved:
+                info = provider.get_discovered_model_info(slot.model)
+            if info is None:
+                return unavailable(
+                    f"Model '{slot.model}' is no longer available",
+                )
+            if getattr(info, "model_type", "chat") == "decision":
+                return unavailable(f"Model '{slot.model}' is not a chat model")
+            if model_override is not None:
+                if saved:
+                    provider.validate_saved_chat_model(slot.model)
+                else:
+                    provider.validate_chat_model_override(slot.model)
+        except (ModelNotFoundException, ProviderError) as exc:
+            if model_override is None:
+                raise
+            return unavailable(exc.message or str(exc))
         name = info.name
         return (
             slot.provider_id,
@@ -239,6 +277,8 @@ async def thinking_view(
                 if inherited.level == f"inherit"
                 else None
             ),
+            None,
+            None,
         )
 
     (
@@ -248,6 +288,8 @@ async def thinking_view(
         context_size,
         model_name,
         model_default,
+        unavailable_model,
+        unavailable_reason,
     ) = await run_sync_io(model_view)
     model_key = f"{provider_id}:{model}" if model else f""
     if override is None and meta is not None:
@@ -268,6 +310,8 @@ async def thinking_view(
         f"model_name": model_name,
         f"provider_id": provider_id,
         f"model_key": model_key,
+        "unavailable_model": unavailable_model,
+        "unavailable_reason": unavailable_reason,
         f"effective_max_input_length": context_size,
         f"control": control.model_dump(),
         f"value": (override or ThinkingPreference()).model_dump(),
@@ -322,6 +366,7 @@ async def get_session_chat(ctx, *, chat=None):
     channel = (
         values.get("channel")
         or values.get("channel_id")
+        or getattr(getattr(ctx, "channel", None), "channel", None)
         or getattr(chat, "channel", None)
         or "console"
     )
@@ -348,8 +393,13 @@ async def get_session_chat(ctx, *, chat=None):
 
 async def apply_chat_model_settings(config, meta=None, *, model_override=None):
     """Resolve thinking for the final model: request > session > defaults."""
-    selected, _source = select_chat_model(meta, model_override=model_override)
-    config = await run_sync_io(_with_session_model, config, selected)
+    selected, source = select_chat_model(meta, model_override=model_override)
+    config = await run_sync_io(
+        _with_session_model,
+        config,
+        selected,
+        source=source,
+    )
     if meta:
 
         def selected_key():

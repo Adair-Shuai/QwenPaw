@@ -1616,3 +1616,191 @@ def test_reset_preserves_raw_anonymous_identity(
         assert row == ("anonymous", "", channel)
     finally:
         catalog.close()
+
+
+def test_can_fork_turns_matches_single_turn_checks_and_runs_bounded_queries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    catalog = TranscriptCatalog(tmp_path)
+    identity = {
+        "session_id": "batch-session",
+        "user_id": "owner",
+        "channel": "console",
+    }
+    try:
+        for index in range(1, 16):
+            turn_id = f"turn-{index}"
+            catalog.start_turn(**identity, turn_id=turn_id)
+            catalog.upsert_message(
+                session_id=identity["session_id"],
+                turn_id=turn_id,
+                ordinal=0,
+                message=_message(f"u-{index}", f"prompt {index}"),
+            )
+            catalog.write_runtime_state(
+                **identity,
+                turn_id=turn_id,
+                state={"agent": {"state": {"context": []}}, "context": []},
+            )
+            catalog.finish_turn(
+                session_id=identity["session_id"],
+                turn_id=turn_id,
+                status="completed",
+            )
+
+        # Cancelled turn with valid canceled marker and no pending tools.
+        catalog.start_turn(**identity, turn_id="client:c1")
+        catalog.write_runtime_state(
+            **identity,
+            turn_id="client:c1",
+            state={
+                "agent": {
+                    "state": {
+                        "context": [
+                            {
+                                "role": "user",
+                                "metadata": {
+                                    "qwenpaw_client_message_id": "c1",
+                                    "qwenpaw_turn_state": {
+                                        "status": "canceled",
+                                    },
+                                },
+                                "content": [{"type": "text", "text": "stop"}],
+                            },
+                        ],
+                    },
+                },
+            },
+        )
+        catalog.finish_turn(
+            session_id=identity["session_id"],
+            turn_id="client:c1",
+            status="cancelled",
+        )
+
+        # Steered turn whose hint is absent from runtime context -> False.
+        catalog.start_turn(**identity, turn_id="turn-steer-missing")
+        catalog.upsert_message(
+            session_id=identity["session_id"],
+            turn_id="turn-steer-missing",
+            ordinal=0,
+            message=Message(
+                id="steer-1",
+                role="user",
+                content=[TextContent(text="steer")],
+                metadata={"input_kind": "steer"},
+            ).completed(),
+        )
+        catalog.write_runtime_state(
+            **identity,
+            turn_id="turn-steer-missing",
+            state={"agent": {"state": {"context": []}}, "context": []},
+        )
+        catalog.finish_turn(
+            session_id=identity["session_id"],
+            turn_id="turn-steer-missing",
+            status="completed",
+        )
+
+        # Running turn followed by completed turn -> both blocked.
+        catalog.start_turn(**identity, turn_id="turn-running")
+        catalog.start_turn(**identity, turn_id="turn-after-running")
+        catalog.write_runtime_state(
+            **identity,
+            turn_id="turn-after-running",
+            state={"agent": {"state": {"context": []}}, "context": []},
+        )
+        catalog.finish_turn(
+            session_id=identity["session_id"],
+            turn_id="turn-after-running",
+            status="completed",
+        )
+
+        turn_ids = [
+            *[f"turn-{index}" for index in range(1, 16)],
+            "client:c1",
+            "turn-steer-missing",
+            "turn-running",
+            "turn-after-running",
+            "missing-turn",
+            "turn-1",
+        ]
+        expected = {
+            turn_id: catalog.can_fork_turn(**identity, turn_id=turn_id)
+            for turn_id in turn_ids
+        }
+        assert expected["turn-1"] is True
+        assert expected["client:c1"] is True
+        assert expected["turn-steer-missing"] is False
+        assert expected["turn-running"] is False
+        assert expected["turn-after-running"] is False
+        assert expected["missing-turn"] is False
+
+        batched = catalog.can_fork_turns(**identity, turn_ids=turn_ids)
+        assert batched == expected
+
+        completed_only = [f"turn-{index}" for index in range(1, 16)]
+        statements: list[str] = []
+        original_read = TranscriptStore._read_connection
+
+        def traced_read(self):
+            from contextlib import contextmanager
+
+            @contextmanager
+            def _cm():
+                with original_read(self) as connection:
+                    connection.set_trace_callback(statements.append)
+                    try:
+                        yield connection
+                    finally:
+                        connection.set_trace_callback(None)
+
+            return _cm()
+
+        monkeypatch.setattr(TranscriptStore, "_read_connection", traced_read)
+        assert catalog.can_fork_turns(
+            **identity,
+            turn_ids=completed_only,
+        ) == {turn_id: True for turn_id in completed_only}
+        assert len(statements) <= 10
+    finally:
+        catalog.close()
+
+
+def test_fork_page_keeps_pending_receipts_across_chunks(tmp_path: Path):
+    catalog = TranscriptCatalog(tmp_path)
+    identity = dict(session_id="batch", user_id="user", channel="console")
+    try:
+        for turn in ("ordinary", "pending"):
+            catalog.start_turn(**identity, turn_id=turn)
+            if turn == "pending":
+                catalog.accept_steer(
+                    **identity,
+                    turn_id=turn,
+                    client_message_id="pending-correction",
+                    content=[{"type": "text", "text": "correction"}],
+                )
+            catalog.write_runtime_state(
+                **identity,
+                turn_id=turn,
+                state={"agent": {"state": {"context": []}}, "context": []},
+            )
+            catalog.finish_turn(
+                session_id="batch",
+                turn_id=turn,
+                status="completed",
+            )
+        missing = [f"missing-{i}" for i in range(401)]
+        result = catalog.can_fork_turns(
+            **identity,
+            turn_ids=["pending", *missing, "ordinary", "pending"],
+        )
+        assert result == {
+            **dict.fromkeys(missing, False),
+            "ordinary": True,
+            "pending": False,
+        }
+        assert not catalog.can_fork_turn(**identity, turn_id="pending")
+    finally:
+        catalog.close()

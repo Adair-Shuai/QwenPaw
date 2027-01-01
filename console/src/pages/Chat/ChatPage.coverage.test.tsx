@@ -3,6 +3,11 @@ import type {
   IAgentScopeRuntimeWebUISession as ChatSession,
 } from "@agentscope-ai/chat";
 import { StoppedRequestContext } from "./hooks/useMessageEditResend";
+import { wrapChatResponseUsageStream } from "./turnUsage";
+import {
+  clearPendingModel,
+  readPendingModel,
+} from "../../features/session-settings/sessionModel";
 import type {
   CapturedChatOptions,
   CapturedChatProps,
@@ -447,7 +452,8 @@ vi.mock(
 
 vi.mock("../../features/session-settings/sessionModel", () => ({
   loadSessionModel: (...args: unknown[]) => mockGetActiveModels(...args),
-  readPendingModel: () => null,
+  readPendingModel: vi.fn(() => null),
+  clearPendingModel: vi.fn(),
   migratePendingModel: vi.fn(),
   withPendingModel: (body: unknown) => body,
 }));
@@ -4401,6 +4407,59 @@ describe("ChatPage coverage", () => {
   });
 
   // ── customFetch: no active model → shows model prompt ─────────────────
+  it.each(["/model reset", "/model openai:gpt-4o", "/model list"])(
+    "refreshes the original session only when %s changes its model",
+    async (command) => {
+      const changed = vi.fn();
+      const pending = { provider_id: "demo", model: "old" };
+      window.addEventListener("session-model-changed", changed);
+      try {
+        renderWithProviders(<ChatPage />, {
+          initialEntries: ["/chat/test-session"],
+        });
+        await screen.findByTestId("chat-ui");
+        await act(async () => {});
+        vi.mocked(wrapChatResponseUsageStream).mockClear();
+        vi.mocked(clearPendingModel).mockClear();
+        vi.mocked(readPendingModel).mockReturnValue(pending);
+        await capturedOptions!.api.fetch({
+          chatSessionId: "test-session",
+          input: [{ role: "user", content: [{ type: "text", text: command }] }],
+          signal: undefined,
+        });
+        const completed = vi.mocked(wrapChatResponseUsageStream).mock.calls[0]?.[3];
+        expect(completed).toBeTypeOf("function");
+        expect(clearPendingModel).not.toHaveBeenCalled();
+        if (command === "/model reset") {
+          vi.mocked(sessionApi.getEffectiveSessionId).mockReturnValueOnce("resolved");
+        } else {
+          vi.mocked(readPendingModel).mockReturnValue({ ...pending, model: "new" });
+        }
+        completed?.();
+        if (command === "/model list") {
+          expect(changed).not.toHaveBeenCalled();
+          expect(clearPendingModel).not.toHaveBeenCalled();
+          return;
+        }
+        const sessionId = command === "/model reset" ? "resolved" : "test-session";
+        expect(changed).toHaveBeenCalledTimes(1);
+        expect(changed.mock.calls[0][0].detail).toMatchObject({
+          agentId: "default",
+          sessionId,
+        });
+        if (command === "/model reset") {
+          expect(clearPendingModel).toHaveBeenCalledWith("default", sessionId);
+          expect(clearPendingModel).toHaveBeenCalledBefore(changed);
+        } else {
+          expect(clearPendingModel).not.toHaveBeenCalled();
+        }
+      } finally {
+        vi.mocked(readPendingModel).mockReturnValue(null);
+        window.removeEventListener("session-model-changed", changed);
+      }
+    },
+  );
+
   it("customFetch shows model prompt when no active model", async () => {
     mockGetActiveModels.mockResolvedValueOnce({
       active_llm: { provider_id: null, model: null },
@@ -9541,6 +9600,32 @@ describe("ChatPage coverage", () => {
         expect(body.input).toBeDefined();
       }
     }
+  });
+
+  it("keeps the loaded history range when a message is accepted (#9505)", async () => {
+    const { default: sessionApi } = await import("./sessionApi");
+    const invalidate = vi.mocked(sessionApi.invalidateConvertedCache);
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: null,
+      }) as unknown as typeof fetch;
+
+    renderWithProviders(<ChatPage />, {
+      initialEntries: ["/chat/test-session"],
+    });
+    await screen.findByTestId("chat-ui");
+    await act(async () => {});
+    invalidate.mockClear();
+
+    await capturedOptions!.api.fetch({
+      input: [{ role: "user", content: "hello" }],
+      signal: undefined,
+    });
+
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith("test-session", true);
   });
 
   it("keeps a requested JEV level while decision settings are loading", async () => {

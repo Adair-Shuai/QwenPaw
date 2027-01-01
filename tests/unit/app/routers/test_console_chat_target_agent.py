@@ -147,12 +147,30 @@ def test_internal_expert_chat_registration_through_console(
             },
         ).raise_for_status()
 
-        def verify_background(result, caller):
+        def verify_background(result, approval_root):
             if tool is not agent_management.submit_to_agent:
                 return
             text = result.content[0].text
             assert "[TASK_ID: " in text
             task_id = text.split("[TASK_ID: ", 1)[1].split("]", 1)[0]
+            caller = "group-parent"
+            # Only the direct caller owns the task. The approval route and
+            # group history still point at the original root (asserted below).
+            if approval_root != caller:
+                denied = client.post(
+                    "/console/chat/tasks/wait",
+                    json={
+                        "task_ids": [task_id],
+                        "caller_session_id": approval_root,
+                        "timeout": 5,
+                    },
+                )
+                assert denied.status_code == 403
+                denied_detail = client.get(
+                    f"/console/chat/task/{task_id}",
+                    params={"caller_session_id": approval_root},
+                )
+                assert denied_detail.status_code == 403
             response = client.post(
                 "/console/chat/tasks/wait",
                 json={
@@ -168,6 +186,8 @@ def test_internal_expert_chat_registration_through_console(
                 params={"caller_session_id": caller},
             )
             detail.raise_for_status()
+            record = client.portal.call(task_store.get_task, task_id)
+            assert record["caller_session_id"] == caller
             assert detail.json()["state"] == "completed"
             assert detail.json()["result"]["status"] == "completed"
 

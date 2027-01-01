@@ -5,6 +5,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
+from qwenpaw.app.crons.models import CronJobSpec
 from qwenpaw.cli.cron_cmd import (
     _build_spec_from_cli,
     _resolve_update_spec,
@@ -247,6 +248,37 @@ def test_update_once_schedule_survives_rename():
     result = _update(spec, name="renamed")
 
     assert result["schedule"] == spec["schedule"]
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_update_text_to_agent_builds_request_from_prompt(local) -> None:
+    """GET returns an explicit null request on text jobs."""
+    job = _text_job_spec()
+    if local:
+        job["dispatch"] = {"type": "local"}
+    spec = CronJobSpec.model_validate(job).model_dump(mode="json")
+    snapshot = copy.deepcopy(spec)
+
+    result = _update(spec, task_type="agent", text="  new prompt  ")
+
+    assert spec == snapshot
+    CronJobSpec.model_validate(result)
+    assert result["task_type"] == "agent"
+    assert result["request"]["input"] == [
+        {
+            "role": "user",
+            "type": "message",
+            "content": [{"type": "text", "text": "new prompt"}],
+        },
+    ]
+    for field in ("schedule", "dispatch", "runtime", "meta"):
+        assert result[field] == spec[field]
+
+
+@pytest.mark.parametrize("text", [None, "", "   "])
+def test_update_text_to_agent_requires_prompt(text: str | None) -> None:
+    with pytest.raises(click.UsageError, match="--text"):
+        _update(_text_job_spec(), task_type="agent", text=text)
 
 
 def test_update_agent_text_replaces_prompt_keeps_extensions():

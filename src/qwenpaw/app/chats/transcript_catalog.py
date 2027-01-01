@@ -1183,6 +1183,9 @@ class TranscriptCatalog:
     def can_fork_turn(self, **kwargs: Any) -> bool:
         return self._write_existing("can_fork_turn", **kwargs)
 
+    def can_fork_turns(self, **kwargs: Any) -> dict[str, bool]:
+        return self._write_existing("can_fork_turns", **kwargs)
+
     def accept_steer(self, **kwargs: Any) -> dict:
         return self._write_existing("accept_steer", **kwargs)
 

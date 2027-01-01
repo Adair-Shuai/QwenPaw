@@ -46,6 +46,12 @@ from .renderer import ChannelDisplayConfig, MessageRenderer, RenderStyle
 from .schema import ChannelType
 from .access_control import get_access_control_store
 from ...config.utils import load_config
+from ...exceptions import (
+    ConfigurationException,
+    ModelNotFoundException,
+    ProviderDisabledError,
+    ProviderError,
+)
 
 # Optional callback to enqueue payload (set by manager)
 EnqueueCallback = Optional[Callable[[Any], None]]
@@ -1341,7 +1347,14 @@ class BaseChannel(ABC):
                 raise
             await _guard(
                 f"consume_error",
-                self._on_consume_error(request, to_handle, f"Internal error"),
+                self._on_consume_error(
+                    request,
+                    to_handle,
+                    self._format_consume_exception(
+                        e,
+                        fallback="Internal error",
+                    ),
+                ),
             )
             raise
         finally:
@@ -1981,11 +1994,48 @@ class BaseChannel(ABC):
                 self._on_consume_error(
                     request,
                     to_handle,
-                    f"An error occurred while processing your request.",
+                    self._format_consume_exception(
+                        exc,
+                        fallback=(
+                            "An error occurred while processing "
+                            "your request."
+                        ),
+                    ),
                 ),
             )
         finally:
             await self._finish_response_cycle(session_id)
+
+    @staticmethod
+    def _format_consume_exception(
+        exc: Exception,
+        *,
+        fallback: str,
+    ) -> str:
+        """Use only server-owned copy in IM, never raw provider responses."""
+        if (
+            isinstance(exc, ConfigurationException)
+            and exc.error_code == "MODEL_NOT_CONFIGURED"
+        ):
+            return "Error: No active model configured"
+        if not isinstance(exc, (ProviderError, ModelNotFoundException)):
+            return fallback
+        session = exc.details.get("session_model_unavailable") is True
+        if isinstance(exc, ProviderDisabledError):
+            reason = "The selected provider is disabled."
+        elif isinstance(exc, ModelNotFoundException):
+            reason = "The selected model was not found."
+        elif session:
+            reason = "The saved conversation model is unavailable."
+        else:
+            return fallback
+        advice = (
+            "Run /model reset to use the agent default, "
+            "or /model <provider>:<model> to switch."
+            if session
+            else "Use /model list to see available models."
+        )
+        return f"Error: {reason} {advice}"
 
     def _get_response_error_message(self, last_response: Any) -> Optional[str]:
         """

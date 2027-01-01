@@ -9,6 +9,7 @@ import {
   Modal,
   Form,
   Input,
+  InputNumber,
   Button,
   Select,
   Radio,
@@ -286,6 +287,8 @@ interface ProviderConfigModalProps {
     generate_kwargs: Record<string, unknown>;
     custom_headers?: Record<string, string>;
     auth_mode?: "api_key" | "auth_token";
+    max_qpm?: number | null;
+    free_tier_qpm?: number | null;
     meta?: Record<string, unknown>;
   };
   activeModels: ActiveModelsInfo | null;
@@ -484,6 +487,7 @@ export function ProviderConfigModal({
         name: provider.name,
         base_url: provider.base_url || undefined,
         chat_model: defaultChatModel,
+        max_qpm: provider.max_qpm ?? null,
         generate_kwargs_text:
           provider.generate_kwargs &&
           Object.keys(provider.generate_kwargs).length > 0
@@ -554,6 +558,7 @@ export function ProviderConfigModal({
         chat_model: values.chat_model,
         generate_kwargs: provider.chat_model ? generateConfig ?? {} : undefined,
         custom_headers: headersObj,
+        max_qpm: values.max_qpm ?? null,
         auth_mode: isAnthropicProvider ? authMode : undefined,
       });
 
@@ -821,6 +826,26 @@ export function ProviderConfigModal({
                 </Radio.Group>
               </Form.Item>
             )}
+
+            <Form.Item
+              hidden={!advancedOpen}
+              name="max_qpm"
+              label={t("models.maxQpm")}
+              extra={t("models.maxQpmHint")}
+            >
+              <InputNumber
+                style={{ width: "100%" }}
+                min={0}
+                precision={0}
+                placeholder={
+                  provider.free_tier_qpm
+                    ? t("models.maxQpmFreePreset", {
+                        qpm: provider.free_tier_qpm,
+                      })
+                    : t("models.maxQpmPlaceholder")
+                }
+              />
+            </Form.Item>
 
             {/* Custom Headers editor */}
             {advancedOpen && (

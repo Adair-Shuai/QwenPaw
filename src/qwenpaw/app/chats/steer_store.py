@@ -241,6 +241,90 @@ class SteerStoreMixin:
                 validate_state=False,
             )
 
+    def can_fork_turns(self, *, session_id, turn_ids, **_):
+        """Read a page under one snapshot, retaining exact steer checks."""
+        result = dict.fromkeys(turn_ids, False)
+        if not result:
+            return result
+        with self._read_connection() as connection:
+            connection.execute("BEGIN")
+            first_running = connection.execute(
+                "SELECT MIN(turn_seq) FROM transcript_turns "
+                "WHERE session_id = ? AND status = 'running'",
+                (session_id,),
+            ).fetchone()[0]
+            ordered = list(result)
+            # Bound the variable count even on older SQLite builds.
+            for offset in range(0, len(ordered), 400):
+                chunk = ordered[offset : offset + 400]
+                _read_fork_page(
+                    connection,
+                    session_id,
+                    chunk,
+                    first_running,
+                    result,
+                )
+        return result
+
+
+def _read_fork_page(connection, session_id, turn_ids, first_running, result):
+    """Batch ordinary turns. Cancellations and corrections need full state."""
+    placeholders = ",".join("?" for _ in turn_ids)
+    rows = connection.execute(
+        "SELECT t.turn_id, t.turn_seq, t.status, r.revision_id, "
+        "EXISTS(SELECT 1 FROM revision_components c "
+        "WHERE c.session_id = t.session_id "
+        "AND c.revision_id = r.revision_id), "
+        "EXISTS(SELECT 1 FROM event_log e "
+        "WHERE e.idempotency_key = 'migration:retired:' || r.revision_id "
+        "AND e.event_type = 'migration.state_retired'), "
+        "EXISTS(SELECT 1 FROM event_log e "
+        "WHERE e.turn_id = t.turn_id AND e.event_type = 'steer.receipt'), "
+        "EXISTS(SELECT 1 FROM transcript_messages m "
+        "WHERE m.session_id = t.session_id AND m.turn_id = t.turn_id "
+        "AND json_extract(m.envelope_json, '$.metadata.input_kind') "
+        "= 'steer') "
+        "FROM transcript_turns t JOIN turn_context_revision a "
+        "ON a.session_id = t.session_id AND a.turn_id = t.turn_id "
+        "JOIN context_revisions r ON r.session_id = a.session_id "
+        "AND r.revision_id = a.revision_id "
+        "WHERE t.session_id = ? AND t.status IN ('completed', 'cancelled') "
+        f"AND t.turn_id IN ({placeholders})",
+        (session_id, *turn_ids),
+    )
+    ordinary = {}
+    for row in rows:
+        turn, seq, status, revision, has_parts, retired, receipt, steer = row
+        if first_running is not None and seq >= first_running:
+            continue
+        if status == "cancelled" or receipt or steer:
+            result[turn] = steer_fork_boundary(
+                connection,
+                session_id,
+                turn,
+                validate_state=False,
+            )
+        elif has_parts and not retired:
+            ordinary[turn] = revision
+
+    if ordinary:
+        revisions = list(set(ordinary.values()))
+        placeholders = ",".join("?" for _ in revisions)
+        # runtime.committed is keyed by the revision inside its payload.
+        # Scan these events once per chunk instead of once per visible turn.
+        committed = {
+            row[0]
+            for row in connection.execute(
+                "SELECT json_extract(payload_json, '$.revision_id') "
+                "FROM event_log WHERE event_type = 'runtime.committed' "
+                "AND json_extract(payload_json, '$.revision_id') "
+                f"IN ({placeholders})",
+                revisions,
+            )
+        }
+        for turn, revision in ordinary.items():
+            result[turn] = revision in committed
+
 
 def steer_fork_boundary(
     connection,

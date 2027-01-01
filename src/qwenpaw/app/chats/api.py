@@ -1532,6 +1532,25 @@ async def _history_fork_capabilities(
                         exc_info=True,
                     )
         return {turn: turn in cache["available"] for turn in turn_ids}
+    if len(turn_ids) > 1:
+        if _is_app_owned_chat(chat):
+            return dict.fromkeys(turn_ids, False)
+        batch = getattr(workspace.transcript_store, "can_fork_turns", None)
+        if callable(batch):
+            try:
+                return await run_sync_io(
+                    batch,
+                    session_id=chat.session_id,
+                    user_id=chat.user_id,
+                    channel=chat.channel,
+                    turn_ids=list(turn_ids),
+                )
+            except Exception:
+                # Preserve the remaining boundaries if one revision is bad.
+                logger.warning(
+                    "Batch fork lookup failed, checking turns individually",
+                    exc_info=True,
+                )
     for turn_id in turn_ids:
         try:
             result = await get_fork_capability(

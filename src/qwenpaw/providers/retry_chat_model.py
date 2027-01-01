@@ -53,7 +53,11 @@ from .model_capability_cache import get_capability_cache
 from .model_error_policy import (
     is_retryable_same_model,
 )
-from .rate_limiter import LLMRateLimiter, get_rate_limiter
+from .rate_limiter import (
+    LLMRateLimiter,
+    get_provider_qpm_window,
+    get_rate_limiter,
+)
 from .stream_progress import has_meaningful_stream_content
 
 logger = logging.getLogger(__name__)
@@ -166,6 +170,9 @@ class RateLimitConfig:
         pause_seconds: Global pause duration (s) on a 429 response.
         jitter_range: Random jitter (s) added on top of the pause.
         acquire_timeout: Max seconds to wait for a slot before raising.
+        provider_max_qpm: Queries per minute shared by all calls in
+            ``provider_scope``. 0 = no provider-wide limit.
+        provider_scope: Key of the provider quota this model draws on.
     """
 
     max_concurrent: int = LLM_MAX_CONCURRENT
@@ -173,6 +180,8 @@ class RateLimitConfig:
     pause_seconds: float = LLM_RATE_LIMIT_PAUSE
     jitter_range: float = LLM_RATE_LIMIT_JITTER
     acquire_timeout: float = LLM_ACQUIRE_TIMEOUT
+    provider_max_qpm: int = 0
+    provider_scope: str = ""
 
 
 def _is_retryable(exc: Exception) -> bool:
@@ -362,6 +371,8 @@ def _normalize_rate_limit_config(
         pause_seconds=max(1.0, cfg.pause_seconds),
         jitter_range=max(0.0, cfg.jitter_range),
         acquire_timeout=max(10.0, cfg.acquire_timeout),
+        provider_max_qpm=max(0, cfg.provider_max_qpm),
+        provider_scope=cfg.provider_scope,
     )
 
 
@@ -870,9 +881,29 @@ class RetryChatModel(ChatModelBase):
 
         warning = loop.call_later(_ACQUIRE_WARNING_DELAY, warn_waiting)
         try:
-            return await limiter.acquire()
+            return await limiter.acquire(
+                get_provider_qpm_window(
+                    self._rate_limit_config.provider_scope,
+                    self._rate_limit_config.provider_max_qpm,
+                ),
+            )
         finally:
             warning.cancel()
+
+    async def _acquire_call(self, limiter: LLMRateLimiter) -> float:
+        """Apply the same quota and timeout to an initial call and replay."""
+        try:
+            return await asyncio.wait_for(
+                self._acquire_with_warning(limiter),
+                timeout=self._rate_limit_config.acquire_timeout,
+            )
+        except asyncio.TimeoutError as exc:
+            # An internal slot timeout must not be retried as an API 429.
+            raise _AcquireTimeoutError(
+                operation="LLM execution",
+                retry_after=int(self._rate_limit_config.acquire_timeout),
+                details={"reason": "Timed out waiting for execution slot"},
+            ) from exc
 
     async def generate_structured_output(
         self,
@@ -981,25 +1012,8 @@ class RetryChatModel(ChatModelBase):
             acquired_at: float = 0.0
             try:
                 self._ensure_provider_available()
-                try:
-                    acquired_at = await asyncio.wait_for(
-                        self._acquire_with_warning(limiter),
-                        timeout=self._rate_limit_config.acquire_timeout,
-                    )
-                    acquired = True
-                except asyncio.TimeoutError as exc:
-                    # Internal acquire timeout — NOT an API 429.
-                    # _AcquireTimeoutError is a typed subclass so the outer
-                    # handler can use isinstance() instead of a sentinel attr.
-                    raise _AcquireTimeoutError(
-                        operation="LLM execution",
-                        retry_after=int(
-                            self._rate_limit_config.acquire_timeout,
-                        ),
-                        details={
-                            "reason": "Timed out waiting for execution slot",
-                        },
-                    ) from exc
+                acquired_at = await self._acquire_call(limiter)
+                acquired = True
 
                 self._ensure_provider_available()
                 try:
@@ -1024,6 +1038,13 @@ class RetryChatModel(ChatModelBase):
                         "reasoning and filling missing values before retrying "
                         "(learned for future calls).",
                     )
+                    if self._rate_limit_config.provider_max_qpm:
+                        # The provider also counts this immediate 400 replay.
+                        # Release first, even for single-concurrency models.
+                        limiter.release()
+                        acquired = False
+                        acquired_at = await self._acquire_call(limiter)
+                        acquired = True
                     self._ensure_provider_available()
                     result, first_content_budget = await self._call_inner(
                         args,

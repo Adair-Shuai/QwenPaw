@@ -263,6 +263,23 @@ class ProviderInfo(BaseModel):
         default_factory=dict,
         description="Custom HTTP headers to include in every API request.",
     )
+    max_qpm: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Queries per minute shared by all models of this provider. "
+            "None uses the provider's free-tier preset, if any; "
+            "0 = no provider-wide limit."
+        ),
+    )
+    free_tier_qpm: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Documented queries per minute shared by the provider's free "
+            "models. Applied when max_qpm is not set."
+        ),
+    )
     auth_mode: Literal["api_key", "auth_token"] = Field(
         default="api_key",
         description=(
@@ -362,6 +379,21 @@ class ProviderInfo(BaseModel):
         )
         return prefix + "*" * 6
 
+    def model_available(self, model: ModelInfo) -> bool:
+        """Separate endpoint access from billing and model quality."""
+        return (
+            not model.remote_missing
+            and not model.requires_paid_confirmation
+            and model.availability_status
+            not in {
+                f"permission_denied",
+                f"model_not_found",
+                f"incompatible_api",
+            }
+            and self.enabled
+            and (not self.require_api_key or bool(self.api_key))
+        )
+
 
 class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
     """Represents a provider instance with its configuration."""
@@ -441,6 +473,32 @@ class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
             raise ProviderError(
                 message=f"Model '{model_id}' cannot be used: {reason}",
             )
+
+    def validate_saved_chat_model(self, model_id: str) -> None:
+        """Keep previously selected discovery aliases routable."""
+        if self.get_model_info(model_id) is None:
+            discovered = self.get_discovered_model_info(model_id)
+            if discovered is not None:
+                self.validate_chat_model(model_id)
+                if (
+                    discovered.remote_missing
+                    or discovered.requires_paid_confirmation
+                    or discovered.availability_status
+                    in {
+                        "permission_denied",
+                        "model_not_found",
+                        "incompatible_api",
+                    }
+                ):
+                    reason = (
+                        discovered.availability_message
+                        or "model is unavailable"
+                    )
+                    raise ProviderError(
+                        message=f"Model '{model_id}' cannot be used: {reason}",
+                    )
+                return
+        self.validate_chat_model_override(model_id)
 
     def model_protocol(self, model_id: str) -> str:
         """Return this service's protocol for one model."""
@@ -711,6 +769,10 @@ class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
             self.custom_headers = {
                 str(k): str(v) for k, v in config["custom_headers"].items()
             }
+        # None is a meaningful value here: it restores the automatic preset.
+        if "max_qpm" in config:
+            max_qpm = config["max_qpm"]
+            self.max_qpm = None if max_qpm is None else max(0, int(max_qpm))
         if "auth_mode" in config and config["auth_mode"] in (
             "api_key",
             "auth_token",
@@ -739,6 +801,20 @@ class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
             config.get("removed_model_ids"),
             self.removed_model_ids,
         )
+
+    def qpm_quota(self, model: ModelInfo | None) -> tuple[str, int]:
+        """Return the provider quota scope and QPM that apply to *model*.
+
+        A limit of 0 means the provider imposes none. A user-configured limit
+        covers every model; the free-tier preset covers only free models, and
+        is counted separately so that paid calls do not consume it.
+        """
+        scope = provider_identity_key(self.id)
+        if self.max_qpm is not None:
+            return scope, self.max_qpm
+        if self.free_tier_qpm and model is not None and model.is_free:
+            return f"{scope}:free", self.free_tier_qpm
+        return scope, 0
 
     def configured_models(self) -> List[ModelInfo]:
         """Return the effective configured model list."""
@@ -1470,21 +1546,6 @@ class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
         """Return billing evidence, never infer price from model capability."""
         return effective_billing(model)
 
-    def model_available(self, model: ModelInfo) -> bool:
-        """Separate endpoint access from billing and model quality."""
-        return (
-            not model.remote_missing
-            and not model.requires_paid_confirmation
-            and model.availability_status
-            not in {
-                f"permission_denied",
-                f"model_not_found",
-                f"incompatible_api",
-            }
-            and self.enabled
-            and (not self.require_api_key or bool(self.api_key))
-        )
-
     def model_recommendation(self, model: ModelInfo) -> Recommendation:
         """Apply reviewed ranking policy to this service offering."""
         card = self.model_capabilities(model)
@@ -1698,6 +1759,8 @@ class Provider(ProviderInfo, ABC):  # pylint: disable=too-many-public-methods
             require_api_key=self.require_api_key,
             generate_kwargs=self.generate_kwargs,
             custom_headers=self.custom_headers,
+            max_qpm=self.max_qpm,
+            free_tier_qpm=self.free_tier_qpm,
             auth_mode=self.auth_mode,
             supports_oauth=meta.get("supports_oauth", False),
             oauth_connected=bool(

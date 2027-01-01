@@ -178,6 +178,8 @@ const suites = {
     "src/pages/SettingsCenter/index.test.tsx",
     "src/pages/SettingsCenter/GeneralSettings.language.test.tsx",
     "src/pages/Settings/Models/index.test.tsx",
+    "src/features/session-settings/sessionModelEvents.test.ts",
+    "src/pages/Settings/Models/components/modals/ProviderConfigModal.test.tsx",
     "src/layouts/MainLayout/MainLayout.settings.test.tsx",
   ],
   channelInstallation: [
@@ -2629,6 +2631,32 @@ requireCases(unoRuntime, [
   "keeps a follow-up starter editable and shows only a completed background check",
 ]);
 
+requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "keeps the loaded history range when a message is accepted (#9505)",
+]);
+requireCases("src/pages/Chat/sessionApi/sessionApi.test.ts", [
+  "evicts inactive history windows after sends across chats",
+  "keeps the selected chat's window during background refreshes",
+  "keeps paging from the loaded range across repeated sends",
+  "finishes an older page that was already loading",
+  "still refetches the converted messages",
+]);
+requireCases(
+  "src/pages/Settings/Models/components/modals/ProviderConfigModal.test.tsx",
+  [
+    "saves a provider rate limit and clears it back to automatic",
+    "shows the free-tier preset as the automatic value",
+  ],
+);
+requireCases("src/features/session-settings/sessionModelEvents.test.ts", [
+  "returns true for mutating command %s",
+]);
+requireCases("src/features/thinking/SessionThinking.test.tsx", [
+  "surfaces unavailable session overrides with an explicit reset action",
+]);
+requireCases("src/pages/Chat/ChatPage.coverage.test.tsx", [
+  "refreshes the original session only when %s changes its model",
+]);
 if (!process.argv.includes("--check")) {
   const uno = spawnSync(
     process.execPath,

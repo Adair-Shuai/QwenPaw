@@ -1199,3 +1199,78 @@ def test_end_in_nested_tool_output_keeps_chat_position(page: Page) -> None:
     )
     expect(scroller).to_have_js_property("scrollTop", outer_top)
     expect(return_to_latest).to_be_visible()
+
+
+@pytest.mark.ui_smoke
+@pytest.mark.chat
+@pytest.mark.test_id("CHAT-SCROLL-008")
+def test_send_preserves_cursor_for_older_history(page: Page) -> None:
+    """A live reply must not disconnect the previously loaded history."""
+    page.set_viewport_size({"width": 1366, "height": 680})
+    _switch_fixture(page)
+    page.add_init_script(
+        "localStorage.setItem('qwenpaw_auth_token', 'scroll-smoke-token');"
+    )
+    sends = []
+    cursors = []
+
+    def history(route):
+        request = route.request
+        parsed = urlsplit(request.url)
+        if request.method == "POST" and parsed.path == "/api/console/chat":
+            sends.append(request.post_data_json["session_id"])
+            reply = {
+                "object": "response",
+                "id": "paging-response",
+                "status": "completed",
+                "created_at": 1,
+                "output": [{
+                    "object": "message",
+                    "id": "paging-answer",
+                    "role": "assistant",
+                    "type": "message",
+                    "status": "completed",
+                    "content": [{"type": "text", "text": "New paging reply"}],
+                }],
+            }
+            route.fulfill(
+                content_type="text/event-stream",
+                body=f"data: {json.dumps(reply)}\n\n",
+            )
+        elif request.method == "GET" and parsed.path == f"/api/chats/{CHAT_ID}":
+            data = _chat_history()
+            data["messages"] = data["messages"][-24:]
+            data["history"] = {"has_more": True, "next_before": "before-24"}
+            route.fulfill(json=data)
+        elif parsed.path == f"/api/chats/{CHAT_ID}/messages":
+            cursors.append(parse_qs(parsed.query).get("before"))
+            route.fulfill(json={
+                "messages": _chat_history()["messages"][:5],
+                "has_more": False,
+                "next_before": None,
+            })
+        else:
+            route.fallback()
+
+    page.route("**/api/**", history)
+    page.goto(f"{config.server.base_url}/chat/{CHAT_ID}")
+    window = page.locator('[data-history-message-window="true"]')
+    expect(window.get_by_text("history message 1", exact=True)).to_be_visible()
+    composer = page.locator(ChatPage.CHAT_INPUT).first
+    composer.fill("Send once, then load earlier messages")
+    composer.press("Enter")
+    live = page.locator('[class*="chat-anywhere-message-list-bubble-scroll"]')
+    answer = live.get_by_text("New paging reply", exact=True)
+    answer.wait_for(state="attached")
+    if window.is_visible():
+        page.get_by_role(
+            "button",
+            name=re.compile("滚动到底部|Scroll to bottom|返回最新", re.I),
+        ).first.click()
+    expect(answer).to_be_visible()
+    assert not cursors
+    answer.click()
+    page.keyboard.press("Home")
+    expect(window.get_by_text("history message 62", exact=True)).to_be_visible()
+    assert cursors == [["before-24"]]
+    assert sends == [CHAT_ID]

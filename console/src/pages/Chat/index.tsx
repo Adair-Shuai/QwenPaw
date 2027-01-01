@@ -65,7 +65,15 @@ import { ComposerMetrics } from "./components/ComposerMetrics";
 import { AnswerQuoteComposer } from "./components/AnswerQuoteComposer";
 import { renderQuotedRequest } from "./components/AnswerQuoteRequest";
 import { recoverQueuedSteering } from "./queueSteeringRecovery";
-import { loadSessionModel } from "../../features/session-settings/sessionModel";
+import {
+  clearPendingModel,
+  loadSessionModel,
+  readPendingModel,
+} from "../../features/session-settings/sessionModel";
+import {
+  dispatchSessionModelChanged,
+  isMutatingModelSlashCommand,
+} from "../../features/session-settings/sessionModelEvents";
 import {
   migratePendingSessionSettings,
   withPendingSessionSettings,
@@ -5333,6 +5341,14 @@ export default function ChatPage() {
         appliedProjectDir = pendingRequest.projectDir ?? null;
       }
 
+      const modelCommandSession =
+        usesQwenPawBackend && isMutatingModelSlashCommand(rewrittenInput)
+          ? projectSessionId
+          : null;
+      const submittedModel = modelCommandSession
+        ? readPendingModel(requestSnapshot.agentId, modelCommandSession)
+        : null;
+
       headlineStreamFilterRef.current = createHeadlineFilterState();
 
       assertCurrentSubmission();
@@ -5388,8 +5404,12 @@ export default function ChatPage() {
             { preserveTabs: true },
           );
         }
+        // A new turn only makes the converted messages stale. The loaded range
+        // still owns the cursor for everything above the reader, and dropping
+        // it would leave the top of the list with nothing left to load.
         sessionApi.invalidateConvertedCache(
           sessionApi.getRealIdForSession(localIdToResolve) || localIdToResolve,
+          true,
         );
         sessionApi.triggerResolve(localIdToResolve);
       }
@@ -5409,8 +5429,27 @@ export default function ChatPage() {
           chatRef,
           usageTurn,
           usesQwenPawBackend
-            ? () =>
-                document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT))
+            ? () => {
+                document.dispatchEvent(new Event(SESSION_LIST_REFRESH_EVENT));
+                if (!modelCommandSession || !response.ok) return;
+                const agentId = requestSnapshot.agentId;
+                const sessionId = sessionApi.getEffectiveSessionId(modelCommandSession);
+                if (!sessionId) return;
+                // A late completion must not clear a newer draft selection.
+                const pending = readPendingModel(agentId, sessionId);
+                if (
+                  pending &&
+                  pending.provider_id === submittedModel?.provider_id &&
+                  pending.model === submittedModel.model
+                ) {
+                  clearPendingModel(agentId, sessionId);
+                }
+                dispatchSessionModelChanged({
+                  agentId,
+                  sessionId,
+                  chatId: resolveBackendChatId(sessionId),
+                });
+              }
             : undefined,
           requestStarted,
         ),

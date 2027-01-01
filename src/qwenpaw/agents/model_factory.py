@@ -17,7 +17,7 @@ import logging
 import os
 import re
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List, Sequence, Tuple, Type, Any, Union, Optional
 from urllib.parse import urlparse
 
@@ -49,6 +49,7 @@ from .utils.message_request_normalizer import (
 from .utils.image_freezing import MAX_SNAPSHOT_IMAGE_BYTES
 from ..exceptions import (
     ModelFormatterError,
+    ModelNotFoundException,
     ProviderDisabledError,
     ProviderError,
 )
@@ -2751,6 +2752,7 @@ class _AgentModelSettings:
     """Model routing settings loaded for one agent."""
 
     model_slot: Any = None
+    model_source: str | None = None
     retry_config: RetryConfig | None = None
     rate_limit_config: RateLimitConfig | None = None
     fallback_slots: list[Any] = field(default_factory=list)
@@ -2776,6 +2778,9 @@ def _load_agent_model_settings(
                 return settings
             agent_config = load_agent_config(agent_id)
         settings.model_slot = agent_config.active_model
+        source = getattr(agent_config, "active_model_source", None)
+        if callable(source):
+            settings.model_source = source()
         settings.thinking_level = getattr(
             agent_config,
             "thinking_level",
@@ -2815,6 +2820,20 @@ def _load_agent_model_settings(
     except Exception:
         pass
     return settings
+
+
+def _with_provider_quota(
+    config: RateLimitConfig | None,
+    provider: Any,
+    model_info: Any,
+) -> RateLimitConfig:
+    """Add the provider's shared QPM quota to an agent's rate limits."""
+    scope, max_qpm = provider.qpm_quota(model_info)
+    return replace(
+        config or RateLimitConfig(),
+        provider_scope=scope,
+        provider_max_qpm=max_qpm,
+    )
 
 
 def _apply_model_fallbacks(
@@ -2916,7 +2935,11 @@ def _apply_model_fallbacks(
             RetryChatModel(
                 recorded_model,
                 retry_config=retry_config,
-                rate_limit_config=rate_limit_config,
+                rate_limit_config=_with_provider_quota(
+                    rate_limit_config,
+                    fallback_provider,
+                    fallback_info,
+                ),
             ),
         )
         seen_slots.add(fallback_key)
@@ -3007,41 +3030,59 @@ def create_model_and_formatter(
     explicit = request_slot is not None
     model_slot = request_slot or settings.model_slot
 
-    if hub_mode() and model_slot is None:
-        model_slot = ProviderManager.get_instance().active_model
-    if hub_mode() and model_slot and model_slot.provider_id == PROVIDER_ID:
-        model, formatter = _create_hub_model_and_formatter(
-            settings,
-            model_slot,
-            explicit=explicit,
-        )
-        if resize_images_to_max_bytes and isinstance(
-            formatter,
-            CappingFormatterMixin,
-        ):
-            formatter.resize_images_to_max_bytes = True
-        return model, formatter
+    session_override = not explicit and settings.model_source == "session"
+    try:
+        if hub_mode() and model_slot is None:
+            model_slot = ProviderManager.get_instance().active_model
+        if hub_mode() and model_slot and model_slot.provider_id == PROVIDER_ID:
+            model, formatter = _create_hub_model_and_formatter(
+                settings,
+                model_slot,
+                explicit=explicit,
+            )
+            if resize_images_to_max_bytes and isinstance(
+                formatter,
+                CappingFormatterMixin,
+            ):
+                formatter.resize_images_to_max_bytes = True
+            return model, formatter
 
-    manager = ProviderManager.get_instance()
-    model_slot = model_slot or manager.get_active_model()
-    if not model_slot or not model_slot.provider_id or not model_slot.model:
-        raise ProviderError(message=f"No active model configured")
-    provider = manager.get_provider(model_slot.provider_id)
-    if provider is None:
-        raise ProviderError(
-            message=f"Provider '{model_slot.provider_id}' not found.",
-        )
-    if not provider.enabled:
-        raise ProviderDisabledError(provider)
-    with agent_thinking_level(
-        settings.thinking_level,
-        settings.thinking_budget,
-    ):
-        model = _create_provider_model(
-            provider,
-            model_slot.model,
-            explicit=explicit,
-        )
+        manager = ProviderManager.get_instance()
+        model_slot = model_slot or manager.get_active_model()
+        if (
+            not model_slot
+            or not model_slot.provider_id
+            or not model_slot.model
+        ):
+            raise ProviderError(message=f"No active model configured")
+        provider = manager.get_provider(model_slot.provider_id)
+        if provider is None:
+            raise ProviderError(
+                message=f"Provider '{model_slot.provider_id}' not found.",
+            )
+        if not provider.enabled:
+            raise ProviderDisabledError(provider)
+        if session_override:
+            provider.validate_saved_chat_model(model_slot.model)
+        with agent_thinking_level(
+            settings.thinking_level,
+            settings.thinking_budget,
+        ):
+            model = _create_provider_model(
+                provider,
+                model_slot.model,
+                explicit=explicit,
+            )
+    except (ProviderError, ModelNotFoundException) as exc:
+        if session_override:
+            exc.details["session_model_unavailable"] = True
+            detail = (exc.message or str(exc)).rstrip().rstrip(".")
+            exc.message = (
+                f"{detail}. Run /model reset to use the agent default, "
+                "or /model <provider>:<model> to switch."
+            )
+            exc.args = (exc.message,)
+        raise
     provider_id = _resolved_provider_id(provider, model_slot.provider_id)
     selected_model_id = model_slot.model
 
@@ -3082,7 +3123,11 @@ def create_model_and_formatter(
     wrapped_model = RetryChatModel(
         wrapped_model,
         retry_config=settings.retry_config,
-        rate_limit_config=settings.rate_limit_config,
+        rate_limit_config=_with_provider_quota(
+            settings.rate_limit_config,
+            provider,
+            model_info,
+        ),
     )
 
     wrapped_model = _apply_model_fallbacks(

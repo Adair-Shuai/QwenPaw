@@ -461,6 +461,18 @@
       "tests/unit/plugins/petrel/test_fault_export.py",
       "tests/unit/plugins/petrel/test_fault_transfer.py",
       "tests/unit/plugins/petrel/test_marker_transfer.py"
+    ],
+    "selective_upstream_2026_12_31": [
+      "tests/unit/backup/test_restore_staging.py",
+      "tests/unit/app/chats/test_transcript_api.py",
+      "tests/unit/app/chats/test_manager.py",
+      "tests/unit/agents/tools/test_agent_management.py",
+      "tests/unit/hooks/test_contextvars_hook_task_id.py",
+      "tests/unit/runtime/test_model_command_handler.py",
+      "tests/unit/providers/test_provider_qpm_quota.py",
+      "tests/unit/app/channels/test_channel_consume_error_passthrough.py",
+      "tests/unit/services/test_session_thinking.py",
+      "tests/unit/agents/test_create_model_and_formatter_override.py"
     ]
   },
   "required_cases": {
@@ -474,7 +486,9 @@
       "test_local_reply_survives_missing_transcript"
     ],
     "tests/unit/cli/test_cron_cmd.py": [
-      "test_create_and_edit_local_job_without_recipient"
+      "test_create_and_edit_local_job_without_recipient",
+      "test_update_text_to_agent_builds_request_from_prompt",
+      "test_update_text_to_agent_requires_prompt"
     ],
     "tests/unit/agents/test_delivery_reliability.py": [
       "test_delivery_claim_requires_evidence",
@@ -516,15 +530,32 @@
     ],
     "tests/unit/app/test_task_store.py": [
       "test_save_requests_windows_replace_retry",
-      "test_reconcile_running_marks_only_orphans"
+      "test_reconcile_running_marks_only_orphans",
+      "test_is_notifiable_record_only_accepts_user_policy",
+      "test_new_task_record_notify_policy_defaults_to_none",
+      "test_list_notifiable_skips_none_and_legacy_records"
     ],
     "tests/unit/app/test_task_notification_delivery.py": [
       "test_preempted_claim_is_delivered_on_a_later_sweep",
-      "test_preempted_cancelled_wake_does_not_stop_replacement_run"
+      "test_preempted_cancelled_wake_does_not_stop_replacement_run",
+      "test_notification_text_escapes_dynamic_fields",
+      "test_build_request_uses_trusted_tag_without_approval_override",
+      "test_delivery_skips_non_user_notify_policy",
+      "test_delivery_uses_exact_caller_chat_identity",
+      "test_missing_caller_chat_leaves_tasks_unclaimed_without_wake",
+      "test_deletion_during_notification_claim_does_not_revive_chat",
+      "test_caller_chat_lookup_failure_leaves_tasks_unclaimed",
+      "test_missing_caller_chats_do_not_starve_later_valid_caller"
     ],
     "tests/unit/app/routers/test_console_chat_task_views.py": [
       "test_submit_persists_explicit_caller_identity",
-      "test_cancel_is_owned_terminal_first_and_idempotent"
+      "test_cancel_is_owned_terminal_first_and_idempotent",
+      "test_submit_ignores_request_body_notify_policy",
+      "test_nested_submission_matches_parent_target_session",
+      "test_nested_submission_rejects_parent_caller_session",
+      "test_derive_notify_policy_from_trusted_context",
+      "test_submit_subagent_worker_ignores_request_body_notify_policy",
+      "test_submit_subagent_caller_does_not_notify"
     ],
     "tests/unit/app/uno/test_api.py": [
       "test_research_brief_cites_chat_tasks_and_memory_in_one_local_read",
@@ -1990,7 +2021,9 @@
     ],
     "tests/unit/app/chats/test_transcript_catalog.py": [
       "test_cold_snapshot_preserves_missing_binding",
-      "test_restart_with_missing_legacy_database"
+      "test_restart_with_missing_legacy_database",
+      "test_can_fork_turns_matches_single_turn_checks_and_runs_bounded_queries",
+      "test_fork_page_keeps_pending_receipts_across_chunks"
     ],
     "tests/unit/app/chats/test_api.py": [
       "test_cold_chat_directory_is_read_only_and_owner_scoped",
@@ -2636,6 +2669,66 @@
       "test_review_unload_during_model_call_drops_result",
       "test_review_compares_numbers_and_identifies_missing_conditions",
       "test_review_claim_cap_and_owner_bound_attempts"
+    ],
+    "tests/unit/backup/test_restore_staging.py": [
+      "test_stage_restores_empty_checkpoint_directories",
+      "test_reject_checkpoint_file_collision"
+    ],
+    "tests/unit/app/chats/test_transcript_api.py": [
+      "test_get_chat_messages_batches_qwenpaw_fork_capabilities"
+    ],
+    "tests/unit/app/chats/test_manager.py": [
+      "test_get_chat_by_identity_returns_exact_existing_only"
+    ],
+    "tests/unit/agents/tools/test_agent_management.py": [
+      "test_foreground_subagent_submit_preserves_subagent_identity",
+      "test_background_chat_context_submit_preserves_background_identity",
+      "test_task_status_and_artifact_clients_forward_caller_session",
+      "test_build_agent_chat_request_does_not_mark_user_caller_subagent",
+      "test_build_agent_chat_request_propagates_background_context",
+      "test_check_agent_task_returns_http_errors"
+    ],
+    "tests/unit/hooks/test_contextvars_hook_task_id.py": [
+      "test_inherited_background_context_does_not_claim_task_ownership",
+      "test_is_subagent_turn_detects_spawned_and_inherited_identity",
+      "test_current_is_subagent_contextvar_round_trip",
+      "test_in_background_task_context_detects_own_and_inherited_background",
+      "test_current_in_background_task_contextvar_round_trip"
+    ],
+    "tests/unit/runtime/test_model_command_handler.py": [
+      "test_switch_updates_current_session",
+      "test_reset_clears_only_session_model_and_thinking",
+      "test_lookup_reset_and_invalid_switch_do_not_create_chat",
+      "test_failed_write_preserves_the_previous_model",
+      "test_reset_preserves_disabled_agent_provider_for_targeted_repair",
+      "test_show_current_model_flags_unavailable_session_override"
+    ],
+    "tests/unit/providers/test_provider_qpm_quota.py": [
+      "test_models_share_one_provider_window",
+      "test_providers_do_not_share_windows",
+      "test_stricter_model_limit_still_applies",
+      "test_concurrent_callers_never_exceed_provider_limit",
+      "test_every_attempt_counts_against_provider_quota",
+      "test_primary_and_fallback_use_their_own_provider_quota",
+      "test_limit_is_saved_kept_and_reset",
+      "test_cancelled_provider_wait_returns_concurrency_permit",
+      "test_reasoning_replay_counts_as_another_provider_request",
+      "test_changed_limit_keeps_counted_requests",
+      "test_cancelled_model_wait_leaves_provider_quota_available",
+      "test_inactive_plugin_provider_limit_can_be_reset"
+    ],
+    "tests/unit/app/channels/test_channel_consume_error_passthrough.py": [
+      "test_stream_with_tracker_surfaces_actionable_errors_only",
+      "test_run_process_loop_surfaces_provider_error_and_masks_internal"
+    ],
+    "tests/unit/services/test_session_thinking.py": [
+      "test_thinking_view_reports_unavailable_session_override",
+      "test_thinking_view_validates_session_override_availability",
+      "test_set_chat_model_rejects_unavailable_session_override"
+    ],
+    "tests/unit/agents/test_create_model_and_formatter_override.py": [
+      "test_session_override_disabled_provider_includes_recovery_hint",
+      "test_session_override_invalid_model_includes_recovery_hint"
     ]
   }
 }
